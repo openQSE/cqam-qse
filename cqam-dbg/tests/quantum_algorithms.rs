@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use cqam_core::instruction::*;
 use cqam_core::parser::ParsedProgram;
 use cqam_dbg::engine::{DebuggerEngine, StopReason};
-use cqam_run::loader::load_program;
-use cqam_run::simconfig::SimConfig;
+use cqam_dbg::simconfig::SimConfig;
+use cqam_as::loader::load_program;
 
 /// Resolve example path relative to workspace root (parent of crate dir).
 fn example_path(name: &str) -> String {

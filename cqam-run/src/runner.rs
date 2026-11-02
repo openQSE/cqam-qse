@@ -138,12 +138,33 @@ fn run_program_with_config_metadata_and_data(
                 "ionq" => Err(CqamError::ConfigError(
                     "IonQ backend not available. Rebuild with: cargo build --features ionq".to_string()
                 )),
+                #[cfg(feature = "iqm")]
+                "iqm" => {
+                    let server_url = resolve_iqm_server_url(config)?;
+                    let token = config.iqm_token.clone().or_else(|| std::env::var("IQM_TOKEN").ok());
+                    let mut qpu = cqam_qpu_iqm::IqmQpuBackend::connect(&server_url, device.as_deref(), token.as_deref())
+                        .map_err(|e| CqamError::ConfigError(format!("IQM backend initialization failed: {e}")))?;
+                    if let Some(secs) = config.qpu_timeout {
+                        qpu = qpu.with_poll_timeout(secs);
+                    }
+                    let convergence = ConvergenceCriterion {
+                        confidence,
+                        ..ConvergenceCriterion::default()
+                    };
+                    let backend = CircuitBackend::new(qpu, convergence, shot_budget);
+                    run_with_backend(program, config, metadata, data, shared, private, backend)
+                }
+                #[cfg(not(feature = "iqm"))]
+                "iqm" => Err(CqamError::ConfigError(
+                    "IQM backend not available. Rebuild with: cargo build --features iqm".to_string()
+                )),
                 other => Err(CqamError::ConfigError(
                     format!(
-                        "unknown QPU provider: '{}'. Valid: mock{}{}",
+                        "unknown QPU provider: '{}'. Valid: mock{}{}{}",
                         other,
                         if cfg!(feature = "ibm") { ", ibm" } else { "" },
                         if cfg!(feature = "ionq") { ", ionq" } else { "" },
+                        if cfg!(feature = "iqm") { ", iqm" } else { "" },
                     )
                 )),
             }
@@ -374,6 +395,15 @@ fn build_ionq_qpu(
     }
 
     Ok(backend)
+}
+
+#[cfg(feature = "iqm")]
+fn resolve_iqm_server_url(config: &SimConfig) -> Result<String, CqamError> {
+    config.iqm_server_url.clone().or_else(|| std::env::var("IQM_SERVER_URL").ok())
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| CqamError::ConfigError(
+            "IQM Server URL not found. Use --iqm-server-url or IQM_SERVER_URL".into()
+        ))
 }
 
 /// Generic execution loop: creates context, loads memory sections, and runs

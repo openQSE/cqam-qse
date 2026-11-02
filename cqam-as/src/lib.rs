@@ -18,6 +18,7 @@
 //! | [`binary`] | [`write_cqb`] / [`read_cqb`] | Serialise / deserialise `.cqb` |
 //! | [`binary`] | [`CqbImage`] | Loaded binary image |
 //! | [`disassembler`] | [`disassemble`] | Decode `Vec<u32>` to text |
+//! | [`loader`] | [`loader::load_program`] | Load text or binary programs from disk |
 //!
 //! # Usage
 //!
@@ -35,6 +36,7 @@
 pub mod assembler;
 pub mod binary;
 pub mod disassembler;
+pub mod loader;
 
 // Re-export primary types and functions for convenience.
 pub use assembler::{

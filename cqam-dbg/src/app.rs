@@ -558,7 +558,7 @@ impl AppState {
     fn do_restart(&mut self) {
         // Reload the program from disk.
         let path = self.engine.program_path.to_string_lossy().to_string();
-        match cqam_run::loader::load_program(&path) {
+        match cqam_as::loader::load_program(&path) {
             Ok(parsed) => {
                 self.engine.restart(parsed.instructions);
                 self.execution_state = ExecState::Stopped;

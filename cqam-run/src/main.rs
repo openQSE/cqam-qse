@@ -51,13 +51,15 @@ fn print_help() {
     eprintln!("  --noise <model|path>  Noise model name (superconducting, trapped-ion, neutral-atom,");
     eprintln!("                        photonic, spin) or path to .toml file with custom parameters");
     eprintln!("  --noise-method <m>    Noise method: density-matrix, trajectory (auto if omitted)");
-    eprintln!("  --backend <choice>    Backend: simulation (default), mock, ibm, ionq");
+    eprintln!("  --backend <choice>    Backend: simulation (default), mock, ibm, ionq, iqm");
     eprintln!("  --qpu-shots <n>       Shot budget for QPU backends (default: 8192)");
     eprintln!("  --qpu-confidence <f>  Bayesian confidence level 0.0-1.0 (default: 0.95)");
     eprintln!("  --qpu-device <name>   QPU device name (provider-specific)");
     eprintln!("  --ibm-token <TOKEN>               IBM Quantum API token");
     eprintln!("  --ibm-optimization-level <N>      Qiskit transpiler optimization level (0-3) [default: 1]");
     eprintln!("  --ionq-api-key <KEY>              IonQ Cloud API key (or set IONQ_API_KEY env var)");
+    eprintln!("  --iqm-server-url <URL>            IQM Server URL (or set IQM_SERVER_URL)");
+    eprintln!("  --iqm-token <TOKEN>               IQM bearer token (or set IQM_TOKEN)");
     eprintln!("  --qpu-timeout <secs>  Job polling timeout in seconds (default: 14400)");
     eprintln!("  --verbose             Print config and execution summary");
     eprintln!("  --version             Show version");
@@ -85,6 +87,8 @@ struct CliArgs {
     ibm_token: Option<String>,
     ibm_optimization_level: Option<u8>,
     ionq_api_key: Option<String>,
+    iqm_server_url: Option<String>,
+    iqm_token: Option<String>,
     qpu_timeout: Option<u64>,
 }
 
@@ -121,6 +125,8 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut ibm_token: Option<String> = None;
     let mut ibm_optimization_level: Option<u8> = None;
     let mut ionq_api_key: Option<String> = None;
+    let mut iqm_server_url: Option<String> = None;
+    let mut iqm_token: Option<String> = None;
     let mut qpu_timeout: Option<u64> = None;
 
     let mut i = 1;
@@ -190,9 +196,9 @@ fn parse_args() -> Result<CliArgs, String> {
                 i += 1;
                 let val = args.get(i).ok_or("--backend requires a value")?;
                 match val.as_str() {
-                    "simulation" | "mock" | "ibm" | "ionq" => backend = Some(val.clone()),
+                    "simulation" | "mock" | "ibm" | "ionq" | "iqm" => backend = Some(val.clone()),
                     other => return Err(format!(
-                        "unknown backend: '{}'. Valid: simulation, mock, ibm, ionq", other
+                        "unknown backend: '{}'. Valid: simulation, mock, ibm, ionq, iqm", other
                     )),
                 }
             }
@@ -238,6 +244,14 @@ fn parse_args() -> Result<CliArgs, String> {
             "--ionq-api-key" => {
                 i += 1;
                 ionq_api_key = Some(args.get(i).ok_or("--ionq-api-key requires a value")?.clone());
+            }
+            "--iqm-server-url" => {
+                i += 1;
+                iqm_server_url = Some(args.get(i).ok_or("--iqm-server-url requires a URL")?.clone());
+            }
+            "--iqm-token" => {
+                i += 1;
+                iqm_token = Some(args.get(i).ok_or("--iqm-token requires a value")?.clone());
             }
             "--qpu-timeout" => {
                 i += 1;
@@ -286,6 +300,8 @@ fn parse_args() -> Result<CliArgs, String> {
         ibm_token,
         ibm_optimization_level,
         ionq_api_key,
+        iqm_server_url,
+        iqm_token,
         qpu_timeout,
     })
 }
@@ -358,6 +374,12 @@ fn main() {
             shot_budget: cli.qpu_shots.unwrap_or(4096),
             confidence: cli.qpu_confidence.unwrap_or(0.95),
         },
+        Some("iqm") => BackendChoice::Qpu {
+            provider: "iqm".to_string(),
+            device: cli.qpu_device.clone(),
+            shot_budget: cli.qpu_shots.unwrap_or(4096),
+            confidence: cli.qpu_confidence.unwrap_or(0.95),
+        },
         Some(other) => {
             eprintln!("Error: unknown backend '{}'", other);
             process::exit(1);
@@ -374,6 +396,12 @@ fn main() {
     }
     if let Some(ref key) = cli.ionq_api_key {
         config.ionq_api_key = Some(key.clone());
+    }
+    if let Some(ref url) = cli.iqm_server_url {
+        config.iqm_server_url = Some(url.clone());
+    }
+    if let Some(ref token) = cli.iqm_token {
+        config.iqm_token = Some(token.clone());
     }
     if let Some(secs) = cli.qpu_timeout {
         config.qpu_timeout = Some(secs);
@@ -414,11 +442,14 @@ fn main() {
         // Redact secrets to prevent accidental leakage in logs.
         let saved_ibm_token = config.ibm_token.take();
         let saved_ionq_key = config.ionq_api_key.take();
+        let saved_iqm_token = config.iqm_token.take();
         if saved_ibm_token.is_some() { config.ibm_token = Some("***".to_string()); }
         if saved_ionq_key.is_some() { config.ionq_api_key = Some("***".to_string()); }
+        if saved_iqm_token.is_some() { config.iqm_token = Some("***".to_string()); }
         eprintln!("Config: {:?}", config);
         config.ibm_token = saved_ibm_token;
         config.ionq_api_key = saved_ionq_key;
+        config.iqm_token = saved_iqm_token;
     }
 
     let parsed = match load_program(&cli.input) {

@@ -24,6 +24,8 @@ fn sim_config_3q() -> SimConfig {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     }
 }
 
@@ -152,6 +154,8 @@ amps:
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
     let result = run_program_with_data(
         parsed.instructions,
@@ -213,6 +217,8 @@ amps:
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
     let result = run_program_with_data(
         parsed.instructions,

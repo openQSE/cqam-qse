@@ -154,6 +154,8 @@ fn test_max_cycles_enforcement() {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
 
     let result = run_program_with_config(program, &config).unwrap();
@@ -192,6 +194,8 @@ fn test_max_cycles_allows_short_programs() {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
 
     let result = run_program_with_config(program, &config).unwrap();
@@ -288,6 +292,8 @@ fn test_maskable_trap_ignored_when_interrupts_disabled() {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
 
     let result = run_program_with_config(program, &config).unwrap();
@@ -344,6 +350,8 @@ fn test_fidelity_threshold_wiring() {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
 
     let result = run_program_with_config(program, &config).unwrap();
@@ -452,6 +460,8 @@ fn test_pragma_qubits_applied() {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
 
     let result = run_program_with_config_and_metadata(
@@ -489,6 +499,8 @@ fn test_cli_overrides_pragma() {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     };
 
     let result = run_program_with_config_and_metadata(

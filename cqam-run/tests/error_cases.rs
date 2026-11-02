@@ -75,6 +75,8 @@ fn mock_qpu_config() -> SimConfig {
         ibm_optimization_level: None,
         qpu_timeout: None,
         ionq_api_key: None,
+        iqm_server_url: None,
+        iqm_token: None,
     }
 }
 

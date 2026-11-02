@@ -608,9 +608,10 @@ and QMEM slots, and the backend maps handles to its internal state
 representation.
 
 The `SimulationBackend` in `cqam-sim/src/backend.rs` is the reference
-implementation, backed by `QuantumRegister` (Pure/Mixed dispatch). Future
-QPU backends — targeting IBM Quantum, QuEra, IonQ, Rigetti, or Amazon
-Braket — will implement the same trait without requiring changes to the VM.
+implementation, backed by `QuantumRegister` (Pure/Mixed dispatch). The
+`cqam-qpu-ibm`, `cqam-qpu-ionq`, and `cqam-qpu-iqm` crates provide hardware
+backends through the circuit pipeline. See [IQM backend setup](cqam-qpu-iqm/README.md)
+for Radiance machines.
 
 The trait groups methods into five categories:
 

@@ -7,6 +7,7 @@ edition = "2024"
 default = []
 ibm = ["cqam-qpu-ibm"]
 ionq = ["cqam-qpu-ionq"]
+iqm = ["cqam-qpu-iqm"]
 
 [dependencies]
 cqam-core = { path = "../cqam-core" }
@@ -17,6 +18,7 @@ cqam-qpu = { path = "../cqam-qpu", features = ["mock"] }
 cqam-micro = { path = "../cqam-micro" }
 cqam-qpu-ibm  = { path = "../cqam-qpu-ibm",  optional = true }
 cqam-qpu-ionq = { path = "../cqam-qpu-ionq", optional = true }
+cqam-qpu-iqm  = { path = "../cqam-qpu-iqm",  optional = true }
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.7"
 log = "0.4"

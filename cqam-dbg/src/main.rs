@@ -21,11 +21,12 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
-use cqam_run::loader::load_program;
-use cqam_run::simconfig::SimConfig;
+use cqam_as::loader::load_program;
+use cqam_dbg::simconfig;
 
 use crate::app::AppState;
 use crate::engine::DebuggerEngine;
+use crate::simconfig::SimConfig;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

@@ -19,7 +19,7 @@ use crate::ecall::EcallInterceptor;
 use crate::engine::breakpoint::BreakpointTable;
 use crate::engine::snapshot::RegisterSnapshot;
 use crate::engine::watchpoint::WatchpointTable;
-use cqam_run::simconfig::SimConfig;
+use crate::simconfig::SimConfig;
 
 /// Result of a single step in the debugger engine.
 #[derive(Debug, Clone)]

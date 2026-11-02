@@ -572,35 +572,13 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
     }
 }
 
-/// Copy the SimConfig fields (SimConfig does not derive Clone).
-fn copy_sim_config(c: &cqam_run::simconfig::SimConfig) -> cqam_run::simconfig::SimConfig {
-    cqam_run::simconfig::SimConfig {
-        fidelity_threshold: c.fidelity_threshold,
-        max_cycles: c.max_cycles,
-        enable_interrupts: c.enable_interrupts,
-        default_qubits: c.default_qubits,
-        force_density_matrix: c.force_density_matrix,
-        default_threads: c.default_threads,
-        rng_seed: c.rng_seed,
-        shots: c.shots,
-        noise_model: c.noise_model.clone(),
-        noise_method: c.noise_method.clone(),
-        bell_pair_budget: c.bell_pair_budget,
-        backend: c.backend.clone(),
-        ibm_token: c.ibm_token.clone(),
-        ibm_optimization_level: c.ibm_optimization_level,
-        qpu_timeout: c.qpu_timeout,
-        ionq_api_key: c.ionq_api_key.clone(),
-    }
-}
-
 fn exec_load(app: &mut AppState, path: &str) -> Result<(), String> {
-    match cqam_run::loader::load_program(path) {
+    match cqam_as::loader::load_program(path) {
         Ok(parsed) => {
             let count = parsed.instructions.len();
             let breakpoints = app.engine.breakpoints.clone();
             let watchpoints = app.engine.watchpoints.clone();
-            let sim_config = copy_sim_config(&app.engine.sim_config);
+            let sim_config = app.engine.sim_config.clone();
             app.engine = crate::engine::DebuggerEngine::new(
                 parsed.instructions,
                 std::path::PathBuf::from(path),
@@ -619,7 +597,7 @@ fn exec_load(app: &mut AppState, path: &str) -> Result<(), String> {
 
 fn exec_restart(app: &mut AppState) -> Result<(), String> {
     let path = app.engine.program_path.to_string_lossy().to_string();
-    match cqam_run::loader::load_program(&path) {
+    match cqam_as::loader::load_program(&path) {
         Ok(parsed) => {
             app.engine.restart(parsed.instructions);
             app.execution_state = ExecState::Stopped;

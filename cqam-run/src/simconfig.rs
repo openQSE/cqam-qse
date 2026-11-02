@@ -33,7 +33,7 @@ pub enum BackendChoice {
     Simulation,
     /// QPU execution via circuit compilation and submission.
     Qpu {
-        /// Provider name: "mock" (Phase 4), "ibm" (Phase 5+).
+        /// Provider name: "mock", "ibm", "ionq", or "iqm".
         provider: String,
         /// Device name (provider-specific, optional).
         device: Option<String>,
@@ -132,6 +132,14 @@ pub struct SimConfig {
     #[serde(skip)]
     pub ionq_api_key: Option<String>,
 
+    /// IQM Server URL (from --iqm-server-url or IQM_SERVER_URL).
+    #[serde(skip)]
+    pub iqm_server_url: Option<String>,
+
+    /// IQM bearer token (from --iqm-token or IQM_TOKEN).
+    #[serde(skip)]
+    pub iqm_token: Option<String>,
+
     /// IBM transpiler optimization level (0-3, from --ibm-optimization-level).
     /// Forwarded to `qk_transpile` during circuit compilation.
     #[serde(skip)]
@@ -160,6 +168,8 @@ impl Default for SimConfig {
             ibm_token: None,
             ibm_optimization_level: None,
             ionq_api_key: None,
+            iqm_server_url: None,
+            iqm_token: None,
             qpu_timeout: None,
         }
     }
