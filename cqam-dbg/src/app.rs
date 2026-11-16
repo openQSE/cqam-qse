@@ -541,7 +541,9 @@ impl AppState {
                     return true;
                 }
                 KeyCode::Char('r') => {
-                    self.do_restart();
+                    if let Err(e) = self.do_restart() {
+                        self.add_error(e);
+                    }
                     return true;
                 }
                 KeyCode::Char('l') => {
@@ -554,20 +556,37 @@ impl AppState {
         false
     }
 
-    /// Restart the program.
-    fn do_restart(&mut self) {
-        // Reload the program from disk.
+    /// Restart the program, reloading it from disk.
+    pub fn do_restart(&mut self) -> Result<(), String> {
         let path = self.engine.program_path.to_string_lossy().to_string();
-        match cqam_as::loader::load_program(&path) {
-            Ok(parsed) => {
-                self.engine.restart(parsed.instructions);
-                self.execution_state = ExecState::Stopped;
-                self.code_scroll = 0;
-                self.add_diagnostic("** Program restarted **".to_string());
-            }
-            Err(e) => {
-                self.add_error(format!("Failed to reload program: {}", e));
-            }
+        let parsed = cqam_as::loader::load_program(&path)
+            .map_err(|e| format!("Failed to reload program: {}", e))?;
+        let unresolved = self.engine.restart(parsed);
+        self.execution_state = ExecState::Stopped;
+        self.code_scroll = 0;
+        self.add_diagnostic("** Program restarted **".to_string());
+        self.report_unresolved_line_breakpoints(&unresolved);
+        Ok(())
+    }
+
+    /// Explain listing line numbers when the program has no source.
+    pub fn note_synthetic_lines(&mut self) {
+        if self.engine.synthetic_lines {
+            self.add_diagnostic(
+                "No source line info: using listing lines (line N = Nth entry in CODE pane)"
+                    .to_string(),
+            );
+        }
+    }
+
+    /// Report line breakpoints that were disabled after a reload because
+    /// their source line no longer has code.
+    pub fn report_unresolved_line_breakpoints(&mut self, ids: &[usize]) {
+        for id in ids {
+            self.add_diagnostic(format!(
+                "Breakpoint {} disabled: its source line no longer has code",
+                id
+            ));
         }
     }
 }

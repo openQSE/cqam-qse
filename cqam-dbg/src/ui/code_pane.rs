@@ -26,8 +26,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         theme::style_border_normal()
     };
 
+    // Line numbers are listing positions when the program has no source.
+    let title = if app.engine.synthetic_lines { " CODE (listing lines) " } else { " CODE " };
     let block = Block::default()
-        .title(Span::styled(" CODE ", theme::style_title()))
+        .title(Span::styled(title, theme::style_title()))
         .borders(Borders::ALL)
         .border_style(border_style);
 
@@ -45,10 +47,17 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     // Auto-scroll to keep PC visible with 5 lines look-ahead.
     let scroll = compute_scroll(app.code_scroll, pc, visible_height, program.len());
 
+    // Width of the line-number column (lines increase, so the last is widest).
+    let line_width = app
+        .engine
+        .source_lines
+        .last()
+        .map_or(0, |l| l.to_string().len());
+
     // Build visible list items.
     let end = (scroll + visible_height).min(program.len());
     let items: Vec<ListItem> = (scroll..end)
-        .map(|idx| build_code_line(app, idx, pc))
+        .map(|idx| build_code_line(app, idx, pc, line_width))
         .collect();
 
     let list = List::new(items);
@@ -80,20 +89,14 @@ fn compute_scroll(current_scroll: usize, pc: usize, visible_height: usize, total
 
 /// Build a single code line as a ListItem.
 ///
-/// Format: `[BP] PPPP  MNEMONIC OPERANDS`
-fn build_code_line(app: &AppState, idx: usize, pc: usize) -> ListItem<'static> {
+/// Format: `[BP] LINE PPPP  MNEMONIC OPERANDS`
+fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> ListItem<'static> {
     let instr = &app.engine.ctx.program[idx];
     let is_current_pc = idx == pc;
-
-    // Check for labels -- display as dimmed inline text.
-    if let Instruction::Label(name) = instr {
-        let label_text = format!("      {}:", name);
-        let style = theme::style_dimmed();
-        return ListItem::new(Line::from(Span::styled(label_text, style)));
-    }
+    let bp = app.engine.breakpoints.has_breakpoint_at(idx);
 
     // Breakpoint marker.
-    let (bp_marker, bp_style) = match app.engine.breakpoints.has_breakpoint_at(idx) {
+    let (bp_marker, bp_style) = match bp {
         Some(bp) => {
             if !bp.enabled {
                 (BP_MARKER, theme::style_disabled_bp())
@@ -106,6 +109,22 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize) -> ListItem<'static> {
         None => (NO_BP_MARKER, theme::style_dimmed()),
     };
 
+    let line_no = app
+        .engine
+        .source_lines
+        .get(idx)
+        .map_or_else(String::new, |l| l.to_string());
+    let mut spans = vec![
+        Span::styled(format!("{} ", bp_marker), bp_style),
+        Span::styled(format!("{:>w$} ", line_no, w = line_width), theme::style_dimmed()),
+    ];
+
+    // Labels -- display as dimmed inline text.
+    if let Instruction::Label(name) = instr {
+        spans.push(Span::styled(format!("    {}:", name), theme::style_dimmed()));
+        return ListItem::new(Line::from(spans));
+    }
+
     // Format address.
     let addr_str = format!("{:04X}", idx);
 
@@ -115,17 +134,14 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize) -> ListItem<'static> {
     // Build the line with spans.
     let line_style = if is_current_pc {
         theme::style_current_pc()
-    } else if app.engine.breakpoints.has_breakpoint_at(idx).is_some() {
+    } else if bp.is_some() {
         theme::style_breakpoint_line()
     } else {
         theme::style_normal()
     };
 
-    let spans = vec![
-        Span::styled(format!("{} ", bp_marker), bp_style),
-        Span::styled(format!("{}  ", addr_str), line_style),
-        Span::styled(instr_text, line_style),
-    ];
+    spans.push(Span::styled(format!("{}  ", addr_str), line_style));
+    spans.push(Span::styled(instr_text, line_style));
 
     ListItem::new(Line::from(spans))
 }

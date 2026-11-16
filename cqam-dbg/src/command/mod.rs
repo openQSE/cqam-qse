@@ -17,6 +17,7 @@ pub enum Command {
     // Breakpoints
     BreakAddr(usize, Option<String>),   // address, optional condition string
     BreakLabel(String, Option<String>),  // label, optional condition string
+    BreakLine(usize, Option<String>),    // 1-based source line, optional condition string
     BreakClass(String),
     Delete(DeleteTarget),
     Enable(usize),

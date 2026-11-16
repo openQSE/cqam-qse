@@ -74,6 +74,7 @@ fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
 
     Ok(ParsedProgram {
         instructions,
+        source_lines: Vec::new(), // .cqb carries no source line information
         metadata: image.metadata,
         data_section: DataSection {
             cells: image.data_cells,

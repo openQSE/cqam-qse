@@ -18,7 +18,15 @@ use crate::error::CqamError;
 ///   - `.c64 z1, z2, ...` — stores complex values (aJb format), 2 cells each;
 ///     a trailing comma continues on the next line
 pub(crate) fn parse_data_section(lines: &[(usize, &str)]) -> Result<DataSection, CqamError> {
+    parse_data_cells(lines).map(|(ds, _)| ds)
+}
+
+/// Parse data directives into a flat cell vector starting at address 0
+/// (`.org` zero-fills up to its address). Also returns the address of the
+/// first data directive, i.e. where the data begins after any leading `.org`.
+fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usize>), CqamError> {
     let mut ds = DataSection::default();
+    let mut first_data_addr: Option<usize> = None;
     let mut pending_label: Option<(String, usize)> = None; // (name, line_num)
 
     let mut i = 0;
@@ -69,7 +77,11 @@ pub(crate) fn parse_data_section(lines: &[(usize, &str)]) -> Result<DataSection,
             }
             ds.cells.resize(addr, 0);
             continue;
-        } else if let Some(rest) = line.strip_prefix(".ascii") {
+        }
+
+        first_data_addr.get_or_insert(cells_before);
+
+        if let Some(rest) = line.strip_prefix(".ascii") {
             parse_ascii_directive(rest.trim_start_matches('z'), line_num, &mut ds.cells)?;
         } else if let Some(rest) = line.strip_prefix(".i64") {
             // .i64 supports continuation: trailing ',' continues on the next line.
@@ -171,7 +183,7 @@ pub(crate) fn parse_data_section(lines: &[(usize, &str)]) -> Result<DataSection,
         });
     }
 
-    Ok(ds)
+    Ok((ds, first_data_addr))
 }
 
 /// Parse `.ascii "..."` — one ASCII byte per cell, auto NUL-terminated.
@@ -363,13 +375,25 @@ pub(crate) fn substitute_shared_refs(line: &str, ss: &SharedSection) -> String {
 /// Parse `.shared` section lines into a [`SharedSection`].
 ///
 /// Reuses the same directive syntax as `.data` (labels, `.org`, `.i64`, etc.).
+/// A leading `.org N` sets the region's base address to N; its cells start
+/// there rather than being zero-padded from address 0, so the region does not
+/// overlap (and, when preloaded, overwrite) memory below it such as `.data`.
+/// A later `.org` reserves zero-filled cells inside the region. Labels keep
+/// their absolute CMEM addresses.
 pub(crate) fn parse_shared_section(lines: &[(usize, &str)]) -> Result<SharedSection, CqamError> {
     if lines.is_empty() {
         return Ok(SharedSection::default());
     }
-    let ds = parse_data_section(lines)?;
+    let (mut ds, first_data_addr) = parse_data_cells(lines)?;
+    // No data at all (only `.org`): an empty region at the final position.
+    let base = first_data_addr.unwrap_or(ds.cells.len());
+    let base = u16::try_from(base).map_err(|_| CqamError::ParseError {
+        line: lines[0].0,
+        message: format!(".shared base address {} exceeds CMEM", base),
+    })?;
+    ds.cells.drain(..base as usize);
     Ok(SharedSection {
-        base: 0,
+        base,
         cells: ds.cells,
         labels: ds.labels,
     })

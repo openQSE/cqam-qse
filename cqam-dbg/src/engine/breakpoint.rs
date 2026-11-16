@@ -1,7 +1,8 @@
 //! Breakpoint management for the debugger engine.
 //!
 //! Provides `BreakpointTable`, `Breakpoint`, and `BreakpointKind` for
-//! address-based, label-based, class-based, and conditional breakpoints.
+//! address-based, label-based, source-line-based, class-based, and
+//! conditional breakpoints.
 
 use cqam_core::instruction::*;
 use crate::engine::condition::Condition;
@@ -60,6 +61,8 @@ pub enum BreakpointKind {
     Address(usize),
     /// Break at a labeled address. Stores (label_name, resolved_address).
     Label(String, usize),
+    /// Break at a source line. Stores (1-based source line, resolved_address).
+    Line(usize, usize),
     /// Break on any instruction of the given class.
     InstructionClass(InstrClass),
 }
@@ -113,7 +116,7 @@ impl Breakpoint {
         }
         match &self.kind {
             BreakpointKind::Address(addr) => pc == *addr,
-            BreakpointKind::Label(_, addr) => pc == *addr,
+            BreakpointKind::Label(_, addr) | BreakpointKind::Line(_, addr) => pc == *addr,
             BreakpointKind::InstructionClass(class) => class.matches(instr),
         }
     }
@@ -123,6 +126,7 @@ impl Breakpoint {
         let kind_str = match &self.kind {
             BreakpointKind::Address(addr) => format!("at 0x{:04X}", addr),
             BreakpointKind::Label(name, addr) => format!("at {} (0x{:04X})", name, addr),
+            BreakpointKind::Line(line, addr) => format!("at line {} (0x{:04X})", line, addr),
             BreakpointKind::InstructionClass(class) => format!("class {}", class.name()),
         };
         let state = if self.enabled { "enabled" } else { "disabled" };
@@ -173,6 +177,46 @@ impl BreakpointTable {
         self.breakpoints
             .push(Breakpoint::new(id, BreakpointKind::InstructionClass(class)));
         id
+    }
+
+    /// Add a source-line breakpoint, optionally conditional. Returns the new
+    /// breakpoint ID.
+    pub fn add_line(&mut self, line: usize, addr: usize, condition: Option<Condition>) -> usize {
+        let id = self.next_id;
+        self.next_id += 1;
+        let kind = BreakpointKind::Line(line, addr);
+        self.breakpoints.push(match condition {
+            Some(cond) => Breakpoint::new_conditional(id, kind, cond),
+            None => Breakpoint::new(id, kind),
+        });
+        id
+    }
+
+    /// Re-resolve every line breakpoint against a (possibly changed) program.
+    ///
+    /// `resolve` maps a source line to `Some((addr, actual_line))`, or `None`
+    /// if the line no longer has code. Unresolvable breakpoints are disabled
+    /// and their IDs returned.
+    pub fn rebind_lines(
+        &mut self,
+        resolve: impl Fn(usize) -> Option<(usize, usize)>,
+    ) -> Vec<usize> {
+        let mut unresolved = Vec::new();
+        for bp in &mut self.breakpoints {
+            if let BreakpointKind::Line(line, addr) = &mut bp.kind {
+                match resolve(*line) {
+                    Some((new_addr, new_line)) => {
+                        *addr = new_addr;
+                        *line = new_line;
+                    }
+                    None => {
+                        bp.enabled = false;
+                        unresolved.push(bp.id);
+                    }
+                }
+            }
+        }
+        unresolved
     }
 
     /// Add a conditional address breakpoint. Returns the new breakpoint ID.
@@ -263,8 +307,10 @@ impl BreakpointTable {
     /// Check if a specific PC address has a breakpoint set (enabled or disabled).
     pub fn has_breakpoint_at(&self, pc: usize) -> Option<&Breakpoint> {
         self.breakpoints.iter().find(|bp| match &bp.kind {
-            BreakpointKind::Address(addr) | BreakpointKind::Label(_, addr) => *addr == pc,
-            _ => false,
+            BreakpointKind::Address(addr)
+            | BreakpointKind::Label(_, addr)
+            | BreakpointKind::Line(_, addr) => *addr == pc,
+            BreakpointKind::InstructionClass(_) => false,
         })
     }
 }
@@ -361,6 +407,35 @@ mod tests {
         assert_eq!(InstrClass::from_name("quantum"), Some(InstrClass::Quantum));
         assert_eq!(InstrClass::from_name("BRANCH"), Some(InstrClass::Branch));
         assert_eq!(InstrClass::from_name("unknown"), None);
+    }
+
+    #[test]
+    fn test_line_breakpoint() {
+        let mut table = BreakpointTable::new();
+        let id = table.add_line(12, 0x0003, None);
+        assert_eq!(table.check(0x0003, &Instruction::Halt), vec![id]);
+        assert!(table.check(0x0004, &Instruction::Halt).is_empty());
+        assert!(table.has_breakpoint_at(0x0003).is_some());
+        assert_eq!(table.get(id).unwrap().describe(), "#1: at line 12 (0x0003) [enabled] hits=0");
+    }
+
+    #[test]
+    fn test_rebind_lines() {
+        let mut table = BreakpointTable::new();
+        let moved = table.add_line(10, 2, None);
+        let gone = table.add_line(50, 7, None);
+        let addr_bp = table.add_address(4);
+
+        // Line 10 now lives at address 5 on line 11; line 50 no longer exists.
+        let unresolved = table.rebind_lines(|line| (line == 10).then_some((5, 11)));
+        assert_eq!(unresolved, vec![gone]);
+
+        let bp = table.get(moved).unwrap();
+        assert!(matches!(bp.kind, BreakpointKind::Line(11, 5)));
+        assert!(bp.enabled);
+        assert!(!table.get(gone).unwrap().enabled);
+        // Non-line breakpoints are untouched.
+        assert!(matches!(table.get(addr_bp).unwrap().kind, BreakpointKind::Address(4)));
     }
 
     #[test]

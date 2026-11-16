@@ -9,7 +9,7 @@ pub mod watchpoint;
 use std::path::PathBuf;
 
 use cqam_core::instruction::Instruction;
-use cqam_core::parser::{DataSection, ProgramMetadata};
+use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::fork::ForkManager;
@@ -48,6 +48,63 @@ pub enum StopReason {
     MaxCycles,
 }
 
+/// Find the first instruction whose source line is `line` or later.
+/// Returns `(address, actual_line)`.
+fn resolve_line_in(source_lines: &[usize], line: usize) -> Option<(usize, usize)> {
+    // Source lines are strictly increasing in program order.
+    source_lines
+        .iter()
+        .position(|&l| l >= line)
+        .map(|addr| (addr, source_lines[addr]))
+}
+
+/// Build a fresh execution context for `program`, set up the way the
+/// cqam-run runner does it: preload `.data` and `.shared` into CMEM and apply
+/// the VM config (CLI > pragma > default).
+fn init_context(
+    program: Vec<Instruction>,
+    sim_config: &SimConfig,
+    metadata: &ProgramMetadata,
+    data: Option<&DataSection>,
+    shared: Option<&SharedSection>,
+) -> ExecutionContext {
+    let mut ctx = ExecutionContext::new(program);
+
+    // Pre-load .data section into CMEM.
+    if let Some(ds) = data {
+        if !ds.cells.is_empty() {
+            ctx.cmem.load_data(&ds.cells);
+        }
+    }
+
+    // Pre-load .shared section into CMEM at its base address.
+    if let Some(sh) = shared {
+        if !sh.cells.is_empty() {
+            for (i, &val) in sh.cells.iter().enumerate() {
+                ctx.cmem.store((sh.base as usize + i) as u16, val);
+            }
+            // VM convention: (base, size).
+            ctx.shared_region = Some((sh.base, sh.cells.len() as u16));
+        }
+    }
+
+    let vm_config = sim_config.to_vm_config(metadata);
+    ctx.thread_count = vm_config.default_threads;
+    ctx.bell_pair_budget = vm_config.bell_pair_budget;
+    ctx.config = vm_config;
+    ctx
+}
+
+/// Create a simulation backend matching `sim_config`.
+fn init_backend(sim_config: &SimConfig) -> SimulationBackend {
+    let mut backend = SimulationBackend::new();
+    backend.set_force_density_matrix(sim_config.force_density_matrix);
+    if let Some(seed) = sim_config.rng_seed {
+        backend.set_rng_seed(seed);
+    }
+    backend
+}
+
 /// The debugger engine: wraps the VM with debugging instrumentation.
 pub struct DebuggerEngine {
     /// The VM execution context.
@@ -76,10 +133,19 @@ pub struct DebuggerEngine {
     pub sim_config: SimConfig,
     /// Program metadata (pragmas) stored for restart.
     pub metadata: ProgramMetadata,
+    /// 1-based line of each program instruction (same length as the
+    /// program). Real source lines when available, otherwise synthesized
+    /// listing lines (see `synthetic_lines`).
+    pub source_lines: Vec<usize>,
+    /// True when the program has no source line information (e.g. it was
+    /// loaded from a `.cqb` binary) and `source_lines` holds listing lines:
+    /// line N is the Nth program entry, i.e. address N-1.
+    pub synthetic_lines: bool,
 }
 
 impl DebuggerEngine {
     /// Create a new debugger engine from a program and configuration.
+    #[allow(dead_code)] // Library API; the binary uses `from_parsed`.
     pub fn new(
         program: Vec<Instruction>,
         program_path: PathBuf,
@@ -94,10 +160,27 @@ impl DebuggerEngine {
         )
     }
 
+    /// Create a debugger engine for a loaded program: applies its pragmas,
+    /// preloads its `.data` and `.shared` sections, and records its source
+    /// lines. This is how every program the user opens should be set up.
+    pub fn from_parsed(parsed: ParsedProgram, program_path: PathBuf, sim_config: SimConfig) -> Self {
+        let mut engine = Self::build(
+            parsed.instructions,
+            program_path,
+            sim_config,
+            &parsed.metadata,
+            Some(&parsed.data_section),
+            Some(&parsed.shared_section),
+        );
+        engine.set_source_lines(parsed.source_lines);
+        engine
+    }
+
     /// Create a new debugger engine with full program metadata and data section.
     ///
     /// Applies pragma qubits from metadata (if no CLI override in sim_config),
     /// and pre-loads the `.data` section into CMEM.
+    #[allow(dead_code)] // Library API; the binary uses `from_parsed`.
     pub fn new_with_metadata(
         program: Vec<Instruction>,
         program_path: PathBuf,
@@ -105,33 +188,25 @@ impl DebuggerEngine {
         metadata: &ProgramMetadata,
         data: Option<&DataSection>,
     ) -> Self {
-        let mut ctx = ExecutionContext::new(program);
+        Self::build(program, program_path, sim_config, metadata, data, None)
+    }
+
+    fn build(
+        program: Vec<Instruction>,
+        program_path: PathBuf,
+        sim_config: SimConfig,
+        metadata: &ProgramMetadata,
+        data: Option<&DataSection>,
+        shared: Option<&SharedSection>,
+    ) -> Self {
+        let ctx = init_context(program, &sim_config, metadata, data, shared);
+        let backend = init_backend(&sim_config);
         let max_cycles = sim_config.max_cycles.unwrap_or(100_000);
         let enable_interrupts = sim_config.enable_interrupts.unwrap_or(true);
 
-        // Pre-load .data section into CMEM.
-        if let Some(ds) = data {
-            if !ds.cells.is_empty() {
-                ctx.cmem.load_data(&ds.cells);
-            }
-        }
-
-        // Build unified VmConfig from SimConfig + metadata (CLI > pragma > default)
-        let vm_config = sim_config.to_vm_config(metadata);
-        ctx.thread_count = vm_config.default_threads;
-        ctx.bell_pair_budget = vm_config.bell_pair_budget;
-        ctx.config = vm_config;
-
-        // Create simulation backend with matching config.
-        let mut backend = SimulationBackend::new();
-        backend.set_force_density_matrix(sim_config.force_density_matrix);
-        if let Some(seed) = sim_config.rng_seed {
-            backend.set_rng_seed(seed);
-        }
-
         let prev_snapshot = RegisterSnapshot::capture(&ctx);
 
-        Self {
+        let mut engine = Self {
             ctx,
             fork_mgr: ForkManager::new(),
             backend,
@@ -145,7 +220,40 @@ impl DebuggerEngine {
             program_path,
             sim_config,
             metadata: metadata.clone(),
-        }
+            source_lines: Vec::new(),
+            synthetic_lines: true,
+        };
+        engine.set_source_lines(Vec::new());
+        engine
+    }
+
+    /// Test helper: attach a source line table (see `set_source_lines`).
+    #[cfg(test)]
+    pub fn with_source_lines(mut self, source_lines: Vec<usize>) -> Self {
+        self.set_source_lines(source_lines);
+        self
+    }
+
+    /// Install the source line table (parallel to the program) used for line
+    /// breakpoints and the CODE pane line column. An empty table means no
+    /// source is available, so listing lines (one per program entry, starting
+    /// at 1) are synthesized instead.
+    fn set_source_lines(&mut self, source_lines: Vec<usize>) {
+        self.synthetic_lines = source_lines.is_empty();
+        self.source_lines = if self.synthetic_lines {
+            (1..=self.ctx.program.len()).collect()
+        } else {
+            debug_assert_eq!(source_lines.len(), self.ctx.program.len());
+            source_lines
+        };
+    }
+
+    /// Resolve a 1-based source line to the first instruction on or after it.
+    ///
+    /// Returns `(address, actual_line)`, or `None` if no code exists at or
+    /// after `line`.
+    pub fn resolve_line(&self, line: usize) -> Option<(usize, usize)> {
+        resolve_line_in(&self.source_lines, line)
     }
 
     /// Execute a single instruction with full debugger instrumentation.
@@ -280,31 +388,39 @@ impl DebuggerEngine {
         }
     }
 
-    /// Reset the VM to initial state with a fresh program.
+    /// Reset the VM to initial state with a freshly reloaded program,
+    /// re-applying its pragmas and re-preloading its `.data` and `.shared`
+    /// sections.
     ///
-    /// Keeps breakpoints and watchpoints across restarts.
-    pub fn restart(&mut self, program: Vec<Instruction>) {
-        let mut ctx = ExecutionContext::new(program);
-
-        // Re-apply config from SimConfig + stored metadata.
-        let vm_config = self.sim_config.to_vm_config(&self.metadata);
-        ctx.thread_count = vm_config.default_threads;
-        ctx.bell_pair_budget = vm_config.bell_pair_budget;
-        ctx.config = vm_config;
-
-        self.ctx = ctx;
+    /// Keeps breakpoints and watchpoints across restarts. Line breakpoints are
+    /// re-resolved against the new source lines so they follow source edits;
+    /// the IDs of any that no longer map to code are disabled and returned.
+    pub fn restart(&mut self, parsed: ParsedProgram) -> Vec<usize> {
+        self.ctx = init_context(
+            parsed.instructions,
+            &self.sim_config,
+            &parsed.metadata,
+            Some(&parsed.data_section),
+            Some(&parsed.shared_section),
+        );
+        self.metadata = parsed.metadata;
         self.fork_mgr = ForkManager::new();
-        // Reset backend with matching config.
-        let mut backend = SimulationBackend::new();
-        backend.set_force_density_matrix(self.sim_config.force_density_matrix);
-        if let Some(seed) = self.sim_config.rng_seed {
-            backend.set_rng_seed(seed);
-        }
-        self.backend = backend;
+        self.backend = init_backend(&self.sim_config);
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
         self.cycle_count = 0;
         self.ecall_interceptor.clear();
+        self.set_source_lines(parsed.source_lines);
         // Breakpoints and watchpoints are preserved across restarts.
+        self.rebind_line_breakpoints()
+    }
+
+    /// Re-resolve line breakpoints against the current `source_lines`.
+    /// Returns the IDs of breakpoints that were disabled because their line
+    /// no longer has code.
+    pub fn rebind_line_breakpoints(&mut self) -> Vec<usize> {
+        let source_lines = &self.source_lines;
+        self.breakpoints
+            .rebind_lines(|line| resolve_line_in(source_lines, line))
     }
 }
 
@@ -318,6 +434,18 @@ mod tests {
     /// Helper: create a DebuggerEngine from a program slice with default config.
     fn make_engine(program: Vec<Instruction>) -> DebuggerEngine {
         DebuggerEngine::new(program, PathBuf::from("test.cqam"), SimConfig::default())
+    }
+
+    /// Helper: a ParsedProgram with only instructions and source lines.
+    fn parsed(instructions: Vec<Instruction>, source_lines: Vec<usize>) -> ParsedProgram {
+        ParsedProgram {
+            instructions,
+            source_lines,
+            metadata: ProgramMetadata::default(),
+            data_section: DataSection::default(),
+            shared_section: SharedSection::default(),
+            private_section: Default::default(),
+        }
     }
 
     // ---------------------------------------------------------------
@@ -605,14 +733,168 @@ mod tests {
         assert_eq!(engine.cycle_count, 1);
 
         // Restart.
-        engine.restart(vec![
-            Instruction::ILdi { dst: 0, imm: 99 },
-            Instruction::Halt,
-        ]);
+        engine.restart(parsed(
+            vec![
+                Instruction::ILdi { dst: 0, imm: 99 },
+                Instruction::Halt,
+            ],
+            Vec::new(),
+        ));
 
         assert_eq!(engine.ctx.pc, 0, "PC should reset to 0");
         assert_eq!(engine.cycle_count, 0, "cycle count should reset to 0");
         assert_eq!(engine.breakpoints.len(), 1, "breakpoints should be preserved");
         assert_eq!(engine.watchpoints.len(), 1, "watchpoints should be preserved");
+    }
+
+    // ---------------------------------------------------------------
+    // Source line breakpoints
+    // ---------------------------------------------------------------
+
+    #[test]
+    fn resolve_line_slides_to_next_code_line() {
+        let engine = make_engine(vec![
+            Instruction::ILdi { dst: 0, imm: 1 },
+            Instruction::ILdi { dst: 1, imm: 2 },
+            Instruction::Halt,
+        ])
+        .with_source_lines(vec![3, 6, 7]);
+
+        assert_eq!(engine.resolve_line(3), Some((0, 3)));
+        assert_eq!(engine.resolve_line(1), Some((0, 3)), "before first code line");
+        assert_eq!(engine.resolve_line(4), Some((1, 6)), "blank/comment line slides forward");
+        assert_eq!(engine.resolve_line(7), Some((2, 7)));
+        assert_eq!(engine.resolve_line(8), None, "past last code line");
+    }
+
+    #[test]
+    fn listing_lines_synthesized_without_source() {
+        let engine = make_engine(vec![
+            Instruction::Label("start".into()),
+            Instruction::ILdi { dst: 0, imm: 1 },
+            Instruction::Halt,
+        ]);
+        assert!(engine.synthetic_lines);
+        assert_eq!(engine.source_lines, vec![1, 2, 3]);
+        assert_eq!(engine.resolve_line(2), Some((1, 2)), "line N is address N-1");
+        assert_eq!(engine.resolve_line(4), None);
+
+        let with_src = make_engine(vec![Instruction::Halt]).with_source_lines(vec![9]);
+        assert!(!with_src.synthetic_lines);
+        assert_eq!(with_src.source_lines, vec![9]);
+    }
+
+    #[test]
+    fn line_breakpoint_fires() {
+        let mut engine = make_engine(vec![
+            Instruction::ILdi { dst: 0, imm: 1 },
+            Instruction::ILdi { dst: 1, imm: 2 },
+            Instruction::Halt,
+        ])
+        .with_source_lines(vec![2, 4, 5]);
+
+        let (addr, line) = engine.resolve_line(4).unwrap();
+        let bp_id = engine.breakpoints.add_line(line, addr, None);
+
+        assert!(engine.step_one().stopped_reason.is_none());
+        let r = engine.step_one();
+        assert!(matches!(r.stopped_reason, Some(StopReason::Breakpoint(id)) if id == bp_id));
+        assert_eq!(engine.ctx.pc, 1);
+    }
+
+    #[test]
+    fn restart_rebinds_line_breakpoints() {
+        let mut engine = make_engine(vec![
+            Instruction::ILdi { dst: 0, imm: 1 },
+            Instruction::ILdi { dst: 1, imm: 2 },
+            Instruction::Halt,
+        ])
+        .with_source_lines(vec![1, 2, 3]);
+
+        let kept = engine.breakpoints.add_line(2, 1, None);
+        let dropped = engine.breakpoints.add_line(3, 2, None);
+
+        // Source edited: an instruction was inserted before line 2 and the
+        // file now ends at line 2.
+        let unresolved = engine.restart(parsed(
+            vec![Instruction::ILdi { dst: 0, imm: 1 }, Instruction::Halt],
+            vec![1, 2],
+        ));
+        assert_eq!(unresolved, vec![dropped]);
+        assert!(engine.breakpoints.has_breakpoint_at(1).is_some());
+        assert!(engine.breakpoints.get(kept).unwrap().enabled);
+        assert!(!engine.breakpoints.get(dropped).unwrap().enabled);
+    }
+
+    // ---------------------------------------------------------------
+    // Program setup: pragmas, .data, .shared on load and restart
+    // ---------------------------------------------------------------
+
+    // .data at CMEM[0] and .shared placed above it with .org: preloading
+    // .shared must not overwrite .data.
+    const SETUP_SRC: &str = "\
+#! qubits 3
+#! threads 2
+.data
+nums:
+    .i64 11, 22, 33
+.shared
+    .org 200
+    .i64 7, 8
+.code
+ILDI R0, 0
+ISTR R0, 0
+HALT
+";
+
+    fn assert_program_setup(engine: &DebuggerEngine) {
+        assert_eq!(engine.ctx.config.default_qubits, 3, "qubits pragma applied");
+        assert_eq!(engine.ctx.thread_count, 2, "threads pragma applied");
+        let cmem = &engine.ctx.cmem;
+        assert_eq!((cmem.load(0), cmem.load(1), cmem.load(2)), (11, 22, 33), ".data preloaded");
+        assert_eq!((cmem.load(200), cmem.load(201)), (7, 8), ".shared preloaded");
+        assert_eq!(engine.ctx.shared_region, Some((200, 2)), "(base, size)");
+    }
+
+    #[test]
+    fn from_parsed_applies_pragmas_data_and_shared() {
+        let prog = cqam_core::parser::parse_program(SETUP_SRC).unwrap();
+        let engine =
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default());
+        assert_program_setup(&engine);
+        assert!(!engine.synthetic_lines);
+    }
+
+    #[test]
+    fn restart_reapplies_pragmas_data_and_shared() {
+        let mut engine = make_engine(vec![Instruction::Halt]);
+        engine.restart(cqam_core::parser::parse_program(SETUP_SRC).unwrap());
+        assert_program_setup(&engine);
+
+        // Running clobbers CMEM[0]; restarting must restore the .data value.
+        engine.step_one();
+        engine.step_one();
+        assert_eq!(engine.ctx.cmem.load(0), 0);
+        engine.restart(cqam_core::parser::parse_program(SETUP_SRC).unwrap());
+        assert_program_setup(&engine);
+    }
+
+    #[test]
+    fn cli_qubits_override_pragma() {
+        let mut config = SimConfig::default();
+        config.default_qubits = Some(5);
+        let prog = cqam_core::parser::parse_program(SETUP_SRC).unwrap();
+        let engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config);
+        assert_eq!(engine.ctx.config.default_qubits, 5);
+    }
+
+    #[test]
+    fn restart_without_source_resynthesizes_listing_lines() {
+        let mut engine = make_engine(vec![Instruction::Halt]).with_source_lines(vec![5]);
+        assert!(!engine.synthetic_lines);
+
+        engine.restart(parsed(vec![Instruction::Nop, Instruction::Halt], Vec::new()));
+        assert!(engine.synthetic_lines);
+        assert_eq!(engine.source_lines, vec![1, 2]);
     }
 }

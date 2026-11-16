@@ -1214,14 +1214,23 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
 
     // --- Pass 3: Substitute @label tokens, parse instructions --------------
     let mut instructions = Vec::new();
+    let mut source_lines = Vec::new();
     for (line_num, line) in code_lines {
         let mut substituted = substitute_data_refs(line, &data_section);
         substituted = substitute_shared_refs(&substituted, &shared_section);
         let instr = parse_instruction_at(&substituted, line_num)?;
         if !matches!(instr, Instruction::Nop) {
             instructions.push(instr);
+            source_lines.push(line_num);
         }
     }
 
-    Ok(ParsedProgram { instructions, metadata, data_section, shared_section, private_section })
+    Ok(ParsedProgram {
+        instructions,
+        source_lines,
+        metadata,
+        data_section,
+        shared_section,
+        private_section,
+    })
 }

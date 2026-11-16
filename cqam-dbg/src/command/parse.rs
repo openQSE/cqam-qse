@@ -163,7 +163,7 @@ fn parse_run_target(s: &str) -> Result<RunTarget, String> {
 
 fn parse_break(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
-        return Err("Usage: break ADDR|LABEL|class CLASSNAME [if COND]".to_string());
+        return Err("Usage: break ADDR|LABEL|line N|class CLASSNAME [if COND]".to_string());
     }
 
     // break class CLASSNAME
@@ -177,22 +177,26 @@ fn parse_break(args: &[&str]) -> Result<Command, String> {
         return Ok(Command::BreakClass(args[1].to_lowercase()));
     }
 
-    // Find "if" keyword to split target from condition.
-    let if_pos = args
-        .iter()
-        .position(|t| t.to_lowercase() == "if");
-    let (target_args, cond_str) = if let Some(pos) = if_pos {
-        if pos == 0 {
-            return Err("Missing breakpoint target before 'if'".to_string());
+    // break line N [if COND]. A bare `break line` (or `break line if ...`)
+    // still targets a label named "line".
+    if args[0].eq_ignore_ascii_case("line")
+        && args.len() >= 2
+        && !args[1].eq_ignore_ascii_case("if")
+    {
+        let (target_args, cond_str) = split_condition(&args[1..])?;
+        if target_args.len() != 1 {
+            return Err("Usage: break line N [if COND]".to_string());
         }
-        let cond_tokens = &args[pos + 1..];
-        if cond_tokens.is_empty() {
-            return Err("Missing condition after 'if'".to_string());
+        let line = target_args[0]
+            .parse::<usize>()
+            .map_err(|_| format!("Invalid line number: '{}'", target_args[0]))?;
+        if line == 0 {
+            return Err("Line numbers start at 1".to_string());
         }
-        (&args[..pos], Some(cond_tokens.join(" ")))
-    } else {
-        (args, None)
-    };
+        return Ok(Command::BreakLine(line, cond_str));
+    }
+
+    let (target_args, cond_str) = split_condition(args)?;
 
     if target_args.len() != 1 {
         return Err("Expected a single address or label for breakpoint target".to_string());
@@ -205,6 +209,23 @@ fn parse_break(args: &[&str]) -> Result<Command, String> {
     } else {
         Ok(Command::BreakLabel(target.to_string(), cond_str))
     }
+}
+
+/// Split breakpoint arguments at the `if` keyword into (target, condition).
+fn split_condition<'a, 'b>(
+    args: &'a [&'b str],
+) -> Result<(&'a [&'b str], Option<String>), String> {
+    let Some(pos) = args.iter().position(|t| t.eq_ignore_ascii_case("if")) else {
+        return Ok((args, None));
+    };
+    if pos == 0 {
+        return Err("Missing breakpoint target before 'if'".to_string());
+    }
+    let cond_tokens = &args[pos + 1..];
+    if cond_tokens.is_empty() {
+        return Err("Missing condition after 'if'".to_string());
+    }
+    Ok((&args[..pos], Some(cond_tokens.join(" "))))
 }
 
 fn parse_delete(args: &[&str]) -> Result<Command, String> {
@@ -574,6 +595,46 @@ mod tests {
                 assert_eq!(cond, "R3 == 42");
             }
             other => panic!("Expected conditional BreakAddr, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_break_line() {
+        assert!(matches!(
+            parse_command("break line 12").unwrap(),
+            Command::BreakLine(12, None)
+        ));
+        assert!(matches!(
+            parse_command("b LINE 7").unwrap(),
+            Command::BreakLine(7, None)
+        ));
+    }
+
+    #[test]
+    fn test_break_line_conditional() {
+        match parse_command("break line 12 if R3 == 42").unwrap() {
+            Command::BreakLine(12, Some(cond)) => assert_eq!(cond, "R3 == 42"),
+            other => panic!("Expected conditional BreakLine, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_break_line_invalid() {
+        assert!(parse_command("break line abc").is_err());
+        assert!(parse_command("break line 0").is_err());
+        assert!(parse_command("break line 3 4").is_err());
+        assert!(parse_command("break line 3 if").is_err());
+    }
+
+    #[test]
+    fn test_break_label_named_line() {
+        match parse_command("break line").unwrap() {
+            Command::BreakLabel(name, None) => assert_eq!(name, "line"),
+            other => panic!("Expected BreakLabel, got {:?}", other),
+        }
+        match parse_command("break line if R0 == 1").unwrap() {
+            Command::BreakLabel(name, Some(_)) => assert_eq!(name, "line"),
+            other => panic!("Expected conditional BreakLabel, got {:?}", other),
         }
     }
 

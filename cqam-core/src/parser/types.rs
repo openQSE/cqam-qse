@@ -66,6 +66,12 @@ pub struct ParsedProgram {
     /// The instruction stream (labels, ops, no Nops).
     pub instructions: Vec<Instruction>,
 
+    /// 1-based source line of each entry in `instructions` (same length).
+    ///
+    /// Empty when the program was not parsed from text (e.g. a `.cqb` binary),
+    /// since no line information is available.
+    pub source_lines: Vec<usize>,
+
     /// Metadata from `#!` pragma directives.
     pub metadata: ProgramMetadata,
 

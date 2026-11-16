@@ -44,6 +44,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         Command::BreakLabel(label, cond_str) => {
             exec_break_label(app, label, cond_str.as_deref())
         }
+        Command::BreakLine(line, cond_str) => exec_break_line(app, *line, cond_str.as_deref()),
         Command::BreakClass(class_name) => exec_break_class(app, class_name),
         Command::Delete(target) => exec_delete(app, target),
         Command::Enable(id) => {
@@ -242,6 +243,30 @@ fn exec_break_label(app: &mut AppState, label: &str, cond_str: Option<&str>) -> 
     };
 
     app.add_diagnostic(format!("Breakpoint {} set at {} (0x{:04X})", id, label, addr));
+    Ok(())
+}
+
+fn exec_break_line(app: &mut AppState, line: usize, cond_str: Option<&str>) -> Result<(), String> {
+    let Some(&last_line) = app.engine.source_lines.last() else {
+        return Err("Program has no instructions".into());
+    };
+    let (addr, actual_line) = app.engine.resolve_line(line).ok_or_else(|| {
+        format!("Line {} is past the last line of code (line {})", line, last_line)
+    })?;
+
+    let cond = cond_str
+        .map(|c| Condition::parse(c).map_err(|e| format!("Invalid condition: {}", e)))
+        .transpose()?;
+    let id = app.engine.breakpoints.add_line(actual_line, addr, cond);
+
+    if actual_line == line {
+        app.add_diagnostic(format!("Breakpoint {} set at line {} (0x{:04X})", id, line, addr));
+    } else {
+        app.add_diagnostic(format!(
+            "Breakpoint {} set at line {} (0x{:04X}); line {} has no code",
+            id, actual_line, addr, line
+        ));
+    }
     Ok(())
 }
 
@@ -579,16 +604,19 @@ fn exec_load(app: &mut AppState, path: &str) -> Result<(), String> {
             let breakpoints = app.engine.breakpoints.clone();
             let watchpoints = app.engine.watchpoints.clone();
             let sim_config = app.engine.sim_config.clone();
-            app.engine = crate::engine::DebuggerEngine::new(
-                parsed.instructions,
+            app.engine = crate::engine::DebuggerEngine::from_parsed(
+                parsed,
                 std::path::PathBuf::from(path),
                 sim_config,
             );
             app.engine.breakpoints = breakpoints;
             app.engine.watchpoints = watchpoints;
+            let unresolved = app.engine.rebind_line_breakpoints();
             app.execution_state = ExecState::Stopped;
             app.code_scroll = 0;
             app.add_diagnostic(format!("Loaded {} instructions from '{}'", count, path));
+            app.note_synthetic_lines();
+            app.report_unresolved_line_breakpoints(&unresolved);
             Ok(())
         }
         Err(e) => Err(format!("Failed to load '{}': {}", path, e)),
@@ -596,17 +624,7 @@ fn exec_load(app: &mut AppState, path: &str) -> Result<(), String> {
 }
 
 fn exec_restart(app: &mut AppState) -> Result<(), String> {
-    let path = app.engine.program_path.to_string_lossy().to_string();
-    match cqam_as::loader::load_program(&path) {
-        Ok(parsed) => {
-            app.engine.restart(parsed.instructions);
-            app.execution_state = ExecState::Stopped;
-            app.code_scroll = 0;
-            app.add_diagnostic("** Program restarted **".to_string());
-            Ok(())
-        }
-        Err(e) => Err(format!("Failed to reload program: {}", e)),
-    }
+    app.do_restart()
 }
 
 fn exec_help(topic: &Option<String>, app: &mut AppState) {
@@ -621,6 +639,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  finish            Run until current call returns",
                 "  break ADDR [if C] Set breakpoint at address",
                 "  break LABEL       Set breakpoint at label",
+                "  break line N      Set breakpoint at source line N",
                 "  break class NAME  Break on instruction class",
                 "  delete N|all      Delete breakpoint(s)",
                 "  enable/disable N  Enable/disable breakpoint",
@@ -649,7 +668,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "continue" | "c" => "continue  Run until breakpoint/halt. Aliases: c",
                 "run" => "run  Synonym for continue.\nrun to ADDR|LABEL  Run to target.",
                 "finish" | "fin" => "finish  Run until current call returns. Aliases: fin",
-                "break" | "b" => "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak class NAME  Break on class. Aliases: b",
+                "break" | "b" => "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak line N [if COND]  Breakpoint at source line N\n  (moves to the next line with code). Without source (.cqb),\n  N is the listing line shown in the CODE pane.\nbreak class NAME  Break on class. Aliases: b",
                 "delete" | "del" => "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del",
                 "enable" => "enable N  Enable breakpoint N.",
                 "disable" => "disable N  Disable breakpoint N.",
@@ -672,5 +691,38 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 app.add_diagnostic(line.to_string());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::DebuggerEngine;
+    use crate::simconfig::SimConfig;
+
+    /// Uses `#! qubits 16` and a `.data` section (banner strings at 500/1000).
+    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/basic/ghz_verify.cqam");
+
+    fn assert_matches_file(app: &AppState) {
+        let expected = cqam_as::loader::load_program(EXAMPLE).unwrap();
+        assert_eq!(app.engine.ctx.config.default_qubits, 16, "qubits pragma applied");
+        assert!(!expected.data_section.cells.is_empty());
+        for (addr, &val) in expected.data_section.cells.iter().enumerate() {
+            assert_eq!(app.engine.ctx.cmem.load(addr as u16), val, ".data at {}", addr);
+        }
+    }
+
+    #[test]
+    fn load_and_restart_apply_pragmas_and_data() {
+        let empty = DebuggerEngine::new(Vec::new(), "none".into(), SimConfig::default());
+        let mut app = AppState::new(empty);
+
+        execute_command(&Command::Load(EXAMPLE.to_string()), &mut app).unwrap();
+        assert_matches_file(&app);
+
+        // Clobber memory, then restart: the .data section must come back.
+        app.engine.ctx.cmem.store(1000, 0);
+        execute_command(&Command::Restart, &mut app).unwrap();
+        assert_matches_file(&app);
     }
 }

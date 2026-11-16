@@ -194,14 +194,8 @@ fn main() {
 
     let num_instructions = parsed.instructions.len();
 
-    // Create the debugger engine with full metadata and data section.
-    let engine = DebuggerEngine::new_with_metadata(
-        parsed.instructions,
-        PathBuf::from(&cli.input),
-        config,
-        &parsed.metadata,
-        Some(&parsed.data_section),
-    );
+    // Create the debugger engine with pragmas, data/shared sections, and lines.
+    let engine = DebuggerEngine::from_parsed(parsed, PathBuf::from(&cli.input), config);
 
     let mut app = AppState::new(engine);
 
@@ -210,6 +204,7 @@ fn main() {
         "cqam-dbg {} -- loaded {} instructions from '{}'",
         VERSION, num_instructions, cli.input,
     ));
+    app.note_synthetic_lines();
     app.add_diagnostic("Type 'help' for commands. Press F10 or Space to step, F5 to continue.".to_string());
 
     // Initialize terminal.

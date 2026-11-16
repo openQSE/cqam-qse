@@ -203,8 +203,8 @@ fn run_sim_with_backend(
             for (i, &val) in shared.cells.iter().enumerate() {
                 ctx.cmem.store((base + i) as u16, val);
             }
-            let end = shared.base + shared.cells.len() as u16;
-            ctx.shared_region = Some((shared.base, end));
+            // VM convention: (base, size).
+            ctx.shared_region = Some((shared.base, shared.cells.len() as u16));
         }
 
         let mut fork_mgr = ForkManager::new();
@@ -439,8 +439,8 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
                 val,
             );
         }
-        let end = shared.base + shared.cells.len() as u16;
-        ctx.shared_region = Some((shared.base, end));
+        // VM convention: (base, size).
+        ctx.shared_region = Some((shared.base, shared.cells.len() as u16));
     }
 
     let mut fork_mgr = ForkManager::new();

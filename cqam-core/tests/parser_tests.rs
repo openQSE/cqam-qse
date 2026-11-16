@@ -784,6 +784,25 @@ HALT
 }
 
 #[test]
+fn test_parse_program_records_source_lines() {
+    let source = "\
+#! qubits 2
+# comment
+
+LABEL: start
+ILDI R1, 10
+.data
+    .i64 1, 2, 3
+.code
+HALT
+";
+    let parsed = parse_program(source).unwrap();
+    assert_eq!(parsed.instructions.len(), parsed.source_lines.len());
+    // Comments, blanks, pragmas, and data-section lines are skipped.
+    assert_eq!(parsed.source_lines, vec![4, 5, 9]);
+}
+
+#[test]
 fn test_parse_program_propagates_error() {
     let source = "\
 ILDI R1, 10
@@ -2118,4 +2137,68 @@ fn test_parse_qxch_invalid_register() {
     assert!(parse_instruction("QXCH Q0, Q8").is_err());
     // Q9 is also out of range
     assert!(parse_instruction("QXCH Q9, Q1").is_err());
+}
+
+// =============================================================================
+// .shared section layout
+// =============================================================================
+
+#[test]
+fn test_shared_section_without_org_starts_at_zero() {
+    let parsed = parse_program(".shared\n    .i64 0, 0, 7\n.code\nHALT\n").unwrap();
+    assert_eq!(parsed.shared_section.base, 0);
+    // Explicit leading zeros are data, not padding.
+    assert_eq!(parsed.shared_section.cells, vec![0, 0, 7]);
+}
+
+#[test]
+fn test_shared_section_leading_org_sets_base() {
+    let source = "\
+.data
+    .i64 11, 22
+.shared
+    .org 4000
+flag:
+    .i64 7
+total:
+    .i64 0
+.code
+    ILDM R1, @total
+    HALT
+";
+    let parsed = parse_program(source).unwrap();
+    let shared = &parsed.shared_section;
+    assert_eq!(shared.base, 4000);
+    // Cells start at the base: no zero padding from address 0 that would
+    // overwrite .data when preloaded.
+    assert_eq!(shared.cells, vec![7, 0]);
+    // Labels stay absolute CMEM addresses.
+    assert_eq!(shared.labels["flag"], (4000, 1));
+    assert_eq!(shared.labels["total"], (4001, 1));
+    assert_eq!(parsed.instructions[0], Instruction::ILdm { dst: 1, addr: 4001 });
+    // .data is unaffected.
+    assert_eq!(parsed.data_section.cells, vec![11, 22]);
+}
+
+#[test]
+fn test_shared_section_label_before_leading_org() {
+    let parsed = parse_program(".shared\nflag:\n    .org 300\n    .i64 5\n.code\nHALT\n").unwrap();
+    assert_eq!(parsed.shared_section.base, 300);
+    assert_eq!(parsed.shared_section.cells, vec![5]);
+    assert_eq!(parsed.shared_section.labels["flag"], (300, 1));
+}
+
+#[test]
+fn test_shared_section_interior_org_reserves_cells() {
+    let source = ".shared\n    .org 100\n    .i64 1\n    .org 104\n    .i64 2\n.code\nHALT\n";
+    let parsed = parse_program(source).unwrap();
+    assert_eq!(parsed.shared_section.base, 100);
+    assert_eq!(parsed.shared_section.cells, vec![1, 0, 0, 0, 2]);
+}
+
+#[test]
+fn test_shared_section_org_only_is_empty() {
+    let parsed = parse_program(".shared\n    .org 50\n.code\nHALT\n").unwrap();
+    assert_eq!(parsed.shared_section.base, 50);
+    assert!(parsed.shared_section.cells.is_empty());
 }
