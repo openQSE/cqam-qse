@@ -199,8 +199,7 @@ const MAX_REPEATED_OPS: usize = 1 << 18;
 /// with it:
 /// - Fourier and FourierInv: F^2 is the permutation |x> -> |-x mod N> and
 ///   F^4 = I.
-/// - Diffuse (inversion about the mean), Entangle (CX) and Init (H on every
-///   wire) are involutions.
+/// - Diffuse (inversion about the mean) and Entangle (CX) are involutions.
 /// - Permutation: the table is squared `power` times.
 /// - GroverIter has no such identity; its circuit is repeated 2^power times,
 ///   up to MAX_REPEATED_OPS gates.
@@ -228,7 +227,7 @@ fn decompose_power_of_two(
                 ancilla,
             )
         }
-        KernelId::Diffuse | KernelId::Entangle | KernelId::Init => Ok(vec![]),
+        KernelId::Diffuse | KernelId::Entangle => Ok(vec![]),
         KernelId::Permutation => {
             let KernelParams::Int { cmem_data, .. } = params else { return once(params) };
             let dim = 1usize << wires.len();
@@ -308,7 +307,13 @@ fn reconstruct_sub_params(
             param0: 0.0,
             param1: 0.0,
         }),
-        KernelId::Init | KernelId::Entangle | KernelId::Diffuse => Ok(KernelParams::Int {
+        // INIT discards its input (reset, then H^n): it is not unitary, so
+        // there is nothing to control.
+        KernelId::Init => Err(MicroError::DecompositionFailed {
+            kernel: "ControlledU".to_string(),
+            detail: "INIT is not unitary (it ignores its input state) and cannot be controlled".to_string(),
+        }),
+        KernelId::Entangle | KernelId::Diffuse => Ok(KernelParams::Int {
             param0: 0,
             param1: 0,
             cmem_data: vec![],

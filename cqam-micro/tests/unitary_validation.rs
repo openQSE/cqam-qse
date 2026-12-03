@@ -897,10 +897,9 @@ fn controlled_power_limits() {
 #[test]
 fn controlled_power_fold_equals_repetition() {
     // Folding must give what repeating the power-0 circuit 2^power times
-    // gives. This also covers Init, whose simulator kernel is not unitary.
+    // gives.
     let table: Vec<i64> = vec![1, 2, 0, 5, 6, 7, 3, 4];
     let cases: Vec<(KernelId, Vec<i64>)> = vec![
-        (KernelId::Init, vec![]),
         (KernelId::Entangle, vec![]),
         (KernelId::Diffuse, vec![]),
         (KernelId::Fourier, vec![]),
@@ -922,4 +921,15 @@ fn controlled_power_fold_equals_repetition() {
             );
         }
     }
+}
+
+#[test]
+fn controlled_init_is_an_error() {
+    // INIT resets its input before the Hadamards: it is not unitary, so
+    // there is no controlled version (the simulator refuses it too).
+    let program = make_kernel_program(3, KernelId::ControlledU,
+        cu_params(KernelId::Init, 0, 0.0, 0.0, &[]));
+    assert!(decompose_to_standard(&program).is_err());
+    let sv = Statevector::from_amplitudes(vec![C64::ONE; 8]).unwrap();
+    assert!(cu_sim(KernelId::Init, 0, 0.0, 0.0, None).apply_sv(&sv).is_err());
 }

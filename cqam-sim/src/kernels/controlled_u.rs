@@ -22,7 +22,6 @@ use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::statevector::Statevector;
 use crate::kernel::Kernel;
-use crate::kernels::init::Init;
 use crate::kernels::entangle::Entangle;
 use crate::kernels::fourier::Fourier;
 use crate::kernels::diffuse::Diffuse;
@@ -58,7 +57,12 @@ impl ControlledU {
     fn build_sub_kernel_owned(&self) -> Result<Box<dyn Kernel>, CqamError> {
         let scale = if self.power == 0 { 1.0 } else { (1u64 << self.power) as f64 };
         match self.sub_kernel_id {
-            KernelId::Init => Ok(Box::new(Init)),
+            // INIT discards its input (reset, then H^n), so there is no
+            // unitary to control: probing it gives a rank-one matrix.
+            KernelId::Init => Err(CqamError::TypeMismatch {
+                instruction: "QKERNEL/CONTROLLED_U".to_string(),
+                detail: "INIT is not unitary (it ignores its input state) and cannot be controlled".to_string(),
+            }),
             KernelId::Entangle => Ok(Box::new(Entangle)),
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
