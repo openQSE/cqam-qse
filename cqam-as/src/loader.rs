@@ -93,19 +93,9 @@ fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
 
 /// Replace `@N` address targets with the corresponding label name.
 fn patch_target(instr: &mut Instruction, map: &HashMap<String, String>) {
-    match instr {
-        Instruction::Jmp { target }
-        | Instruction::Call { target }
-        | Instruction::SetIV { target, .. } => {
-            if let Some(name) = map.get(target.as_str()) {
-                *target = name.clone();
-            }
+    if let Some(target) = instr.target_mut() {
+        if let Some(name) = map.get(target.as_str()) {
+            *target = name.clone();
         }
-        Instruction::Jif { target, .. } | Instruction::JmpF { target, .. } => {
-            if let Some(name) = map.get(target.as_str()) {
-                *target = name.clone();
-            }
-        }
-        _ => {}
     }
 }

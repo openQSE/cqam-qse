@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use cqam_core::error::CqamError;
-use cqam_core::instruction::Instruction;
+use cqam_core::instruction::{address_target, Instruction};
 use cqam_core::memory::{CMem, QMem};
 use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
 use cqam_core::register::{IntRegFile, FloatRegFile, ComplexRegFile, HybridRegFile};
@@ -227,25 +227,23 @@ impl ExecutionContext {
         self.program.get(self.pc)
     }
 
-    /// Jump to the instruction at the given label or numeric address.
-    ///
-    /// Accepts either a label name (resolved via the label cache) or a
-    /// numeric address in `@N` format (used by decoded binary programs).
+    /// The instruction index of a jump target: a label name (resolved via
+    /// the label cache) or a numeric address in `@N` format (used by decoded
+    /// binary programs).
     /// Returns `Err(CqamError::UnresolvedLabel)` if the label is not found.
+    pub fn resolve_target(&self, label: &str) -> Result<usize, CqamError> {
+        self.labels
+            .get(label)
+            .copied()
+            .or_else(|| address_target(label))
+            .ok_or_else(|| CqamError::UnresolvedLabel(label.to_string()))
+    }
+
+    /// Jump to the instruction at the given label or numeric address.
+    /// See [`ExecutionContext::resolve_target`].
     pub fn jump_to_label(&mut self, label: &str) -> Result<(), CqamError> {
-        if let Some(&addr) = self.labels.get(label) {
-            self.pc = addr;
-            Ok(())
-        } else if let Some(addr_str) = label.strip_prefix('@') {
-            if let Ok(addr) = addr_str.parse::<usize>() {
-                self.pc = addr;
-                Ok(())
-            } else {
-                Err(CqamError::UnresolvedLabel(label.to_string()))
-            }
-        } else {
-            Err(CqamError::UnresolvedLabel(label.to_string()))
-        }
+        self.pc = self.resolve_target(label)?;
+        Ok(())
     }
 
     /// Push the current PC+1 onto the call stack (for CALL instruction).

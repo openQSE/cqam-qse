@@ -587,6 +587,10 @@ symbol section for label restoration during disassembly.
 | `--debug` | Include debug symbol table (label names) in `.cqb` output |
 | `--strip` | Remove label pseudo-instructions from the binary word stream |
 
+The disassembly of a stripped binary has no labels: jump, call and `setiv`
+targets read `@N`, the address of instruction N. It assembles back to the same
+code, and a stripped binary runs like its source.
+
 Example:
 
 ```bash
@@ -761,7 +765,8 @@ params:
 
 `.shared` directives can also use every `.data` label. An unknown name is an
 error. `@` inside strings and comments is left alone, and `@N` with digits is
-an instruction address (disassembled binaries write jump targets that way).
+instruction N, counting label lines (disassembled stripped binaries write jump
+targets that way).
 
 ### Pragmas
 

@@ -434,6 +434,24 @@ fn test_jmp() {
 }
 
 #[test]
+fn test_setiv_takes_an_address_target() {
+    // A stripped binary decodes handler addresses as `@N`.
+    use cqam_core::instruction::TrapId;
+    use cqam_vm::isr::{MaskableTrap, Trap};
+    let program = vec![
+        Instruction::SetIV { trap_id: TrapId::Arithmetic, target: "@2".into() },
+        Instruction::Halt,
+        Instruction::Reti,
+    ];
+    let mut ctx = ExecutionContext::new(program.clone());
+    let mut fm = ForkManager::new();
+    let mut backend = SimulationBackend::new();
+
+    execute_instruction(&mut ctx, &program[0], &mut fm, &mut backend).unwrap();
+    assert_eq!(ctx.isr_table.get_handler(&Trap::Maskable(MaskableTrap::Arithmetic)), Some(2));
+}
+
+#[test]
 fn test_jif_taken() {
     let program = vec![
         Instruction::Label("TARGET".into()),

@@ -548,8 +548,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
 
         Instruction::SetIV { trap_id, target } => {
             let mt = trap_id_to_maskable(*trap_id);
-            let addr = *ctx.labels.get(target.as_str())
-                .ok_or_else(|| CqamError::UnresolvedLabel(target.clone()))?;
+            let addr = ctx.resolve_target(target)?;
             ctx.isr_table.set_handler(&Trap::Maskable(mt), addr);
         }
 

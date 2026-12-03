@@ -512,6 +512,50 @@ pub enum Instruction {
     SetIV { trap_id: TrapId, target: String },
 }
 
+impl Instruction {
+    /// The jump, call or interrupt-vector target, for instructions that have one.
+    pub fn target(&self) -> Option<&str> {
+        match self {
+            Instruction::Jmp { target }
+            | Instruction::Jif { target, .. }
+            | Instruction::Call { target }
+            | Instruction::JmpF { target, .. }
+            | Instruction::JmpFN { target, .. }
+            | Instruction::Jgt { target }
+            | Instruction::Jle { target }
+            | Instruction::SetIV { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+
+    /// Mutable access to the target; see [`Instruction::target`].
+    pub fn target_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Instruction::Jmp { target }
+            | Instruction::Jif { target, .. }
+            | Instruction::Call { target }
+            | Instruction::JmpF { target, .. }
+            | Instruction::JmpFN { target, .. }
+            | Instruction::Jgt { target }
+            | Instruction::Jle { target }
+            | Instruction::SetIV { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+}
+
+/// The instruction index named by an `@N` target (`@` and decimal digits).
+///
+/// Decoding a binary without labels gives targets in this form; `N` counts
+/// instructions as the program lists them, label lines included.
+pub fn address_target(target: &str) -> Option<usize> {
+    let digits = target.strip_prefix('@')?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
 // =============================================================================
 // Type-safe ID enums
 // =============================================================================

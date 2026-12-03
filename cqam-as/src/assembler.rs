@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use cqam_core::error::CqamError;
-use cqam_core::instruction::Instruction;
+use cqam_core::instruction::{address_target, Instruction};
 use cqam_core::opcode;
 use cqam_core::parser;
 use cqam_core::parser::ProgramMetadata;
@@ -160,6 +160,26 @@ pub fn assemble_with_options(
         entry_point.unwrap_or(0)
     };
 
+    // `@N` targets (a disassembled stripped binary writes them) name
+    // instruction N, counting label lines; stripping moves it down by the
+    // labels before it. N may equal the length: the end of the program.
+    let mut targets = labels.clone();
+    for instr in instructions {
+        let Some(target) = instr.target() else { continue };
+        if targets.contains_key(target) {
+            continue;
+        }
+        let Some(n) = address_target(target).filter(|&n| n <= instructions.len()) else {
+            continue; // reported as unresolved by the encoder
+        };
+        let addr = if options.strip_labels {
+            n - instructions[..n].iter().filter(|i| matches!(i, Instruction::Label(_))).count()
+        } else {
+            n
+        };
+        targets.insert(target.to_string(), addr as u32);
+    }
+
     // -- Pass 2: encode instructions -----------------------------------------
 
     // We need label name->numeric ID mapping for L-format encoding.
@@ -180,7 +200,7 @@ pub fn assemble_with_options(
             if matches!(instr, Instruction::Label(_)) {
                 continue; // Skip label words in stripped mode
             }
-            let word = opcode::encode(instr, &labels)?;
+            let word = opcode::encode(instr, &targets)?;
             code.push(word);
         } else {
             let word = match instr {
@@ -188,7 +208,7 @@ pub fn assemble_with_options(
                     let lid = label_name_to_id[name];
                     opcode::encode_label(lid)
                 }
-                _ => opcode::encode(instr, &labels)?,
+                _ => opcode::encode(instr, &targets)?,
             };
             code.push(word);
         }

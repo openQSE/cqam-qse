@@ -732,3 +732,56 @@ fn test_strip_non_branch_words_identical_to_no_strip() {
     assert_eq!(no_strip.code[3], stripped.code[2]); // NOP
     assert_eq!(no_strip.code[4], stripped.code[3]); // HALT
 }
+
+// -- `@N` address targets ------------------------------------------------------
+
+#[test]
+fn test_stripped_disassembly_reassembles_to_the_same_code() {
+    let source = "\
+    setiv 0, handler
+    ildi r0, 3
+loop:
+    idec r0
+    icmpi r0, 0
+    jgt loop
+    jmpfn zf, loop
+    call sub
+    jmp end
+sub:
+    ret
+handler:
+    reti
+end:
+";
+    let opts = AssemblyOptions { strip_labels: true };
+    let stripped = assemble_source_with_options(source, &opts).unwrap();
+    let text = cqam_as::disassembler::disassemble(&stripped.code, None).unwrap();
+    assert!(text.contains("JGT @2") && text.contains("JMP @10"), "{}", text);
+    for strip_labels in [true, false] {
+        let again = assemble_source_with_options(&text, &AssemblyOptions { strip_labels }).unwrap();
+        assert_eq!(again.code, stripped.code);
+    }
+}
+
+#[test]
+fn test_address_targets_count_label_lines() {
+    // `@N` is instruction N as listed, labels included, like in the VM.
+    let source = "\
+    jmp @3
+a:
+    ildi r0, 1
+b:
+    halt
+";
+    let kept = assemble_source(source).unwrap();
+    assert_eq!(decode_ok(kept.code[0]), Instruction::Jmp { target: "@3".into() });
+    let opts = AssemblyOptions { strip_labels: true };
+    let stripped = assemble_source_with_options(source, &opts).unwrap();
+    assert_eq!(decode_ok(stripped.code[0]), Instruction::Jmp { target: "@2".into() });
+}
+
+#[test]
+fn test_address_target_past_the_end_is_unresolved() {
+    let err = assemble_source("    jmp @3\n    halt\n").unwrap_err();
+    assert!(matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "@3"), "{:?}", err);
+}
