@@ -188,18 +188,21 @@ teleportation (consuming the source), and all observation is destructive.
 
 ## Crate Structure
 
-The CQAM toolchain is implemented as a Rust workspace comprising eight crates:
+The CQAM toolchain is implemented as a Rust workspace of these crates:
 
 | Crate | Role | Description |
 |-------|------|-------------|
 | `cqam-core` | ISA definition | Instruction enum, text parser, pragma support, 32-bit opcode encoding and decoding, error types, register and memory abstractions, `QuantumBackend` trait |
 | `cqam-sim` | Quantum backend | Statevector and density matrix backends, `QuantumRegister` dispatch enum, complex arithmetic, the `Kernel` trait, eleven concrete kernel implementations, noise model framework |
+| `cqam-micro` | Microcode compiler | Five-stage pipeline from circuit IR to a device's native gates: kernel decomposition, routing, native mapping, optimization, caching |
+| `cqam-qpu` | QPU infrastructure | `QpuBackend` trait, connectivity and calibration types, Bayesian shot estimator, `MockQpuBackend` (feature `mock`) |
 | `cqam-circuit` | QPU backend | `CircuitBackend`: buffers quantum operations into a circuit, compiles it with `cqam-micro`, and runs it on a `QpuBackend` (mock or hardware) |
 | `cqam-vm` | Execution engine | Instruction dispatch, program status word, fork/merge parallelism, ISR table, resource accounting, purity-based fidelity monitoring |
 | `cqam-run` | CLI runner | Program loader, execution driver, shot-mode sampling, state and resource reporting |
 | `cqam-as` | Assembler | Two-pass assembler (label resolution + encoding), binary `.cqb` format reader/writer, disassembler |
 | `cqam-codegen` | Code generation | Three-stage OpenQASM 3.0 emission pipeline (scan, declare, emit) with kernel template expansion |
 | `cqam2qasm` | CLI translator | Command-line interface for CQAM-to-OpenQASM 3.0 translation |
+| `cqam-qpu-ibm`, `cqam-qpu-ionq`, `cqam-qpu-iqm` | Vendor clients | `QpuBackend`s for IBM Quantum (needs the Qiskit C library), IonQ Cloud and IQM Server; enabled in `cqam-run` with `--features ibm`, `ionq`, `iqm` |
 | `cqam-dbg` | Debugger | Interactive TUI step-through debugger: breakpoints, watchpoints, state inspection, statevector or density-matrix backend, noise profiles |
 
 ## Build and Test
