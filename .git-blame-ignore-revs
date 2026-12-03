@@ -1,0 +1,5 @@
+# Bulk reformatting commits, skipped by `git blame`
+# (git config blame.ignoreRevsFile .git-blame-ignore-revs; GitHub reads it itself).
+
+# workspace: the non-vendor crates are formatted with rustfmt
+5dd8abda1524309f59c337ff6bf344cd71b6e03a
