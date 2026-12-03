@@ -7,7 +7,7 @@ use crate::error::MicroError;
 use super::helpers::{rz, cx};
 use super::params::{extract_float_param0, extract_complex_param0, extract_int_params};
 use super::controlled::add_control;
-use super::decompose_kernel;
+use super::decompose_kernel_with_ancilla;
 
 // =============================================================================
 // Kernel: Rotate
@@ -55,7 +55,14 @@ pub fn decompose_phase_shift(wires: &[QWire], params: &KernelParams) -> Result<V
 ///
 /// Phase 2 MVP supports controlled-Rotate and controlled-PhaseShift
 /// (the common sub-kernels for QPE). Other sub-kernels return an error.
-pub fn decompose_controlled_u(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op>, MicroError> {
+///
+/// `ancilla` is the program's shared clean ancilla, if one was allocated; the
+/// sub-kernel uses it when it acts on >= 4 targets.
+pub fn decompose_controlled_u(
+    wires: &[QWire],
+    params: &KernelParams,
+    ancilla: Option<QWire>,
+) -> Result<Vec<Op>, MicroError> {
     if wires.len() < 2 {
         return Err(MicroError::DecompositionFailed {
             kernel: "ControlledU".to_string(),
@@ -142,7 +149,9 @@ pub fn decompose_controlled_u(wires: &[QWire], params: &KernelParams) -> Result<
             let sub_params = reconstruct_sub_params(other_kernel, cmem_data)?;
 
             // Step 2: Decompose the sub-kernel into standard gates.
-            let sub_ops = decompose_kernel(actual_target_wires, &other_kernel, &sub_params)?;
+            let sub_ops = decompose_kernel_with_ancilla(
+                actual_target_wires, &other_kernel, &sub_params, ancilla,
+            )?;
 
             // Step 3: Repeat for power (controlled-U^{2^power}).
             let power_scale: usize = if power == 0 { 1 } else { 1usize << power };
@@ -176,6 +185,20 @@ fn controlled_phase_ramp(ctrl_wire: QWire, targets: &[QWire], theta: f64) -> Vec
         ops.push(Op::GlobalPhase(angle / 4.0));
     }
     ops
+}
+
+/// The sub-kernel of a ControlledU op and the number of target wires it acts
+/// on, or None if the params are malformed (the decomposer reports that).
+pub(super) fn controlled_u_sub_kernel(wires: &[QWire], params: &KernelParams) -> Option<(KernelId, usize)> {
+    let KernelParams::Int { cmem_data, .. } = params else { return None };
+    if wires.len() < 2 || cmem_data.len() < 5 {
+        return None;
+    }
+    let sub = KernelId::try_from(cmem_data[0] as u8).ok()?;
+    let non_control = wires.len() - 1;
+    let field = cmem_data[4] as u8 as usize;
+    let targets = if field == 0 { non_control } else { field.min(non_control) };
+    Some((sub, targets))
 }
 
 // =============================================================================

@@ -370,6 +370,28 @@ fn decompose_generic(
     Ok(ops)
 }
 
+/// Check that `data` is a permutation of 0..dim and convert it to indices.
+fn validate_permutation_table(data: &[i64], dim: usize) -> Result<Vec<usize>, MicroError> {
+    let fail = |detail: String| MicroError::DecompositionFailed {
+        kernel: "Permutation".to_string(),
+        detail,
+    };
+    let mut seen = vec![false; dim];
+    let mut table = Vec::with_capacity(dim);
+    for (k, &v) in data.iter().enumerate() {
+        if v < 0 || v as u64 >= dim as u64 {
+            return Err(fail(format!("entry {} maps to {}, outside 0..{}", k, v, dim)));
+        }
+        let v = v as usize;
+        if seen[v] {
+            return Err(fail(format!("table is not a permutation: {} appears twice", v)));
+        }
+        seen[v] = true;
+        table.push(v);
+    }
+    Ok(table)
+}
+
 // =============================================================================
 // Public API
 // =============================================================================
@@ -409,7 +431,7 @@ pub fn decompose_permutation(
         });
     }
 
-    let table: Vec<usize> = cmem_data.iter().map(|&v| v as usize).collect();
+    let table = validate_permutation_table(cmem_data, dim)?;
 
     // Special case: n=1
     if n == 1 {
@@ -721,5 +743,28 @@ mod tests {
             cx_count < 5_000,
             "10q walk shift should use < 5,000 CX, got {cx_count}"
         );
+    }
+
+    fn perm_params(table: Vec<i64>) -> KernelParams {
+        KernelParams::Int { param0: 0, param1: 0, cmem_data: table }
+    }
+
+    #[test]
+    fn test_invalid_permutation_tables_are_errors() {
+        let wires2 = [QWire(0), QWire(1)];
+        for table in [
+            vec![5, 0, 1, 2],   // out of range
+            vec![-1, 0, 1, 2],  // negative
+            vec![1, 1, 2, 3],   // not a bijection
+        ] {
+            let result = decompose_permutation(&wires2, &perm_params(table.clone()), None);
+            assert!(
+                matches!(result, Err(MicroError::DecompositionFailed { .. })),
+                "table {:?} should be rejected", table
+            );
+        }
+        // n = 1 has its own fast path; [0, 0] is not a permutation either.
+        let result = decompose_permutation(&[QWire(0)], &perm_params(vec![0, 0]), None);
+        assert!(result.is_err());
     }
 }

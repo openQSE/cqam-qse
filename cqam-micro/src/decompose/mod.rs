@@ -97,16 +97,21 @@ pub fn decompose_to_standard(
     out.wire_map = program.wire_map.clone();
 
     // Pre-allocate one shared ancilla qubit if the program contains any
-    // Grover/Diffuse/Permutation kernels on >= 4 qubits. The ancilla is shared
-    // across ALL such kernels in the buffer — it starts and ends in |0> after
-    // each MCX/MCZ call, so reuse is safe.
+    // Grover/Diffuse/Permutation kernel on >= 4 qubits, directly or as the
+    // sub-kernel of a ControlledU. The ancilla is shared across ALL such
+    // kernels in the buffer — it starts and ends in |0> after each MCX/MCZ
+    // call, so reuse is safe.
     let needs_ancilla = program.ops.iter().any(|op| {
-        if let Op::Kernel(k) = op {
-            matches!(k.kernel, KernelId::Diffuse | KernelId::GroverIter | KernelId::Permutation)
-                && k.wires.len() >= 4
-        } else {
-            false
-        }
+        let Op::Kernel(k) = op else { return false };
+        let (kernel, width) = match k.kernel {
+            KernelId::ControlledU => match rotation::controlled_u_sub_kernel(&k.wires, &k.params) {
+                Some(sub) => sub,
+                None => return false,
+            },
+            other => (other, k.wires.len()),
+        };
+        matches!(kernel, KernelId::Diffuse | KernelId::GroverIter | KernelId::Permutation)
+            && width >= 4
     });
     let shared_ancilla: Option<QWire> = if needs_ancilla {
         let a = QWire(out.num_wires);
@@ -245,6 +250,9 @@ fn decompose_kernel_with_ancilla(
         KernelId::Diffuse    => grover::decompose_diffuse(wires, params, ancilla),
         KernelId::GroverIter => grover::decompose_grover(wires, params, ancilla),
         KernelId::Permutation => permutation::decompose_permutation(wires, params, ancilla),
+        // The sub-kernel acts on the targets only; it applies the n >= 4 rule
+        // to its own width.
+        KernelId::ControlledU => rotation::decompose_controlled_u(wires, params, shared_ancilla),
         _ => decompose_kernel(wires, kernel, params),
     }
 }
@@ -264,7 +272,7 @@ pub(super) fn decompose_kernel(
         KernelId::GroverIter  => grover::decompose_grover(wires, params, None),
         KernelId::Rotate      => rotation::decompose_rotate(wires, params),
         KernelId::PhaseShift  => rotation::decompose_phase_shift(wires, params),
-        KernelId::ControlledU => rotation::decompose_controlled_u(wires, params),
+        KernelId::ControlledU => rotation::decompose_controlled_u(wires, params, None),
         KernelId::DiagonalUnitary => diagonal::decompose_diagonal_unitary(wires, params),
         KernelId::Permutation => permutation::decompose_permutation(wires, params, None),
     }

@@ -809,3 +809,26 @@ validate_kernel!(grover_5q, KernelId::GroverIter,
     GroverIter::single(0),
     KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
     5);
+
+// ControlledU over a 4-target Diffuse/GroverIter needs the shared ancilla
+// (it used to panic: none was allocated for ControlledU sub-kernels).
+#[test]
+fn controlled_diffuse_5q() {
+    assert_controlled_matches(5, cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None));
+}
+
+#[test]
+fn controlled_grover_5q() {
+    assert_controlled_matches(5, cu_params(KernelId::GroverIter, 0, 6.0, 0.0, &[]),
+        cu_sim(KernelId::GroverIter, 0, 6.0, 0.0, None));
+}
+
+#[test]
+fn controlled_permutation_5q() {
+    let table: Vec<usize> = (0..16).map(|k| (k + 3) % 16).collect();
+    let extra: Vec<i64> = table.iter().map(|&v| v as i64).collect();
+    assert_controlled_matches(5, cu_params(KernelId::Permutation, 0, 0.0, 0.0, &extra),
+        cu_sim(KernelId::Permutation, 0, 0.0, 0.0,
+            Some(Box::new(Permutation::new(table).unwrap()))));
+}

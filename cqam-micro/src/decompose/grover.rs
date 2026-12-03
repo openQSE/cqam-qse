@@ -210,6 +210,7 @@ fn mcx_with_clean_ancilla(controls: &[QWire], target: QWire, ancilla: QWire) -> 
 /// | 2 | CZ(w0, w1)                                     | 0         |
 /// | 3 | H(w2) · Toffoli · H(w2)                        | 6         |
 /// | 4 | H(w3) · RCCX · Toffoli · RCCX · H(w3)         | 12        |
+/// | ≥4, no ancilla | diagonal synthesis of diag(1,…,1,−1) | O(n·2^n) |
 /// | ≥5 | H(wn-1) · mcx_with_clean_ancilla · H(wn-1)   | ~16(n-1)  |
 pub(super) fn decompose_mcz(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
     let n = wires.len();
@@ -230,11 +231,18 @@ pub(super) fn decompose_mcz(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> 
             ops.push(h(wires[2]));
             ops
         }
+        _ if ancilla.is_none() => {
+            // n >= 4 without an ancilla: synthesise diag(1, ..., 1, -1) directly
+            // (exponential in n, but correct).
+            let mut phases = vec![0.0f64; 1usize << n];
+            phases[(1usize << n) - 1] = PI;
+            diagonal_to_gates(wires, &phases)
+        }
         4 => {
             // n=4: H(w3) · RCCX(w0,w1,a) · Toffoli(w2,a,w3) · RCCX(w0,w1,a) · H(w3)
             // CX count: 3 + 6 + 3 = 12.
             // Ancilla starts clean; RCCX sets ancilla = AND(w0,w1). Correct.
-            let anc = ancilla.expect("decompose_mcz(n=4): ancilla required");
+            let anc = ancilla.expect("decompose_mcz(n=4): ancilla checked above");
             let mut ops = vec![h(wires[3])];
             ops.extend(rccx(wires[0], wires[1], anc));
             ops.extend(toffoli(wires[2], anc, wires[3]));
@@ -244,7 +252,7 @@ pub(super) fn decompose_mcz(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> 
         }
         _ => {
             // n >= 5: H(wn-1) · mcx_with_clean_ancilla(controls, wn-1, a) · H(wn-1)
-            let anc = ancilla.expect("decompose_mcz(n>=5): ancilla required");
+            let anc = ancilla.expect("decompose_mcz(n>=5): ancilla checked above");
             let controls = &wires[..n - 1];
             let target = wires[n - 1];
             let mut ops = vec![h(target)];
@@ -677,5 +685,29 @@ mod tests {
             "Grover(n=5) produced too many gates: {}",
             ops.len()
         );
+    }
+
+    #[test]
+    fn test_mcz_without_ancilla_is_exact() {
+        // n >= 4 used to panic without an ancilla; it now synthesises the
+        // diagonal directly.
+        for n in [4usize, 5] {
+            let wires: Vec<QWire> = (0..n as u32).map(QWire).collect();
+            let ops = decompose_mcz(&wires, None);
+            let u = gate_sequence_unitary(&ops, n as u8);
+            let dim = 1usize << n;
+            for r in 0..dim {
+                for c in 0..dim {
+                    let want = if r != c {
+                        C64::ZERO
+                    } else if r == dim - 1 {
+                        C64(-1.0, 0.0)
+                    } else {
+                        C64::ONE
+                    };
+                    assert!((u[r * dim + c] - want).norm() < 1e-10, "n={n} entry ({r},{c})");
+                }
+            }
+        }
     }
 }
