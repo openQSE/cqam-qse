@@ -17,6 +17,9 @@ pub enum MicroError {
     /// A gate type has no mapping in the target native gate set.
     UnsupportedGate { gate: String },
 
+    /// The program needs more qubits than the device has.
+    TooManyQubits { required: u32, available: u32 },
+
     /// Wire index references a qubit outside the program's wire count.
     InvalidWire { wire: u32, num_wires: u32 },
 
@@ -36,6 +39,8 @@ impl fmt::Display for MicroError {
                 write!(f, "routing failed: {}", detail),
             MicroError::UnsupportedGate { gate } =>
                 write!(f, "unsupported gate in target native set: {}", gate),
+            MicroError::TooManyQubits { required, available } =>
+                write!(f, "program uses {} qubits but the device has {}", required, available),
             MicroError::InvalidWire { wire, num_wires } =>
                 write!(f, "wire {} out of range (num_wires={})", wire, num_wires),
             MicroError::UnresolvedParam { context } =>
@@ -50,12 +55,16 @@ impl std::error::Error for MicroError {}
 
 impl From<MicroError> for CqamError {
     fn from(err: MicroError) -> Self {
+        if let MicroError::TooManyQubits { required, available } = err {
+            return CqamError::QpuQubitAllocationFailed { required, available };
+        }
         let operation = match &err {
             MicroError::DecompositionFailed { kernel, .. } =>
                 format!("decompose/{}", kernel),
             MicroError::RoutingFailed { .. } => "routing".to_string(),
             MicroError::UnsupportedGate { gate } =>
                 format!("native_map/{}", gate),
+            MicroError::TooManyQubits { .. } => "allocation".to_string(),
             MicroError::InvalidWire { .. } => "wire_validation".to_string(),
             MicroError::UnresolvedParam { .. } => "param_resolution".to_string(),
             MicroError::CacheError { .. } => "cache".to_string(),

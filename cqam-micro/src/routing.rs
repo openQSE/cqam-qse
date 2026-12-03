@@ -28,10 +28,9 @@ pub fn route(
     let n = program.num_wires as usize;
     let device = connectivity.num_qubits as usize;
     if n > device {
-        return Err(MicroError::RoutingFailed {
-            detail: format!(
-                "program uses {} qubits but the device has {}", n, device
-            ),
+        return Err(MicroError::TooManyQubits {
+            required: program.num_wires,
+            available: connectivity.num_qubits,
         });
     }
 
@@ -351,6 +350,9 @@ mod tests {
             wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx,
         }));
         let conn = ConnectivityGraph::linear(3);
-        assert!(matches!(route(&mp, &conn, None), Err(MicroError::RoutingFailed { .. })));
+        assert!(matches!(
+            route(&mp, &conn, None),
+            Err(MicroError::TooManyQubits { required: 4, available: 3 })
+        ));
     }
 }
