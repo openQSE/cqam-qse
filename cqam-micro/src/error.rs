@@ -23,7 +23,7 @@ pub enum MicroError {
     /// A parameter required for decomposition was symbolic (unresolved).
     UnresolvedParam { context: String },
 
-    /// Cache key collision or structural mismatch during rebinding.
+    /// Circuit cache error.
     CacheError { detail: String },
 }
 

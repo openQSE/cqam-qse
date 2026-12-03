@@ -1,24 +1,25 @@
-//! Circuit template caching with LRU eviction.
+//! Cache of compiled circuits with LRU eviction.
 //!
-//! Stores compiled native circuits keyed by structure hash, enabling
-//! fast reuse when the same circuit structure is compiled multiple times
-//! with different parameter values.
+//! Entries are keyed by an exact fingerprint of the input `MicroProgram`:
+//! every op, wire and parameter value takes part in it, so a hit returns a
+//! circuit compiled from an identical program. (Two programs that differ only
+//! in parameter values compile to different native circuits: the optimizer
+//! merges and drops rotations by value, so no fixed set of slots in a compiled
+//! circuit can be rebound to new values.)
 
-use cqam_core::native_ir::{self, Circuit};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
-/// A cached compiled circuit template.
-pub struct CachedCircuit {
-    /// The compiled native circuit with parameter slots.
-    pub template: Circuit,
-    /// Indices of ops that contain parameterized Rz gates.
-    pub param_slots: Vec<usize>,
-}
+use cqam_core::circuit_ir::{Gate1q, Gate2q, MicroProgram, Op, Param};
+use cqam_core::complex::C64;
+use cqam_core::native_ir::Circuit;
+use cqam_core::quantum_backend::KernelParams;
 
-/// LRU circuit template cache using a simple Vec-based approach.
+/// LRU circuit cache using a simple Vec-based approach.
 pub struct CircuitCache {
     /// Entries ordered by recency: most-recently-used at the end.
-    entries: Vec<(u64, CachedCircuit)>,
-    /// Maximum number of entries.
+    entries: Vec<(u128, Circuit)>,
+    /// Maximum number of entries (0 disables caching).
     capacity: usize,
     /// Cache statistics.
     hits: u64,
@@ -35,24 +36,25 @@ impl CircuitCache {
         }
     }
 
-    /// Look up a circuit template by structure key.
+    /// Look up a compiled circuit by program key.
     /// On hit, moves the entry to the end (most recent).
-    pub fn lookup(&mut self, key: u64) -> Option<&CachedCircuit> {
+    pub fn lookup(&mut self, key: u128) -> Option<&Circuit> {
         if let Some(pos) = self.entries.iter().position(|(k, _)| *k == key) {
             self.hits += 1;
-            // Move to end (most recent)
             let entry = self.entries.remove(pos);
             self.entries.push(entry);
-            Some(&self.entries.last().unwrap().1)
+            self.entries.last().map(|(_, c)| c)
         } else {
             self.misses += 1;
             None
         }
     }
 
-    /// Insert a compiled circuit template. Evicts LRU entry if at capacity.
-    pub fn insert(&mut self, key: u64, circuit: CachedCircuit) {
-        // Remove existing entry with same key if present
+    /// Insert a compiled circuit. Evicts the LRU entry if at capacity.
+    pub fn insert(&mut self, key: u128, circuit: Circuit) {
+        if self.capacity == 0 {
+            return;
+        }
         if let Some(pos) = self.entries.iter().position(|(k, _)| *k == key) {
             self.entries.remove(pos);
         }
@@ -84,52 +86,157 @@ impl CircuitCache {
     }
 }
 
-/// Rebind parameters in a cached template using new parameter values.
-pub fn rebind(cached: &CachedCircuit, new_params: &[f64]) -> Circuit {
-    let mut circuit = cached.template.clone();
-    let count = cached.param_slots.len().min(new_params.len());
-    for (i, &new_val) in new_params.iter().enumerate().take(count) {
-        let op_idx = cached.param_slots[i];
-        if op_idx < circuit.ops.len() {
-            if let native_ir::Op::Gate1q(ref mut g) = circuit.ops[op_idx] {
-                if let native_ir::NativeGate1::Rz(ref mut angle) = g.gate {
-                    *angle = new_val;
-                }
+/// Exact 128-bit fingerprint of a program: two independently salted 64-bit
+/// hashes over the wire count and every op with all of its parameter values.
+pub fn program_key(program: &MicroProgram) -> u128 {
+    let half = |salt: u64| {
+        let mut h = DefaultHasher::new();
+        salt.hash(&mut h);
+        program.num_wires.hash(&mut h);
+        program.ops.len().hash(&mut h);
+        for op in &program.ops {
+            hash_op(op, &mut h);
+        }
+        h.finish()
+    };
+    ((half(0x9e37_79b9_7f4a_7c15) as u128) << 64) | half(0xc2b2_ae3d_27d4_eb4f) as u128
+}
+
+fn hash_c64<H: Hasher>(c: &C64, h: &mut H) {
+    c.0.to_bits().hash(h);
+    c.1.to_bits().hash(h);
+}
+
+fn hash_param<H: Hasher>(p: &Param, h: &mut H) {
+    match p {
+        Param::Resolved(v) => {
+            0u8.hash(h);
+            v.to_bits().hash(h);
+        }
+        Param::Symbolic { name, tier } => {
+            1u8.hash(h);
+            name.hash(h);
+            tier.hash(h);
+        }
+    }
+}
+
+fn hash_kernel_params<H: Hasher>(p: &KernelParams, h: &mut H) {
+    match p {
+        KernelParams::Int { param0, param1, cmem_data } => {
+            0u8.hash(h);
+            param0.hash(h);
+            param1.hash(h);
+            cmem_data.hash(h);
+        }
+        KernelParams::Float { param0, param1 } => {
+            1u8.hash(h);
+            param0.to_bits().hash(h);
+            param1.to_bits().hash(h);
+        }
+        KernelParams::Complex { param0, param1 } => {
+            2u8.hash(h);
+            hash_c64(param0, h);
+            hash_c64(param1, h);
+        }
+    }
+}
+
+fn hash_gate1q<H: Hasher>(g: &Gate1q, h: &mut H) {
+    std::mem::discriminant(g).hash(h);
+    match g {
+        Gate1q::Rx(p) | Gate1q::Ry(p) | Gate1q::Rz(p) => hash_param(p, h),
+        Gate1q::U3(a, b, c) => {
+            hash_param(a, h);
+            hash_param(b, h);
+            hash_param(c, h);
+        }
+        Gate1q::Custom(m) => m.iter().for_each(|c| hash_c64(c, h)),
+        _ => {}
+    }
+}
+
+fn hash_gate2q<H: Hasher>(g: &Gate2q, h: &mut H) {
+    std::mem::discriminant(g).hash(h);
+    if let Gate2q::Custom(m) = g {
+        m.iter().for_each(|c| hash_c64(c, h));
+    }
+}
+
+fn hash_op<H: Hasher>(op: &Op, h: &mut H) {
+    std::mem::discriminant(op).hash(h);
+    match op {
+        Op::Prep(p) => {
+            p.wires.hash(h);
+            (p.dist as u8).hash(h);
+        }
+        Op::Kernel(k) => {
+            k.wires.hash(h);
+            (k.kernel as u8).hash(h);
+            hash_kernel_params(&k.params, h);
+        }
+        Op::Gate1q(g) => {
+            g.wire.hash(h);
+            hash_gate1q(&g.gate, h);
+        }
+        Op::Gate2q(g) => {
+            g.wire_a.hash(h);
+            g.wire_b.hash(h);
+            hash_gate2q(&g.gate, h);
+        }
+        Op::CustomUnitary { wires, matrix } => {
+            wires.hash(h);
+            matrix.len().hash(h);
+            matrix.iter().for_each(|c| hash_c64(c, h));
+        }
+        Op::Measure(o) => {
+            o.wires.hash(h);
+            (o.mode as u8).hash(h);
+            o.ctx0.hash(h);
+            o.ctx1.hash(h);
+        }
+        Op::Barrier(b) => b.wires.hash(h),
+        Op::MeasQubit { wire } => wire.hash(h),
+        Op::Reset(r) => r.wire.hash(h),
+        Op::PrepProduct(pp) => {
+            pp.wires.hash(h);
+            pp.amplitudes.len().hash(h);
+            for (a, b) in &pp.amplitudes {
+                hash_c64(a, h);
+                hash_c64(b, h);
             }
         }
     }
-    circuit
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::native_ir::{Circuit, Op, NativeGate1, ApplyGate1q, PhysicalQubit};
+    use cqam_core::circuit_ir::{ApplyGate1q as CApplyGate1q, QWire};
+    use cqam_core::native_ir::{ApplyGate1q, NativeGate1, Op as NOp, PhysicalQubit};
 
-    fn make_template() -> CachedCircuit {
-        let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
+    fn make_circuit() -> Circuit {
+        let mut c = Circuit::new(1);
+        c.ops.push(NOp::Gate1q(ApplyGate1q {
             qubit: PhysicalQubit(0),
             gate: NativeGate1::Rz(1.0),
         }));
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
+        c
+    }
+
+    fn rz_program(angle: f64) -> MicroProgram {
+        let mut mp = MicroProgram::new(1);
+        mp.push(Op::Gate1q(CApplyGate1q {
+            wire: QWire(0),
+            gate: Gate1q::Rz(Param::Resolved(angle)),
         }));
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(1),
-            gate: NativeGate1::Rz(2.0),
-        }));
-        CachedCircuit {
-            template: c,
-            param_slots: vec![0, 2], // indices of Rz ops
-        }
+        mp
     }
 
     #[test]
     fn test_cache_insert_and_lookup() {
         let mut cache = CircuitCache::new(10);
-        cache.insert(42, make_template());
+        cache.insert(42, make_circuit());
         assert!(cache.lookup(42).is_some());
     }
 
@@ -142,9 +249,9 @@ mod tests {
     #[test]
     fn test_cache_lru_eviction() {
         let mut cache = CircuitCache::new(2);
-        cache.insert(1, make_template());
-        cache.insert(2, make_template());
-        cache.insert(3, make_template()); // evicts key 1
+        cache.insert(1, make_circuit());
+        cache.insert(2, make_circuit());
+        cache.insert(3, make_circuit()); // evicts key 1
         assert!(cache.lookup(1).is_none());
         assert!(cache.lookup(2).is_some());
         assert!(cache.lookup(3).is_some());
@@ -153,7 +260,7 @@ mod tests {
     #[test]
     fn test_cache_hit_rate() {
         let mut cache = CircuitCache::new(10);
-        cache.insert(1, make_template());
+        cache.insert(1, make_circuit());
         let _ = cache.lookup(1); // hit
         let _ = cache.lookup(2); // miss
         assert!((cache.hit_rate() - 0.5).abs() < 1e-10);
@@ -162,9 +269,8 @@ mod tests {
     #[test]
     fn test_cache_same_key_updates() {
         let mut cache = CircuitCache::new(10);
-        cache.insert(1, make_template());
-        cache.insert(1, make_template());
-        // Should only have one entry
+        cache.insert(1, make_circuit());
+        cache.insert(1, make_circuit());
         assert!(cache.lookup(1).is_some());
         assert_eq!(cache.entries.len(), 1);
     }
@@ -172,31 +278,25 @@ mod tests {
     #[test]
     fn test_cache_lookup_promotes_to_mru() {
         let mut cache = CircuitCache::new(3);
-        cache.insert(1, make_template());
-        cache.insert(2, make_template());
-        cache.insert(3, make_template());
-        // Access key 1, promoting it
+        cache.insert(1, make_circuit());
+        cache.insert(2, make_circuit());
+        cache.insert(3, make_circuit());
         let _ = cache.lookup(1);
-        // Insert key 4, should evict key 2 (now LRU)
-        cache.insert(4, make_template());
+        cache.insert(4, make_circuit()); // evicts key 2 (now LRU)
         assert!(cache.lookup(1).is_some());
         assert!(cache.lookup(2).is_none());
     }
 
     #[test]
-    fn test_rebind_params() {
-        let cached = make_template();
-        let rebound = rebind(&cached, &[10.0, 20.0]);
-        // Check that Rz angles were updated
-        if let Op::Gate1q(g) = &rebound.ops[0] {
-            if let NativeGate1::Rz(angle) = g.gate {
-                assert!((angle - 10.0).abs() < 1e-10);
-            }
-        }
-        if let Op::Gate1q(g) = &rebound.ops[2] {
-            if let NativeGate1::Rz(angle) = g.gate {
-                assert!((angle - 20.0).abs() < 1e-10);
-            }
-        }
+    fn test_zero_capacity_cache_stores_nothing() {
+        let mut cache = CircuitCache::new(0);
+        cache.insert(1, make_circuit());
+        assert!(cache.lookup(1).is_none());
+    }
+
+    #[test]
+    fn test_program_key_depends_on_parameter_values() {
+        assert_eq!(program_key(&rz_program(1.0)), program_key(&rz_program(1.0)));
+        assert_ne!(program_key(&rz_program(1.0)), program_key(&rz_program(2.0)));
     }
 }

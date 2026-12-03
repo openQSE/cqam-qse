@@ -6,7 +6,7 @@
 use cqam_core::circuit_ir;
 use cqam_core::native_ir::{self, NativeGateSet, Circuit};
 use cqam_qpu::traits::{ConnectivityGraph, CalibrationData, QpuMetrics};
-use crate::cache::{CircuitCache, CachedCircuit, rebind};
+use crate::cache::{CircuitCache, program_key};
 use crate::decompose::decompose_to_standard;
 use crate::native_map::map_to_native;
 use crate::routing::route;
@@ -39,17 +39,14 @@ impl CompilationPipeline {
         program: &circuit_ir::MicroProgram,
         calibration: Option<&dyn CalibrationData>,
     ) -> Result<Circuit, MicroError> {
-        // 1. Compute structure key
-        let mut program_clone = program.clone();
-        let key = program_clone.compute_structure_key();
+        // 1. Exact program key: a hit means an identical program was compiled.
+        let key = program_key(program);
 
         // 2. Check cache
         if let Some(cached) = self.cache.lookup(key) {
-            let new_params = extract_resolved_params(program);
-            let circuit = rebind(cached, &new_params);
             self.metrics.cache_hits += 1;
             self.metrics.compilations += 1;
-            return Ok(circuit);
+            return Ok(cached.clone());
         }
 
         // 3. Full compilation pipeline
@@ -77,11 +74,7 @@ impl CompilationPipeline {
         self.metrics.compilations += 1;
 
         // 5. Cache the result
-        let param_slots = identify_param_slots(&native);
-        self.cache.insert(key, CachedCircuit {
-            template: native.clone(),
-            param_slots,
-        });
+        self.cache.insert(key, native.clone());
 
         Ok(native)
     }
@@ -104,42 +97,6 @@ impl Clone for CompilationPipeline {
             metrics: self.metrics.clone(),
         }
     }
-}
-
-/// Extract all Resolved parameter values from a MicroProgram, in op order.
-fn extract_resolved_params(program: &circuit_ir::MicroProgram) -> Vec<f64> {
-    let mut params = Vec::new();
-    for op in &program.ops {
-        if let circuit_ir::Op::Gate1q(g) = op {
-            match &g.gate {
-                circuit_ir::Gate1q::Rx(p) | circuit_ir::Gate1q::Ry(p)
-                | circuit_ir::Gate1q::Rz(p) => {
-                    if let Some(v) = p.value() { params.push(v); }
-                }
-                circuit_ir::Gate1q::U3(a, b, c) => {
-                    if let Some(v) = a.value() { params.push(v); }
-                    if let Some(v) = b.value() { params.push(v); }
-                    if let Some(v) = c.value() { params.push(v); }
-                }
-                _ => {}
-            }
-        }
-    }
-    params
-}
-
-/// Identify which ops in the native circuit correspond to parameterized
-/// Rz gates (for cache rebinding).
-fn identify_param_slots(circuit: &Circuit) -> Vec<usize> {
-    circuit.ops.iter().enumerate()
-        .filter_map(|(i, op)| match op {
-            native_ir::Op::Gate1q(g) => match g.gate {
-                native_ir::NativeGate1::Rz(_) => Some(i),
-                _ => None,
-            },
-            _ => None,
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -185,18 +142,69 @@ mod tests {
             NativeGateSet::Superconducting, conn, 16,
         );
 
-        let _c1 = pipeline.synthesize(&mp, None).unwrap();
-        assert_eq!(pipeline.metrics().compilations, 1);
-
-        // Same structure, different parameter
-        let mut mp2 = MicroProgram::new(1);
-        mp2.push(Op::Gate1q(CApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::Rz(Param::Resolved(2.0)),
-        }));
-        let _c2 = pipeline.synthesize(&mp2, None).unwrap();
+        let c1 = pipeline.synthesize(&mp, None).unwrap();
+        let c2 = pipeline.synthesize(&mp, None).unwrap();
         assert_eq!(pipeline.metrics().compilations, 2);
         assert_eq!(pipeline.metrics().cache_hits, 1);
+        assert_eq!(format!("{:?}", c1.ops), format!("{:?}", c2.ops));
+    }
+
+    fn rx_program(theta: f64) -> MicroProgram {
+        let mut mp = MicroProgram::new(1);
+        mp.push(Op::Gate1q(CApplyGate1q {
+            wire: QWire(0),
+            gate: Gate1q::Rx(Param::Resolved(theta)),
+        }));
+        mp
+    }
+
+    fn kernel_program(n: u32, kernel: KernelId, params: KernelParams) -> MicroProgram {
+        let mut mp = MicroProgram::new(n);
+        mp.push(Op::Kernel(ApplyKernel {
+            wires: (0..n).map(QWire).collect(),
+            kernel,
+            params,
+        }));
+        mp
+    }
+
+    /// Compile `first` and then `second` with one pipeline, and `second` alone
+    /// with a fresh one: the two compilations of `second` must agree.
+    fn assert_second_matches_fresh(first: &MicroProgram, second: &MicroProgram) {
+        let n = first.num_wires;
+        let mut warm = CompilationPipeline::new(
+            NativeGateSet::Superconducting, ConnectivityGraph::all_to_all(n), 16,
+        );
+        let _ = warm.synthesize(first, None).unwrap();
+        let after_first = warm.synthesize(second, None).unwrap();
+        let mut cold = CompilationPipeline::new(
+            NativeGateSet::Superconducting, ConnectivityGraph::all_to_all(n), 16,
+        );
+        let fresh = cold.synthesize(second, None).unwrap();
+        assert_eq!(format!("{:?}", after_first.ops), format!("{:?}", fresh.ops));
+    }
+
+    #[test]
+    fn test_cache_does_not_reuse_circuit_for_new_rotation_angle() {
+        assert_second_matches_fresh(&rx_program(1.0), &rx_program(2.0));
+    }
+
+    #[test]
+    fn test_cache_does_not_reuse_circuit_for_new_kernel_params() {
+        let rot = |t| kernel_program(2, KernelId::Rotate, KernelParams::Float { param0: t, param1: 0.0 });
+        assert_second_matches_fresh(&rot(0.5), &rot(1.5));
+
+        let grover = |t| kernel_program(
+            2, KernelId::GroverIter,
+            KernelParams::Int { param0: t, param1: 0, cmem_data: vec![] },
+        );
+        assert_second_matches_fresh(&grover(0), &grover(3));
+
+        let perm = |table: Vec<i64>| kernel_program(
+            2, KernelId::Permutation,
+            KernelParams::Int { param0: 0, param1: 0, cmem_data: table },
+        );
+        assert_second_matches_fresh(&perm(vec![1, 2, 3, 0]), &perm(vec![1, 0, 2, 3]));
     }
 
     #[test]
