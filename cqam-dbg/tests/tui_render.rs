@@ -167,9 +167,7 @@ fn long_runs_are_interruptible() {
 }
 
 // Between HFORK and HMERGE the panes say what is going on, and the status
-// bar counts the threads. (HFORK requires QF=0, so thread 0's Q file is
-// normally empty there; registers from before the fork would be shown from
-// the shared Q file.)
+// bar counts the threads. Q registers are thread-local there.
 #[test]
 fn fork_region_is_explained() {
     let src = "#! qubits 1\nHFORK\nITID R0\nHMERGE\nHALT\n";
@@ -180,7 +178,181 @@ fn fork_region_is_explained() {
     assert!(text.contains("HFORK x2"), "status bar: {}", text);
     assert!(text.contains("Parallel region (2 threads): Q registers are thread-local"));
     app.run_command("continue");
+    app.finish_run(); // thread 0 waits for thread 1 at HMERGE
     let text = screen(&app, 160, 48);
     assert!(!text.contains("HFORK x2"));
     assert!(output(&app).contains("** Program halted **"), "{}", output(&app));
+}
+
+/// Wait until every worker of the current region is in `state`.
+fn wait_workers(app: &AppState, threads: u16, state: cqam_vm::monitor::WorkerState) {
+    let monitor = app.engine.monitor().expect("parallel region").clone();
+    for t in 1..threads {
+        let status = monitor
+            .wait_for(t, std::time::Duration::from_secs(5), |w| w.state == state)
+            .unwrap();
+        assert_eq!(status.state, state, "thread {}", t);
+    }
+}
+
+// All-stop: workers wait while the debugger is stopped, a breakpoint in
+// any thread stops them all, and one thread can be stepped alone.
+#[test]
+fn threads_stop_together_and_can_be_stepped_alone() {
+    use cqam_dbg::app::ExecState;
+    use cqam_vm::monitor::WorkerState;
+    let src = "HFORK\nITID R0\nIINC R1, R0\nHATMS\nHATME\nHMERGE\nHALT\n";
+    let config = SimConfig { default_threads: Some(3), ..SimConfig::default() };
+    let mut app = app_for("threads", src, config);
+
+    // Stepping over HFORK: the workers wait before their first instruction.
+    app.run_command("step");
+    wait_workers(&app, 3, WorkerState::Paused);
+    assert!(screen(&app, 160, 48).contains("HFORK x3: 2 paused"));
+
+    // Thread 1 alone executes ITID.
+    app.run_command("thread 1");
+    app.run_command("step");
+    assert_eq!(app.engine.monitor().unwrap().status(1).unwrap().pc, 2);
+    assert_eq!(app.engine.monitor().unwrap().status(2).unwrap().pc, 1, "thread 2 did not move");
+    assert_eq!(app.engine.ctx.pc, 1, "thread 0 did not move");
+    let text = screen(&app, 160, 48);
+    assert!(text.contains("STATE [thread 1]"), "{}", text);
+    assert!(text.contains("R0=1*"), "thread 1's R0, changed: {}", text);
+    assert!(text.contains("VIEW T1"));
+
+    app.run_command("info threads");
+    let out = output(&app);
+    assert!(out.contains("  0  PC 0x0001"), "{}", out);
+    assert!(out.contains("* 1  PC 0x0002"), "{}", out);
+    assert!(out.contains("  2  PC 0x0001  cycles 1  paused"), "{}", out);
+
+    // `next` follows thread 0: refused while thread 1 is selected.
+    app.run_command("next");
+    assert!(output(&app).contains("'next' follows thread 0, but thread 1 is selected"));
+    assert_eq!(app.engine.ctx.pc, 1);
+
+    // A breakpoint only thread 2 reaches stops every thread.
+    app.run_command("thread 0");
+    app.run_command("break 2 if R0 == 2");
+    app.run_command("continue");
+    app.finish_run();
+    let out = output(&app);
+    assert!(out.contains("Breakpoint 1 hit by thread 2 at PC 0x0002"), "{}", out);
+    assert!(matches!(app.execution_state, ExecState::Stopped));
+    assert_eq!(app.engine.selected_thread, 2, "the thread that stopped is shown");
+    assert!(screen(&app, 160, 48).contains("STATE [thread 2]"));
+
+    // Thread 0 steps over a barrier: the others (stopped meanwhile) run
+    // until it can go on, then stop again.
+    app.run_command("thread 0");
+    while app.engine.ctx.pc < 3 {
+        app.run_command("step");
+        app.finish_run();
+    }
+    app.run_command("step");
+    app.finish_run();
+    assert!(matches!(app.execution_state, ExecState::Stopped), "{}", output(&app));
+    assert_eq!(app.engine.ctx.pc, 4, "thread 0 passed HATMS");
+
+    app.run_command("continue");
+    app.finish_run();
+    assert!(output(&app).contains("** Program halted **"), "{}", output(&app));
+}
+
+// A worker that never arrives at the barrier: the run waits, and the wait
+// can be interrupted.
+#[test]
+fn waiting_for_other_threads_is_reported_and_interruptible() {
+    use cqam_dbg::app::ExecState;
+    let src = "HFORK\nITID R0\nJIF R0, spin\nHATMS\nHATME\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let config = SimConfig { default_threads: Some(2), max_cycles: Some(1_000_000_000), ..SimConfig::default() };
+    let mut app = app_for("spin", src, config);
+    app.run_command("continue");
+    for _ in 0..1000 {
+        if app.waiting.is_some() {
+            break;
+        }
+        app.tick();
+    }
+    assert!(matches!(app.execution_state, ExecState::Running));
+    let waiting = app.waiting.clone().expect("thread 0 waits at HATMS");
+    assert!(waiting.contains("Thread 0 waiting at HATMS: 0 of 1 other threads arrived"), "{}", waiting);
+    assert!(screen(&app, 200, 48).contains(&waiting));
+    app.interrupt();
+    assert!(output(&app).contains("** Interrupted at PC 0x0003: Thread 0 waiting at HATMS"), "{}", output(&app));
+    wait_workers(&app, 2, cqam_vm::monitor::WorkerState::Paused);
+    app.run_command("info threads");
+    let out = output(&app);
+    let line = out.lines().find(|l| l.starts_with("  1  PC")).expect("thread 1");
+    assert!(line.ends_with("paused"), "{}", line);
+}
+
+// A worker that loops forever stops at the cycle limit, as in cqam-run,
+// instead of leaving thread 0 waiting at HMERGE for good.
+#[test]
+fn a_looping_worker_is_stopped_by_the_cycle_limit() {
+    let src = "HFORK\nITID R0\nJIF R0, spin\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let config = SimConfig { default_threads: Some(2), max_cycles: Some(100), ..SimConfig::default() };
+    let mut app = app_for("worker-limit", src, config);
+    app.run_command("continue");
+    app.finish_run();
+    let out = output(&app);
+    assert!(out.contains("thread 1 reached the cycle limit (100)"), "{}", out);
+    assert!(out.contains("'set max-cycles N' raises the limit"), "{}", out);
+}
+
+// Each thread has its own quantum registers: `thread N` shows thread N's,
+// read from its own backend while it is paused.
+#[test]
+fn a_paused_worker_shows_its_own_quantum_registers() {
+    let src = "#! qubits 1\nHFORK\nILDI R1, 1\nQPREP Q0, ZERO\nQHADM Q0, Q0, R1\nQOBSERVE H0, Q0\nHMERGE\nHALT\n";
+    let config = SimConfig { default_threads: Some(2), ..SimConfig::default() };
+    let mut app = app_for("worker-quantum", src, config);
+    app.run_command("step");
+    app.run_command("thread 1");
+    app.run_command("step 3");
+    assert_eq!(app.engine.monitor().unwrap().status(1).unwrap().pc, 4);
+
+    let before = app.output_buffer.len();
+    app.run_command("print Q0");
+    let report: Vec<&str> = app.output_buffer[before..].iter().map(|l| l.text.as_str()).collect();
+    assert!(report[0].contains("Q registers are thread-local; thread 1's"), "{:?}", report);
+    assert_eq!(report.iter().filter(|l| l.contains("p=0.5000")).count(), 2, "{:?}", report);
+    let text = screen(&app, 160, 48);
+    assert!(text.contains("showing thread 1's"), "{}", text);
+    assert!(text.contains("0.5000"), "{}", text);
+
+    // Thread 0 has not prepared its Q0.
+    app.run_command("thread 0");
+    app.run_command("print Q0");
+    assert!(output(&app).ends_with("Q0: not allocated"), "{}", output(&app));
+
+    app.run_command("continue");
+    app.finish_run();
+    assert!(output(&app).contains("** Program halted **"), "{}", output(&app));
+}
+
+// A breakpoint on a barrier stops each thread there once: thread 0 does not
+// stop again while it waits for the others.
+#[test]
+fn a_breakpoint_at_a_barrier_stops_each_thread_once() {
+    use cqam_dbg::app::ExecState;
+    let src = "HFORK\nITID R0\nHATMS\nHATME\nHMERGE\nHALT\n";
+    let config = SimConfig { default_threads: Some(3), ..SimConfig::default() };
+    let mut app = app_for("barrier-break", src, config);
+    app.run_command("break 2");
+    for _ in 0..10 {
+        app.run_command("continue");
+        app.finish_run();
+        if matches!(app.execution_state, ExecState::Halted) {
+            break;
+        }
+    }
+    let out = output(&app);
+    assert!(out.contains("** Program halted **"), "{}", out);
+    assert_eq!(out.matches("** Breakpoint 1 hit at PC 0x0002 **").count(), 1, "{}", out);
+    for t in 1..3 {
+        assert_eq!(out.matches(&format!("hit by thread {} at PC 0x0002", t)).count(), 1, "{}", out);
+    }
 }

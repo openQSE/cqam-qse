@@ -64,6 +64,10 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
                 "Unhandled {} trap at PC 0x{:04X}",
                 trap.trap, trap.pc
             ),
+            Some(StopReason::WorkerBreakpoint { thread, pc, id }) => panic!(
+                "Unexpected breakpoint {} in thread {} at PC 0x{:04X}",
+                id, thread, pc
+            ),
         }
     }
 }

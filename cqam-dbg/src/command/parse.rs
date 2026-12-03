@@ -27,6 +27,7 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
     ("info", &[]),
     ("set", &[]),
     ("trap", &[]),
+    ("thread", &[]),
     ("focus", &[]),
     ("load", &[]),
     ("restart", &[]),
@@ -121,6 +122,7 @@ fn dispatch_command(name: &str, args: &[&str], _full_input: &str) -> Result<Comm
         "info" => parse_info(args),
         "set" => parse_set(args),
         "trap" => parse_trap(args),
+        "thread" => parse_thread(args),
         "focus" => parse_focus(args),
         "load" => parse_load(args),
         "restart" => Ok(Command::Restart),
@@ -146,6 +148,17 @@ fn parse_step(args: &[&str]) -> Result<Command, String> {
         return Err("Step count must be at least 1".to_string());
     }
     Ok(Command::Step(count))
+}
+
+fn parse_thread(args: &[&str]) -> Result<Command, String> {
+    match args {
+        [] => Ok(Command::Thread(None)),
+        [n] => n
+            .parse::<u16>()
+            .map(|n| Command::Thread(Some(n)))
+            .map_err(|_| format!("Invalid thread number: '{}'", n)),
+        _ => Err("Usage: thread [N]".to_string()),
+    }
 }
 
 fn parse_run(args: &[&str]) -> Result<Command, String> {
@@ -325,7 +338,7 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
 fn parse_info(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err(
-            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps"
+            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps|threads"
                 .to_string(),
         );
     }
@@ -346,6 +359,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "backend",
         "noise",
         "traps",
+        "threads",
     ];
 
     // `info b` stays `info breakpoints`, as in gdb.
@@ -386,6 +400,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "program" => Ok(Command::Info(InfoSubcommand::Program)),
         "backend" | "noise" => Ok(Command::Info(InfoSubcommand::Backend)),
         "traps" => Ok(Command::Info(InfoSubcommand::Traps)),
+        "threads" => Ok(Command::Info(InfoSubcommand::Threads)),
         _ => Err(format!("Unknown info subcommand: '{}'", sub)),
     }
 }

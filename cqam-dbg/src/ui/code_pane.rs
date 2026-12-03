@@ -29,6 +29,9 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     // Line numbers are listing positions when the program has no source.
     let mut title =
         if app.engine.synthetic_lines { " CODE (listing lines) " } else { " CODE " }.to_string();
+    if app.engine.selected_thread != 0 {
+        title = format!("{}[thread {}] ", title, app.engine.selected_thread);
+    }
     if let Some(cursor) = app.code_cursor {
         title = format!(
             "{}— cursor {:04X}: F9 breakpoint, F4 run to, Esc back to PC ",
@@ -44,7 +47,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     frame.render_widget(block, area);
 
     let program = &app.engine.ctx.program;
-    let pc = app.engine.ctx.pc;
+    // The selected thread's PC (thread 0's, or a worker's after `thread N`).
+    let pc = app.engine.view_pc();
     let visible_height = inner.height as usize;
 
     if program.is_empty() || visible_height == 0 {

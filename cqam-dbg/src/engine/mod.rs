@@ -9,6 +9,7 @@ pub mod watchpoint;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
@@ -20,6 +21,7 @@ use cqam_vm::context::ExecutionContext;
 use cqam_vm::ecall::OutputCapture;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
+use cqam_vm::monitor::{BreakpointTest, Inspection, SpmdMonitor, WorkerState, WorkerStatus};
 use crate::ecall::{OutputCollector, OutputLine};
 use crate::engine::breakpoint::BreakpointTable;
 use crate::engine::snapshot::RegisterSnapshot;
@@ -33,6 +35,10 @@ pub struct StepResult {
     pub stopped_reason: Option<StopReason>,
     /// The instruction that was executed (if any).
     pub instruction_executed: Option<Instruction>,
+    /// Thread 0 did not execute anything: its next instruction would block
+    /// until other threads arrive (HATMS, HATME) or finish (HMERGE). Says
+    /// what it is waiting for. Stepping again retries.
+    pub waiting: Option<String>,
 }
 
 /// Reason execution paused.
@@ -50,6 +56,8 @@ pub enum StopReason {
     /// Paused where an unhandled trap would halt the program (trap policy
     /// `stop`). Resuming halts, unless the policy is changed to `ignore`.
     TrapStop(UnhandledTrap),
+    /// A worker thread reached breakpoint `id` at `pc`; all threads stopped.
+    WorkerBreakpoint { thread: u16, pc: usize, id: usize },
     /// An error occurred.
     Error(String),
     /// PC went out of bounds.
@@ -291,6 +299,14 @@ pub struct DebuggerEngine {
     /// Increases whenever the machine state may have changed (a step,
     /// a restart): views cache derived data against it.
     pub state_version: u64,
+    /// Thread whose state the panes show: 0, or an HFORK worker.
+    pub selected_thread: u16,
+    /// Whether HFORK workers run freely. When `false` (thread 0 stopped or
+    /// single-stepping) they wait before their next instruction: all-stop.
+    workers_run: bool,
+    /// The selected worker's last stopped state, and its state before that
+    /// (for change highlighting).
+    worker_view: Option<WorkerView>,
     /// Program output captured from ECALLs.
     pub output: OutputCollector,
     /// Path to the loaded program file.
@@ -419,7 +435,11 @@ impl DebuggerEngine {
             resume_pc: None,
             pending_traps: Vec::new(),
             traps_reported: 0,
+            selected_thread: 0,
+            workers_run: true,
+            worker_view: None,
         };
+        engine.fork_mgr.set_monitoring(true);
         engine.backend = engine.init_backend();
         engine.set_source_lines(Vec::new());
         Ok(engine)
@@ -548,6 +568,221 @@ impl DebuggerEngine {
         self.ctx.config.max_cycles = Some(max_cycles);
     }
 
+    // ------------------------------------------------------------------
+    // HFORK worker threads
+    // ------------------------------------------------------------------
+
+    /// The current parallel region's worker monitor.
+    pub fn monitor(&self) -> Option<&Arc<SpmdMonitor>> {
+        self.fork_mgr.monitor()
+    }
+
+    /// Statuses of the current region's worker threads (thread 1 first).
+    pub fn worker_statuses(&self) -> Vec<WorkerStatus> {
+        self.monitor().map(|m| m.statuses()).unwrap_or_default()
+    }
+
+    /// Let workers run freely (`continue`), or stop them before their next
+    /// instruction (all-stop: thread 0 stopped or stepping on its own).
+    pub fn set_workers_running(&mut self, run: bool) {
+        self.workers_run = run;
+        if let Some(monitor) = self.fork_mgr.monitor() {
+            if run {
+                monitor.set_breakpoints(Some(self.worker_breakpoint_test()));
+                // A worker at a breakpoint stops everything until reported.
+                if !monitor.has_hit() {
+                    monitor.resume_all();
+                }
+            } else {
+                monitor.pause_all();
+                // Show a consistent stop: every worker at an instruction
+                // boundary (unless one is inside a very long instruction).
+                monitor.wait_all_stopped(Duration::from_secs(1));
+            }
+        }
+    }
+
+    /// Whether HFORK workers run freely (see [`set_workers_running`](Self::set_workers_running)).
+    pub fn workers_running(&self) -> bool {
+        self.workers_run
+    }
+
+    /// Breakpoints as workers check them: a snapshot of the table.
+    fn worker_breakpoint_test(&self) -> BreakpointTest {
+        let table = self.breakpoints.clone();
+        Arc::new(move |ctx: &ExecutionContext| {
+            let instr = ctx.program.get(ctx.pc)?;
+            table.check(ctx.pc, instr).into_iter().find(|&id| {
+                table.get(id).is_some_and(|bp| bp.condition.as_ref().is_none_or(|c| c.evaluate(ctx)))
+            })
+        })
+    }
+
+    /// Show `thread` in the panes: 0, or a worker of the current region.
+    pub fn select_thread(&mut self, thread: u16) -> Result<(), String> {
+        if thread != 0 {
+            let Some(threads) = self.parallel_region() else {
+                return Err("Only thread 0 runs outside HFORK..HMERGE".into());
+            };
+            if thread >= threads {
+                return Err(format!("No thread {}: threads 0-{} are running", thread, threads - 1));
+            }
+        }
+        self.selected_thread = thread;
+        self.worker_view = None;
+        self.refresh_worker_view();
+        Ok(())
+    }
+
+    /// Execute `count` instructions of a paused worker, the other threads
+    /// staying where they are. Waits (up to a few seconds) for it to stop
+    /// again and returns its status.
+    pub fn step_worker(&mut self, thread: u16, count: u32) -> Result<WorkerStatus, String> {
+        let monitor = self.monitor().cloned().ok_or("No parallel region")?;
+        let status = monitor.status(thread).ok_or(format!("No thread {}", thread))?;
+        match status.state {
+            WorkerState::Paused => {}
+            WorkerState::AtBarrier(name) => {
+                return Err(format!(
+                    "Thread {} is waiting at {} for the other threads; 'continue' runs them",
+                    thread, name
+                ));
+            }
+            WorkerState::Running => {
+                return Err(format!("Thread {} is running; 'continue' or Ctrl+C first", thread));
+            }
+            _ => return Err(format!("Thread {} has left the parallel region", thread)),
+        }
+        self.workers_run = false;
+        monitor.pause_all();
+        monitor.step(thread, count);
+        let status = monitor
+            .wait_until_stopped(thread, Duration::from_secs(5))
+            .ok_or(format!("No thread {}", thread))?;
+        self.state_version += 1;
+        self.refresh_worker_view();
+        Ok(status)
+    }
+
+    /// Run `inspection` on a paused worker's own thread and backend.
+    pub fn inspect_worker(&self, thread: u16, inspection: Inspection) -> bool {
+        self.monitor().is_some_and(|m| m.inspect(thread, inspection))
+    }
+
+    /// Update the selected worker's view from its monitor. Falls back to
+    /// thread 0 when the region is over.
+    pub fn refresh_worker_view(&mut self) {
+        if self.selected_thread == 0 {
+            self.worker_view = None;
+            return;
+        }
+        let Some(status) = self.monitor().and_then(|m| m.status(self.selected_thread)) else {
+            self.selected_thread = 0;
+            self.worker_view = None;
+            return;
+        };
+        let prev = match (&self.worker_view, &status.snapshot) {
+            (Some(view), Some(_)) if view.status.version == status.version => view.prev.clone(),
+            (Some(view), _) => view
+                .status
+                .snapshot
+                .as_deref()
+                .map(RegisterSnapshot::capture)
+                .unwrap_or_else(|| view.prev.clone()),
+            (None, Some(snap)) => RegisterSnapshot::capture(snap),
+            (None, None) => RegisterSnapshot::capture(&self.ctx),
+        };
+        self.worker_view = Some(WorkerView { status, prev });
+    }
+
+    /// The selected worker's view, when a worker is selected.
+    pub fn worker_view(&self) -> Option<&WorkerView> {
+        self.worker_view.as_ref()
+    }
+
+    /// The context the panes show: the selected worker's last stopped
+    /// state, or thread 0's. `None` while the selected worker is running.
+    pub fn view_ctx(&self) -> Option<&ExecutionContext> {
+        match &self.worker_view {
+            Some(view) => view.status.snapshot.as_deref(),
+            None => Some(&self.ctx),
+        }
+    }
+
+    /// The PC of the thread the panes show.
+    pub fn view_pc(&self) -> usize {
+        self.worker_view.as_ref().map_or(self.ctx.pc, |v| v.status.pc)
+    }
+
+    /// One-line summary of the parallel region for the status bar, e.g.
+    /// `HFORK x4: 2 paused, 1 at HATMS`.
+    pub fn threads_summary(&self) -> Option<String> {
+        let threads = self.parallel_region()?;
+        let statuses = self.worker_statuses();
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for status in &statuses {
+            let label = worker_state_label(&status.state);
+            match counts.iter_mut().find(|(l, _)| *l == label) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((label, 1)),
+            }
+        }
+        let parts: Vec<String> = counts.iter().map(|(label, n)| format!("{} {}", n, label)).collect();
+        Some(if parts.is_empty() {
+            format!("HFORK x{}", threads)
+        } else {
+            format!("HFORK x{}: {}", threads, parts.join(", "))
+        })
+    }
+
+    /// Register values before the last step of the viewed thread.
+    pub fn view_prev_snapshot(&self) -> &RegisterSnapshot {
+        self.worker_view.as_ref().map_or(&self.prev_snapshot, |v| &v.prev)
+    }
+
+    /// If thread 0's next instruction would block because other threads
+    /// have not arrived at the barrier, or not finished (HMERGE), what it
+    /// waits for. Blocking would freeze the debugger. At HMERGE, breaks the
+    /// barrier as executing HMERGE would.
+    fn thread0_would_wait(&self, instr: &Instruction) -> Option<String> {
+        let others = self.ctx.thread_count.checked_sub(1).filter(|&n| n > 0)?;
+        if !self.ctx.psw.forked || self.ctx.thread_id != 0 {
+            return None;
+        }
+        let paused_note = if self.monitor().is_some_and(|m| m.is_paused()) {
+            " (other threads are paused: 'continue' runs them)"
+        } else {
+            ""
+        };
+        if let Some(name) = cqam_vm::hybrid::barrier_wait(&self.ctx, instr) {
+            let barrier = self.fork_mgr.get_barrier()?;
+            if barrier.is_broken() || barrier.is_cancelled() {
+                return None; // fails at once
+            }
+            let arrived = barrier.arrived();
+            return (arrived < others).then(|| {
+                format!(
+                    "Thread 0 waiting at {}: {} of {} other threads arrived{}",
+                    name, arrived, others, paused_note
+                )
+            });
+        }
+        let live_qreg = self.ctx.qregs.iter().any(Option::is_some); // HMERGE fails at once
+        if matches!(instr, Instruction::HMerge) && !live_qreg && !self.fork_mgr.workers_finished() {
+            // As HMERGE does first: threads waiting at the barrier can never
+            // be released now; they fail instead of waiting forever.
+            if let Some(barrier) = self.fork_mgr.get_barrier() {
+                barrier.break_with("thread 0 reached HMERGE, so the barrier can never complete".into());
+            }
+            let done = self.worker_statuses().iter().filter(|w| w.state.is_done()).count();
+            return Some(format!(
+                "Thread 0 waiting at HMERGE: {} of {} other threads finished{}",
+                done, others, paused_note
+            ));
+        }
+        None
+    }
+
     /// Set the density-matrix memory limit in GiB (0 = unlimited). Applies
     /// to registers created from now on.
     pub fn set_density_matrix_limit_gib(&mut self, gib: f64) {
@@ -629,11 +864,22 @@ impl DebuggerEngine {
 
     /// Execute a single instruction with full debugger instrumentation.
     pub fn step_one(&mut self) -> StepResult {
-        let stop = |reason| StepResult { stopped_reason: Some(reason), instruction_executed: None };
+        let stop = |reason| StepResult {
+            stopped_reason: Some(reason),
+            instruction_executed: None,
+            waiting: None,
+        };
 
         // 0. Resuming from a trap stop: the trap now takes effect.
         if let Some(trap) = self.deliver_pending_traps() {
             return stop(StopReason::TrapHalt(trap));
+        }
+
+        // A worker thread reached a breakpoint: everything has stopped.
+        if let Some(hit) = self.monitor().and_then(|m| m.take_hit()) {
+            self.breakpoints.record_hit(hit.breakpoint);
+            self.workers_run = false;
+            return stop(StopReason::WorkerBreakpoint { thread: hit.thread_id, pc: hit.pc, id: hit.breakpoint });
         }
 
         // 1. Check PC bounds.
@@ -658,6 +904,14 @@ impl DebuggerEngine {
             return stop(StopReason::Breakpoint(bp_id));
         }
 
+        // Do not block in a barrier or join: the UI would freeze, and
+        // Ctrl+C could not interrupt. Retrying does not stop at this PC's
+        // breakpoints again.
+        if let Some(waiting) = self.thread0_would_wait(&instr) {
+            self.resume_pc = Some(self.ctx.pc);
+            return StepResult { stopped_reason: None, instruction_executed: None, waiting: Some(waiting) };
+        }
+
         // 5. Snapshot registers for change detection.
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
 
@@ -673,15 +927,26 @@ impl DebuggerEngine {
             return StepResult {
                 stopped_reason: Some(StopReason::Error(format!("{}", e))),
                 instruction_executed: Some(instr),
+                waiting: None,
             };
         }
 
         self.cycle_count += 1;
 
+        // A new parallel region: its workers start paused; they run now if
+        // execution is free-running, and check breakpoints.
+        if matches!(instr, Instruction::HFork) && self.monitor().is_some() {
+            self.set_workers_running(self.workers_run);
+        }
+
         // 7. Dispatch pending traps: the VM's own dispatch (as in cqam-run),
         //    with the trap policies deciding about traps with no handler.
         let (halted_by, stopped_at) = self.dispatch_traps(pc);
-        let executed = |reason| StepResult { stopped_reason: Some(reason), instruction_executed: Some(instr.clone()) };
+        let executed = |reason| StepResult {
+            stopped_reason: Some(reason),
+            instruction_executed: Some(instr.clone()),
+            waiting: None,
+        };
 
         // 8. Check for halt.
         if let Some(trap) = halted_by {
@@ -699,6 +964,7 @@ impl DebuggerEngine {
         StepResult {
             stopped_reason: (!triggered.is_empty()).then_some(StopReason::Watchpoint(triggered)),
             instruction_executed: Some(instr),
+            waiting: None,
         }
     }
 
@@ -791,6 +1057,9 @@ impl DebuggerEngine {
         // Cancels and joins workers of a parallel region left unfinished.
         self.fork_mgr.cancel();
         self.fork_mgr = ForkManager::new();
+        self.fork_mgr.set_monitoring(true);
+        self.selected_thread = 0;
+        self.worker_view = None;
         self.backend = self.init_backend();
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
         self.cycle_count = 0;
@@ -827,6 +1096,26 @@ impl DebuggerEngine {
         unresolved.sort_unstable();
         unresolved
     }
+}
+
+/// Short description of a worker's state (`info threads`, status bar).
+pub fn worker_state_label(state: &WorkerState) -> String {
+    match state {
+        WorkerState::Running => "running".into(),
+        WorkerState::Paused => "paused".into(),
+        WorkerState::AtBarrier(name) => format!("at {}", name),
+        WorkerState::Finished => "merged".into(),
+        WorkerState::Halted => "halted".into(),
+        WorkerState::Failed(_) => "failed".into(),
+    }
+}
+
+/// A worker thread as the panes show it.
+#[derive(Debug, Clone)]
+pub struct WorkerView {
+    pub status: WorkerStatus,
+    /// Its registers before its last step (change highlighting).
+    pub prev: RegisterSnapshot,
 }
 
 /// Format a byte count with a binary unit, e.g. `1.0 GiB`.

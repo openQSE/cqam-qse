@@ -66,7 +66,7 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
 
     let status_style = theme::style_status_bar(state_key);
 
-    let pc = app.engine.ctx.pc;
+    let pc = app.engine.view_pc();
     let qreg = app.display.selected_qreg;
     let bp_count = app.engine.breakpoints.enabled_count();
     let wp_count = app.engine.watchpoints.len();
@@ -84,8 +84,14 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
         "  {}  PC={:04X}  Q=Q{}  BP={}  WP={}  cycle={}  {}",
         state_display, pc, qreg, bp_count, wp_count, cycle, backend
     );
-    if let Some(threads) = app.engine.parallel_region() {
-        status_line.push_str(&format!("  HFORK x{}", threads));
+    if let Some(summary) = app.engine.threads_summary() {
+        status_line.push_str(&format!("  {}", summary));
+    }
+    if app.engine.selected_thread != 0 {
+        status_line.push_str(&format!("  VIEW T{}", app.engine.selected_thread));
+    }
+    if let Some(waiting) = &app.waiting {
+        status_line.push_str(&format!("  [{}]", waiting));
     }
     if let Some(trap) = app.engine.pending_trap() {
         status_line.push_str(&format!("  TRAP {}", trap.trap));

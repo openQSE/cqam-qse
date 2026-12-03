@@ -546,10 +546,27 @@ and `set dm-limit GiB` (0 = unlimited).
 Long runs (`continue`, `step N`, `next`, `finish`, `run to`) keep the interface
 responsive: panes scroll, commands can be typed, and Ctrl+C interrupts. Tab to
 the CODE pane to move a cursor with the arrow keys; F9 toggles a breakpoint at
-the cursor, F4 runs to it, and Esc returns to the PC. Between HFORK and HMERGE,
-the status bar shows `HFORK xN`, and the QUANTUM pane notes that quantum
-registers are thread-local and shows thread 0's. Worker threads run freely and
-are not stepped; each draws its own random numbers.
+the cursor, F4 runs to it, and Esc returns to the PC.
+
+Between HFORK and HMERGE, all threads stop together. When execution stops (a
+step, a breakpoint, Ctrl+C), the worker threads stop before their next
+instruction. A breakpoint reached by any thread stops them all and shows that
+thread. `continue`, `next`, `finish` and `run to` run every thread. `step`
+steps thread 0 alone; the others run only while thread 0 waits for them at
+`HATMS`, `HATME` or `HMERGE`. Such waits never freeze the debugger: the status
+bar says what thread 0 is waiting for, and Ctrl+C interrupts.
+
+```
+info threads                               # each thread's PC, cycles and state
+thread 2                                   # show thread 2 in the panes
+step                                       # step thread 2 alone
+thread 0                                   # back to thread 0
+```
+
+The status bar summarizes the region, e.g. `HFORK x4: 2 paused, 1 at HATMS`.
+Each thread has its own quantum registers: the QUANTUM pane and `print Qn` show
+the selected thread's, read from a worker's own backend while it is paused.
+`next`, `finish` and `run to` follow thread 0.
 
 ### cqam-as: Assemble or disassemble
 

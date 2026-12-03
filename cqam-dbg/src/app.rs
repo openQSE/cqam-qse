@@ -11,12 +11,12 @@ use ratatui::backend::Backend;
 use crate::command::parse::parse_command;
 use crate::command::exec::execute_command;
 use crate::ecall::{OutputLine, OutputSource};
-use crate::engine::DebuggerEngine;
-use crate::engine::StopReason;
+use crate::engine::{worker_state_label, DebuggerEngine, StopReason};
 use crate::format::quantum::{coherence_summary, extract_top_k, CoherenceSummary, TopKResult};
 use cqam_core::quantum_backend::QRegHandle;
 use cqam_run::report::unhandled_trap_hint;
 use cqam_vm::isr::UnhandledTrap;
+use cqam_vm::monitor::WorkerState;
 
 /// Which pane currently has visual focus (for scrolling).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,8 @@ pub enum RunGoal {
 /// state: reading a large density matrix on every redraw is expensive.
 #[derive(Debug, Clone)]
 pub struct QuantumView {
-    key: (u64, u64, usize, u64),
+    /// State version, register, top-K, threshold, thread, worker version.
+    key: (u64, u64, usize, u64, u16, u64),
     pub result: TopKResult,
     pub coherence: Option<CoherenceSummary>,
 }
@@ -117,6 +118,9 @@ pub struct AppState {
     pub run_batch_size: usize,
     /// Goal of the current run (meaningful while Running).
     pub run_goal: RunGoal,
+    /// What thread 0 is waiting for (other threads at a barrier, or
+    /// finishing for HMERGE), while a run waits for them.
+    pub waiting: Option<String>,
     /// CODE pane cursor, moved with the arrow keys while CODE has focus.
     /// `None` follows the PC. F9 and F4 act on it.
     pub code_cursor: Option<usize>,
@@ -146,6 +150,7 @@ impl AppState {
             should_quit: false,
             run_batch_size: 100,
             run_goal: RunGoal::Unbounded,
+            waiting: None,
             code_cursor: None,
             state_scroll_max: Cell::new(0),
             quantum_scroll_max: Cell::new(0),
@@ -155,27 +160,54 @@ impl AppState {
 
     /// The QUANTUM pane's data for `handle`, recomputed only when the
     /// machine state or the display settings changed.
-    pub fn quantum_view(&self, handle: QRegHandle) -> QuantumView {
+    ///
+    /// For a worker thread (`thread N`) the state is read on the worker's
+    /// own thread, which must be paused: each thread has its own backend.
+    pub fn quantum_view(&self, handle: QRegHandle) -> Result<QuantumView, String> {
+        let thread = self.engine.selected_thread;
         let key = (
             self.engine.state_version,
             handle.0,
             self.display.topk,
             self.display.threshold.to_bits(),
+            thread,
+            self.engine.worker_view().map_or(0, |v| v.status.version),
         );
         let mut cache = self.quantum_view.borrow_mut();
-        match cache.as_ref() {
-            Some(view) if view.key == key => view.clone(),
-            _ => {
-                let backend = &self.engine.backend;
-                let view = QuantumView {
-                    key,
-                    result: extract_top_k(backend, handle, self.display.topk, self.display.threshold),
-                    coherence: coherence_summary(backend, handle),
-                };
-                *cache = Some(view.clone());
-                view
-            }
+        if let Some(view) = cache.as_ref().filter(|v| v.key == key) {
+            return Ok(view.clone());
         }
+        let (topk, threshold) = (self.display.topk, self.display.threshold);
+        let (result, coherence) = if thread == 0 {
+            let backend = &self.engine.backend;
+            (extract_top_k(backend, handle, topk, threshold), coherence_summary(backend, handle))
+        } else {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let asked = self.engine.inspect_worker(
+                thread,
+                Box::new(move |_, backend| {
+                    let _ = tx.send((
+                        extract_top_k(backend, handle, topk, threshold),
+                        coherence_summary(backend, handle),
+                    ));
+                }),
+            );
+            if !asked {
+                let state = self
+                    .engine
+                    .worker_view()
+                    .map_or("not running".to_string(), |v| worker_state_label(&v.status.state));
+                return Err(format!(
+                    "thread {} is {}: its quantum state can be read while it is paused",
+                    thread, state
+                ));
+            }
+            rx.recv_timeout(Duration::from_secs(2))
+                .map_err(|_| format!("thread {} did not answer", thread))?
+        };
+        let view = QuantumView { key, result, coherence };
+        *cache = Some(view.clone());
+        Ok(view)
     }
 
     /// Append a line to the OUTPUT pane. If the user has scrolled back, the
@@ -298,13 +330,13 @@ impl AppState {
     /// Move the CODE cursor by `delta` lines, starting from the PC.
     fn move_code_cursor(&mut self, delta: isize) {
         let last = self.engine.ctx.program.len().saturating_sub(1);
-        let from = self.code_cursor.unwrap_or(self.engine.ctx.pc).min(last);
+        let from = self.code_cursor.unwrap_or(self.engine.view_pc()).min(last);
         self.code_cursor = Some(from.saturating_add_signed(delta).min(last));
     }
 
     /// Where F9 and F4 act: the CODE cursor, or the PC.
     pub fn code_target(&self) -> usize {
-        self.code_cursor.unwrap_or(self.engine.ctx.pc)
+        self.code_cursor.unwrap_or(self.engine.view_pc())
     }
 
     /// Scroll the focused pane to its start (Home).
@@ -338,6 +370,7 @@ impl AppState {
         let result = self.engine.step_one();
         self.drain_ecall_output();
         self.report_worker_traps();
+        self.waiting = result.waiting;
         match result.stopped_reason {
             Some(reason) => {
                 self.handle_stop_reason(reason);
@@ -347,19 +380,63 @@ impl AppState {
         }
     }
 
-    /// Execute a single step and handle the result.
+    /// Execute a single step of the selected thread.
     pub fn do_step(&mut self) {
-        self.code_cursor = None;
-        self.step_and_report();
+        self.do_step_n(1);
     }
 
-    /// Execute N steps, stopping early on breakpoint/halt/error.
+    /// Execute N steps of the selected thread, stopping early on
+    /// breakpoint/halt/error. Thread 0 steps alone: the other threads stay
+    /// paused, unless it has to wait for them at a barrier or HMERGE.
     pub fn do_step_n(&mut self, n: usize) {
-        match n {
-            0 => {}
-            1 => self.do_step(),
-            n => self.start_run(RunGoal::Steps(n)),
+        match (n, self.engine.selected_thread) {
+            (0, _) => {}
+            (n, 0) => self.start_run(RunGoal::Steps(n)),
+            (n, thread) => self.step_worker(thread, n),
         }
+    }
+
+    /// Execute N instructions of one worker thread; the others stay put.
+    pub fn step_worker(&mut self, thread: u16, n: usize) {
+        self.code_cursor = None;
+        let count = u32::try_from(n).unwrap_or(u32::MAX);
+        let status = match self.engine.step_worker(thread, count) {
+            Ok(status) => status,
+            Err(e) => return self.add_error(e),
+        };
+        match &status.state {
+            WorkerState::Paused => {}
+            WorkerState::Running => self.add_diagnostic(format!(
+                "Thread {} is still running (PC 0x{:04X}); it stops with the others",
+                thread, status.pc
+            )),
+            WorkerState::AtBarrier(name) => self.add_diagnostic(format!(
+                "Thread {} is waiting at {} for the other threads; 'continue' runs them",
+                thread, name
+            )),
+            WorkerState::Finished => {
+                self.add_diagnostic(format!("Thread {} reached HMERGE and waits for thread 0", thread))
+            }
+            WorkerState::Halted => self.add_error(format!(
+                "** Thread {} halted at PC 0x{:04X}; thread 0 reports it at HMERGE **",
+                thread, status.pc
+            )),
+            WorkerState::Failed(e) => self.add_error(format!("** Thread {} failed: {} **", thread, e)),
+        }
+    }
+
+    /// `next`, `finish` and `run to` follow thread 0. With a worker
+    /// selected they would be ambiguous: say so instead.
+    pub fn thread0_selected(&mut self, what: &str) -> bool {
+        let thread = self.engine.selected_thread;
+        if thread != 0 {
+            self.add_error(format!(
+                "{} follows thread 0, but thread {} is selected: 'thread 0' selects it \
+                 ('step' steps thread {}, 'continue' runs all threads)",
+                what, thread, thread
+            ));
+        }
+        thread == 0
     }
 
     /// Run until something stops execution (continue).
@@ -371,6 +448,17 @@ impl AppState {
     /// runs finish before this returns; longer ones go on in the event loop,
     /// which keeps the UI responsive and lets Ctrl+C interrupt them.
     pub fn start_run(&mut self, goal: RunGoal) {
+        let what = match goal {
+            RunGoal::Pc(_) => Some("'run to'"),
+            RunGoal::CallDepth { finish: true, .. } => Some("'finish'"),
+            RunGoal::CallDepth { finish: false, .. } => Some("'next'"),
+            _ => None,
+        };
+        if let Some(what) = what
+            && !self.thread0_selected(what)
+        {
+            return;
+        }
         self.code_cursor = None;
         self.run_goal = goal;
         self.execution_state = ExecState::Running;
@@ -381,15 +469,38 @@ impl AppState {
     pub fn interrupt(&mut self) {
         if matches!(self.execution_state, ExecState::Running) {
             self.execution_state = ExecState::Stopped;
-            self.add_diagnostic(format!("** Interrupted at PC 0x{:04X} **", self.engine.ctx.pc));
+            let waiting = self.waiting.take().map(|w| format!(": {}", w)).unwrap_or_default();
+            self.add_diagnostic(format!(
+                "** Interrupted at PC 0x{:04X}{} **",
+                self.engine.ctx.pc, waiting
+            ));
+            self.run_stopped();
         }
+    }
+
+    /// All-stop: when execution stops, so do the other threads.
+    fn run_stopped(&mut self) {
+        self.engine.set_workers_running(false);
+        self.engine.refresh_worker_view();
     }
 
     /// Run until the current run stops (for scripted use and tests; the
     /// event loop does this a batch at a time).
     pub fn finish_run(&mut self) {
         while matches!(self.execution_state, ExecState::Running) {
+            self.tick();
+        }
+    }
+
+    /// One turn of a run: the next batch, as the event loop does between
+    /// key polls. Does nothing unless running.
+    pub fn tick(&mut self) {
+        if matches!(self.execution_state, ExecState::Running) {
             self.run_batch();
+            if self.waiting.is_some() {
+                // Thread 0 waits for the other threads: don't spin.
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
     }
 
@@ -457,6 +568,16 @@ impl AppState {
                 ));
                 self.execution_state = ExecState::Stopped;
             }
+            StopReason::WorkerBreakpoint { thread, pc, id } => {
+                // As in gdb, the thread that stopped becomes the selected one.
+                let _ = self.engine.select_thread(thread);
+                self.add_diagnostic(format!(
+                    "** Breakpoint {} hit by thread {} at PC 0x{:04X}; all threads stopped. \
+                     Showing thread {} ('thread 0' to go back) **",
+                    id, thread, pc, thread
+                ));
+                self.execution_state = ExecState::Stopped;
+            }
             StopReason::Watchpoint(regs) => {
                 self.add_diagnostic(format!(
                     "** Watchpoint triggered: {} changed **",
@@ -494,6 +615,14 @@ impl AppState {
             }
             StopReason::Error(msg) => {
                 self.add_error(format!("** Runtime error: {} **", msg));
+                if msg.contains("reached the cycle limit") {
+                    // A worker thread: it has left, so this run cannot go on.
+                    self.add_diagnostic(
+                        "   'set max-cycles N' raises the limit (worker threads get it at HFORK); \
+                         'restart' to run again"
+                            .to_string(),
+                    );
+                }
                 self.execution_state = ExecState::Error(msg);
             }
             StopReason::EndOfProgram => {
@@ -513,15 +642,37 @@ impl AppState {
     }
 
     /// Execute a batch of instructions toward the run's goal.
+    ///
+    /// All threads run during `continue`, `next`, `finish` and `run to`.
+    /// Stepping thread 0 (`step`, `step N`) leaves the others paused, unless
+    /// thread 0 has to wait for them (a barrier, HMERGE): then they run
+    /// until it can go on. Waiting does not count as a step.
     fn run_batch(&mut self) {
+        let all_threads = !matches!(self.run_goal, RunGoal::Steps(_));
+        self.engine.set_workers_running(all_threads || self.waiting.is_some());
         for _ in 0..self.run_batch_size {
-            if self.step_and_report() {
-                return;
+            let stopped = self.step_and_report();
+            if !stopped && self.waiting.is_some() {
+                // Back to the event loop: it polls keys, then retries.
+                self.engine.set_workers_running(true);
+                break;
+            }
+            if !all_threads && self.engine.workers_running() {
+                self.engine.set_workers_running(false);
+            }
+            if stopped {
+                break;
             }
             if self.goal_reached() {
                 self.execution_state = ExecState::Stopped;
-                return;
+                break;
             }
+        }
+        if matches!(self.execution_state, ExecState::Running) {
+            self.engine.refresh_worker_view();
+        } else {
+            self.waiting = None;
+            self.run_stopped();
         }
     }
 
@@ -599,9 +750,7 @@ impl AppState {
                     }
                     self.handle_key(key);
                 }
-                if matches!(self.execution_state, ExecState::Running) {
-                    self.run_batch();
-                }
+                self.tick();
                 dirty = true;
             } else if event::poll(Duration::from_millis(50))? {
                 match event::read()? {

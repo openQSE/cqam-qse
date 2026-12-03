@@ -5,7 +5,10 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem};
 
+use cqam_vm::context::ExecutionContext;
+
 use crate::app::{AppState, PaneFocus};
+use crate::engine::snapshot::RegisterSnapshot;
 use crate::format::register::{
     format_complex, format_float, format_hybrid, format_int, format_qreg_summary,
     is_complex_zero, is_float_zero, is_hybrid_empty, is_int_zero,
@@ -22,8 +25,13 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         theme::style_border_normal()
     };
 
+    // Between HFORK and HMERGE, `thread N` selects whose registers to show.
+    let title = match app.engine.selected_thread {
+        0 => " STATE ".to_string(),
+        t => format!(" STATE [thread {}] ", t),
+    };
     let block = Block::default()
-        .title(Span::styled(" STATE ", theme::style_title()))
+        .title(Span::styled(title, theme::style_title()))
         .borders(Borders::ALL)
         .border_style(border_style);
 
@@ -37,41 +45,57 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
 
     let mut lines: Vec<ListItem> = Vec::new();
 
+    let Some(ctx) = app.engine.view_ctx() else {
+        // The selected worker is running: its registers are not stable.
+        if let Some(view) = app.engine.worker_view() {
+            lines.push(ListItem::new(Line::from(Span::styled(
+                format!(
+                    "Thread {} is running (PC 0x{:04X}); it stops when execution stops",
+                    view.status.thread_id, view.status.pc
+                ),
+                theme::style_dimmed(),
+            ))));
+        }
+        frame.render_widget(List::new(lines), inner);
+        return;
+    };
+    let snap = app.engine.view_prev_snapshot();
+
     // PSW flags (top for visibility).
-    build_psw_lines(app, &mut lines);
+    build_psw_lines(ctx, snap, &mut lines);
 
     // Trap flags.
-    build_trap_lines(app, &mut lines);
+    build_trap_lines(ctx, &mut lines);
 
     // Blank separator.
     lines.push(ListItem::new(Line::from("")));
 
     // R-file: 4 per row.
-    build_ireg_lines(app, &mut lines);
+    build_ireg_lines(ctx, snap, &mut lines);
 
     // F-file: 4 per row.
-    build_freg_lines(app, &mut lines);
+    build_freg_lines(ctx, snap, &mut lines);
 
     // Z-file: 2 per row (wider values).
-    build_zreg_lines(app, &mut lines);
+    build_zreg_lines(ctx, snap, &mut lines);
 
     // H-file: 4 per row.
-    build_hreg_lines(app, &mut lines);
+    build_hreg_lines(ctx, &mut lines);
 
     // Q-file summary: 4 per row.
-    build_qreg_lines(app, &mut lines);
+    build_qreg_lines(ctx, &mut lines);
 
     // Blank separator.
     lines.push(ListItem::new(Line::from("")));
 
     // Call stack.
-    build_stack_line(app, &mut lines);
+    build_stack_line(ctx, &mut lines);
 
     // Cycle count.
-    build_cycle_line(app, &mut lines);
+    build_cycle_line(app, ctx, &mut lines);
 
     // Resources.
-    build_resource_lines(app, &mut lines);
+    build_resource_lines(ctx, &mut lines);
 
     // Apply scroll offset; remember the limit so scrolling stops there.
     let max_scroll = lines.len().saturating_sub(visible_height);
@@ -85,9 +109,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
 }
 
 /// Build integer register display lines (4 per row).
-fn build_ireg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let ctx = &app.engine.ctx;
-    let snap = &app.engine.prev_snapshot;
+fn build_ireg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
 
     for chunk_start in (0..16).step_by(4) {
         let mut spans = vec![Span::styled("R-file  ", theme::style_dimmed())];
@@ -104,9 +126,7 @@ fn build_ireg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build float register display lines (4 per row).
-fn build_freg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let ctx = &app.engine.ctx;
-    let snap = &app.engine.prev_snapshot;
+fn build_freg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
 
     for chunk_start in (0..16).step_by(4) {
         let mut spans = vec![Span::styled("F-file  ", theme::style_dimmed())];
@@ -123,9 +143,7 @@ fn build_freg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build complex register display lines (2 per row).
-fn build_zreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let ctx = &app.engine.ctx;
-    let snap = &app.engine.prev_snapshot;
+fn build_zreg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
 
     for chunk_start in (0..16).step_by(2) {
         let mut spans = vec![Span::styled("Z-file  ", theme::style_dimmed())];
@@ -142,8 +160,7 @@ fn build_zreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build hybrid register display lines (4 per row).
-fn build_hreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let ctx = &app.engine.ctx;
+fn build_hreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
 
     for chunk_start in (0..8).step_by(4) {
         let mut spans = vec![Span::styled("H-file  ", theme::style_dimmed())];
@@ -163,8 +180,7 @@ fn build_hreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build quantum register summary lines (4 per row).
-fn build_qreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let ctx = &app.engine.ctx;
+fn build_qreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
 
     for chunk_start in (0..8).step_by(4) {
         let mut spans = vec![Span::styled("Q-file  ", theme::style_dimmed())];
@@ -184,10 +200,8 @@ fn build_qreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build PSW flag display lines, grouped by resource type with colored backgrounds.
-fn build_psw_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let psw = &app.engine.ctx.psw;
-    let snap = &app.engine.prev_snapshot;
-    let ctx = &app.engine.ctx;
+fn build_psw_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
+    let psw = &ctx.psw;
 
     // Group definitions: (label, background, flag_names, flag_values, flag_ids)
     type FlagGroup<'a> = (&'a str, ratatui::style::Color, &'a [&'a str], &'a [bool], &'a [usize]);
@@ -220,8 +234,8 @@ fn build_psw_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build trap flag display line with colored background.
-fn build_trap_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let psw = &app.engine.ctx.psw;
+fn build_trap_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
+    let psw = &ctx.psw;
     let bg = theme::BG_FLAG_TRAP;
 
     let trap_names = ["halt", "arith", "qerr", "sync"];
@@ -243,8 +257,8 @@ fn build_trap_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build call stack display line.
-fn build_stack_line(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let stack = &app.engine.ctx.call_stack;
+fn build_stack_line(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
+    let stack = &ctx.call_stack;
     let depth = stack.len();
 
     let mut spans = vec![Span::styled("Stack   ", theme::style_dimmed())];
@@ -264,9 +278,13 @@ fn build_stack_line(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build cycle count display line.
-fn build_cycle_line(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let cycle = app.engine.cycle_count;
-    let max = app.engine.max_cycles;
+fn build_cycle_line(app: &AppState, ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
+    // A worker counts from where thread 0 was at HFORK, against the limit
+    // it was forked with.
+    let (cycle, max) = match app.engine.selected_thread {
+        0 => (app.engine.cycle_count, app.engine.max_cycles),
+        _ => (ctx.cycle_count, ctx.config.max_cycles.unwrap_or(usize::MAX)),
+    };
 
     let spans = vec![
         Span::styled("Cycle   ", theme::style_dimmed()),
@@ -276,8 +294,8 @@ fn build_cycle_line(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
 }
 
 /// Build resource tracker display line.
-fn build_resource_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
-    let rt = &app.engine.ctx.resource_tracker;
+fn build_resource_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
+    let rt = &ctx.resource_tracker;
 
     let spans = vec![
         Span::styled("Resources  ", theme::style_dimmed()),

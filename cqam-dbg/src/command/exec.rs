@@ -10,13 +10,14 @@ use crate::app::{AppState, ExecState, PaneFocus, RunGoal};
 use crate::engine::breakpoint::InstrClass;
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
-use crate::engine::{format_bytes, BackendInfo, TrapPolicy};
+use crate::engine::{format_bytes, worker_state_label, BackendInfo, TrapPolicy};
 use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
 use cqam_core::instruction::Instruction;
 use cqam_sim::noise::profile::{density_matrix_bytes, BUILTIN_PROFILES};
 use cqam_sim::noise::NoiseMethod;
 use cqam_vm::isr::MaskableTrap;
+use cqam_vm::monitor::WorkerState;
 
 /// Execute a parsed command, mutating the application state.
 ///
@@ -46,6 +47,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         }
         Command::RunTo(target) => exec_run_to(app, target),
         Command::Finish => exec_finish(app),
+        Command::Thread(thread) => exec_thread(app, *thread),
         Command::BreakAddr(addr, cond_str) => exec_break_addr(app, *addr, cond_str.as_deref()),
         Command::BreakLabel(label, cond_str) => {
             exec_break_label(app, label, cond_str.as_deref())
@@ -220,8 +222,77 @@ fn describe_policy(policy: TrapPolicy) -> &'static str {
     }
 }
 
+/// `thread N`: show thread N in the panes; `step` then steps it.
+fn exec_thread(app: &mut AppState, thread: Option<u16>) -> Result<(), String> {
+    if let Some(thread) = thread {
+        app.engine.select_thread(thread)?;
+        app.code_cursor = None;
+    }
+    let selected = app.engine.selected_thread;
+    let line = match (selected, app.engine.worker_view()) {
+        (0, _) => format!("Thread 0 (PC 0x{:04X})", app.engine.ctx.pc),
+        (t, Some(view)) => format!(
+            "Thread {} (PC 0x{:04X}, {}): 'step' steps it alone; 'thread 0' to go back",
+            t,
+            view.status.pc,
+            worker_state_label(&view.status.state)
+        ),
+        (t, None) => format!("Thread {}", t),
+    };
+    app.add_diagnostic(line);
+    Ok(())
+}
+
+/// Lines for `info threads`.
+fn threads_report(app: &AppState) -> Vec<String> {
+    let Some(threads) = app.engine.parallel_region() else {
+        return vec!["One thread: no parallel region (HFORK..HMERGE) is running".to_string()];
+    };
+    let marker = |t: u16| if t == app.engine.selected_thread { "*" } else { " " };
+    let mut lines = vec![format!("{} threads between HFORK and HMERGE:", threads)];
+    let waiting = app.waiting.as_deref().map(|w| format!(" ({})", w)).unwrap_or_default();
+    lines.push(format!(
+        "{} 0  PC 0x{:04X}  cycles {}  {}{}",
+        marker(0),
+        app.engine.ctx.pc,
+        app.engine.cycle_count,
+        match app.execution_state {
+            ExecState::Running => "running",
+            _ => "stopped",
+        },
+        waiting
+    ));
+    for status in app.engine.worker_statuses() {
+        let detail = match &status.state {
+            WorkerState::Failed(e) => format!(": {}", e),
+            _ => String::new(),
+        };
+        lines.push(format!(
+            "{} {}  PC 0x{:04X}  cycles {}  {}{}",
+            marker(status.thread_id),
+            status.thread_id,
+            status.pc,
+            status.cycles,
+            worker_state_label(&status.state),
+            detail
+        ));
+    }
+    lines.push("'thread N' shows a thread; 'step' then steps it alone".to_string());
+    lines
+}
+
+/// The context of the selected thread, for commands that read registers.
+fn view_ctx(app: &AppState) -> Result<&cqam_vm::context::ExecutionContext, String> {
+    app.engine.view_ctx().ok_or_else(|| {
+        format!("Thread {} is running; its registers can be read when it stops", app.engine.selected_thread)
+    })
+}
+
 /// Step over a CALL: run until the call returns (interruptible).
 fn exec_next(app: &mut AppState) {
+    if !app.thread0_selected("'next'") {
+        return;
+    }
     let is_call = matches!(
         app.engine.ctx.program.get(app.engine.ctx.pc),
         Some(Instruction::Call { .. })
@@ -410,9 +481,9 @@ fn exec_print(app: &mut AppState, target: &PrintTarget) -> Result<(), String> {
         return Ok(());
     }
     let text = match target {
-        PrintTarget::Register(name) => format_register_value(&app.engine.ctx, name)?,
+        PrintTarget::Register(name) => format_register_value(view_ctx(app)?, name)?,
         PrintTarget::CmemAddr(addr) => {
-            let val = app.engine.ctx.cmem.load(*addr);
+            let val = view_ctx(app)?.cmem.load(*addr);
             format!("CMEM[0x{:04X}] = {} (0x{:016X})", addr, val, val as u64)
         }
         PrintTarget::CmemRange(lo, hi) => {
@@ -421,8 +492,9 @@ fn exec_print(app: &mut AppState, target: &PrintTarget) -> Result<(), String> {
             }
             let mut lines = Vec::new();
             let end = (*hi).min(lo + 64);
+            let ctx = view_ctx(app)?;
             for addr in *lo..=end {
-                let val = app.engine.ctx.cmem.load(addr);
+                let val = ctx.cmem.load(addr);
                 if val != 0 {
                     lines.push(format!("  [{:04X}] = {}", addr, val));
                 }
@@ -516,24 +588,31 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 app.add_diagnostic(line);
             }
         }
+        InfoSubcommand::Threads => {
+            for line in threads_report(app) {
+                app.add_diagnostic(line);
+            }
+        }
         InfoSubcommand::Psw => {
-            let psw_line = {
-                let psw = &app.engine.ctx.psw;
-                format!(
-                    "PSW: ZF={} NF={} OF={} PF={} QF={} SF={} EF={} HF={}",
-                    psw.zf as u8, psw.nf as u8, psw.of as u8, psw.pf as u8,
-                    psw.qf as u8, psw.sf as u8, psw.ef as u8, psw.hf as u8,
-                )
+            let (psw_line, trap_line) = match view_ctx(app) {
+                Ok(ctx) => {
+                    let psw = &ctx.psw;
+                    (
+                        format!(
+                            "PSW: ZF={} NF={} OF={} PF={} QF={} SF={} EF={} HF={}",
+                            psw.zf as u8, psw.nf as u8, psw.of as u8, psw.pf as u8,
+                            psw.qf as u8, psw.sf as u8, psw.ef as u8, psw.hf as u8,
+                        ),
+                        format!(
+                            "Traps: halt={} arith={} qerr={} sync={}",
+                            psw.trap_halt as u8, psw.trap_arith as u8,
+                            psw.int_quantum_err as u8, psw.int_sync_fail as u8,
+                        ),
+                    )
+                }
+                Err(e) => return app.add_error(e),
             };
             app.add_diagnostic(psw_line);
-            let trap_line = {
-                let psw = &app.engine.ctx.psw;
-                format!(
-                    "Traps: halt={} arith={} qerr={} sync={}",
-                    psw.trap_halt as u8, psw.trap_arith as u8,
-                    psw.int_quantum_err as u8, psw.int_sync_fail as u8,
-                )
-            };
             app.add_diagnostic(trap_line);
         }
         InfoSubcommand::Resources => {
@@ -551,7 +630,10 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
         }
         InfoSubcommand::Stack => {
             let stack_lines: Vec<String> = {
-                let stack = &app.engine.ctx.call_stack;
+                let stack = match view_ctx(app) {
+                    Ok(ctx) => &ctx.call_stack,
+                    Err(e) => return app.add_error(e),
+                };
                 if stack.is_empty() {
                     vec!["Call stack: empty".to_string()]
                 } else {
@@ -606,17 +688,28 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
 /// probable basis states (same filter as the QUANTUM pane).
 fn quantum_report(app: &AppState, qi: usize) -> Vec<String> {
     let mut lines = Vec::new();
+    let thread = app.engine.selected_thread;
     if let Some(threads) = app.engine.parallel_region() {
         lines.push(format!(
-            "({} threads between HFORK and HMERGE: Q registers are thread-local; thread 0's)",
-            threads
+            "({} threads between HFORK and HMERGE: Q registers are thread-local; thread {}'s)",
+            threads, thread
         ));
     }
-    let Some(handle) = app.engine.ctx.qregs[qi] else {
+    let Some(ctx) = app.engine.view_ctx() else {
+        lines.push(format!("Thread {} is running", thread));
+        return lines;
+    };
+    let Some(handle) = ctx.qregs[qi] else {
         lines.push(format!("Q{}: not allocated", qi));
         return lines;
     };
-    let view = app.quantum_view(handle);
+    let view = match app.quantum_view(handle) {
+        Ok(view) => view,
+        Err(e) => {
+            lines.push(format!("Q{}: {}", qi, e));
+            return lines;
+        }
+    };
     let result = view.result;
     lines.push(format_quantum_header(&result, qi as u8));
     for entry in &result.entries {
@@ -760,7 +853,10 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
     // Collect all output lines first to avoid borrow conflicts.
     let mut lines: Vec<String> = Vec::new();
     {
-        let ctx = &app.engine.ctx;
+        let ctx = match view_ctx(app) {
+            Ok(ctx) => ctx,
+            Err(e) => return app.add_error(e),
+        };
         if show_nonzero || filter == "R" {
             let mut parts = Vec::new();
             for i in 0..16 {
@@ -856,6 +952,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  continue          Run until breakpoint or halt",
                 "  run [to ADDR|LBL] Synonym for continue / run to target",
                 "  finish            Run until current call returns",
+                "  thread [N]        Show thread N (HFORK); step then steps it alone",
                 "  break ADDR [if C] Set breakpoint at address",
                 "  break LABEL       Set breakpoint at label",
                 "  break line N      Set breakpoint at source line N",
@@ -907,7 +1004,14 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "watch" => "watch REG  Watch register (R0-R15, F0-F15, Z0-Z15).",
                 "unwatch" => "unwatch REG  Remove watchpoint.\nunwatch all  Remove all.",
                 "print" | "p" => "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p",
-                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps",
+                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads",
+                "thread" => "thread N  Show thread N of the parallel region (HFORK..HMERGE)\n\
+                          in the panes, and make 'step' step it alone (the others\n\
+                          stay paused). 'thread' alone names the selected thread.\n\
+                          info threads  Each thread's PC, cycles and state.\n\
+                          When execution stops, every thread stops (a breakpoint in\n\
+                          any thread stops all); 'continue' runs them all again.\n\
+                          'next', 'finish' and 'run to' follow thread 0.",
                 "trap" => "trap  Show what happens to traps with no handler (SETIV).\n\
                           trap quantum|arith|sync|all stop|halt|ignore\n\
                           stop: pause where cqam-run halts; resuming halts (default).\n\

@@ -16,6 +16,11 @@ pub enum Command {
     RunTo(RunTarget),
     Finish,
 
+    // HFORK worker threads
+    /// Select the thread the panes show and `step` steps (`None`: show
+    /// which one is selected).
+    Thread(Option<u16>),
+
     // Breakpoints
     BreakAddr(usize, Option<String>),   // address, optional condition string
     BreakLabel(String, Option<String>),  // label, optional condition string
@@ -112,6 +117,7 @@ pub enum InfoSubcommand {
     Program,
     Backend,
     Traps,
+    Threads,
 }
 
 /// Target for `focus`.
