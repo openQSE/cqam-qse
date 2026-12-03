@@ -359,13 +359,30 @@ pub fn decompose_grover(
     let dim = 1usize << n;
 
     // Extract targets
+    // param1 == 0: one target, param0. Otherwise param1 is the CMEM address
+    // of the target list, which the VM passes as [count, t0, t1, ...].
+    let fail = |detail: String| MicroError::DecompositionFailed {
+        kernel: "GroverIter".to_string(),
+        detail,
+    };
     let targets: Vec<usize> = match params {
-        KernelParams::Int { param0, param1: _, cmem_data } => {
-            if cmem_data.is_empty() {
-                vec![*param0 as usize]
-            } else {
-                cmem_data.iter().map(|&v| v as usize).collect()
-            }
+        KernelParams::Int { param0, param1: 0, .. } => vec![
+            usize::try_from(*param0).map_err(|_| fail(format!("target {} is negative", param0)))?,
+        ],
+        KernelParams::Int { cmem_data, .. } => {
+            let Some((&count, listed)) = cmem_data.split_first() else {
+                return Err(fail("multi-target mode requires the target list".to_string()));
+            };
+            let count = usize::try_from(count)
+                .ok()
+                .filter(|&c| (1..=listed.len()).contains(&c))
+                .ok_or_else(|| {
+                    fail(format!("target count {} out of range 1..={}", count, listed.len()))
+                })?;
+            listed[..count]
+                .iter()
+                .map(|&t| usize::try_from(t).map_err(|_| fail(format!("target {} is negative", t))))
+                .collect::<Result<_, _>>()?
         }
         _ => {
             return Err(MicroError::DecompositionFailed {

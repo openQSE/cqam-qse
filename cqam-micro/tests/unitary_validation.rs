@@ -526,6 +526,24 @@ validate_kernel!(
     3
 );
 
+// Multi-target mode: param1 is the CMEM address of the target list, and the
+// VM passes it as [count, t0, t1, ...]. The count is not a target.
+validate_kernel!(
+    grover_multi_target_3q,
+    KernelId::GroverIter,
+    GroverIter::multi(vec![5, 6]),
+    KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![2, 5, 6] },
+    3
+);
+// Only the first `count` entries are targets.
+validate_kernel!(
+    grover_multi_target_count_limits_targets_3q,
+    KernelId::GroverIter,
+    GroverIter::multi(vec![7]),
+    KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![1, 7, 3] },
+    3
+);
+
 // n=4 GroverIter uses the ancilla-assisted MCZ in both oracle and diffusion.
 #[test]
 fn grover_4q() {

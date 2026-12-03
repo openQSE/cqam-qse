@@ -977,7 +977,9 @@ mod tests {
     #[test]
     fn test_decompose_grover_3q_multi() {
         let wires = make_wires(3);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![2, 5] };
+        // The VM's layout: param1 is the list's CMEM address, cmem_data is
+        // [count, t0, t1].
+        let params = KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![2, 2, 5] };
         let ops = grover::decompose_grover(&wires, &params, None).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
