@@ -52,6 +52,8 @@ impl Kernel for DiagonalUnitary {
         Ok(result)
     }
 
+    fn supports_statevector(&self) -> bool { true }
+
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
         if self.diagonal.len() != dim {

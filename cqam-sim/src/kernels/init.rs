@@ -16,6 +16,8 @@ impl Kernel for Init {
         Ok(DensityMatrix::new_uniform(input.num_qubits()))
     }
 
+    fn supports_statevector(&self) -> bool { true }
+
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         Ok(Statevector::new_uniform(input.num_qubits()))
     }

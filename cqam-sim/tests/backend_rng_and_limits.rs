@@ -2,8 +2,8 @@
 //! density-matrix memory limit.
 
 use cqam_core::error::CqamError;
-use cqam_core::instruction::DistId;
-use cqam_core::quantum_backend::QuantumBackend;
+use cqam_core::instruction::{DistId, KernelId};
+use cqam_core::quantum_backend::{KernelParams, QuantumBackend};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
 use cqam_sim::noise::profile::density_matrix_bytes;
@@ -95,5 +95,19 @@ fn default_limit_refuses_fifteen_qubit_density_matrices() {
     assert!(matches!(
         backend.prep(DistId::Zero, 15, false),
         Err(CqamError::DensityMatrixTooLarge { qubits: 15, .. })
+    ));
+}
+
+#[test]
+fn kernel_errors_on_large_statevectors_are_returned() {
+    // A kernel error on a statevector used to promote the register to a
+    // density matrix and retry: a panic above 16 qubits, a 16 GiB allocation
+    // at 15 qubits.
+    let mut backend = SimulationBackend::new();
+    let (h, _) = backend.prep(DistId::Zero, 17, false).unwrap();
+    let params = KernelParams::Float { param0: 30.0, param1: 0.5 };
+    assert!(matches!(
+        backend.apply_kernel(h, KernelId::ControlledU, &params),
+        Err(CqamError::AddressOutOfRange { .. })
     ));
 }

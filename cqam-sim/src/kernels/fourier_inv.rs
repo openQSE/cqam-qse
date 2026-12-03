@@ -69,6 +69,8 @@ impl Kernel for FourierInv {
         Ok(result)
     }
 
+    fn supports_statevector(&self) -> bool { true }
+
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         // Factored inverse QFT: reverse of the QFT circuit.
         // IQFT = bit-reversal, then for j = n-1..0: inverse CR gates, then H.

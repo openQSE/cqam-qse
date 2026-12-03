@@ -43,6 +43,8 @@ impl Kernel for Rotate {
         Ok(result)
     }
 
+    fn supports_statevector(&self) -> bool { true }
+
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
         let amps = input.amplitudes();

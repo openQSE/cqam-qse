@@ -213,6 +213,8 @@ impl Kernel for ControlledU {
         Ok(result)
     }
 
+    fn supports_statevector(&self) -> bool { true }
+
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let n = input.num_qubits();
         if n < 2 {

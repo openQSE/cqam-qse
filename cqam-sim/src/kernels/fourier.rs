@@ -71,6 +71,8 @@ impl Kernel for Fourier {
         Ok(result)
     }
 
+    fn supports_statevector(&self) -> bool { true }
+
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         // Factored QFT via Hadamard + controlled phase rotations.
         // O(n^2 * 2^n) time, O(2^n) memory -- no unitary matrix needed.

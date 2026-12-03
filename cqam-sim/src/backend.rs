@@ -632,6 +632,10 @@ impl QuantumBackend for SimulationBackend {
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let qr = self.get_state(handle)?.clone();
         let k = self.build_kernel(kernel, params, &qr)?;
+        if matches!(qr, QuantumRegister::Pure(_)) && !k.supports_statevector() {
+            // The kernel promotes the register to a density matrix.
+            self.check_density_matrix_size("QKERNEL", qr.num_qubits())?;
+        }
         let mut result_qr = qr.apply_kernel(k.as_ref())?;
         // Post-kernel noise
         if let Some(ref noise) = self.noise_model {

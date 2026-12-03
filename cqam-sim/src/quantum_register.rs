@@ -293,18 +293,22 @@ impl QuantumRegister {
     /// Apply a kernel, using the statevector fast path when possible.
     ///
     /// Returns a new QuantumRegister (not in-place, matches Kernel::apply
-    /// return signature).
+    /// return signature). A pure register is promoted to a density matrix
+    /// only when the kernel has no statevector path
+    /// ([`Kernel::supports_statevector`]); errors from the kernel are
+    /// returned as they are. Promotion fails with an error, without
+    /// allocating, above the density-matrix qubit limit; callers with a
+    /// memory limit (the backend) check it before calling.
     pub fn apply_kernel(&self, kernel: &dyn Kernel) -> Result<QuantumRegister, CqamError> {
         match self {
             QuantumRegister::Pure(sv) => {
-                match kernel.apply_sv(sv) {
-                    Ok(sv2) => Ok(QuantumRegister::Pure(sv2)),
-                    Err(_) => {
-                        // Kernel doesn't support SV mode; promote and retry.
-                        let dm = sv.to_density_matrix();
-                        let dm2 = kernel.apply(&dm)?;
-                        Ok(QuantumRegister::Mixed(dm2))
-                    }
+                if kernel.supports_statevector() {
+                    Ok(QuantumRegister::Pure(kernel.apply_sv(sv)?))
+                } else {
+                    // Kernel doesn't support SV mode; promote and apply.
+                    let dm = sv.try_to_density_matrix()?;
+                    let dm2 = kernel.apply(&dm)?;
+                    Ok(QuantumRegister::Mixed(dm2))
                 }
             }
             QuantumRegister::Mixed(dm) => {
@@ -334,5 +338,70 @@ impl QuantumState for QuantumRegister {
 
     fn purity(&self) -> f64 {
         QuantumRegister::purity(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernels::diagonal::DiagonalUnitary;
+
+    /// Identity kernel with no statevector path.
+    struct DensityMatrixOnly;
+
+    impl Kernel for DensityMatrixOnly {
+        fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
+            Ok(input.clone())
+        }
+    }
+
+    /// Kernel whose statevector path fails but whose density-matrix path
+    /// would succeed.
+    struct FailsOnStatevector;
+
+    impl Kernel for FailsOnStatevector {
+        fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
+            Ok(input.clone())
+        }
+
+        fn supports_statevector(&self) -> bool { true }
+
+        fn apply_sv(&self, _input: &Statevector) -> Result<Statevector, CqamError> {
+            Err(CqamError::TypeMismatch {
+                instruction: "test".to_string(),
+                detail: "statevector path failed".to_string(),
+            })
+        }
+    }
+
+    #[test]
+    fn apply_kernel_returns_statevector_errors_instead_of_promoting() {
+        let qr = QuantumRegister::new_zero_state(2, false);
+        let err = qr.apply_kernel(&FailsOnStatevector).unwrap_err();
+        assert!(err.to_string().contains("statevector path failed"), "{}", err);
+
+        // Above the density-matrix qubit limit the old fallback panicked.
+        let qr = QuantumRegister::new_zero_state(17, false);
+        let wrong_size = DiagonalUnitary { diagonal: vec![C64::ONE; 2] };
+        assert!(matches!(
+            qr.apply_kernel(&wrong_size),
+            Err(CqamError::TypeMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn apply_kernel_promotes_only_kernels_without_statevector_path() {
+        let qr = QuantumRegister::new_zero_state(2, false);
+        assert!(matches!(
+            qr.apply_kernel(&DensityMatrixOnly),
+            Ok(QuantumRegister::Mixed(_))
+        ));
+
+        // Promotion past the density-matrix qubit limit is an error, not a panic.
+        let qr = QuantumRegister::new_zero_state(17, false);
+        assert!(matches!(
+            qr.apply_kernel(&DensityMatrixOnly),
+            Err(CqamError::QubitLimitExceeded { .. })
+        ));
     }
 }
