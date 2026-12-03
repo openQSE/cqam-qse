@@ -23,11 +23,11 @@ pub struct SuperconductingNoise {
     pub two_gate_time: f64,
     /// Readout error probabilities: (P(1|0), P(0|1)).
     pub readout_error: (f64, f64),
-    /// Readout duration in seconds.
+    /// Readout duration in seconds. Not simulated (no idle noise).
     pub readout_time: f64,
-    /// ZZ crosstalk strength in radians per second.
+    /// ZZ crosstalk strength in radians per second. Not simulated.
     pub crosstalk_zz: f64,
-    /// Leakage probability per gate.
+    /// Leakage probability per gate. Not simulated.
     pub leakage_rate: f64,
     /// Thermal excited-state population at equilibrium.
     pub thermal_population: f64,
@@ -171,5 +171,13 @@ impl NoiseModel for SuperconductingNoise {
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {
         channels::thermal_relaxation(self.t1, self.t2, duration, self.thermal_population)
+    }
+
+    fn unmodelled_parameters(&self) -> Vec<&'static str> {
+        [("crosstalk_zz", self.crosstalk_zz), ("leakage_rate", self.leakage_rate)]
+            .into_iter()
+            .filter(|&(_, value)| value != 0.0)
+            .map(|(name, _)| name)
+            .collect()
     }
 }

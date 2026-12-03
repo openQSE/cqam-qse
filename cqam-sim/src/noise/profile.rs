@@ -5,8 +5,9 @@
 //! user-supplied `--noise` / `--noise-method` into simulator settings, so they
 //! accept the same profiles and pick the same methods.
 
+use std::collections::HashSet;
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use cqam_core::error::CqamError;
 
@@ -80,7 +81,43 @@ struct NoiseTomlEnvelope {
 /// A file's `modality` field selects the model; its other fields override
 /// that model's defaults. A name selects a built-in profile with default
 /// parameters (see [`BUILTIN_PROFILES`]).
+///
+/// Prints a warning to stderr (once per process for each profile and
+/// parameter set) when the profile sets parameters the simulator does not
+/// model; see [`NoiseModel::unmodelled_parameters`].
 pub fn build_noise_model(spec: &str) -> Result<Arc<dyn NoiseModel>, CqamError> {
+    let model = build_noise_model_quietly(spec)?;
+    if let Some(warning) = unmodelled_parameters_warning(model.as_ref()) {
+        if first_time(&warning) {
+            eprintln!("{}", warning);
+        }
+    }
+    Ok(model)
+}
+
+/// The warning for a model's unmodelled parameters, if it has any.
+pub fn unmodelled_parameters_warning(model: &dyn NoiseModel) -> Option<String> {
+    let names = model.unmodelled_parameters();
+    if names.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "warning: the {} noise profile sets {}, which the simulator does not model; \
+         {} no effect",
+        model.name(),
+        names.join(", "),
+        if names.len() == 1 { "it has" } else { "they have" }
+    ))
+}
+
+/// True the first time `message` is passed in this process.
+fn first_time(message: &str) -> bool {
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    seen.insert(message.to_string())
+}
+
+fn build_noise_model_quietly(spec: &str) -> Result<Arc<dyn NoiseModel>, CqamError> {
     if is_profile_file(spec) {
         let content = fs::read_to_string(spec).map_err(|e| {
             CqamError::ConfigError(format!("Cannot read noise TOML '{}': {}", spec, e))
@@ -160,6 +197,37 @@ mod tests {
         assert_eq!(model.name(), "superconducting");
         assert_eq!(model.single_gate_time(), 1e-6);
         assert!(build_noise_model_from_toml("modality = \"x\"", "inline").is_err());
+    }
+
+    #[test]
+    fn unmodelled_parameters_are_reported() {
+        let model = build_noise_model("superconducting").unwrap();
+        assert_eq!(model.unmodelled_parameters(), ["crosstalk_zz", "leakage_rate"]);
+        let warning = unmodelled_parameters_warning(model.as_ref()).unwrap();
+        assert!(warning.contains("crosstalk_zz, leakage_rate"), "{}", warning);
+
+        // Zero means "not set": nothing to warn about.
+        let model = build_noise_model_from_toml(
+            "modality = \"superconducting\"\ncrosstalk_zz = 0.0\nleakage_rate = 0.0\n",
+            "inline",
+        )
+        .unwrap();
+        assert!(unmodelled_parameters_warning(model.as_ref()).is_none());
+
+        let model = build_noise_model("trapped-ion").unwrap();
+        assert_eq!(model.unmodelled_parameters(), ["shuttle_heating", "crosstalk_ratio"]);
+        let model = build_noise_model("spin").unwrap();
+        assert_eq!(model.unmodelled_parameters(), ["crosstalk_fraction"]);
+        for name in ["neutral-atom", "photonic"] {
+            assert!(build_noise_model(name).unwrap().unmodelled_parameters().is_empty());
+        }
+    }
+
+    #[test]
+    fn warnings_are_printed_once() {
+        assert!(first_time("test warning"));
+        assert!(!first_time("test warning"));
+        assert!(first_time("another test warning"));
     }
 
     #[test]

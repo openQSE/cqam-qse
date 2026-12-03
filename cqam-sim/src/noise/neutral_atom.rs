@@ -27,7 +27,7 @@ pub struct NeutralAtomNoise {
     pub position_disorder: f64,
     /// Readout error probability.
     pub readout_error: f64,
-    /// Readout duration in seconds.
+    /// Readout duration in seconds. Not simulated (no idle noise).
     pub readout_time: f64,
 }
 

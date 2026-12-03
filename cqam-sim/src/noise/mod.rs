@@ -2,6 +2,21 @@
 //!
 //! Provides the `NoiseModel` trait, Kraus channel library, trajectory
 //! sampling, and five modality-specific noise profiles.
+//!
+//! # What is not simulated
+//!
+//! - Idle decoherence. CQAM programs have no gate schedule: instructions
+//!   run one after another with no time between them, and nothing says
+//!   which gates would run in parallel on hardware. So qubits are never
+//!   idle for a defined time, and the simulator does not call
+//!   [`NoiseModel::idle_noise`], [`NoiseModel::trajectory_idle`] or
+//!   [`NoiseModel::kraus_idle`]. T1/T2 decay is applied only to the qubits
+//!   a gate acts on, for that gate's duration. For the same reason the
+//!   profiles' `readout_time` has no effect.
+//! - Crosstalk, leakage and shuttling heating. Profiles accept these
+//!   parameters, but no channel uses them; [`profile::build_noise_model`]
+//!   prints a warning (once per process) when a profile sets one to a
+//!   non-zero value. See [`NoiseModel::unmodelled_parameters`].
 
 pub mod channels;
 pub mod profile;
@@ -56,6 +71,9 @@ pub trait NoiseModel: Send + Sync {
     );
 
     /// Apply idle decoherence for `duration` seconds on all qubits.
+    ///
+    /// Not called by the simulator, which has no idle periods (see the
+    /// module documentation).
     fn idle_noise(
         &self,
         state: &mut DensityMatrix,
@@ -131,7 +149,15 @@ pub trait NoiseModel: Send + Sync {
     }
 
     /// Return the Kraus operators for idle noise on a single qubit.
+    ///
+    /// Not called by the simulator (see the module documentation).
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]>;
+
+    /// Names of parameters this model sets to a non-zero value although no
+    /// channel simulates them, so they have no effect. Default: none.
+    fn unmodelled_parameters(&self) -> Vec<&'static str> {
+        vec![]
+    }
 
     /// Apply stochastic noise to a statevector after a single-qubit gate.
     /// Returns `true` if a quantum jump occurred.
@@ -193,6 +219,8 @@ pub trait NoiseModel: Send + Sync {
     }
 
     /// Apply stochastic idle noise to all qubits in a statevector.
+    ///
+    /// Not called by the simulator (see the module documentation).
     fn trajectory_idle(
         &self,
         amplitudes: &mut [C64],

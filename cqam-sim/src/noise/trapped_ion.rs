@@ -25,11 +25,11 @@ pub struct TrappedIonNoise {
     pub heating_rate: f64,
     /// Readout error probability (symmetric).
     pub readout_error: f64,
-    /// Readout duration in seconds.
+    /// Readout duration in seconds. Not simulated (no idle noise).
     pub readout_time: f64,
-    /// Shuttling error per operation (motional quanta added).
+    /// Shuttling error per operation (motional quanta added). Not simulated.
     pub shuttle_heating: f64,
-    /// Crosstalk ratio.
+    /// Crosstalk ratio. Not simulated.
     pub crosstalk_ratio: f64,
 }
 
@@ -181,5 +181,13 @@ impl NoiseModel for TrappedIonNoise {
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {
         channels::thermal_relaxation(self.t1, self.t2, duration, 0.0)
+    }
+
+    fn unmodelled_parameters(&self) -> Vec<&'static str> {
+        [("shuttle_heating", self.shuttle_heating), ("crosstalk_ratio", self.crosstalk_ratio)]
+            .into_iter()
+            .filter(|&(_, value)| value != 0.0)
+            .map(|(name, _)| name)
+            .collect()
     }
 }

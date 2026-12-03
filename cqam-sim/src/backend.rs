@@ -199,15 +199,22 @@ impl SimulationBackend {
                     let dm = Self::as_density_matrix_mut(qr);
                     noise.post_single_gate(dm, target_qubit, gate_time);
                 }
-                Some(NoiseMethod::Trajectory) => {
-                    if let QuantumRegister::Pure(sv) = qr {
+                Some(NoiseMethod::Trajectory) => match qr {
+                    QuantumRegister::Pure(sv) => {
                         let n = sv.num_qubits();
                         noise.trajectory_single_gate(
                             sv.amplitudes_mut(), n,
                             target_qubit, gate_time, &mut self.rng,
                         );
                     }
-                }
+                    // A mixed register has no trajectory to sample: apply
+                    // the same channels exactly (the trajectories' average).
+                    QuantumRegister::Mixed(dm) => {
+                        for channel in noise.kraus_single_gate(target_qubit, gate_time) {
+                            dm.apply_single_qubit_channel(target_qubit, &channel);
+                        }
+                    }
+                },
                 None => {}
             }
         }
@@ -223,15 +230,27 @@ impl SimulationBackend {
                     let dm = Self::as_density_matrix_mut(qr);
                     noise.post_two_qubit_gate(dm, qubit_a, qubit_b, gate_time);
                 }
-                Some(NoiseMethod::Trajectory) => {
-                    if let QuantumRegister::Pure(sv) = qr {
+                Some(NoiseMethod::Trajectory) => match qr {
+                    QuantumRegister::Pure(sv) => {
                         let n = sv.num_qubits();
                         noise.trajectory_two_qubit_gate(
                             sv.amplitudes_mut(), n,
                             qubit_a, qubit_b, gate_time, &mut self.rng,
                         );
                     }
-                }
+                    // Mixed: the channels trajectory_two_qubit_gate samples,
+                    // in the same order, applied exactly.
+                    QuantumRegister::Mixed(dm) => {
+                        for channel in noise.kraus_two_qubit_per_qubit(gate_time) {
+                            for q in [qubit_a, qubit_b] {
+                                dm.apply_single_qubit_channel(q, &channel);
+                            }
+                        }
+                        for channel in noise.kraus_two_qubit_gate(qubit_a, qubit_b, gate_time) {
+                            dm.apply_two_qubit_channel(qubit_a, qubit_b, &channel);
+                        }
+                    }
+                },
                 None => {}
             }
         }
@@ -1016,15 +1035,20 @@ impl QuantumBackend for SimulationBackend {
                     dm.apply_single_qubit_channel(q, &kraus);
                 }
             }
-            Some(NoiseMethod::Trajectory) => {
-                if let QuantumRegister::Pure(sv) = qr {
+            Some(NoiseMethod::Trajectory) => match qr {
+                QuantumRegister::Pure(sv) => {
                     for q in 0..n {
                         crate::noise::trajectory::apply_kraus_to_statevector_single(
                             sv.amplitudes_mut(), n, q, &kraus, &mut self.rng,
                         );
                     }
                 }
-            }
+                QuantumRegister::Mixed(dm) => {
+                    for q in 0..n {
+                        dm.apply_single_qubit_channel(q, &kraus);
+                    }
+                }
+            },
             None => {}
         }
         Ok(())

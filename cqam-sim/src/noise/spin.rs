@@ -27,9 +27,9 @@ pub struct SpinQubitNoise {
     pub charge_noise: f64,
     /// Readout error probability.
     pub readout_error: f64,
-    /// Readout duration in seconds.
+    /// Readout duration in seconds. Not simulated (no idle noise).
     pub readout_time: f64,
-    /// Nearest-neighbor capacitive crosstalk fraction.
+    /// Nearest-neighbor capacitive crosstalk fraction. Not simulated.
     pub crosstalk_fraction: f64,
 }
 
@@ -184,5 +184,9 @@ impl NoiseModel for SpinQubitNoise {
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {
         channels::thermal_relaxation(self.t1, self.t2_star, duration, 0.0)
+    }
+
+    fn unmodelled_parameters(&self) -> Vec<&'static str> {
+        if self.crosstalk_fraction != 0.0 { vec!["crosstalk_fraction"] } else { vec![] }
     }
 }
