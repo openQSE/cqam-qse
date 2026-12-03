@@ -51,3 +51,9 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] }
 toml = "1"
 tracing = "0.1"
+
+# The test suite is dominated by state-vector and density-matrix loops:
+# opt-level 1 runs it in ~7 s instead of ~60 s, for ~20 s more on a clean
+# build. `cargo build` and the binaries keep the default dev profile.
+[profile.test]
+opt-level = 1
