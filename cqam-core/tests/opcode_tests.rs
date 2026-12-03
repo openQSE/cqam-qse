@@ -1905,3 +1905,130 @@ fn error_qxch_qb_overflow() {
     let instr = Instruction::QXch { qa: 0, qb: 8 };
     assert!(encode(&instr, &labels).is_err());
 }
+
+// =============================================================================
+// Jump targets: `@N` round trip, unknown labels, address overflow
+// =============================================================================
+
+/// Every jump and call opcode, with a target, at the most its field holds.
+fn jumps_to(target: &str) -> Vec<(Instruction, u32)> {
+    let t = || target.to_string();
+    vec![
+        (Instruction::Jmp { target: t() }, 0x00FF_FFFF),
+        (Instruction::Call { target: t() }, 0x00FF_FFFF),
+        (Instruction::Jgt { target: t() }, 0x00FF_FFFF),
+        (Instruction::Jle { target: t() }, 0x00FF_FFFF),
+        (Instruction::Jif { pred: 3, target: t() }, 0xFFFF),
+        (Instruction::JmpF { flag: FlagId::Qf, target: t() }, 0xFFFF),
+        (Instruction::JmpFN { flag: FlagId::Zf, target: t() }, 0xFFFF),
+        (Instruction::SetIV { trap_id: TrapId::Arithmetic, target: t() }, 0xFFFF),
+    ]
+}
+
+#[test]
+fn decode_encode_roundtrip_all_jumps() {
+    // decode writes targets as `@N`; encode must take them back, with no
+    // label map, to the same word.
+    let no_labels = HashMap::new();
+    for (instr, max) in jumps_to("t") {
+        for addr in [0, 1, 5, 0xFFFF, max] {
+            if addr > max {
+                continue;
+            }
+            let labels = HashMap::from([("t".to_string(), addr)]);
+            let word = encode(&instr, &labels).unwrap();
+            let decoded = decode(word).unwrap();
+            assert_eq!(decoded.target(), Some(format!("@{}", addr).as_str()));
+            let again = encode(&decoded, &no_labels)
+                .unwrap_or_else(|e| panic!("{:?} does not encode: {}", decoded, e));
+            assert_eq!(again, word, "{:?}", decoded);
+        }
+    }
+}
+
+#[test]
+fn label_map_entry_wins_over_address_form() {
+    let labels = HashMap::from([("@5".to_string(), 9u32)]);
+    let word = encode(&Instruction::Jmp { target: "@5".into() }, &labels).unwrap();
+    assert_eq!(decode(word).unwrap(), Instruction::Jmp { target: "@9".into() });
+}
+
+#[test]
+fn error_unknown_jump_target_is_unresolved() {
+    let labels = HashMap::from([("known".to_string(), 1u32)]);
+    for target in ["missing", "@", "@x", "@-1", "5"] {
+        for (instr, _) in jumps_to(target) {
+            let err = encode(&instr, &labels).unwrap_err();
+            assert!(
+                matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == target),
+                "{:?}: {:?}",
+                instr,
+                err
+            );
+        }
+    }
+}
+
+#[test]
+fn error_jump_address_overflow_names_the_label() {
+    for (instr, max) in jumps_to("far_away") {
+        let labels = HashMap::from([("far_away".to_string(), max + 1)]);
+        let err = encode(&instr, &labels).unwrap_err();
+        let bits = if max == 0xFFFF { 16 } else { 24 };
+        assert!(
+            matches!(
+                err,
+                cqam_core::error::CqamError::AddressOverflow { ref label, address, max_bits }
+                    if label == "far_away" && address == max + 1 && max_bits == bits
+            ),
+            "{:?}: {:?}",
+            instr,
+            err
+        );
+    }
+}
+
+#[test]
+fn error_address_form_overflow_names_the_target() {
+    for (instr, max) in jumps_to("@0") {
+        let target = format!("@{}", max + 1);
+        let mut instr = instr;
+        *instr.target_mut().unwrap() = target.clone();
+        let err = encode(&instr, &HashMap::new()).unwrap_err();
+        assert!(
+            matches!(err, cqam_core::error::CqamError::AddressOverflow { ref label, .. } if *label == target),
+            "{:?}: {:?}",
+            instr,
+            err
+        );
+    }
+    // Too large for any field (and for u32).
+    let err = encode(&Instruction::Jmp { target: "@99999999999".into() }, &HashMap::new()).unwrap_err();
+    assert!(matches!(err, cqam_core::error::CqamError::AddressOverflow { ref label, .. } if label == "@99999999999"));
+}
+
+#[test]
+fn error_unknown_label_definition_is_unresolved() {
+    // It used to encode as label id 0.
+    let err = encode(&Instruction::Label("nowhere".into()), &HashMap::new()).unwrap_err();
+    assert!(matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "nowhere"), "{:?}", err);
+}
+
+#[test]
+fn error_label_definition_address_overflow() {
+    // It used to encode as label id 0.
+    let labels = HashMap::from([("big".to_string(), 0x1_0000u32)]);
+    let err = encode(&Instruction::Label("big".into()), &labels).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            cqam_core::error::CqamError::AddressOverflow { ref label, address: 0x1_0000, max_bits: 16 }
+                if label == "big"
+        ),
+        "{:?}",
+        err
+    );
+    let labels = HashMap::from([("top".to_string(), 0xFFFFu32)]);
+    let word = encode(&Instruction::Label("top".into()), &labels).unwrap();
+    assert_eq!(decode(word).unwrap(), Instruction::Label("_L65535".into()));
+}

@@ -20,15 +20,21 @@ use super::constants::{
 ///
 /// * `instr` - The instruction to encode.
 /// * `label_map` - Maps label names to resolved word addresses. Required for
-///   encoding JMP, JIF, CALL, JMPF, and LABEL instructions.
+///   encoding JMP, JIF, CALL, JMPF, and LABEL instructions. A jump target
+///   that is not in the map may be `@N`, meaning address N: the form
+///   [`decode`](super::decode) writes, so `encode(decode(w))` gives `w`.
 ///
 /// # Errors
 ///
 /// Returns [`CqamError`](crate::error::CqamError) if:
-/// - A jump/call target label is not found in `label_map`
+/// - A jump/call target is neither in `label_map` nor `@N`, or a LABEL's
+///   name is not in `label_map`
 ///   ([`CqamError::UnresolvedLabel`](crate::error::CqamError::UnresolvedLabel)).
-/// - A conditional branch target address exceeds 16 bits
-///   ([`CqamError::AddressOverflow`](crate::error::CqamError::AddressOverflow)).
+/// - A target address exceeds its field (24 bits for JMP, CALL, JGT, JLE;
+///   16 bits for JIF, JMPF, JMPFN, SETIV), or a LABEL's address exceeds
+///   16 bits
+///   ([`CqamError::AddressOverflow`](crate::error::CqamError::AddressOverflow),
+///   naming the label).
 /// - A register index exceeds its file's range
 ///   ([`CqamError::OperandOverflow`](crate::error::CqamError::OperandOverflow)).
 /// - A shift amount, kernel ID, or function ID exceeds its field width.
@@ -141,11 +147,11 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         // -- J-format (24-bit jump address) -----------------------------------
         Instruction::Jmp { target } => {
             let addr = resolve_label(target, label_map)?;
-            encode_j(op::JMP, addr)
+            encode_j(op::JMP, target, addr)
         }
         Instruction::Call { target } => {
             let addr = resolve_label(target, label_map)?;
-            encode_j(op::CALL, addr)
+            encode_j(op::CALL, target, addr)
         }
 
         // -- JR-format (predicate + 16-bit address) ---------------------------
@@ -169,11 +175,11 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         // -- J-format (label-only) for JGT, JLE ---------------------------
         Instruction::Jgt { target } => {
             let addr = resolve_label(target, label_map)?;
-            encode_j(op::JGT, addr)
+            encode_j(op::JGT, target, addr)
         }
         Instruction::Jle { target } => {
             let addr = resolve_label(target, label_map)?;
-            encode_j(op::JLE, addr)
+            encode_j(op::JLE, target, addr)
         }
 
         // -- RRR-format (ICmp: dst=0, lhs, rhs) ---------------------------
@@ -341,10 +347,17 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
 
         // -- L-format (label pseudo-instruction) ------------------------------
         Instruction::Label(name) => {
-            // Use the word address as the label_id when it fits in 16 bits;
-            // the assembler assigns proper sequential IDs during assembly.
-            let addr = label_map.get(name).copied().unwrap_or(0);
-            let label_id = if addr <= 0xFFFF { addr as u16 } else { 0 };
+            // Use the label's word address as its label_id; the assembler
+            // assigns proper sequential IDs during assembly (`encode_label`).
+            let addr = label_map
+                .get(name)
+                .copied()
+                .ok_or_else(|| CqamError::UnresolvedLabel(name.clone()))?;
+            let label_id = u16::try_from(addr).map_err(|_| CqamError::AddressOverflow {
+                label: name.clone(),
+                address: addr,
+                max_bits: 16,
+            })?;
             Ok(encode_l(op::LABEL, label_id))
         }
     }
@@ -424,11 +437,12 @@ fn encode_ra(opcode: u8, reg: u8, addr: u16) -> Result<u32, CqamError> {
         | (addr as u32))
 }
 
-/// Encode a J-format word: [opcode:8][addr24:24]
-fn encode_j(opcode: u8, addr: u32) -> Result<u32, CqamError> {
+/// Encode a J-format word: [opcode:8][addr24:24]. `label` is the target
+/// that resolved to `addr`, for the overflow error.
+fn encode_j(opcode: u8, label: &str, addr: u32) -> Result<u32, CqamError> {
     if addr > MAX_ADDR24 {
         return Err(CqamError::AddressOverflow {
-            label: String::new(),
+            label: label.to_string(),
             address: addr,
             max_bits: 24,
         });
@@ -674,12 +688,17 @@ fn validate_reg3(idx: u8, field: &str) -> Result<(), CqamError> {
     Ok(())
 }
 
-/// Resolve a label name to a word address, returning an error if not found.
+/// Resolve a jump target to a word address: a name in `label_map`, or else
+/// `@N` (see [`address_target`]), which is address N. `@N` is how
+/// [`decode`](super::decode) writes targets, so a decoded jump encodes back
+/// to the same word. Anything else is an error.
 fn resolve_label(name: &str, label_map: &HashMap<String, u32>) -> Result<u32, CqamError> {
-    label_map
-        .get(name)
-        .copied()
-        .ok_or_else(|| CqamError::UnresolvedLabel(name.to_string()))
+    if let Some(&addr) = label_map.get(name) {
+        return Ok(addr);
+    }
+    let n = address_target(name).ok_or_else(|| CqamError::UnresolvedLabel(name.to_string()))?;
+    // Past u32 it overflows any address field; the caller reports it.
+    Ok(u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 /// Resolve a label and ensure it fits in 16 bits (for JR-format).

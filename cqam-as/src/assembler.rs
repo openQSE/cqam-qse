@@ -161,23 +161,26 @@ pub fn assemble_with_options(
     };
 
     // `@N` targets (a disassembled stripped binary writes them) name
-    // instruction N, counting label lines; stripping moves it down by the
-    // labels before it. N may equal the length: the end of the program.
+    // instruction N, counting label lines. N may equal the length: the end
+    // of the program; past that it is unresolved. The encoder reads `@N`
+    // as address N; stripping moves it down by the labels before it.
     let mut targets = labels.clone();
     for instr in instructions {
         let Some(target) = instr.target() else { continue };
-        if targets.contains_key(target) {
+        if labels.contains_key(target) {
             continue;
         }
-        let Some(n) = address_target(target).filter(|&n| n <= instructions.len()) else {
-            continue; // reported as unresolved by the encoder
+        let Some(n) = address_target(target) else {
+            continue; // not a label either: reported by the encoder
         };
-        let addr = if options.strip_labels {
-            n - instructions[..n].iter().filter(|i| matches!(i, Instruction::Label(_))).count()
-        } else {
-            n
-        };
-        targets.insert(target.to_string(), addr as u32);
+        if n > instructions.len() {
+            return Err(CqamError::UnresolvedLabel(target.to_string()));
+        }
+        if options.strip_labels {
+            let labels_before =
+                instructions[..n].iter().filter(|i| matches!(i, Instruction::Label(_))).count();
+            targets.insert(target.to_string(), (n - labels_before) as u32);
+        }
     }
 
     // -- Pass 2: encode instructions -----------------------------------------
