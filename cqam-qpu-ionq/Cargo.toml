@@ -5,16 +5,16 @@ edition = "2021"
 license.workspace = true
 
 [dependencies]
-cqam-core = { path = "../cqam-core" }
-cqam-qpu  = { path = "../cqam-qpu" }
+cqam-core.workspace = true
+cqam-qpu.workspace = true
 
-reqwest    = { version = "0.12", features = ["json", "blocking"] }
-tracing    = "0.1"
-serde      = { version = "1", features = ["derive"] }
-serde_json = "1"
+reqwest.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-mockito = "1"
+mockito.workspace = true
 
 [lib]
 name = "cqam_qpu_ionq"

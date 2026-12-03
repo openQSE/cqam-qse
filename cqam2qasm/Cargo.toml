@@ -7,8 +7,8 @@ description = "CLI tool for converting CQAM assembly files into OpenQASM 3.0"
 license = "MIT"
 
 [dependencies]
-cqam-core = { path = "../cqam-core" }
-cqam-codegen = { path = "../cqam-codegen" }
+cqam-core.workspace = true
+cqam-codegen.workspace = true
 
 [[bin]]
 name = "cqam2qasm"

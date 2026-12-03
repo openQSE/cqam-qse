@@ -5,9 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-cqam-core = { path = "../cqam-core" }
-cqam-qpu = { path = "../cqam-qpu" }
+cqam-core.workspace = true
+cqam-qpu.workspace = true
 
 [dev-dependencies]
-cqam-sim = { path = "../cqam-sim" }
-cqam-qpu = { path = "../cqam-qpu", features = ["mock"] }
+cqam-sim.workspace = true
+cqam-qpu = { workspace = true, features = ["mock"] }

@@ -8,6 +8,6 @@ license.workspace = true
 mock = ["rand", "rand_chacha"]
 
 [dependencies]
-cqam-core = { path = "../cqam-core" }
-rand = { version = "0.8", optional = true }
-rand_chacha = { version = "0.3", optional = true }
+cqam-core.workspace = true
+rand = { workspace = true, optional = true }
+rand_chacha = { workspace = true, optional = true }

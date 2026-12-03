@@ -11,18 +11,18 @@ ionq = ["cqam-qpu-ionq"]
 iqm = ["cqam-qpu-iqm"]
 
 [dependencies]
-cqam-core = { path = "../cqam-core" }
-cqam-as = { path = "../cqam-as" }
-cqam-sim = { path = "../cqam-sim" }
-cqam-vm = { path = "../cqam-vm" }
-cqam-qpu = { path = "../cqam-qpu", features = ["mock"] }
-cqam-micro = { path = "../cqam-micro" }
-cqam-qpu-ibm  = { path = "../cqam-qpu-ibm",  optional = true }
-cqam-qpu-ionq = { path = "../cqam-qpu-ionq", optional = true }
-cqam-qpu-iqm  = { path = "../cqam-qpu-iqm",  optional = true }
-serde = { version = "1.0", features = ["derive"] }
-toml = "0.7"
-log = "0.4"
-env_logger = "0.11"
-rand = "0.8"
-rand_chacha = "0.3"
+cqam-core.workspace = true
+cqam-as.workspace = true
+cqam-sim.workspace = true
+cqam-vm.workspace = true
+cqam-qpu = { workspace = true, features = ["mock"] }
+cqam-micro.workspace = true
+cqam-qpu-ibm = { workspace = true, optional = true }
+cqam-qpu-ionq = { workspace = true, optional = true }
+cqam-qpu-iqm = { workspace = true, optional = true }
+serde.workspace = true
+toml.workspace = true
+log.workspace = true
+env_logger.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
