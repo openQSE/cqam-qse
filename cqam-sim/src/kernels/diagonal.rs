@@ -30,9 +30,42 @@ use crate::constants::PAR_THRESHOLD;
 /// diagonal unitaries.
 pub struct DiagonalUnitary {
     /// The diagonal entries d_0, d_1, ..., d_{dim-1}.
-    /// Each entry should have unit modulus for the matrix to be unitary.
+    /// Each entry must have unit modulus (within
+    /// [`UNIT_MODULUS_TOLERANCE`]) for the matrix to be unitary; the kernel
+    /// refuses to apply otherwise.
     /// Length must equal the dimension of the quantum register.
     pub diagonal: Vec<C64>,
+}
+
+/// Largest accepted deviation of |d_k| from 1.
+pub const UNIT_MODULUS_TOLERANCE: f64 = 1e-9;
+
+impl DiagonalUnitary {
+    /// Build the kernel, failing unless every entry has unit modulus.
+    pub fn new(diagonal: Vec<C64>) -> Result<Self, CqamError> {
+        let kernel = Self { diagonal };
+        kernel.check_unit_modulus()?;
+        Ok(kernel)
+    }
+
+    /// Fail unless |d_k| = 1 for every entry. A non-unitary diagonal would
+    /// make the two paths disagree: the statevector result is renormalized,
+    /// the density matrix is not.
+    fn check_unit_modulus(&self) -> Result<(), CqamError> {
+        for (k, d) in self.diagonal.iter().enumerate() {
+            let modulus = d.norm();
+            if !((modulus - 1.0).abs() <= UNIT_MODULUS_TOLERANCE) {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
+                    detail: format!(
+                        "entry {} = ({}, {}) has modulus {}, not 1",
+                        k, d.0, d.1, modulus
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Kernel for DiagonalUnitary {
@@ -47,6 +80,7 @@ impl Kernel for DiagonalUnitary {
                 ),
             });
         }
+        self.check_unit_modulus()?;
         let mut result = input.clone();
         result.apply_diagonal_unitary(&self.diagonal);
         Ok(result)
@@ -65,6 +99,7 @@ impl Kernel for DiagonalUnitary {
                 ),
             });
         }
+        self.check_unit_modulus()?;
         let amps = input.amplitudes();
         let diag = &self.diagonal;
         let result_amps: Vec<C64> = if dim >= PAR_THRESHOLD {
@@ -78,5 +113,32 @@ impl Kernel for DiagonalUnitary {
         };
         Ok(Statevector::from_amplitudes(result_amps)
             .expect("DiagonalUnitary apply_sv produced invalid amplitudes"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_unit_entries_are_rejected_on_both_paths() {
+        let scaled = vec![C64::ONE, C64(2.0, 0.0)];
+        assert!(DiagonalUnitary::new(scaled.clone()).is_err());
+
+        // Built directly, the kernel still refuses on both paths (the
+        // statevector path used to renormalize, the density matrix not).
+        let kernel = DiagonalUnitary { diagonal: scaled };
+        let sv = Statevector::new_uniform(1);
+        let dm = sv.to_density_matrix();
+        assert!(kernel.apply_sv(&sv).is_err());
+        assert!(kernel.apply(&dm).is_err());
+        let nan = DiagonalUnitary { diagonal: vec![C64::ONE, C64(f64::NAN, 0.0)] };
+        assert!(nan.apply_sv(&sv).is_err());
+
+        // Unit-modulus entries, to rounding, are accepted.
+        let phase = C64::exp_i(0.3);
+        let ok = DiagonalUnitary::new(vec![C64(1.0 + 1e-12, 0.0), phase]).unwrap();
+        assert!(ok.apply_sv(&sv).is_ok());
+        assert!(ok.apply(&dm).is_ok());
     }
 }

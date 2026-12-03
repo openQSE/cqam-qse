@@ -127,3 +127,16 @@ fn controlled_u_power_63_finishes() {
     assert!(apply(4, KernelId::ControlledU, &controlled_u(KernelId::Diffuse, 63, 0, &[])).is_ok());
     assert!(start.elapsed().as_secs() < 10, "took {:?}", start.elapsed());
 }
+
+#[test]
+fn non_unit_diagonal_entries_are_an_error() {
+    let entries = |values: &[(f64, f64)]| -> Vec<i64> {
+        values.iter().flat_map(|&(re, im)| [re.to_bits() as i64, im.to_bits() as i64]).collect()
+    };
+    let scaled = entries(&[(1.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.0)]);
+    assert_type_mismatch(apply(2, KernelId::DiagonalUnitary, &int_params(0, 4, scaled.clone())));
+    // Also as a ControlledU sub-kernel on the two target qubits.
+    assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::DiagonalUnitary, 0, 2, &scaled)));
+    let unit = entries(&[(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]);
+    assert!(apply(2, KernelId::DiagonalUnitary, &int_params(0, 4, unit)).is_ok());
+}

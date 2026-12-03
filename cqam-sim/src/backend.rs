@@ -393,7 +393,7 @@ impl SimulationBackend {
                                     let im = f64::from_bits(extra[2 * k + 1] as u64);
                                     diagonal.push(C64(re, im));
                                 }
-                                Some(Box::new(DiagonalUnitary { diagonal }))
+                                Some(Box::new(DiagonalUnitary::new(diagonal)?))
                             }
                             KernelId::Permutation => {
                                 let t = if target_qubits == 0 {
@@ -446,7 +446,7 @@ impl SimulationBackend {
                     let im = f64::from_bits(cmem_data[2 * k + 1] as u64);
                     diagonal.push(C64(re, im));
                 }
-                Ok(Box::new(DiagonalUnitary { diagonal }))
+                Ok(Box::new(DiagonalUnitary::new(diagonal)?))
             }
             KernelId::Permutation => {
                 let dim = qr.dimension();
