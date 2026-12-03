@@ -124,9 +124,7 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         Instruction::FLdi { dst, imm } => encode_ri(op::FLDI, *dst, *imm),
 
         // -- ZI-format (complex immediate) ------------------------------------
-        Instruction::ZLdi { dst, imm_re, imm_im } => {
-            encode_zi(op::ZLDI, *dst, *imm_re, *imm_im)
-        }
+        Instruction::ZLdi { dst, imm_re, imm_im } => encode_zi(op::ZLDI, *dst, *imm_re, *imm_im),
 
         // -- RA-format (register + 16-bit address) ----------------------------
         Instruction::ILdm { dst, addr } => encode_ra(op::ILDM, *dst, *addr),
@@ -192,35 +190,32 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         Instruction::QPrep { dst, dist } => encode_qp(op::QPREP, *dst, u8::from(*dist)),
 
         // -- Q-format (quantum kernel) ----------------------------------------
-        Instruction::QKernel {
-            dst,
-            src,
-            kernel,
-            ctx0,
-            ctx1,
-        } => encode_q(op::QKERNEL, *dst, *src, u8::from(*kernel), *ctx0, *ctx1),
+        Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
+            encode_q(op::QKERNEL, *dst, *src, u8::from(*kernel), *ctx0, *ctx1)
+        }
 
-        Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } =>
-            encode_q(op::QKERNELF, *dst, *src, u8::from(*kernel), *fctx0, *fctx1),
+        Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
+            encode_q(op::QKERNELF, *dst, *src, u8::from(*kernel), *fctx0, *fctx1)
+        }
 
-        Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 } =>
-            encode_q(op::QKERNELZ, *dst, *src, u8::from(*kernel), *zctx0, *zctx1),
+        Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 } => {
+            encode_q(op::QKERNELZ, *dst, *src, u8::from(*kernel), *zctx0, *zctx1)
+        }
 
         // -- QMK-format (masked gate operations) ----------------------------------
-        Instruction::QHadM { dst, src, mask_reg } =>
-            encode_qmk(op::QHADM, *dst, *src, *mask_reg),
-        Instruction::QFlip { dst, src, mask_reg } =>
-            encode_qmk(op::QFLIP, *dst, *src, *mask_reg),
-        Instruction::QPhase { dst, src, mask_reg } =>
-            encode_qmk(op::QPHASE, *dst, *src, *mask_reg),
+        Instruction::QHadM { dst, src, mask_reg } => encode_qmk(op::QHADM, *dst, *src, *mask_reg),
+        Instruction::QFlip { dst, src, mask_reg } => encode_qmk(op::QFLIP, *dst, *src, *mask_reg),
+        Instruction::QPhase { dst, src, mask_reg } => encode_qmk(op::QPHASE, *dst, *src, *mask_reg),
 
         // -- Q2R2-format (two-qubit CNOT gate) ------------------------------------
-        Instruction::QCnot { dst, src, ctrl_qubit_reg, tgt_qubit_reg } =>
-            encode_q2r2(op::QCNOT, *dst, *src, *ctrl_qubit_reg, *tgt_qubit_reg),
+        Instruction::QCnot { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
+            encode_q2r2(op::QCNOT, *dst, *src, *ctrl_qubit_reg, *tgt_qubit_reg)
+        }
 
         // -- QROT-format (parameterized rotation) ---------------------------------
-        Instruction::QRot { dst, src, qubit_reg, axis, angle_freg } =>
-            encode_qrot(op::QROT, *dst, *src, *qubit_reg, u8::from(*axis), *angle_freg),
+        Instruction::QRot { dst, src, qubit_reg, axis, angle_freg } => {
+            encode_qrot(op::QROT, *dst, *src, *qubit_reg, u8::from(*axis), *angle_freg)
+        }
 
         // -- QMEAS-format (partial measurement) -----------------------------------
         Instruction::QMeas { dst_r, src_q, qubit_reg } => {
@@ -234,18 +229,20 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         }
 
         // -- QQQ-format (tensor product: 3 Q-register fields) --------------------
-        Instruction::QTensor { dst, src0, src1 } =>
-            encode_qqq(op::QTENSOR, *dst, *src0, *src1),
+        Instruction::QTensor { dst, src0, src1 } => encode_qqq(op::QTENSOR, *dst, *src0, *src1),
 
         // -- Q2R2-format (custom unitary, CZ, SWAP) ------------------------------
-        Instruction::QCustom { dst, src, base_addr_reg, dim_reg } =>
-            encode_q2r2(op::QCUSTOM, *dst, *src, *base_addr_reg, *dim_reg),
+        Instruction::QCustom { dst, src, base_addr_reg, dim_reg } => {
+            encode_q2r2(op::QCUSTOM, *dst, *src, *base_addr_reg, *dim_reg)
+        }
 
-        Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg } =>
-            encode_q2r2(op::QCZ, *dst, *src, *ctrl_qubit_reg, *tgt_qubit_reg),
+        Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
+            encode_q2r2(op::QCZ, *dst, *src, *ctrl_qubit_reg, *tgt_qubit_reg)
+        }
 
-        Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg } =>
-            encode_q2r2(op::QSWAP, *dst, *src, *qubit_a_reg, *qubit_b_reg),
+        Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg } => {
+            encode_q2r2(op::QSWAP, *dst, *src, *qubit_a_reg, *qubit_b_reg)
+        }
 
         // -- QMIXED-format: [opcode:8][dst:3][base_addr_reg:4][count_reg:4][pad:13]
         Instruction::QMixed { dst, base_addr_reg, count_reg } => {
@@ -276,12 +273,14 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         Instruction::FSqrt { dst, src } => encode_rr(op::FSQRT, *dst, *src),
 
         // -- QPTRACE: QMK-format (dst:3, src:3, reg:4) --
-        Instruction::QPtrace { dst, src, num_qubits_a_reg } =>
-            encode_qmk(op::QPTRACE, *dst, *src, *num_qubits_a_reg),
+        Instruction::QPtrace { dst, src, num_qubits_a_reg } => {
+            encode_qmk(op::QPTRACE, *dst, *src, *num_qubits_a_reg)
+        }
 
         // -- QRESET: QMK-format (dst:3, src:3, reg:4) --
-        Instruction::QReset { dst, src, qubit_reg } =>
-            encode_qmk(op::QRESET, *dst, *src, *qubit_reg),
+        Instruction::QReset { dst, src, qubit_reg } => {
+            encode_qmk(op::QRESET, *dst, *src, *qubit_reg)
+        }
 
         // -- QPREPS-format: [opcode:8][dst_q:3][z_start:3][count:3][pad:15]
         Instruction::QPreps { dst, z_start, count } => {
@@ -321,29 +320,30 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         Instruction::QXch { qa, qb } => {
             validate_reg3(*qa, "qa")?;
             validate_reg3(*qb, "qb")?;
-            Ok(((op::QXCH as u32) << 24)
-                | ((*qa as u32) << 21)
-                | ((*qb as u32) << 18))
+            Ok(((op::QXCH as u32) << 24) | ((*qa as u32) << 21) | ((*qb as u32) << 18))
         }
 
         // -- QR-format (quantum prepare from register) ----------------------------
-        Instruction::QPrepR { dst, dist_reg } =>
-            encode_qr(op::QPREPR, *dst, *dist_reg),
+        Instruction::QPrepR { dst, dist_reg } => encode_qr(op::QPREPR, *dst, *dist_reg),
 
         // -- QE-format (quantum encode from registers) ----------------------------
-        Instruction::QEncode { dst, src_base, count, file_sel } =>
-            encode_qe(op::QENCODE, *dst, *src_base, *count, u8::from(*file_sel)),
+        Instruction::QEncode { dst, src_base, count, file_sel } => {
+            encode_qe(op::QENCODE, *dst, *src_base, *count, u8::from(*file_sel))
+        }
 
         // -- QO-format (quantum observe, extended) --------------------------------
-        Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 } =>
-            encode_qo_ext(op::QOBSERVE, *dst_h, *src_q, u8::from(*mode), *ctx0, *ctx1),
+        Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 } => {
+            encode_qo_ext(op::QOBSERVE, *dst_h, *src_q, u8::from(*mode), *ctx0, *ctx1)
+        }
 
         // -- QS-format (quantum memory) ---------------------------------------
         Instruction::QLoad { dst_q, addr } => encode_qs(op::QLOAD, *dst_q, *addr),
         Instruction::QStore { src_q, addr } => encode_qs(op::QSTORE, *src_q, *addr),
 
         // -- HR-format (hybrid reduce) ----------------------------------------
-        Instruction::HReduce { src, dst, func } => encode_hr(op::HREDUCE, *src, *dst, u8::from(*func)),
+        Instruction::HReduce { src, dst, func } => {
+            encode_hr(op::HREDUCE, *src, *dst, u8::from(*func))
+        }
 
         // -- L-format (label pseudo-instruction) ------------------------------
         Instruction::Label(name) => {
@@ -389,19 +389,14 @@ fn encode_rrr(opcode: u8, dst: u8, lhs: u8, rhs: u8) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     validate_reg4(lhs, "lhs")?;
     validate_reg4(rhs, "rhs")?;
-    Ok(((opcode as u32) << 24)
-        | ((dst as u32) << 20)
-        | ((lhs as u32) << 16)
-        | ((rhs as u32) << 12))
+    Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((lhs as u32) << 16) | ((rhs as u32) << 12))
 }
 
 /// Encode an RR-format word: [opcode:8][dst:4][src:4][_:16]
 fn encode_rr(opcode: u8, dst: u8, src: u8) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     validate_reg4(src, "src")?;
-    Ok(((opcode as u32) << 24)
-        | ((dst as u32) << 20)
-        | ((src as u32) << 16))
+    Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((src as u32) << 16))
 }
 
 /// Encode an RRS-format word: [opcode:8][dst:4][src:4][amt:6][_:10]
@@ -415,26 +410,19 @@ fn encode_rrs(opcode: u8, dst: u8, src: u8, amt: u8) -> Result<u32, CqamError> {
             max: MAX_SHIFT as u32,
         });
     }
-    Ok(((opcode as u32) << 24)
-        | ((dst as u32) << 20)
-        | ((src as u32) << 16)
-        | ((amt as u32) << 10))
+    Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((src as u32) << 16) | ((amt as u32) << 10))
 }
 
 /// Encode an RI-format word: [opcode:8][dst:4][_:4][imm16:16]
 fn encode_ri(opcode: u8, dst: u8, imm: i16) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
-    Ok(((opcode as u32) << 24)
-        | ((dst as u32) << 20)
-        | ((imm as u16) as u32))
+    Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((imm as u16) as u32))
 }
 
 /// Encode an RA-format word: [opcode:8][reg:4][_:4][addr16:16]
 fn encode_ra(opcode: u8, reg: u8, addr: u16) -> Result<u32, CqamError> {
     validate_reg4(reg, "reg")?;
-    Ok(((opcode as u32) << 24)
-        | ((reg as u32) << 20)
-        | (addr as u32))
+    Ok(((opcode as u32) << 24) | ((reg as u32) << 20) | (addr as u32))
 }
 
 /// Encode a J-format word: [opcode:8][addr24:24]. `label` is the target
@@ -453,9 +441,7 @@ fn encode_j(opcode: u8, label: &str, addr: u32) -> Result<u32, CqamError> {
 /// Encode a JR-format word: [opcode:8][pred:4][_:4][addr16:16]
 fn encode_jr(opcode: u8, pred: u8, addr: u16) -> Result<u32, CqamError> {
     validate_reg4(pred, "pred")?;
-    Ok(((opcode as u32) << 24)
-        | ((pred as u32) << 20)
-        | (addr as u32))
+    Ok(((opcode as u32) << 24) | ((pred as u32) << 20) | (addr as u32))
 }
 
 /// Encode a Q-format word: [opcode:8][dst_q:3][src_q:3][kernel:5][ctx0:4][ctx1:4][_:5]
@@ -500,12 +486,23 @@ fn encode_q2r2(opcode: u8, q_dst: u8, q_src: u8, r_a: u8, r_b: u8) -> Result<u32
 }
 
 /// Encode a QROT-format word: [opcode:8][q_dst:3][q_src:3][qubit_reg:4][axis:2][angle_freg:4][pad:8]
-fn encode_qrot(opcode: u8, q_dst: u8, q_src: u8, qubit_reg: u8, axis: u8, angle_freg: u8) -> Result<u32, CqamError> {
+fn encode_qrot(
+    opcode: u8,
+    q_dst: u8,
+    q_src: u8,
+    qubit_reg: u8,
+    axis: u8,
+    angle_freg: u8,
+) -> Result<u32, CqamError> {
     validate_reg3(q_dst, "q_dst")?;
     validate_reg3(q_src, "q_src")?;
     validate_reg4(qubit_reg, "qubit_reg")?;
     if axis > 2 {
-        return Err(CqamError::OperandOverflow { field: "axis".to_string(), value: axis as u32, max: 2 });
+        return Err(CqamError::OperandOverflow {
+            field: "axis".to_string(),
+            value: axis as u32,
+            max: 2,
+        });
     }
     validate_reg4(angle_freg, "angle_freg")?;
     Ok(((opcode as u32) << 24)
@@ -540,22 +537,24 @@ fn encode_qp(opcode: u8, dst_q: u8, dist: u8) -> Result<u32, CqamError> {
             max: MAX_DIST as u32,
         });
     }
-    Ok(((opcode as u32) << 24)
-        | ((dst_q as u32) << 21)
-        | ((dist as u32) << 18))
+    Ok(((opcode as u32) << 24) | ((dst_q as u32) << 21) | ((dist as u32) << 18))
 }
 
 /// Encode a QR-format word: [opcode:8][dst_q:3][_:1][dist_reg:4][_:16]
 fn encode_qr(opcode: u8, dst_q: u8, dist_reg: u8) -> Result<u32, CqamError> {
     validate_reg3(dst_q, "dst_q")?;
     validate_reg4(dist_reg, "dist_reg")?;
-    Ok(((opcode as u32) << 24)
-        | ((dst_q as u32) << 21)
-        | ((dist_reg as u32) << 16))
+    Ok(((opcode as u32) << 24) | ((dst_q as u32) << 21) | ((dist_reg as u32) << 16))
 }
 
 /// Encode a QE-format word: [opcode:8][dst_q:3][_:1][src_base:4][count:4][file_sel:2][_:10]
-fn encode_qe(opcode: u8, dst_q: u8, src_base: u8, count: u8, file_sel: u8) -> Result<u32, CqamError> {
+fn encode_qe(
+    opcode: u8,
+    dst_q: u8,
+    src_base: u8,
+    count: u8,
+    file_sel: u8,
+) -> Result<u32, CqamError> {
     validate_reg3(dst_q, "dst_q")?;
     validate_reg4(src_base, "src_base")?;
     if count > 15 {
@@ -595,18 +594,13 @@ fn encode_qqq(opcode: u8, q0: u8, q1: u8, q2: u8) -> Result<u32, CqamError> {
     validate_reg3(q0, "q0")?;
     validate_reg3(q1, "q1")?;
     validate_reg3(q2, "q2")?;
-    Ok(((opcode as u32) << 24)
-        | ((q0 as u32) << 21)
-        | ((q1 as u32) << 18)
-        | ((q2 as u32) << 15))
+    Ok(((opcode as u32) << 24) | ((q0 as u32) << 21) | ((q1 as u32) << 18) | ((q2 as u32) << 15))
 }
 
 /// Encode a QS-format word: [opcode:8][qreg:3][_:5][addr:8][_:8]
 fn encode_qs(opcode: u8, qreg: u8, addr: u8) -> Result<u32, CqamError> {
     validate_reg3(qreg, "qreg")?;
-    Ok(((opcode as u32) << 24)
-        | ((qreg as u32) << 21)
-        | ((addr as u32) << 8))
+    Ok(((opcode as u32) << 24) | ((qreg as u32) << 21) | ((addr as u32) << 8))
 }
 
 /// Encode extended QO-format word:
@@ -702,10 +696,7 @@ fn resolve_label(name: &str, label_map: &HashMap<String, u32>) -> Result<u32, Cq
 }
 
 /// Resolve a label and ensure it fits in 16 bits (for JR-format).
-fn resolve_label_u16(
-    name: &str,
-    label_map: &HashMap<String, u32>,
-) -> Result<u16, CqamError> {
+fn resolve_label_u16(name: &str, label_map: &HashMap<String, u32>) -> Result<u16, CqamError> {
     let addr = resolve_label(name, label_map)?;
     if addr > MAX_ADDR16 {
         return Err(CqamError::AddressOverflow {

@@ -1,11 +1,11 @@
 //! Shot-mode sampling utilities and result types.
 
-use rand::Rng;
-use rand::SeedableRng;
-use rand_chacha::ChaCha8Rng;
 use cqam_core::shot::ShotHistogram;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::isr::UnhandledTrap;
+use rand::Rng;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 
 /// Result of program execution, exact or shot-sampled.
 pub struct RunResult {
@@ -96,11 +96,7 @@ pub fn sample_from_dist_seeded(dist: &[(u32, f64)], seed: u64) -> u32 {
 }
 
 /// Resample an exact distribution N times into a ShotHistogram.
-pub fn resample_dist(
-    dist: &[(u32, f64)],
-    shots: u32,
-    base_seed: u64,
-) -> ShotHistogram {
+pub fn resample_dist(dist: &[(u32, f64)], shots: u32, base_seed: u64) -> ShotHistogram {
     let mut rng = ChaCha8Rng::seed_from_u64(base_seed);
     let mut hist = ShotHistogram::new(shots);
     for _ in 0..shots {

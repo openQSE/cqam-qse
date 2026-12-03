@@ -22,11 +22,7 @@ pub fn format_histogram(
         HybridValue::Empty => format!("H{}: (empty)", h_index),
         HybridValue::Int(k) => {
             let width = num_qubits as usize;
-            format!(
-                "H{}: |{:0width$b}> (single sample)",
-                h_index, *k as u32,
-                width = width,
-            )
+            format!("H{}: |{:0width$b}> (single sample)", h_index, *k as u32, width = width,)
         }
         HybridValue::Float(f) => format!("H{}: {:.6}", h_index, f),
         HybridValue::Complex(re, im) => {
@@ -66,11 +62,7 @@ fn format_dist(
     match mode {
         0 | 2 => {
             for &(state, prob) in &sorted {
-                lines.push(format!(
-                    "  |{:0width$b}> : {:.6}",
-                    state, prob,
-                    width = width,
-                ));
+                lines.push(format!("  |{:0width$b}> : {:.6}", state, prob, width = width,));
             }
         }
         1 => {
@@ -86,7 +78,9 @@ fn format_dist(
                 let padding = " ".repeat(bar_max.saturating_sub(bar_len));
                 lines.push(format!(
                     "  |{:0width$b}> {}{} {:.2}%",
-                    state, bar, padding,
+                    state,
+                    bar,
+                    padding,
                     prob * 100.0,
                     width = width,
                 ));
@@ -96,11 +90,7 @@ fn format_dist(
             let k = (top_k as usize).min(sorted.len());
             lines[0] = format!("H{} (exact, top {} of {}):", h_index, k, total_outcomes);
             for &(state, prob) in sorted.iter().take(k) {
-                lines.push(format!(
-                    "  |{:0width$b}> : {:.6}",
-                    state, prob,
-                    width = width,
-                ));
+                lines.push(format!("  |{:0width$b}> : {:.6}", state, prob, width = width,));
             }
             if k < total_outcomes {
                 let rest_prob: f64 = sorted.iter().skip(k).map(|(_, p)| p).sum();
@@ -113,11 +103,7 @@ fn format_dist(
         }
         _ => {
             for &(state, prob) in &sorted {
-                lines.push(format!(
-                    "  |{:0width$b}> : {:.6}",
-                    state, prob,
-                    width = width,
-                ));
+                lines.push(format!("  |{:0width$b}> : {:.6}", state, prob, width = width,));
             }
         }
     }
@@ -125,13 +111,7 @@ fn format_dist(
     lines.join("\n")
 }
 
-fn format_hist(
-    h_index: u8,
-    hist: &ShotHistogram,
-    mode: u32,
-    top_k: u32,
-    num_qubits: u8,
-) -> String {
+fn format_hist(h_index: u8, hist: &ShotHistogram, mode: u32, top_k: u32, num_qubits: u8) -> String {
     let width = num_qubits as usize;
     let total = hist.total_shots;
     let mut lines = Vec::new();
@@ -146,10 +126,7 @@ fn format_hist(
     let total_outcomes = sorted.len();
 
     // Header
-    lines.push(format!(
-        "H{} ({} shots, {} outcomes):",
-        h_index, total, total_outcomes,
-    ));
+    lines.push(format!("H{} ({} shots, {} outcomes):", h_index, total, total_outcomes,));
 
     match mode {
         0 | 2 => {
@@ -157,7 +134,9 @@ fn format_hist(
                 let pct = 100.0 * count as f64 / total as f64;
                 lines.push(format!(
                     "  |{:0width$b}> : {:6} ({:6.2}%)",
-                    state, count, pct,
+                    state,
+                    count,
+                    pct,
                     width = width,
                 ));
             }
@@ -176,22 +155,24 @@ fn format_hist(
                 let pct = 100.0 * count as f64 / total as f64;
                 lines.push(format!(
                     "  |{:0width$b}> {}{} {:6.2}%",
-                    state, bar, padding, pct,
+                    state,
+                    bar,
+                    padding,
+                    pct,
                     width = width,
                 ));
             }
         }
         3 => {
             let k = (top_k as usize).min(sorted.len());
-            lines[0] = format!(
-                "H{} ({} shots, top {} of {}):",
-                h_index, total, k, total_outcomes,
-            );
+            lines[0] = format!("H{} ({} shots, top {} of {}):", h_index, total, k, total_outcomes,);
             for &(state, count) in sorted.iter().take(k) {
                 let pct = 100.0 * count as f64 / total as f64;
                 lines.push(format!(
                     "  |{:0width$b}> : {:6} ({:6.2}%)",
-                    state, count, pct,
+                    state,
+                    count,
+                    pct,
                     width = width,
                 ));
             }
@@ -200,7 +181,8 @@ fn format_hist(
                 let rest_pct = 100.0 * rest_count as f64 / total as f64;
                 lines.push(format!(
                     "  ... {} more outcomes ({:.2}% total)",
-                    total_outcomes - k, rest_pct,
+                    total_outcomes - k,
+                    rest_pct,
                 ));
             }
         }
@@ -209,7 +191,9 @@ fn format_hist(
                 let pct = 100.0 * count as f64 / total as f64;
                 lines.push(format!(
                     "  |{:0width$b}> : {:6} ({:6.2}%)",
-                    state, count, pct,
+                    state,
+                    count,
+                    pct,
                     width = width,
                 ));
             }

@@ -11,11 +11,11 @@
 //! - theta = 0 => U = I (identity).
 //! - theta = 2*pi/dim => primitive dim-th root of unity ramp.
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -43,22 +43,30 @@ impl Kernel for Rotate {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
         let amps = input.amplitudes();
         let theta = self.theta;
         let result_amps: Vec<_> = if dim >= PAR_THRESHOLD {
-            amps.par_iter().enumerate().map(|(k, &amp)| {
-                let phase = C64::exp_i(theta * (k as f64));
-                phase * amp
-            }).collect()
+            amps.par_iter()
+                .enumerate()
+                .map(|(k, &amp)| {
+                    let phase = C64::exp_i(theta * (k as f64));
+                    phase * amp
+                })
+                .collect()
         } else {
-            amps.iter().enumerate().map(|(k, &amp)| {
-                let phase = C64::exp_i(theta * (k as f64));
-                phase * amp
-            }).collect()
+            amps.iter()
+                .enumerate()
+                .map(|(k, &amp)| {
+                    let phase = C64::exp_i(theta * (k as f64));
+                    phase * amp
+                })
+                .collect()
         };
         Ok(Statevector::from_amplitudes(result_amps)
             .expect("Rotate apply_sv produced invalid amplitudes"))

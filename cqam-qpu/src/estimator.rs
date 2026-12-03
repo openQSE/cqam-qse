@@ -4,8 +4,8 @@
 //! circuit submissions and decides when the probability estimates have
 //! converged to within the requested credible interval.
 
-use std::collections::BTreeMap;
 use crate::traits::ConvergenceCriterion;
+use std::collections::BTreeMap;
 
 // =============================================================================
 // z-score lookup table for common confidence levels
@@ -13,14 +13,8 @@ use crate::traits::ConvergenceCriterion;
 
 /// Map from confidence level to z-score (Phi^{-1}((1 + confidence) / 2)).
 /// Covers the most common values; linear interpolation is used for others.
-const Z_TABLE: &[(f64, f64)] = &[
-    (0.80, 1.282),
-    (0.85, 1.440),
-    (0.90, 1.645),
-    (0.95, 1.960),
-    (0.99, 2.576),
-    (0.999, 3.291),
-];
+const Z_TABLE: &[(f64, f64)] =
+    &[(0.80, 1.282), (0.85, 1.440), (0.90, 1.645), (0.95, 1.960), (0.99, 2.576), (0.999, 3.291)];
 
 fn z_score(confidence: f64) -> f64 {
     // Clamp to table range
@@ -65,11 +59,7 @@ impl BayesianEstimator {
     /// Create a new estimator with the given convergence criterion.
     /// Starts with no accumulated data.
     pub fn new(criterion: ConvergenceCriterion) -> Self {
-        Self {
-            counts: BTreeMap::new(),
-            total: 0,
-            criterion,
-        }
+        Self { counts: BTreeMap::new(), total: 0, criterion }
     }
 
     /// Merge a batch of measurement counts into the accumulated totals.
@@ -176,7 +166,11 @@ mod tests {
         ConvergenceCriterion::default()
     }
 
-    fn criterion_with(confidence: f64, max_relative_error: f64, min_batch_size: u32) -> ConvergenceCriterion {
+    fn criterion_with(
+        confidence: f64,
+        max_relative_error: f64,
+        min_batch_size: u32,
+    ) -> ConvergenceCriterion {
         ConvergenceCriterion { confidence, max_relative_error, min_batch_size }
     }
 

@@ -74,21 +74,16 @@ impl IonQQpuBackend {
     /// Returns `IonQError::RestError` if `target` is unrecognized and the
     /// qubit count cannot be determined without a network call. Use
     /// `from_device` to auto-discover qubit counts from the API.
-    pub fn new(
-        api_key: impl Into<String>,
-        target: impl Into<String>,
-    ) -> Result<Self, IonQError> {
+    pub fn new(api_key: impl Into<String>, target: impl Into<String>) -> Result<Self, IonQError> {
         let api_key = api_key.into();
         let target = target.into();
 
-        let num_qubits = qubit_count_for_target(&target).ok_or_else(|| {
-            IonQError::RestError {
-                detail: format!(
-                    "unknown target '{}'. Use from_device() for auto-discovery, \
+        let num_qubits = qubit_count_for_target(&target).ok_or_else(|| IonQError::RestError {
+            detail: format!(
+                "unknown target '{}'. Use from_device() for auto-discovery, \
                      or provide num_qubits explicitly via new_with_qubits().",
-                    target
-                ),
-            }
+                target
+            ),
         })?;
 
         let connectivity = ConnectivityGraph::all_to_all(num_qubits);
@@ -131,20 +126,13 @@ impl IonQQpuBackend {
     /// Allows tests to inject a mock base URL without network access.
     fn from_device_with_rest(target: String, rest: IonQRestClient) -> Result<Self, IonQError> {
         let backends = rest.list_backends()?;
-        let info = backends
-            .iter()
-            .find(|b| b.backend == target)
-            .ok_or_else(|| IonQError::RestError {
-                detail: format!(
-                    "backend '{}' not found in IonQ backend list",
-                    target
-                ),
+        let info =
+            backends.iter().find(|b| b.backend == target).ok_or_else(|| IonQError::RestError {
+                detail: format!("backend '{}' not found in IonQ backend list", target),
             })?;
 
-        let num_qubits = info
-            .qubits
-            .or_else(|| qubit_count_for_target(&target))
-            .unwrap_or_else(|| {
+        let num_qubits =
+            info.qubits.or_else(|| qubit_count_for_target(&target)).unwrap_or_else(|| {
                 tracing::warn!(
                     target = %target,
                     "qubit count not available from API or presets; defaulting to 36"
@@ -156,9 +144,7 @@ impl IonQQpuBackend {
 
         let calibration = if let Some(char_id) = &info.characterization_id {
             match rest.get_characterization(&target, char_id) {
-                Ok(char_resp) => {
-                    IonQCalibrationData::from_characterization_response(&char_resp)
-                }
+                Ok(char_resp) => IonQCalibrationData::from_characterization_response(&char_resp),
                 Err(e) => {
                     tracing::warn!(
                         target = %target,
@@ -191,15 +177,11 @@ impl IonQQpuBackend {
     /// Fetch fresh calibration data from the IonQ API and update the snapshot.
     pub fn refresh_calibration(&mut self) -> Result<(), IonQError> {
         let backends = self.rest.list_backends()?;
-        let info = backends
-            .iter()
-            .find(|b| b.backend == self.target)
-            .ok_or_else(|| IonQError::RestError {
-                detail: format!(
-                    "backend '{}' not found in IonQ backend list",
-                    self.target
-                ),
-            })?;
+        let info = backends.iter().find(|b| b.backend == self.target).ok_or_else(|| {
+            IonQError::RestError {
+                detail: format!("backend '{}' not found in IonQ backend list", self.target),
+            }
+        })?;
 
         if let Some(char_id) = &info.characterization_id {
             let char_resp = self.rest.get_characterization(&self.target, char_id)?;
@@ -238,10 +220,7 @@ impl QpuBackend for IonQQpuBackend {
         // rather than letting the API return an opaque error at submission time.
         // Note: Identity, Measure, Reset, and Barrier ops are omitted from the
         // serialized form, so a circuit composed entirely of those will also fail.
-        if circuit_json["circuit"]
-            .as_array()
-            .map_or(true, |a| a.is_empty())
-        {
+        if circuit_json["circuit"].as_array().map_or(true, |a| a.is_empty()) {
             return Err(CqamError::QpuSubmissionFailed {
                 provider: "IonQ".to_string(),
                 detail: "circuit contains no gate operations after serialization; \
@@ -298,14 +277,9 @@ impl QpuBackend for IonQQpuBackend {
                 break;
             }
 
-            let job_id = self
-                .rest
-                .submit_job(circuit_json.clone(), batch_size)
-                .map_err(CqamError::from)?;
-            let result = self
-                .rest
-                .poll_until_done(&job_id, None, None)
-                .map_err(CqamError::from)?;
+            let job_id =
+                self.rest.submit_job(circuit_json.clone(), batch_size).map_err(CqamError::from)?;
+            let result = self.rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
 
             // Guard against the API returning shots=0 on a completed job.
             // Without this, remaining_budget never decreases and the loop spins forever.
@@ -345,10 +319,7 @@ impl QpuBackend for IonQQpuBackend {
     }
 
     fn poll_results(&self, job_id: &str) -> Result<Option<RawResults>, CqamError> {
-        let job = self
-            .rest
-            .get_job(job_id)
-            .map_err(CqamError::from)?;
+        let job = self.rest.get_job(job_id).map_err(CqamError::from)?;
 
         match job.status.to_lowercase().as_str() {
             "completed" => {}
@@ -370,7 +341,10 @@ impl QpuBackend for IonQQpuBackend {
         }
 
         let job_shots = job.shots.unwrap_or_else(|| {
-            tracing::warn!(job_id, "completed job response missing shots field; defaulting to 1024");
+            tracing::warn!(
+                job_id,
+                "completed job response missing shots field; defaulting to 1024"
+            );
             1024
         });
         let (counts, total_shots) = match job.results.and_then(|r| r.probabilities) {
@@ -384,10 +358,7 @@ impl QpuBackend for IonQQpuBackend {
         Ok(Some(RawResults {
             counts,
             total_shots,
-            metrics: QpuMetrics {
-                shots_used: total_shots,
-                ..QpuMetrics::default()
-            },
+            metrics: QpuMetrics { shots_used: total_shots, ..QpuMetrics::default() },
         }))
     }
 
@@ -439,10 +410,7 @@ mod tests {
     fn test_compile_valid_circuit() {
         let b = make_backend();
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         assert!(b.compile(&c).is_ok());
     }
 
@@ -463,11 +431,7 @@ mod tests {
             ("qpu.forte-enterprise-1", 36),
         ] {
             let b = IonQQpuBackend::new("key", *target).unwrap();
-            assert_eq!(
-                b.max_qubits(),
-                *expected_qubits,
-                "wrong qubit count for {target}"
-            );
+            assert_eq!(b.max_qubits(), *expected_qubits, "wrong qubit count for {target}");
         }
     }
 
@@ -515,7 +479,8 @@ mod tests {
         // circuit with only those ops produces an empty gate list and must also fail.
         let b = make_backend();
         let mut c = Circuit::new(1);
-        c.ops.push(Op::Measure(cqam_core::native_ir::Observe { qubit: PhysicalQubit(0), clbit: 0 }));
+        c.ops
+            .push(Op::Measure(cqam_core::native_ir::Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         assert!(b.compile(&c).is_err(), "measure-only circuit must be rejected (empty gate list)");
     }
 
@@ -553,13 +518,15 @@ mod tests {
             .mock("GET", "/jobs/done-job")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "done-job",
                 "status": "completed",
                 "shots": 1024,
                 "failure": null,
                 "results": {"probabilities": {"url": "/v0.4/jobs/done-job/results/probabilities"}}
-            }"#)
+            }"#,
+            )
             .create();
 
         let _probs_mock = server
@@ -570,7 +537,8 @@ mod tests {
             .create();
 
         let backend = make_backend_at(&server.url());
-        let raw = backend.poll_results("done-job").unwrap().expect("completed job must return Some");
+        let raw =
+            backend.poll_results("done-job").unwrap().expect("completed job must return Some");
         assert_eq!(raw.total_shots, 1024);
         assert_eq!(raw.counts[&0], 512);
         assert_eq!(raw.counts[&3], 512);
@@ -583,11 +551,13 @@ mod tests {
             .mock("GET", "/jobs/failed-job")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "failed-job",
                 "status": "failed",
                 "failure": {"code": "InvalidCircuit", "message": "bad gate"}
-            }"#)
+            }"#,
+            )
             .create();
 
         let backend = make_backend_at(&server.url());
@@ -646,22 +616,22 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "available",
                 "qubits": 36,
                 "characterization_id": "char-refresh-id"
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let _char_mock = server
-            .mock(
-                "GET",
-                "/backends/qpu.forte-1/characterizations/char-refresh-id",
-            )
+            .mock("GET", "/backends/qpu.forte-1/characterizations/char-refresh-id")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "char-refresh-id",
                 "backend": "qpu.forte-1",
                 "qubits": 36,
@@ -671,18 +641,15 @@ mod tests {
                     "2q":   {"median": 0.993}
                 },
                 "timing": {"t1": 50.0, "t2": 0.8, "1q": 0, "2q": 0}
-            }"#)
+            }"#,
+            )
             .create();
 
         let mut backend = IonQQpuBackend {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url(
-                "key",
-                "qpu.forte-1",
-                &server.url(),
-            ),
+            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", &server.url()),
             calibration: IonQCalibrationData::synthetic(36), // T1 = 1000.0
         };
 
@@ -705,10 +672,7 @@ mod tests {
         let convergence = ConvergenceCriterion::default();
         let err = b.submit(&c, &convergence, 0).unwrap_err();
         let msg = format!("{err}");
-        assert!(
-            msg.contains("shot_budget"),
-            "error should mention shot_budget, got: {msg}"
-        );
+        assert!(msg.contains("shot_budget"), "error should mention shot_budget, got: {msg}");
     }
 
     #[test]
@@ -787,11 +751,13 @@ mod tests {
             .mock("GET", "/jobs/fail-job-1")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "fail-job-1",
                 "status": "failed",
                 "failure": {"code": "InvalidCircuit", "message": "bad gate"}
-            }"#)
+            }"#,
+            )
             .create();
 
         let mut backend = make_backend_at(&server.url());
@@ -807,11 +773,13 @@ mod tests {
             .mock("GET", "/jobs/canceled-job")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "canceled-job",
                 "status": "canceled",
                 "failure": {"code": "UserCanceled", "message": "user canceled"}
-            }"#)
+            }"#,
+            )
             .create();
 
         let backend = make_backend_at(&server.url());
@@ -861,19 +829,22 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "available",
                 "qubits": 36,
                 "characterization_id": "char-abc-123"
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let _char = server
             .mock("GET", "/backends/qpu.forte-1/characterizations/char-abc-123")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "char-abc-123",
                 "backend": "qpu.forte-1",
                 "qubits": 36,
@@ -883,7 +854,8 @@ mod tests {
                     "2q":   {"median": 0.993}
                 },
                 "timing": {"t1": 80.0, "t2": 0.9, "1q": 0, "2q": 0}
-            }"#)
+            }"#,
+            )
             .create();
 
         let backend = IonQQpuBackend {
@@ -915,11 +887,13 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "simulator",
                 "status": "available",
                 "qubits": 29
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let rest = crate::rest::IonQRestClient::with_base_url("key", "simulator", &server.url());
@@ -1019,7 +993,10 @@ mod tests {
         let err = IonQQpuBackend::from_device_with_rest("simulator".to_string(), rest).unwrap_err();
         match err {
             IonQError::RestError { detail } => {
-                assert!(detail.contains("simulator"), "error must name the missing target: {detail}");
+                assert!(
+                    detail.contains("simulator"),
+                    "error must name the missing target: {detail}"
+                );
             }
             other => panic!("expected RestError, got {:?}", other),
         }
@@ -1034,12 +1011,14 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "unavailable",
                 "degraded": false,
                 "qubits": 36
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", &server.url());
@@ -1206,7 +1185,10 @@ mod tests {
         let err = backend.refresh_calibration().unwrap_err();
         match err {
             IonQError::RestError { detail } => {
-                assert!(detail.contains("qpu.forte-1"), "error must name the missing target: {detail}");
+                assert!(
+                    detail.contains("qpu.forte-1"),
+                    "error must name the missing target: {detail}"
+                );
             }
             other => panic!("expected RestError, got {:?}", other),
         }
@@ -1221,11 +1203,13 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "qubits": 36,
                 "characterization_id": "bad-char-id"
-            }]"#)
+            }]"#,
+            )
             .create();
         let _char_fail = server
             .mock("GET", "/backends/qpu.forte-1/characterizations/bad-char-id")
@@ -1257,12 +1241,14 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "available",
                 "qubits": 36,
                 "characterization_id": "minimal-char"
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let _char = server
@@ -1310,8 +1296,10 @@ mod tests {
             .with_body(r#"[{"backend": "qpu.future-device", "status": "available"}]"#)
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.future-device", &server.url());
-        let backend = IonQQpuBackend::from_device_with_rest("qpu.future-device".to_string(), rest).unwrap();
+        let rest =
+            crate::rest::IonQRestClient::with_base_url("key", "qpu.future-device", &server.url());
+        let backend =
+            IonQQpuBackend::from_device_with_rest("qpu.future-device".to_string(), rest).unwrap();
         assert_eq!(backend.max_qubits(), 36, "ultimate fallback must be 36");
     }
 
@@ -1359,7 +1347,7 @@ mod tests {
             .with_status(200)
             .with_header("content-type", "application/json")
             .with_body(r#"{"id": "batch-job-b", "status": "submitted"}"#)
-            .expect(1)  // second batch — must be called exactly once
+            .expect(1) // second batch — must be called exactly once
             .create();
 
         let _post_a = server
@@ -1507,19 +1495,22 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "available",
                 "qubits": 36,
                 "characterization_id": "char-fd-123"
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let _char = server
             .mock("GET", "/backends/qpu.forte-1/characterizations/char-fd-123")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "char-fd-123",
                 "backend": "qpu.forte-1",
                 "qubits": 36,
@@ -1529,7 +1520,8 @@ mod tests {
                     "2q":   {"median": 0.993}
                 },
                 "timing": {"t1": 80.0, "t2": 0.9, "1q": 0, "2q": 0}
-            }"#)
+            }"#,
+            )
             .create();
 
         let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", &server.url());
@@ -1538,7 +1530,11 @@ mod tests {
 
         assert_eq!(backend.max_qubits(), 36);
         let cal = backend.calibration().unwrap();
-        assert!((cal.t1(0) - 80.0).abs() < 1e-9, "T1 must come from characterization: {}", cal.t1(0));
+        assert!(
+            (cal.t1(0) - 80.0).abs() < 1e-9,
+            "T1 must come from characterization: {}",
+            cal.t1(0)
+        );
         assert!((cal.t2(0) - 0.9).abs() < 1e-9);
     }
 
@@ -1554,12 +1550,15 @@ mod tests {
             .create();
 
         let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.missing", &server.url());
-        let err = IonQQpuBackend::from_device_with_rest("qpu.missing".to_string(), rest)
-            .unwrap_err();
+        let err =
+            IonQQpuBackend::from_device_with_rest("qpu.missing".to_string(), rest).unwrap_err();
 
         match err {
             IonQError::RestError { detail } => {
-                assert!(detail.contains("qpu.missing"), "error must name the missing target: {detail}");
+                assert!(
+                    detail.contains("qpu.missing"),
+                    "error must name the missing target: {detail}"
+                );
             }
             other => panic!("expected RestError, got {:?}", other),
         }
@@ -1574,12 +1573,14 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "available",
                 "qubits": 36,
                 "characterization_id": "failing-char-id"
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let _char_fail = server
@@ -1595,7 +1596,11 @@ mod tests {
         assert_eq!(backend.max_qubits(), 36);
         let cal = backend.calibration().unwrap();
         // Synthetic defaults: T1=1000s, T2=1s.
-        assert!((cal.t1(0) - 1000.0).abs() < 1e-9, "should use synthetic T1=1000: got {}", cal.t1(0));
+        assert!(
+            (cal.t1(0) - 1000.0).abs() < 1e-9,
+            "should use synthetic T1=1000: got {}",
+            cal.t1(0)
+        );
         assert!((cal.t2(0) - 1.0).abs() < 1e-9);
     }
 
@@ -1673,7 +1678,7 @@ mod tests {
             .mock("POST", "/jobs")
             .with_status(500)
             .with_body(r#"{"error": "quota exceeded"}"#)
-            .expect(1)  // second POST must actually be attempted
+            .expect(1) // second POST must actually be attempted
             .create();
 
         let _post_a = server
@@ -1688,13 +1693,15 @@ mod tests {
             .mock("GET", "/jobs/sb-job-a")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "sb-job-a",
                 "status": "completed",
                 "shots": 100,
                 "failure": null,
                 "results": {"probabilities": {"url": "/v0.4/jobs/sb-job-a/results/probabilities"}}
-            }"#)
+            }"#,
+            )
             .create();
 
         let _probs_a = server
@@ -1726,12 +1733,14 @@ mod tests {
             .mock("GET", "/backends")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"[{
+            .with_body(
+                r#"[{
                 "backend": "qpu.forte-1",
                 "status": "available",
                 "qubits": 36,
                 "characterization_id": "parse-fail-char"
-            }]"#)
+            }]"#,
+            )
             .create();
 
         let _char = server
@@ -1764,8 +1773,7 @@ mod tests {
 
         assert_eq!(clone.rest.poll_timeout_secs, 999, "clone poll timeout must be 999");
         assert_eq!(
-            original.rest.poll_timeout_secs,
-            14400,
+            original.rest.poll_timeout_secs, 14400,
             "original poll timeout must remain 14400 (default)"
         );
     }
@@ -1824,11 +1832,13 @@ mod tests {
             .mock("GET", "/jobs/code-reason-job")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "code-reason-job",
                 "status": "failed",
                 "failure": {"code": "QubitOverflow", "message": null}
-            }"#)
+            }"#,
+            )
             .create();
 
         let mut backend = make_backend_at(&server.url());
@@ -1870,7 +1880,11 @@ mod tests {
         let raw = backend.submit(&c, &convergence, 100).unwrap();
 
         // shots=0 falls back to batch_size=100 → remaining_budget goes to 0 → loop exits.
-        assert_eq!(raw.total_shots, 100, "shots=0 must fall back to batch_size; got {}", raw.total_shots);
+        assert_eq!(
+            raw.total_shots, 100,
+            "shots=0 must fall back to batch_size; got {}",
+            raw.total_shots
+        );
     }
 
     #[test]
@@ -1878,7 +1892,10 @@ mod tests {
         // compile() runs a dry-run serialization and must catch non-finite Rz angles.
         let b = IonQQpuBackend::new_with_qubits("key", "simulator", 29);
         let mut c = Circuit::new(1);
-        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Rz(f64::NAN) }));
+        c.ops.push(Op::Gate1q(ApplyGate1q {
+            qubit: PhysicalQubit(0),
+            gate: NativeGate1::Rz(f64::NAN),
+        }));
         assert!(b.compile(&c).is_err(), "compile() must reject Rz(NaN)");
     }
 
@@ -1900,7 +1917,8 @@ mod tests {
         // before any HTTP call, yielding empty results with zero shots.
         let mut backend = make_backend();
         let c = Circuit::new(1);
-        let convergence = ConvergenceCriterion { min_batch_size: 0, ..ConvergenceCriterion::default() };
+        let convergence =
+            ConvergenceCriterion { min_batch_size: 0, ..ConvergenceCriterion::default() };
         let raw = backend.submit(&c, &convergence, 100).unwrap();
         assert_eq!(raw.total_shots, 0, "min_batch_size=0 must exit immediately with zero shots");
         assert!(raw.counts.is_empty());
@@ -1915,11 +1933,13 @@ mod tests {
             .mock("GET", "/jobs/code-only-job")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "code-only-job",
                 "status": "failed",
                 "failure": {"code": "CircuitTooDeep", "message": null}
-            }"#)
+            }"#,
+            )
             .create();
 
         let backend = make_backend_at(&server.url());
@@ -1984,28 +2004,30 @@ mod tests {
             .with_status(200)
             .with_header("content-type", "application/json")
             .with_body(r#"{"id": "conv-job", "status": "submitted"}"#)
-            .expect(1)  // must be called exactly once — no second batch
+            .expect(1) // must be called exactly once — no second batch
             .create();
 
         let _poll = server
             .mock("GET", "/jobs/conv-job")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{
+            .with_body(
+                r#"{
                 "id": "conv-job",
                 "status": "completed",
                 "shots": 100,
                 "failure": null,
                 "results": {"probabilities": {"url": "/v0.4/jobs/conv-job/results/probabilities"}}
-            }"#)
+            }"#,
+            )
             .create();
 
         let _probs = server
             .mock("GET", "/v0.4/jobs/conv-job/results/probabilities")
             .with_status(200)
             .with_header("content-type", "application/json")
-            .with_body(r#"{"0": 1.0}"#)  // deterministic: all shots on outcome 0
-            .expect(1)  // probabilities fetched exactly once — convergence stops the loop
+            .with_body(r#"{"0": 1.0}"#) // deterministic: all shots on outcome 0
+            .expect(1) // probabilities fetched exactly once — convergence stops the loop
             .create();
 
         let mut backend = make_backend_at(&server.url());
@@ -2046,7 +2068,10 @@ mod tests {
         let convergence = ConvergenceCriterion::default();
         let raw = backend.submit(&c, &convergence, 100).unwrap();
 
-        assert_eq!(raw.metrics.circuit_depth, 7, "metrics.circuit_depth must reflect circuit.depth");
+        assert_eq!(
+            raw.metrics.circuit_depth, 7,
+            "metrics.circuit_depth must reflect circuit.depth"
+        );
         assert_eq!(raw.metrics.swap_count, 3, "metrics.swap_count must reflect circuit.swap_count");
     }
 
@@ -2095,10 +2120,30 @@ mod tests {
 
         assert!((cal.t1(0) - 1000.0).abs() < 1e-12, "T1: got {}", cal.t1(0));
         assert!((cal.t2(0) - 1.0).abs() < 1e-12, "T2: got {}", cal.t2(0));
-        assert!((cal.single_gate_error(0) - 6e-4).abs() < 1e-15, "1Q error: got {}", cal.single_gate_error(0));
-        assert!((cal.two_gate_error(0, 1) - 6e-3).abs() < 1e-15, "2Q error: got {}", cal.two_gate_error(0, 1));
-        assert!((cal.readout_error(0) - 3e-3).abs() < 1e-15, "readout error: got {}", cal.readout_error(0));
-        assert!((cal.single_gate_time() - 1.35e-4).abs() < 1e-18, "1Q time: got {}", cal.single_gate_time());
-        assert!((cal.two_gate_time() - 2.1e-4).abs() < 1e-18, "2Q time: got {}", cal.two_gate_time());
+        assert!(
+            (cal.single_gate_error(0) - 6e-4).abs() < 1e-15,
+            "1Q error: got {}",
+            cal.single_gate_error(0)
+        );
+        assert!(
+            (cal.two_gate_error(0, 1) - 6e-3).abs() < 1e-15,
+            "2Q error: got {}",
+            cal.two_gate_error(0, 1)
+        );
+        assert!(
+            (cal.readout_error(0) - 3e-3).abs() < 1e-15,
+            "readout error: got {}",
+            cal.readout_error(0)
+        );
+        assert!(
+            (cal.single_gate_time() - 1.35e-4).abs() < 1e-18,
+            "1Q time: got {}",
+            cal.single_gate_time()
+        );
+        assert!(
+            (cal.two_gate_time() - 2.1e-4).abs() < 1e-18,
+            "2Q time: got {}",
+            cal.two_gate_time()
+        );
     }
 }

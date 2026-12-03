@@ -146,10 +146,7 @@ fn test_parse_ixor() {
 
 #[test]
 fn test_parse_inot() {
-    assert_eq!(
-        parse_instruction("INOT R3, R1").unwrap(),
-        Instruction::INot { dst: 3, src: 1 }
-    );
+    assert_eq!(parse_instruction("INOT R3, R1").unwrap(), Instruction::INot { dst: 3, src: 1 });
 }
 
 #[test]
@@ -174,10 +171,7 @@ fn test_parse_ishr() {
 
 #[test]
 fn test_parse_ildi() {
-    assert_eq!(
-        parse_instruction("ILDI R0, 42").unwrap(),
-        Instruction::ILdi { dst: 0, imm: 42 }
-    );
+    assert_eq!(parse_instruction("ILDI R0, 42").unwrap(), Instruction::ILdi { dst: 0, imm: 42 });
 }
 
 #[test]
@@ -190,10 +184,7 @@ fn test_parse_ildi_negative() {
 
 #[test]
 fn test_parse_ildi_zero() {
-    assert_eq!(
-        parse_instruction("ILDI R0, 0").unwrap(),
-        Instruction::ILdi { dst: 0, imm: 0 }
-    );
+    assert_eq!(parse_instruction("ILDI R0, 0").unwrap(), Instruction::ILdi { dst: 0, imm: 0 });
 }
 
 #[test]
@@ -214,10 +205,7 @@ fn test_parse_ildm_hex() {
 
 #[test]
 fn test_parse_istr() {
-    assert_eq!(
-        parse_instruction("ISTR R1, 100").unwrap(),
-        Instruction::IStr { src: 1, addr: 100 }
-    );
+    assert_eq!(parse_instruction("ISTR R1, 100").unwrap(), Instruction::IStr { src: 1, addr: 100 });
 }
 
 // ===========================================================================
@@ -286,26 +274,17 @@ fn test_parse_fdiv() {
 
 #[test]
 fn test_parse_fldi() {
-    assert_eq!(
-        parse_instruction("FLDI F0, 314").unwrap(),
-        Instruction::FLdi { dst: 0, imm: 314 }
-    );
+    assert_eq!(parse_instruction("FLDI F0, 314").unwrap(), Instruction::FLdi { dst: 0, imm: 314 });
 }
 
 #[test]
 fn test_parse_fldm() {
-    assert_eq!(
-        parse_instruction("FLDM F1, 200").unwrap(),
-        Instruction::FLdm { dst: 1, addr: 200 }
-    );
+    assert_eq!(parse_instruction("FLDM F1, 200").unwrap(), Instruction::FLdm { dst: 1, addr: 200 });
 }
 
 #[test]
 fn test_parse_fstr() {
-    assert_eq!(
-        parse_instruction("FSTR F2, 300").unwrap(),
-        Instruction::FStr { src: 2, addr: 300 }
-    );
+    assert_eq!(parse_instruction("FSTR F2, 300").unwrap(), Instruction::FStr { src: 2, addr: 300 });
 }
 
 #[test]
@@ -378,18 +357,12 @@ fn test_parse_zldi() {
 
 #[test]
 fn test_parse_zldm() {
-    assert_eq!(
-        parse_instruction("ZLDM Z1, 400").unwrap(),
-        Instruction::ZLdm { dst: 1, addr: 400 }
-    );
+    assert_eq!(parse_instruction("ZLDM Z1, 400").unwrap(), Instruction::ZLdm { dst: 1, addr: 400 });
 }
 
 #[test]
 fn test_parse_zstr() {
-    assert_eq!(
-        parse_instruction("ZSTR Z2, 500").unwrap(),
-        Instruction::ZStr { src: 2, addr: 500 }
-    );
+    assert_eq!(parse_instruction("ZSTR Z2, 500").unwrap(), Instruction::ZStr { src: 2, addr: 500 });
 }
 
 // ===========================================================================
@@ -524,10 +497,7 @@ fn test_parse_cvtzf() {
 
 #[test]
 fn test_parse_iqcfg() {
-    assert_eq!(
-        parse_instruction("IQCFG R5").unwrap(),
-        Instruction::IQCfg { dst: 5 }
-    );
+    assert_eq!(parse_instruction("IQCFG R5").unwrap(), Instruction::IQCfg { dst: 5 });
 }
 
 #[test]
@@ -546,10 +516,7 @@ fn test_parse_iqcfg_too_many_operands() {
 
 #[test]
 fn test_parse_jmp() {
-    assert_eq!(
-        parse_instruction("JMP LOOP").unwrap(),
-        Instruction::Jmp { target: "LOOP".into() }
-    );
+    assert_eq!(parse_instruction("JMP LOOP").unwrap(), Instruction::Jmp { target: "LOOP".into() });
 }
 
 #[test]
@@ -580,10 +547,7 @@ fn test_parse_halt() {
 
 #[test]
 fn test_parse_label() {
-    assert_eq!(
-        parse_instruction("LABEL: LOOP").unwrap(),
-        Instruction::Label("LOOP".into())
-    );
+    assert_eq!(parse_instruction("LABEL: LOOP").unwrap(), Instruction::Label("LOOP".into()));
 }
 
 // ===========================================================================
@@ -925,8 +889,14 @@ HALT
     let program = parse_program(source).unwrap().instructions;
     assert_eq!(program.len(), 5);
     assert_eq!(program[0], Instruction::QPrep { dst: 0, dist: DistId::Zero });
-    assert_eq!(program[1], Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 });
-    assert_eq!(program[2], Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 });
+    assert_eq!(
+        program[1],
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }
+    );
+    assert_eq!(
+        program[2],
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }
+    );
     assert_eq!(program[3], Instruction::HReduce { src: 0, dst: 2, func: ReduceFn::Argmax });
     assert_eq!(program[4], Instruction::Halt);
 }
@@ -976,10 +946,7 @@ fn test_parse_error_invalid_register() {
 
 #[test]
 fn test_parse_ildi_hex_immediate() {
-    assert_eq!(
-        parse_instruction("ILDI R0, 0xFF").unwrap(),
-        Instruction::ILdi { dst: 0, imm: 255 }
-    );
+    assert_eq!(parse_instruction("ILDI R0, 0xFF").unwrap(), Instruction::ILdi { dst: 0, imm: 255 });
 }
 
 #[test]
@@ -1108,7 +1075,13 @@ fn test_parse_qkernelf() {
 fn test_parse_qkernelf_max_regs() {
     assert_eq!(
         parse_instruction("QKERNELF PERM, Q7, Q7, F15, F15").unwrap(),
-        Instruction::QKernelF { dst: 7, src: 7, kernel: KernelId::Permutation, fctx0: 15, fctx1: 15 }
+        Instruction::QKernelF {
+            dst: 7,
+            src: 7,
+            kernel: KernelId::Permutation,
+            fctx0: 15,
+            fctx1: 15
+        }
     );
 }
 
@@ -1148,7 +1121,13 @@ fn test_parse_qkernelz() {
 fn test_parse_qkernelz_max_regs() {
     assert_eq!(
         parse_instruction("QKERNELZ PERM, Q7, Q7, Z15, Z15").unwrap(),
-        Instruction::QKernelZ { dst: 7, src: 7, kernel: KernelId::Permutation, zctx0: 15, zctx1: 15 }
+        Instruction::QKernelZ {
+            dst: 7,
+            src: 7,
+            kernel: KernelId::Permutation,
+            zctx0: 15,
+            zctx1: 15
+        }
     );
 }
 
@@ -1188,7 +1167,10 @@ HALT
 ";
     let program = parse_program(source).unwrap().instructions;
     assert_eq!(program.len(), 6);
-    assert_eq!(program[3], Instruction::QKernelF { dst: 1, src: 0, kernel: KernelId::Rotate, fctx0: 0, fctx1: 1 });
+    assert_eq!(
+        program[3],
+        Instruction::QKernelF { dst: 1, src: 0, kernel: KernelId::Rotate, fctx0: 0, fctx1: 1 }
+    );
 }
 
 #[test]
@@ -1203,7 +1185,10 @@ HALT
 ";
     let program = parse_program(source).unwrap().instructions;
     assert_eq!(program.len(), 6);
-    assert_eq!(program[3], Instruction::QKernelZ { dst: 1, src: 0, kernel: KernelId::PhaseShift, zctx0: 0, zctx1: 1 });
+    assert_eq!(
+        program[3],
+        Instruction::QKernelZ { dst: 1, src: 0, kernel: KernelId::PhaseShift, zctx0: 0, zctx1: 1 }
+    );
 }
 
 // ===========================================================================
@@ -1304,7 +1289,10 @@ HALT
 ";
     let program = parse_program(source).unwrap().instructions;
     assert_eq!(program.len(), 5);
-    assert_eq!(program[2], Instruction::QEncode { dst: 0, src_base: 0, count: 2, file_sel: FileSel::FFile });
+    assert_eq!(
+        program[2],
+        Instruction::QEncode { dst: 0, src_base: 0, count: 2, file_sel: FileSel::FFile }
+    );
 }
 
 // =============================================================================
@@ -1376,7 +1364,10 @@ HALT
     let program = parse_program(source).unwrap().instructions;
     assert_eq!(program.len(), 5);
     assert_eq!(program[2], Instruction::QHadM { dst: 0, src: 0, mask_reg: 0 });
-    assert_eq!(program[3], Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 });
+    assert_eq!(
+        program[3],
+        Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }
+    );
 }
 
 // ===========================================================================
@@ -1385,10 +1376,8 @@ HALT
 
 #[test]
 fn test_parse_all_example_files() {
-    let examples_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("examples");
+    let examples_dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join("examples");
 
     let mut count = 0;
     let mut dirs = vec![examples_dir.clone()];
@@ -1408,11 +1397,7 @@ fn test_parse_all_example_files() {
                     result.unwrap_err()
                 );
                 let instrs = result.unwrap().instructions;
-                assert!(
-                    !instrs.is_empty(),
-                    "{} parsed to zero instructions",
-                    path.display()
-                );
+                assert!(!instrs.is_empty(), "{} parsed to zero instructions", path.display());
                 count += 1;
             }
         }
@@ -1609,18 +1594,12 @@ fn test_parse_qprepn_error() {
 
 #[test]
 fn test_parse_fsin() {
-    assert_eq!(
-        parse_instruction("FSIN F0, F1").unwrap(),
-        Instruction::FSin { dst: 0, src: 1 }
-    );
+    assert_eq!(parse_instruction("FSIN F0, F1").unwrap(), Instruction::FSin { dst: 0, src: 1 });
 }
 
 #[test]
 fn test_parse_fcos() {
-    assert_eq!(
-        parse_instruction("FCOS F3, F4").unwrap(),
-        Instruction::FCos { dst: 3, src: 4 }
-    );
+    assert_eq!(parse_instruction("FCOS F3, F4").unwrap(), Instruction::FCos { dst: 3, src: 4 });
 }
 
 #[test]
@@ -1633,10 +1612,7 @@ fn test_parse_fatan2() {
 
 #[test]
 fn test_parse_fsqrt() {
-    assert_eq!(
-        parse_instruction("FSQRT F5, F6").unwrap(),
-        Instruction::FSqrt { dst: 5, src: 6 }
-    );
+    assert_eq!(parse_instruction("FSQRT F5, F6").unwrap(), Instruction::FSqrt { dst: 5, src: 6 });
 }
 
 #[test]
@@ -1775,7 +1751,7 @@ diag:
     assert!(parsed.data_section.cells.len() >= base as usize + 8);
     // Verify each complex entry
     let b = base as usize;
-    assert_eq!(cell_as_f64(parsed.data_section.cells[b]),     1.0);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[b]), 1.0);
     assert_eq!(cell_as_f64(parsed.data_section.cells[b + 1]), 0.0);
     assert_eq!(cell_as_f64(parsed.data_section.cells[b + 2]), -1.0);
     assert_eq!(cell_as_f64(parsed.data_section.cells[b + 3]), 0.0);
@@ -1799,7 +1775,7 @@ sci:
     let (base, len) = parsed.data_section.labels["sci"];
     assert_eq!(len, 2);
     let b = base as usize;
-    assert_eq!(cell_as_f64(parsed.data_section.cells[b]),     1.5e-3);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[b]), 1.5e-3);
     assert_eq!(cell_as_f64(parsed.data_section.cells[b + 1]), -2.0e1);
     assert_eq!(cell_as_f64(parsed.data_section.cells[b + 2]), 0.0);
     assert_eq!(cell_as_f64(parsed.data_section.cells[b + 3]), 0.0);
@@ -1818,7 +1794,7 @@ pimag:
     let parsed = parse_program(src).unwrap();
     let (base, len) = parsed.data_section.labels["pimag"];
     assert_eq!(len, 1);
-    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]),     0.0);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]), 0.0);
     assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize + 1]), 1.0);
 }
 
@@ -1834,7 +1810,7 @@ preal:
 ";
     let parsed = parse_program(src).unwrap();
     let (base, _) = parsed.data_section.labels["preal"];
-    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]),     2.5);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]), 2.5);
     assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize + 1]), 0.0);
 }
 
@@ -1850,7 +1826,7 @@ neg:
 ";
     let parsed = parse_program(src).unwrap();
     let (base, _) = parsed.data_section.labels["neg"];
-    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]),     -1.5);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]), -1.5);
     assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize + 1]), -2.5);
 }
 
@@ -1866,7 +1842,7 @@ low:
 ";
     let parsed = parse_program(src).unwrap();
     let (base, _) = parsed.data_section.labels["low"];
-    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]),     1.0);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]), 1.0);
     assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize + 1]), 0.0);
 }
 
@@ -1892,8 +1868,11 @@ flt:
     assert_eq!(flt_len, 4, ".f64 with 4 entries: @flt.len = 4");
     // But .c64 uses 8 cells while .f64 uses 4.
     // flt_base should start right after the 8 cells of cpx.
-    assert_eq!(flt_base, cpx_base + 8,
-        ".c64 with 4 entries occupies 8 cells, so .f64 starts 8 cells after .c64 base");
+    assert_eq!(
+        flt_base,
+        cpx_base + 8,
+        ".c64 with 4 entries occupies 8 cells, so .f64 starts 8 cells after .c64 base"
+    );
 }
 
 #[test]
@@ -1912,11 +1891,9 @@ diag:
 ";
     let parsed = parse_program(src).unwrap();
     // @diag should resolve to 200
-    assert_eq!(parsed.instructions[0],
-        Instruction::ILdi { dst: 0, imm: 200 });
+    assert_eq!(parsed.instructions[0], Instruction::ILdi { dst: 0, imm: 200 });
     // @diag.len should resolve to 2 (two complex entries)
-    assert_eq!(parsed.instructions[1],
-        Instruction::ILdi { dst: 1, imm: 2 });
+    assert_eq!(parsed.instructions[1], Instruction::ILdi { dst: 1, imm: 2 });
 }
 
 #[test]
@@ -1929,8 +1906,7 @@ bad:
 .code
     HALT
 ";
-    assert!(parse_program(src).is_err(),
-        "Missing J separator should produce a parse error");
+    assert!(parse_program(src).is_err(), "Missing J separator should produce a parse error");
 }
 
 #[test]
@@ -1943,8 +1919,7 @@ bad:
 .code
     HALT
 ";
-    assert!(parse_program(src).is_err(),
-        "Missing real part should produce a parse error");
+    assert!(parse_program(src).is_err(), "Missing real part should produce a parse error");
 }
 
 #[test]
@@ -1957,8 +1932,7 @@ bad:
 .code
     HALT
 ";
-    assert!(parse_program(src).is_err(),
-        "Missing imaginary part should produce a parse error");
+    assert!(parse_program(src).is_err(), "Missing imaginary part should produce a parse error");
 }
 
 #[test]
@@ -1971,8 +1945,7 @@ bad:
 .code
     HALT
 ";
-    assert!(parse_program(src).is_err(),
-        "Non-numeric real part should produce a parse error");
+    assert!(parse_program(src).is_err(), "Non-numeric real part should produce a parse error");
 }
 
 #[test]
@@ -1985,8 +1958,7 @@ bad:
 .code
     HALT
 ";
-    assert!(parse_program(src).is_err(),
-        "Non-numeric imaginary part should produce a parse error");
+    assert!(parse_program(src).is_err(), "Non-numeric imaginary part should produce a parse error");
 }
 
 #[test]
@@ -2005,9 +1977,11 @@ vals:
 ";
     let parsed = parse_program(src).expect("continuation should parse");
     // 3 complex entries -> @vals.len = 3
-    assert_eq!(parsed.instructions[0],
+    assert_eq!(
+        parsed.instructions[0],
         Instruction::ILdi { dst: 0, imm: 3 },
-        "continuation: @vals.len should be 3 (complex entries)");
+        "continuation: @vals.len should be 3 (complex entries)"
+    );
     // 6 CMEM cells total (3 entries × 2 cells each)
     let (_, len) = parsed.data_section.labels["vals"];
     assert_eq!(len, 3, "continuation: logical count should be 3");
@@ -2025,8 +1999,10 @@ vals:
 .code
     HALT
 ";
-    assert!(parse_program(src).is_err(),
-        "without trailing comma, indented line should not be consumed as continuation");
+    assert!(
+        parse_program(src).is_err(),
+        "without trailing comma, indented line should not be consumed as continuation"
+    );
 }
 
 #[test]
@@ -2043,8 +2019,7 @@ vals:
     HALT
 ";
     let parsed = parse_program(src).expect("continuation should skip blank lines");
-    assert_eq!(parsed.instructions[0],
-        Instruction::ILdi { dst: 0, imm: 2 });
+    assert_eq!(parsed.instructions[0], Instruction::ILdi { dst: 0, imm: 2 });
 }
 
 #[test]
@@ -2064,10 +2039,8 @@ b:
 ";
     let parsed = parse_program(src).expect("continuation stops at label");
     // a has 1 entry (trailing comma but next line is a label)
-    assert_eq!(parsed.instructions[0],
-        Instruction::ILdi { dst: 0, imm: 1 });
-    assert_eq!(parsed.instructions[1],
-        Instruction::ILdi { dst: 1, imm: 1 });
+    assert_eq!(parsed.instructions[0], Instruction::ILdi { dst: 0, imm: 1 });
+    assert_eq!(parsed.instructions[1], Instruction::ILdi { dst: 1, imm: 1 });
 }
 
 // ===========================================================================
@@ -2077,35 +2050,23 @@ b:
 #[test]
 fn test_parse_iinc_one_operand() {
     // Single-operand form: IINC R0 -> IInc { dst: 0, src: 0 }
-    assert_eq!(
-        parse_instruction("IINC R0").unwrap(),
-        Instruction::IInc { dst: 0, src: 0 }
-    );
+    assert_eq!(parse_instruction("IINC R0").unwrap(), Instruction::IInc { dst: 0, src: 0 });
 }
 
 #[test]
 fn test_parse_iinc_two_operands() {
     // Two-operand form: IINC R1, R0 -> IInc { dst: 1, src: 0 }
-    assert_eq!(
-        parse_instruction("IINC R1, R0").unwrap(),
-        Instruction::IInc { dst: 1, src: 0 }
-    );
+    assert_eq!(parse_instruction("IINC R1, R0").unwrap(), Instruction::IInc { dst: 1, src: 0 });
 }
 
 #[test]
 fn test_parse_idec_one_operand() {
-    assert_eq!(
-        parse_instruction("IDEC R3").unwrap(),
-        Instruction::IDec { dst: 3, src: 3 }
-    );
+    assert_eq!(parse_instruction("IDEC R3").unwrap(), Instruction::IDec { dst: 3, src: 3 });
 }
 
 #[test]
 fn test_parse_idec_two_operands() {
-    assert_eq!(
-        parse_instruction("IDEC R4, R3").unwrap(),
-        Instruction::IDec { dst: 4, src: 3 }
-    );
+    assert_eq!(parse_instruction("IDEC R4, R3").unwrap(), Instruction::IDec { dst: 4, src: 3 });
 }
 
 #[test]
@@ -2126,10 +2087,7 @@ fn test_parse_idec_no_operands_err() {
 #[test]
 fn test_parse_iinc_high_reg() {
     // R15 is legal
-    assert_eq!(
-        parse_instruction("IINC R15").unwrap(),
-        Instruction::IInc { dst: 15, src: 15 }
-    );
+    assert_eq!(parse_instruction("IINC R15").unwrap(), Instruction::IInc { dst: 15, src: 15 });
 }
 
 // ===========================================================================
@@ -2138,34 +2096,22 @@ fn test_parse_iinc_high_reg() {
 
 #[test]
 fn test_parse_imov() {
-    assert_eq!(
-        parse_instruction("IMOV R3, R5").unwrap(),
-        Instruction::IMov { dst: 3, src: 5 }
-    );
+    assert_eq!(parse_instruction("IMOV R3, R5").unwrap(), Instruction::IMov { dst: 3, src: 5 });
 }
 
 #[test]
 fn test_parse_imov_same_reg() {
-    assert_eq!(
-        parse_instruction("IMOV R0, R0").unwrap(),
-        Instruction::IMov { dst: 0, src: 0 }
-    );
+    assert_eq!(parse_instruction("IMOV R0, R0").unwrap(), Instruction::IMov { dst: 0, src: 0 });
 }
 
 #[test]
 fn test_parse_fmov() {
-    assert_eq!(
-        parse_instruction("FMOV F2, F14").unwrap(),
-        Instruction::FMov { dst: 2, src: 14 }
-    );
+    assert_eq!(parse_instruction("FMOV F2, F14").unwrap(), Instruction::FMov { dst: 2, src: 14 });
 }
 
 #[test]
 fn test_parse_zmov() {
-    assert_eq!(
-        parse_instruction("ZMOV Z0, Z7").unwrap(),
-        Instruction::ZMov { dst: 0, src: 7 }
-    );
+    assert_eq!(parse_instruction("ZMOV Z0, Z7").unwrap(), Instruction::ZMov { dst: 0, src: 7 });
 }
 
 #[test]
@@ -2300,7 +2246,9 @@ fn test_shared_section_org_only_is_empty() {
 fn data_error(source: &str) -> (usize, String) {
     match parse_program(source) {
         Err(cqam_core::error::CqamError::ParseError { line, message }) => (line, message),
-        other => panic!("expected a parse error, got {:?}", other.map(|p| p.data_section.cells.len())),
+        other => {
+            panic!("expected a parse error, got {:?}", other.map(|p| p.data_section.cells.len()))
+        }
     }
 }
 

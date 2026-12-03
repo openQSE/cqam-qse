@@ -34,20 +34,23 @@ pub enum QpuError {
 impl fmt::Display for QpuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            QpuError::SubmissionFailed { provider, detail } =>
-                write!(f, "QPU submission to {} failed: {}", provider, detail),
-            QpuError::DeviceOffline { provider } =>
-                write!(f, "QPU device offline: {}", provider),
-            QpuError::QubitAllocation { required, available } =>
-                write!(f, "QPU qubit allocation failed: need {} qubits, only {} available", required, available),
-            QpuError::UnsupportedOperation { operation, detail } =>
-                write!(f, "QPU unsupported operation {}: {}", operation, detail),
-            QpuError::ShotBudgetExhausted { budget, used } =>
-                write!(f, "QPU shot budget exhausted: used {}/{}", used, budget),
-            QpuError::CalibrationError { detail } =>
-                write!(f, "QPU calibration error: {}", detail),
-            QpuError::Core(e) =>
-                write!(f, "{}", e),
+            QpuError::SubmissionFailed { provider, detail } => {
+                write!(f, "QPU submission to {} failed: {}", provider, detail)
+            }
+            QpuError::DeviceOffline { provider } => write!(f, "QPU device offline: {}", provider),
+            QpuError::QubitAllocation { required, available } => write!(
+                f,
+                "QPU qubit allocation failed: need {} qubits, only {} available",
+                required, available
+            ),
+            QpuError::UnsupportedOperation { operation, detail } => {
+                write!(f, "QPU unsupported operation {}: {}", operation, detail)
+            }
+            QpuError::ShotBudgetExhausted { budget, used } => {
+                write!(f, "QPU shot budget exhausted: used {}/{}", used, budget)
+            }
+            QpuError::CalibrationError { detail } => write!(f, "QPU calibration error: {}", detail),
+            QpuError::Core(e) => write!(f, "{}", e),
         }
     }
 }
@@ -70,18 +73,20 @@ impl From<CqamError> for QpuError {
 impl From<QpuError> for CqamError {
     fn from(err: QpuError) -> Self {
         match err {
-            QpuError::SubmissionFailed { provider, detail } =>
-                CqamError::QpuSubmissionFailed { provider, detail },
-            QpuError::DeviceOffline { provider } =>
-                CqamError::QpuDeviceOffline { provider },
-            QpuError::QubitAllocation { required, available } =>
-                CqamError::QpuQubitAllocationFailed { required, available },
-            QpuError::UnsupportedOperation { operation, detail } =>
-                CqamError::QpuUnsupportedOperation { operation, detail },
-            QpuError::ShotBudgetExhausted { budget, used } =>
-                CqamError::QpuShotBudgetExhausted { budget, used },
-            QpuError::CalibrationError { detail } =>
-                CqamError::QpuCalibrationError { detail },
+            QpuError::SubmissionFailed { provider, detail } => {
+                CqamError::QpuSubmissionFailed { provider, detail }
+            }
+            QpuError::DeviceOffline { provider } => CqamError::QpuDeviceOffline { provider },
+            QpuError::QubitAllocation { required, available } => {
+                CqamError::QpuQubitAllocationFailed { required, available }
+            }
+            QpuError::UnsupportedOperation { operation, detail } => {
+                CqamError::QpuUnsupportedOperation { operation, detail }
+            }
+            QpuError::ShotBudgetExhausted { budget, used } => {
+                CqamError::QpuShotBudgetExhausted { budget, used }
+            }
+            QpuError::CalibrationError { detail } => CqamError::QpuCalibrationError { detail },
             QpuError::Core(e) => e,
         }
     }
@@ -130,9 +135,8 @@ pub struct ConnectivityGraph {
 impl ConnectivityGraph {
     /// Create from a list of edges.
     pub fn from_edges(num_qubits: u32, edges: &[(u32, u32)]) -> Self {
-        let mut normalized: Vec<(u32, u32)> = edges.iter()
-            .map(|&(a, b)| if a <= b { (a, b) } else { (b, a) })
-            .collect();
+        let mut normalized: Vec<(u32, u32)> =
+            edges.iter().map(|&(a, b)| if a <= b { (a, b) } else { (b, a) }).collect();
         normalized.sort();
         normalized.dedup();
         Self { num_qubits, edges: normalized }
@@ -164,15 +168,34 @@ impl ConnectivityGraph {
         assert_eq!(n, 27, "heavy_hex only supports n=27 in Phase 1");
         // IBM Falcon (ibm_cairo / ibm_hanoi) 27-qubit coupling map
         let edges: Vec<(u32, u32)> = vec![
-            (0,1),(1,2),(1,4),(2,3),(3,5),
-            (4,7),(5,8),
-            (6,7),(7,10),(8,9),(8,11),
-            (10,12),(11,14),
-            (12,13),(12,15),(13,14),(14,16),
-            (15,18),(16,19),
-            (17,18),(18,21),(19,20),(19,22),
-            (21,23),(22,25),
-            (23,24),(24,25),(25,26),
+            (0, 1),
+            (1, 2),
+            (1, 4),
+            (2, 3),
+            (3, 5),
+            (4, 7),
+            (5, 8),
+            (6, 7),
+            (7, 10),
+            (8, 9),
+            (8, 11),
+            (10, 12),
+            (11, 14),
+            (12, 13),
+            (12, 15),
+            (13, 14),
+            (14, 16),
+            (15, 18),
+            (16, 19),
+            (17, 18),
+            (18, 21),
+            (19, 20),
+            (19, 22),
+            (21, 23),
+            (22, 25),
+            (23, 24),
+            (24, 25),
+            (25, 26),
         ];
         Self::from_edges(n, &edges)
     }
@@ -228,7 +251,9 @@ impl ConnectivityGraph {
                         let mut node = to;
                         while node != u32::MAX {
                             path.push(node);
-                            if node == from { break; }
+                            if node == from {
+                                break;
+                            }
                             node = parent[node as usize];
                         }
                         path.reverse();
@@ -246,8 +271,11 @@ impl ConnectivityGraph {
     pub fn neighbors(&self, qubit: u32) -> Vec<u32> {
         let mut result = Vec::new();
         for &(a, b) in &self.edges {
-            if a == qubit { result.push(b); }
-            else if b == qubit { result.push(a); }
+            if a == qubit {
+                result.push(b);
+            } else if b == qubit {
+                result.push(a);
+            }
         }
         result
     }
@@ -275,11 +303,7 @@ pub struct ConvergenceCriterion {
 
 impl Default for ConvergenceCriterion {
     fn default() -> Self {
-        Self {
-            confidence: 0.95,
-            max_relative_error: 0.05,
-            min_batch_size: 100,
-        }
+        Self { confidence: 0.95, max_relative_error: 0.05, min_batch_size: 100 }
     }
 }
 

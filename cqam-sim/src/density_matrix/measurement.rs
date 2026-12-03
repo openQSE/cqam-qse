@@ -31,7 +31,8 @@ impl DensityMatrix {
         assert!(
             (target as usize) < n,
             "target qubit {} out of range for {}-qubit system",
-            target, n
+            target,
+            n
         );
 
         let bit = n - 1 - target as usize;

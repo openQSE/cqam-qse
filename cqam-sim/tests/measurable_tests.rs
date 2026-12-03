@@ -1,6 +1,6 @@
 //! Tests for the `Measurable` trait on `QDist`.
 
-use cqam_sim::qdist::{QDist, Measurable};
+use cqam_sim::qdist::{Measurable, QDist};
 
 #[test]
 fn test_measure_deterministic_returns_max_probability_value() {
@@ -43,16 +43,8 @@ fn test_stochastic_measure_distribution() {
     let freq_1 = count_1 as f64 / num_samples as f64;
 
     // Allow 5% tolerance for stochastic sampling
-    assert!(
-        (freq_0 - 0.2).abs() < 0.05,
-        "Expected ~0.2 for state 0, got {}",
-        freq_0
-    );
-    assert!(
-        (freq_1 - 0.8).abs() < 0.05,
-        "Expected ~0.8 for state 1, got {}",
-        freq_1
-    );
+    assert!((freq_0 - 0.2).abs() < 0.05, "Expected ~0.2 for state 0, got {}", freq_0);
+    assert!((freq_1 - 0.8).abs() < 0.05, "Expected ~0.8 for state 1, got {}", freq_1);
 }
 
 #[test]

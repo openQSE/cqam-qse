@@ -134,25 +134,17 @@ pub(crate) fn convert(
             }
             Op::Barrier(b) => {
                 if !b.qubits.is_empty() {
-                    let locus = b
-                        .qubits
-                        .iter()
-                        .map(|q| name(q.0))
-                        .collect::<Result<Vec<_>, _>>()?;
+                    let locus =
+                        b.qubits.iter().map(|q| name(q.0)).collect::<Result<Vec<_>, _>>()?;
                     instructions.push(instruction("barrier", locus, json!({})));
                 }
             }
         }
     }
     if measurement_index == 0 {
-        return Err(IqmError::InvalidCircuit(
-            "at least one measurement is required".into(),
-        ));
+        return Err(IqmError::InvalidCircuit("at least one measurement is required".into()));
     }
-    Ok(IqmCircuit {
-        name: "cqam",
-        instructions,
-    })
+    Ok(IqmCircuit { name: "cqam", instructions })
 }
 
 #[cfg(test)]
@@ -163,23 +155,14 @@ mod tests {
     #[test]
     fn converts_bell_circuit_with_device_names() {
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         c.ops.push(Op::Gate2q(ApplyGate2q {
             qubit_a: PhysicalQubit(0),
             qubit_b: PhysicalQubit(1),
             gate: NativeGate2::Cx,
         }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 0,
-        }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(1),
-            clbit: 1,
-        }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(1), clbit: 1 }));
         let out = convert(
             &c,
             &["QB1".into(), "QB7".into()],
@@ -201,35 +184,19 @@ mod tests {
             qubit_b: PhysicalQubit(1),
             gate: NativeGate2::Cx,
         }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 0,
-        }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         assert!(
-            convert(
-                &c,
-                &["QB1".into(), "QB2".into()],
-                &ConnectivityGraph::from_edges(2, &[])
-            )
-            .is_err()
+            convert(&c, &["QB1".into(), "QB2".into()], &ConnectivityGraph::from_edges(2, &[]))
+                .is_err()
         );
     }
 
     #[test]
     fn virtual_rz_changes_following_prx_phase() {
         let mut c = Circuit::new(1);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Rz(0.7),
-        }));
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 0,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Rz(0.7) }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         let out = convert(&c, &["QB4".into()], &ConnectivityGraph::from_edges(1, &[])).unwrap();
         let v = serde_json::to_value(out).unwrap();
         assert_eq!(v["instructions"][0]["args"]["phase"], -0.7);

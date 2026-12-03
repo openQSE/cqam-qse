@@ -112,8 +112,11 @@ fn test_unknown_provider_returns_config_error() {
     let result = run_program_with_config(program, &config);
     assert!(result.is_err(), "Unknown provider must return ConfigError");
     let err = format!("{:?}", result.err().unwrap());
-    assert!(err.contains("nonexistent") || err.contains("unknown QPU provider"),
-        "Error must mention the unknown provider; got: {}", err);
+    assert!(
+        err.contains("nonexistent") || err.contains("unknown QPU provider"),
+        "Error must mention the unknown provider; got: {}",
+        err
+    );
 }
 
 // =============================================================================
@@ -144,12 +147,12 @@ fn test_zero_state_mock_qpu() {
         assert!(!entries.is_empty(), "Dist must have at least one entry");
         // All probability mass should be on bitstring 0 (the |0> state)
         let total_prob: f64 = entries.iter().map(|(_, p)| p).sum();
-        assert!((total_prob - 1.0).abs() < 0.05,
-            "Total probability must sum to ~1.0; got {:.4}", total_prob);
-        let p0: f64 = entries.iter()
-            .filter(|(bs, _)| *bs == 0)
-            .map(|(_, p)| *p)
-            .sum();
+        assert!(
+            (total_prob - 1.0).abs() < 0.05,
+            "Total probability must sum to ~1.0; got {:.4}",
+            total_prob
+        );
+        let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
         assert!(p0 > 0.9, "Zero state should produce |0> with probability > 0.9; got {:.4}", p0);
     } else {
         panic!("H0 should be HybridValue::Dist after QPU observe; got {:?}", h0);
@@ -187,10 +190,18 @@ fn test_hadamard_mock_qpu() {
         let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
         let p2: f64 = entries.iter().filter(|(bs, _)| *bs == 2).map(|(_, p)| *p).sum();
         // With 8192 shots and Bayesian estimator, expect both within [0.35, 0.65]
-        assert!(p0 > 0.35 && p0 < 0.65,
-            "H on qubit 0 of |00>: P(|00|)=bs0 should be ≈0.5; got P(bs0)={:.4}, P(bs2)={:.4}", p0, p2);
-        assert!(p2 > 0.35 && p2 < 0.65,
-            "H on qubit 0 of |00>: P(|10|)=bs2 should be ≈0.5; got P(bs0)={:.4}, P(bs2)={:.4}", p0, p2);
+        assert!(
+            p0 > 0.35 && p0 < 0.65,
+            "H on qubit 0 of |00>: P(|00|)=bs0 should be ≈0.5; got P(bs0)={:.4}, P(bs2)={:.4}",
+            p0,
+            p2
+        );
+        assert!(
+            p2 > 0.35 && p2 < 0.65,
+            "H on qubit 0 of |00>: P(|10|)=bs2 should be ≈0.5; got P(bs0)={:.4}, P(bs2)={:.4}",
+            p0,
+            p2
+        );
     } else {
         panic!("H0 should be HybridValue::Dist after QPU observe; got {:?}", h0);
     }
@@ -232,15 +243,14 @@ fn test_bell_state_mock_qpu() {
             assert!(
                 *bs == 0 || *bs == 3,
                 "Bell state should only produce |00>=0 or |11>=3; got bitstring {} with prob {:.4}",
-                bs, prob
+                bs,
+                prob
             );
         }
         let p00: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
         let p11: f64 = entries.iter().filter(|(bs, _)| *bs == 3).map(|(_, p)| *p).sum();
-        assert!(p00 > 0.35 && p00 < 0.65,
-            "Bell state: P(|00>) should be ≈0.5; got {:.4}", p00);
-        assert!(p11 > 0.35 && p11 < 0.65,
-            "Bell state: P(|11>) should be ≈0.5; got {:.4}", p11);
+        assert!(p00 > 0.35 && p00 < 0.65, "Bell state: P(|00>) should be ≈0.5; got {:.4}", p00);
+        assert!(p11 > 0.35 && p11 < 0.65, "Bell state: P(|11>) should be ≈0.5; got {:.4}", p11);
     } else {
         panic!("H0 should be HybridValue::Dist after QPU observe; got {:?}", h0);
     }
@@ -277,8 +287,11 @@ fn test_multi_section_mock_qpu() {
         assert!(!entries.is_empty(), "H1 (uniform state) Dist must have entries");
         // Uniform state on n qubits should produce multiple bitstrings
         let total_prob: f64 = entries.iter().map(|(_, p)| p).sum();
-        assert!((total_prob - 1.0).abs() < 0.05,
-            "H1 probabilities should sum to ~1.0; got {:.4}", total_prob);
+        assert!(
+            (total_prob - 1.0).abs() < 0.05,
+            "H1 probabilities should sum to ~1.0; got {:.4}",
+            total_prob
+        );
     } else {
         panic!("H1 should be HybridValue::Dist; got {:?}", h1);
     }
@@ -302,8 +315,11 @@ fn test_sample_mode_mock_qpu() {
     assert!(ctx.psw.trap_halt, "Program should halt");
 
     let h0 = ctx.hregs.get(0).unwrap();
-    assert!(matches!(h0, HybridValue::Int(_)),
-        "SAMPLE mode should produce HybridValue::Int; got {:?}", h0);
+    assert!(
+        matches!(h0, HybridValue::Int(_)),
+        "SAMPLE mode should produce HybridValue::Int; got {:?}",
+        h0
+    );
 
     // Zero state: sampled value should be 0
     if let HybridValue::Int(v) = h0 {
@@ -347,8 +363,11 @@ fn test_simulation_quantum_path_unchanged() {
 
     assert!(ctx.psw.trap_halt, "Program should halt");
     let h0 = ctx.hregs.get(0).unwrap();
-    assert!(matches!(h0, HybridValue::Dist(_)),
-        "Simulation path should produce Dist; got {:?}", h0);
+    assert!(
+        matches!(h0, HybridValue::Dist(_)),
+        "Simulation path should produce Dist; got {:?}",
+        h0
+    );
 }
 
 // =============================================================================
@@ -357,19 +376,13 @@ fn test_simulation_quantum_path_unchanged() {
 
 #[test]
 fn test_backend_flag_simulation_is_default() {
-    let config = SimConfig {
-        backend: None,
-        ..SimConfig::default()
-    };
+    let config = SimConfig { backend: None, ..SimConfig::default() };
     assert!(matches!(config.backend_choice(), BackendChoice::Simulation));
 }
 
 #[test]
 fn test_backend_flag_explicit_simulation() {
-    let config = SimConfig {
-        backend: Some(BackendChoice::Simulation),
-        ..SimConfig::default()
-    };
+    let config = SimConfig { backend: Some(BackendChoice::Simulation), ..SimConfig::default() };
     assert!(matches!(config.backend_choice(), BackendChoice::Simulation));
 }
 
@@ -391,10 +404,7 @@ fn test_qpu_shots_and_confidence_stored() {
 #[test]
 fn test_noise_model_with_simulation_still_works() {
     // Noise model should work fine when using the Simulation backend
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-        Instruction::Halt,
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::Halt];
     let config = SimConfig {
         noise_model: None, // No noise, just verifying config path
         backend: None,     // Default Simulation

@@ -6,7 +6,7 @@
 //! migration churn, without requiring an external complex-number crate.
 
 use std::fmt;
-use std::ops::{Add, Sub, Mul, Neg, AddAssign, SubAssign, MulAssign};
+use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 /// 64-bit complex number: re + im*i.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,35 +34,51 @@ impl C64 {
 impl C64 {
     /// Construct from real and imaginary parts.
     #[inline]
-    pub const fn new(re: f64, im: f64) -> Self { C64(re, im) }
+    pub const fn new(re: f64, im: f64) -> Self {
+        C64(re, im)
+    }
 
     /// Real part.
     #[inline]
-    pub const fn re(self) -> f64 { self.0 }
+    pub const fn re(self) -> f64 {
+        self.0
+    }
 
     /// Imaginary part.
     #[inline]
-    pub const fn im(self) -> f64 { self.1 }
+    pub const fn im(self) -> f64 {
+        self.1
+    }
 
     /// Complex conjugate: conj(a + bi) = a - bi.
     #[inline]
-    pub fn conj(self) -> C64 { C64(self.0, -self.1) }
+    pub fn conj(self) -> C64 {
+        C64(self.0, -self.1)
+    }
 
     /// Squared norm: |z|^2 = a^2 + b^2.
     #[inline]
-    pub fn norm_sq(self) -> f64 { self.0 * self.0 + self.1 * self.1 }
+    pub fn norm_sq(self) -> f64 {
+        self.0 * self.0 + self.1 * self.1
+    }
 
     /// Norm (modulus): |z| = sqrt(a^2 + b^2).
     #[inline]
-    pub fn norm(self) -> f64 { self.norm_sq().sqrt() }
+    pub fn norm(self) -> f64 {
+        self.norm_sq().sqrt()
+    }
 
     /// Scalar multiplication: r * (a + bi).
     #[inline]
-    pub fn scale(self, r: f64) -> C64 { C64(r * self.0, r * self.1) }
+    pub fn scale(self, r: f64) -> C64 {
+        C64(r * self.0, r * self.1)
+    }
 
     /// exp(i * theta) = cos(theta) + i * sin(theta).
     #[inline]
-    pub fn exp_i(theta: f64) -> C64 { C64(theta.cos(), theta.sin()) }
+    pub fn exp_i(theta: f64) -> C64 {
+        C64(theta.cos(), theta.sin())
+    }
 
     /// Approximate equality within epsilon on both components.
     #[inline]
@@ -78,50 +94,65 @@ impl C64 {
 impl Add for C64 {
     type Output = C64;
     #[inline]
-    fn add(self, rhs: C64) -> C64 { C64(self.0 + rhs.0, self.1 + rhs.1) }
+    fn add(self, rhs: C64) -> C64 {
+        C64(self.0 + rhs.0, self.1 + rhs.1)
+    }
 }
 
 impl Sub for C64 {
     type Output = C64;
     #[inline]
-    fn sub(self, rhs: C64) -> C64 { C64(self.0 - rhs.0, self.1 - rhs.1) }
+    fn sub(self, rhs: C64) -> C64 {
+        C64(self.0 - rhs.0, self.1 - rhs.1)
+    }
 }
 
 impl Mul for C64 {
     type Output = C64;
     #[inline]
     fn mul(self, rhs: C64) -> C64 {
-        C64(self.0 * rhs.0 - self.1 * rhs.1,
-            self.0 * rhs.1 + self.1 * rhs.0)
+        C64(self.0 * rhs.0 - self.1 * rhs.1, self.0 * rhs.1 + self.1 * rhs.0)
     }
 }
 
 impl Mul<f64> for C64 {
     type Output = C64;
     #[inline]
-    fn mul(self, rhs: f64) -> C64 { C64(self.0 * rhs, self.1 * rhs) }
+    fn mul(self, rhs: f64) -> C64 {
+        C64(self.0 * rhs, self.1 * rhs)
+    }
 }
 
 impl Mul<C64> for f64 {
     type Output = C64;
     #[inline]
-    fn mul(self, rhs: C64) -> C64 { C64(self * rhs.0, self * rhs.1) }
+    fn mul(self, rhs: C64) -> C64 {
+        C64(self * rhs.0, self * rhs.1)
+    }
 }
 
 impl Neg for C64 {
     type Output = C64;
     #[inline]
-    fn neg(self) -> C64 { C64(-self.0, -self.1) }
+    fn neg(self) -> C64 {
+        C64(-self.0, -self.1)
+    }
 }
 
 impl AddAssign for C64 {
     #[inline]
-    fn add_assign(&mut self, rhs: C64) { self.0 += rhs.0; self.1 += rhs.1; }
+    fn add_assign(&mut self, rhs: C64) {
+        self.0 += rhs.0;
+        self.1 += rhs.1;
+    }
 }
 
 impl SubAssign for C64 {
     #[inline]
-    fn sub_assign(&mut self, rhs: C64) { self.0 -= rhs.0; self.1 -= rhs.1; }
+    fn sub_assign(&mut self, rhs: C64) {
+        self.0 -= rhs.0;
+        self.1 -= rhs.1;
+    }
 }
 
 impl MulAssign for C64 {
@@ -136,7 +167,10 @@ impl MulAssign for C64 {
 
 impl MulAssign<f64> for C64 {
     #[inline]
-    fn mul_assign(&mut self, rhs: f64) { self.0 *= rhs; self.1 *= rhs; }
+    fn mul_assign(&mut self, rhs: f64) {
+        self.0 *= rhs;
+        self.1 *= rhs;
+    }
 }
 
 impl fmt::Display for C64 {

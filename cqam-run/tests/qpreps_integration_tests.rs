@@ -33,8 +33,8 @@ fn sim_config_3q() -> SimConfig {
 
 /// Run a CQAM source string through the full pipeline.
 fn run_source(source: &str) -> cqam_run::shot::RunResult {
-    let parsed = parse_program(source)
-        .unwrap_or_else(|e| panic!("Failed to parse source: {:?}", e));
+    let parsed =
+        parse_program(source).unwrap_or_else(|e| panic!("Failed to parse source: {:?}", e));
     run_program_with_data(
         parsed.instructions,
         &sim_config_3q(),
@@ -168,7 +168,8 @@ amps:
         &parsed.data_section,
         &parsed.shared_section,
         &parsed.private_section,
-    ).unwrap();
+    )
+    .unwrap();
     let ctx = result.ctx();
 
     assert!(ctx.psw.trap_halt);
@@ -233,7 +234,8 @@ amps:
         &parsed.data_section,
         &parsed.shared_section,
         &parsed.private_section,
-    ).unwrap();
+    )
+    .unwrap();
     let ctx = result.ctx();
 
     assert!(ctx.psw.trap_halt);

@@ -251,55 +251,38 @@ pub fn decode_with_debug(
         // -- J-format (24-bit jump address) -----------------------------------
         op::JMP => {
             let addr = extract_u24(word);
-            Ok(Instruction::Jmp {
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::Jmp { target: format!("@{}", addr) })
         }
         op::CALL => {
             let addr = extract_u24(word);
-            Ok(Instruction::Call {
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::Call { target: format!("@{}", addr) })
         }
 
         // -- JR-format (predicate + 16-bit address) ---------------------------
         op::JIF => {
             let pred = extract_reg4(word, 20);
             let addr = extract_u16(word);
-            Ok(Instruction::Jif {
-                pred,
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::Jif { pred, target: format!("@{}", addr) })
         }
         op::JMPF => {
             let raw = extract_reg4(word, 20);
             let flag = crate::instruction::FlagId::try_from(raw)?;
             let addr = extract_u16(word);
-            Ok(Instruction::JmpF {
-                flag,
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::JmpF { flag, target: format!("@{}", addr) })
         }
         op::JMPFN => {
             let raw = extract_reg4(word, 20);
             let flag = crate::instruction::FlagId::try_from(raw)?;
             let addr = extract_u16(word);
-            Ok(Instruction::JmpFN {
-                flag,
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::JmpFN { flag, target: format!("@{}", addr) })
         }
         op::JGT => {
             let addr = extract_u24(word);
-            Ok(Instruction::Jgt {
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::Jgt { target: format!("@{}", addr) })
         }
         op::JLE => {
             let addr = extract_u24(word);
-            Ok(Instruction::Jle {
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::Jle { target: format!("@{}", addr) })
         }
         op::ICMP => {
             // lhs at bit 16, rhs at bit 12 (dst=0 is ignored)
@@ -316,10 +299,7 @@ pub fn decode_with_debug(
             let raw = extract_reg4(word, 20);
             let trap_id = crate::instruction::TrapId::try_from(raw)?;
             let addr = extract_u16(word);
-            Ok(Instruction::SetIV {
-                trap_id,
-                target: format!("@{}", addr),
-            })
+            Ok(Instruction::SetIV { trap_id, target: format!("@{}", addr) })
         }
 
         // -- QP-format (quantum prepare) --------------------------------------
@@ -338,13 +318,7 @@ pub fn decode_with_debug(
             let kernel = crate::instruction::KernelId::try_from(raw_kernel)?;
             let ctx0 = extract_reg4(word, 9);
             let ctx1 = extract_reg4(word, 5);
-            Ok(Instruction::QKernel {
-                dst,
-                src,
-                kernel,
-                ctx0,
-                ctx1,
-            })
+            Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1 })
         }
 
         // -- Q-format (quantum kernel with float context) ---------------------
@@ -577,10 +551,8 @@ pub fn decode_with_debug(
         // -- L-format (label pseudo-instruction) ------------------------------
         op::LABEL => {
             let label_id = extract_u16_at(word, 8);
-            let name = debug_map
-                .get(&label_id)
-                .cloned()
-                .unwrap_or_else(|| format!("_L{}", label_id));
+            let name =
+                debug_map.get(&label_id).cloned().unwrap_or_else(|| format!("_L{}", label_id));
             Ok(Instruction::Label(name))
         }
 

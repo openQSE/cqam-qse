@@ -1,10 +1,10 @@
 //! Grover's diffusion operator kernel (amplitude amplification step).
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -33,7 +33,9 @@ impl Kernel for Diffuse {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
@@ -56,13 +58,9 @@ impl Kernel for Diffuse {
         // D|psi>_j = 2*mean - psi_j
         let two_mean = mean.scale(2.0);
         let result_amps: Vec<C64> = if dim >= PAR_THRESHOLD {
-            amps.par_iter().map(|amp| {
-                two_mean - *amp
-            }).collect()
+            amps.par_iter().map(|amp| two_mean - *amp).collect()
         } else {
-            amps.iter().take(dim).map(|amp| {
-                two_mean - *amp
-            }).collect()
+            amps.iter().take(dim).map(|amp| two_mean - *amp).collect()
         };
 
         Ok(Statevector::from_amplitudes(result_amps)

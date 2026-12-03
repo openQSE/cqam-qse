@@ -1,10 +1,10 @@
 //! Grover iteration kernel: one oracle phase-flip followed by diffusion.
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -56,10 +56,7 @@ impl Kernel for GroverIter {
             if t >= dim {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QKERNEL/GROVER".to_string(),
-                    detail: format!(
-                        "Grover target {} exceeds dimension {}",
-                        t, dim
-                    ),
+                    detail: format!("Grover target {} exceeds dimension {}", t, dim),
                 });
             }
         }
@@ -80,7 +77,9 @@ impl Kernel for GroverIter {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
@@ -125,9 +124,7 @@ impl Kernel for GroverIter {
 
         let two_mean = mean.scale(2.0);
         if dim >= PAR_THRESHOLD {
-            amps = amps.par_iter().map(|amp| {
-                two_mean - *amp
-            }).collect();
+            amps = amps.par_iter().map(|amp| two_mean - *amp).collect();
         } else {
             for amp in amps.iter_mut().take(dim) {
                 *amp = two_mean - *amp;

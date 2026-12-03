@@ -3,9 +3,9 @@
 //! Prints the final state of classical registers, quantum registers,
 //! and classical memory after a program completes.
 
+use crate::shot::{EarlyStop, RunResult};
 use cqam_core::register::HybridValue;
 use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
-use crate::shot::{EarlyStop, RunResult};
 
 /// Exit status of `cqam-run` when an unhandled trap halted the program.
 pub const EXIT_UNHANDLED_TRAP: i32 = 3;
@@ -40,10 +40,7 @@ pub fn describe_early_stop(stop: &EarlyStop) -> String {
 
 /// One line saying which unhandled trap halted which thread, and where.
 pub fn describe_unhandled_trap(trap: &UnhandledTrap) -> String {
-    format!(
-        "unhandled {} trap at PC {} halted thread {}",
-        trap.trap, trap.pc, trap.thread_id
-    )
+    format!("unhandled {} trap at PC {} halted thread {}", trap.trap, trap.pc, trap.thread_id)
 }
 
 /// How to avoid the halt: the SETIV trap ID to handle, and for
@@ -70,12 +67,7 @@ pub fn unhandled_trap_hint(trap: &MaskableTrap, min_purity: f64) -> String {
 ///   and active quantum/hybrid registers.
 /// - `print_psw`: Print the full Program State Word.
 /// - `print_resources`: Print cumulative resource usage.
-pub fn print_report(
-    result: &RunResult,
-    print_state: bool,
-    print_psw: bool,
-    print_resources: bool,
-) {
+pub fn print_report(result: &RunResult, print_state: bool, print_psw: bool, print_resources: bool) {
     let ctx = result.ctx();
     let is_shots = result.is_shots();
 
@@ -118,7 +110,12 @@ pub fn print_report(
                 match val {
                     HybridValue::Empty => {}
                     HybridValue::Hist(hist) => {
-                        println!("  H{} = ShotHistogram ({} shots, {} outcomes):", i, hist.total_shots, hist.num_outcomes());
+                        println!(
+                            "  H{} = ShotHistogram ({} shots, {} outcomes):",
+                            i,
+                            hist.total_shots,
+                            hist.num_outcomes()
+                        );
                         for line in shot_histogram_lines(hist, ctx.config.default_qubits) {
                             println!("{}", line);
                         }
@@ -194,11 +191,10 @@ mod tests {
         hist.counts.insert(2, 3);
         hist.counts.insert(3, 2);
         let lines = shot_histogram_lines(&hist, 2);
-        assert_eq!(lines, vec![
-            "    |00> : 5 (0.5000)",
-            "    |10> : 3 (0.3000)",
-            "    |11> : 2 (0.2000)",
-        ]);
+        assert_eq!(
+            lines,
+            vec!["    |00> : 5 (0.5000)", "    |10> : 3 (0.3000)", "    |11> : 2 (0.2000)",]
+        );
         // A state wider than the default register gets all its bits.
         let mut wide = ShotHistogram::new(1);
         wide.counts.insert(9, 1);

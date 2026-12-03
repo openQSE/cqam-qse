@@ -7,12 +7,12 @@
 //! shifts (the quantum-walk pattern) — an O(p^2) increment/decrement circuit
 //! is emitted instead of the generic O(2^n) transposition path.
 
+use super::grover::decompose_multi_cx;
+use super::helpers::{cx, x};
+use super::params::extract_int_params;
+use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::quantum_backend::KernelParams;
-use crate::error::MicroError;
-use super::helpers::{x, cx};
-use super::params::extract_int_params;
-use super::grover::decompose_multi_cx;
 
 // =============================================================================
 // Permutation structure classification
@@ -74,9 +74,8 @@ fn classify_permutation(table: &[usize], n: usize) -> PermutationStructure {
         // Derive the canonical shift from sigma(0): shift_canon = sigma(0) mod half.
         let shift_0_canon = (table[0] as isize).rem_euclid(half as isize);
 
-        let sector0_ok = (0..half).all(|k| {
-            table[k] == ((k as isize + shift_0_canon).rem_euclid(half as isize)) as usize
-        });
+        let sector0_ok = (0..half)
+            .all(|k| table[k] == ((k as isize + shift_0_canon).rem_euclid(half as isize)) as usize);
 
         if sector0_ok {
             // Now check sector 1 (base = half)
@@ -102,10 +101,7 @@ fn classify_permutation(table: &[usize], n: usize) -> PermutationStructure {
                 };
                 let s0 = to_signed(shift_0_canon);
                 let s1 = to_signed(shift_1_canon);
-                return PermutationStructure::CoinConditionedShift {
-                    shift_0: s0,
-                    shift_1: s1,
-                };
+                return PermutationStructure::CoinConditionedShift { shift_0: s0, shift_1: s1 };
             }
         }
     }
@@ -228,9 +224,9 @@ fn coin_conditioned_shift_circuit(
     if shift_0 != 0 {
         ops.push(x(coin));
         match shift_0 {
-            1  => ops.extend(controlled_increment(coin, pos, ancilla)),
+            1 => ops.extend(controlled_increment(coin, pos, ancilla)),
             -1 => ops.extend(controlled_decrement(coin, pos, ancilla)),
-            _  => {} // general shifts not yet implemented; fall through handled by caller
+            _ => {} // general shifts not yet implemented; fall through handled by caller
         }
         ops.push(x(coin));
     }
@@ -238,9 +234,9 @@ fn coin_conditioned_shift_circuit(
     // Coin=1 sector: controlled-shift directly (coin=1 is the natural state)
     if shift_1 != 0 {
         match shift_1 {
-            1  => ops.extend(controlled_increment(coin, pos, ancilla)),
+            1 => ops.extend(controlled_increment(coin, pos, ancilla)),
             -1 => ops.extend(controlled_decrement(coin, pos, ancilla)),
-            _  => {}
+            _ => {}
         }
     }
 
@@ -371,7 +367,10 @@ fn decompose_generic(
 }
 
 /// Check that `data` is a permutation of 0..dim and convert it to indices.
-pub(super) fn validate_permutation_table(data: &[i64], dim: usize) -> Result<Vec<usize>, MicroError> {
+pub(super) fn validate_permutation_table(
+    data: &[i64],
+    dim: usize,
+) -> Result<Vec<usize>, MicroError> {
     let fail = |detail: String| MicroError::DecompositionFailed {
         kernel: "Permutation".to_string(),
         detail,
@@ -446,9 +445,9 @@ pub fn decompose_permutation(
         PermutationStructure::Identity => Ok(vec![]),
 
         PermutationStructure::CyclicShift { amount } => match amount {
-            1  => Ok(increment_circuit(wires, ancilla)),
+            1 => Ok(increment_circuit(wires, ancilla)),
             -1 => Ok(decrement_circuit(wires, ancilla)),
-            _  => decompose_generic(wires, n, &table, ancilla),
+            _ => decompose_generic(wires, n, &table, ancilla),
         },
 
         PermutationStructure::CoinConditionedShift { shift_0, shift_1 } => {
@@ -472,20 +471,20 @@ pub fn decompose_permutation(
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
     use super::*;
     use cqam_core::circuit_ir::QWire;
     use cqam_core::complex::C64;
-    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
 
     // -----------------------------------------------------------------------
     // Helper: count CX gates in a Vec<Op>
     // -----------------------------------------------------------------------
 
     fn count_cx(ops: &[Op]) -> usize {
-        use cqam_core::circuit_ir::{Gate2q, ApplyGate2q};
-        ops.iter().filter(|op| {
-            matches!(op, Op::Gate2q(ApplyGate2q { gate: Gate2q::Cx, .. }))
-        }).count()
+        use cqam_core::circuit_ir::{ApplyGate2q, Gate2q};
+        ops.iter()
+            .filter(|op| matches!(op, Op::Gate2q(ApplyGate2q { gate: Gate2q::Cx, .. })))
+            .count()
     }
 
     // -----------------------------------------------------------------------
@@ -512,7 +511,7 @@ mod tests {
         let total = n + 1;
         let u = gate_sequence_unitary(ops, total as u8);
         let dim_full = 1usize << total;
-        let dim_n    = 1usize << n;
+        let dim_n = 1usize << n;
         // Ancilla = QWire(n) is the last qubit (LSB in big-endian).
         // ancilla=0 → even-indexed basis states (last bit = 0).
         let indices: Vec<usize> = (0..dim_full).filter(|i| i % 2 == 0).collect();
@@ -564,7 +563,7 @@ mod tests {
         match classify_permutation(&table, 3) {
             PermutationStructure::CoinConditionedShift { shift_0, shift_1 } => {
                 assert_eq!(shift_0, -1, "shift_0 should be -1");
-                assert_eq!(shift_1,  1, "shift_1 should be +1");
+                assert_eq!(shift_1, 1, "shift_1 should be +1");
             }
             other => panic!("Expected CoinConditionedShift, got {:?}", other),
         }
@@ -579,7 +578,7 @@ mod tests {
         match classify_permutation(&table, 4) {
             PermutationStructure::CoinConditionedShift { shift_0, shift_1 } => {
                 assert_eq!(shift_0, -1);
-                assert_eq!(shift_1,  1);
+                assert_eq!(shift_1, 1);
             }
             other => panic!("Expected CoinConditionedShift, got {:?}", other),
         }
@@ -727,22 +726,21 @@ mod tests {
         // Coin=1: increment (+1 mod 512): sigma(k) = 512 + (k-512+1) mod 512 for k=512..1023
         let dim = 1024usize;
         let half = 512usize;
-        let table: Vec<i64> = (0..dim).map(|k| {
-            if k < half {
-                ((k + half - 1) % half) as i64
-            } else {
-                (half + (k - half + 1) % half) as i64
-            }
-        }).collect();
+        let table: Vec<i64> = (0..dim)
+            .map(|k| {
+                if k < half {
+                    ((k + half - 1) % half) as i64
+                } else {
+                    (half + (k - half + 1) % half) as i64
+                }
+            })
+            .collect();
         let wires: Vec<QWire> = (0..10u32).map(QWire).collect();
         let ancilla = QWire(10);
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
         let ops = decompose_permutation(&wires, &params, Some(ancilla)).unwrap();
         let cx_count = count_cx(&ops);
-        assert!(
-            cx_count < 5_000,
-            "10q walk shift should use < 5,000 CX, got {cx_count}"
-        );
+        assert!(cx_count < 5_000, "10q walk shift should use < 5,000 CX, got {cx_count}");
     }
 
     fn perm_params(table: Vec<i64>) -> KernelParams {
@@ -753,14 +751,15 @@ mod tests {
     fn test_invalid_permutation_tables_are_errors() {
         let wires2 = [QWire(0), QWire(1)];
         for table in [
-            vec![5, 0, 1, 2],   // out of range
-            vec![-1, 0, 1, 2],  // negative
-            vec![1, 1, 2, 3],   // not a bijection
+            vec![5, 0, 1, 2],  // out of range
+            vec![-1, 0, 1, 2], // negative
+            vec![1, 1, 2, 3],  // not a bijection
         ] {
             let result = decompose_permutation(&wires2, &perm_params(table.clone()), None);
             assert!(
                 matches!(result, Err(MicroError::DecompositionFailed { .. })),
-                "table {:?} should be rejected", table
+                "table {:?} should be rejected",
+                table
             );
         }
         // n = 1 has its own fast path; [0, 0] is not a permutation either.

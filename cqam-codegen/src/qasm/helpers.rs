@@ -3,9 +3,9 @@
 //! Contains template loading (`load_template`, `load_gate_template`),
 //! HReduce destination file lookup, and comparison emission.
 
+use cqam_core::instruction::ReduceFn;
 use std::fs;
 use std::path::Path;
-use cqam_core::instruction::ReduceFn;
 
 // ---------------------------------------------------------------------------
 // Template loading
@@ -60,7 +60,14 @@ pub(super) fn hreduce_dst_file(func: ReduceFn) -> &'static str {
 /// Emit an if/else comparison block for comparison instructions.
 ///
 /// Produces valid OpenQASM 3.0 (no ternary `?:` operator).
-pub(super) fn emit_comparison(dst: u8, lhs_prefix: &str, lhs: u8, op: &str, rhs_prefix: &str, rhs: u8) -> Vec<String> {
+pub(super) fn emit_comparison(
+    dst: u8,
+    lhs_prefix: &str,
+    lhs: u8,
+    op: &str,
+    rhs_prefix: &str,
+    rhs: u8,
+) -> Vec<String> {
     vec![format!(
         "if ({}{} {} {}{}) {{ R{} = 1; }} else {{ R{} = 0; }}",
         lhs_prefix, lhs, op, rhs_prefix, rhs, dst, dst

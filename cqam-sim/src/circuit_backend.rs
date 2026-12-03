@@ -17,8 +17,8 @@ use rand::{Rng as _, RngCore};
 use rand_chacha::ChaCha8Rng;
 
 use cqam_core::circuit_ir::{
-    ApplyGate1q, ApplyGate2q, ApplyKernel, Gate1q, Gate2q, MicroProgram, Observe, Op,
-    Prepare, PrepProduct, QWire, Reset,
+    ApplyGate1q, ApplyGate2q, ApplyKernel, Gate1q, Gate2q, MicroProgram, Observe, Op, PrepProduct,
+    Prepare, QWire, Reset,
 };
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
@@ -28,9 +28,7 @@ use cqam_core::quantum_backend::{
 };
 
 use cqam_micro::pipeline::CompilationPipeline;
-use cqam_qpu::traits::{
-    CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics,
-};
+use cqam_qpu::traits::{CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics};
 
 // =============================================================================
 // WireAllocator
@@ -47,7 +45,9 @@ struct WireAllocator {
 }
 
 impl WireAllocator {
-    fn new() -> Self { Self { next_wire: 0 } }
+    fn new() -> Self {
+        Self { next_wire: 0 }
+    }
 
     /// Allocate `n` contiguous wires. Returns the wire vector.
     fn alloc(&mut self, n: u8) -> Vec<QWire> {
@@ -81,6 +81,7 @@ fn mat16_close(a: &[C64; 16], b: &[C64; 16]) -> bool {
 }
 
 // Standard gate matrices (row-major, C64)
+#[rustfmt::skip]
 const H_MAT: [C64; 4] = [
     C64(std::f64::consts::FRAC_1_SQRT_2, 0.0), C64(std::f64::consts::FRAC_1_SQRT_2, 0.0),
     C64(std::f64::consts::FRAC_1_SQRT_2, 0.0), C64(-std::f64::consts::FRAC_1_SQRT_2, 0.0),
@@ -93,12 +94,16 @@ const SDG_MAT: [C64; 4] = [C64(1.0, 0.0), C64(0.0, 0.0), C64(0.0, 0.0), C64(0.0,
 /// e^{i*pi/4} = (1+i) / sqrt(2): real and imaginary parts.
 const FRAC_1_SQRT_2: f64 = std::f64::consts::FRAC_1_SQRT_2;
 static T_MAT: [C64; 4] = [
-    C64(1.0, 0.0), C64(0.0, 0.0),
-    C64(0.0, 0.0), C64(FRAC_1_SQRT_2, FRAC_1_SQRT_2), // e^{i*pi/4}
+    C64(1.0, 0.0),
+    C64(0.0, 0.0),
+    C64(0.0, 0.0),
+    C64(FRAC_1_SQRT_2, FRAC_1_SQRT_2), // e^{i*pi/4}
 ];
 static TDG_MAT: [C64; 4] = [
-    C64(1.0, 0.0), C64(0.0, 0.0),
-    C64(0.0, 0.0), C64(FRAC_1_SQRT_2, -FRAC_1_SQRT_2), // e^{-i*pi/4}
+    C64(1.0, 0.0),
+    C64(0.0, 0.0),
+    C64(0.0, 0.0),
+    C64(FRAC_1_SQRT_2, -FRAC_1_SQRT_2), // e^{-i*pi/4}
 ];
 
 /// ZYZ Euler decomposition of a 2x2 unitary matrix.
@@ -173,22 +178,34 @@ fn decompose_zyz(mat: &[C64; 4]) -> Option<(f64, f64, f64)> {
 }
 
 fn recognize_gate1q(mat: &[C64; 4]) -> Gate1q {
-    if mat4_close(mat, &H_MAT) { return Gate1q::H; }
-    if mat4_close(mat, &X_MAT) { return Gate1q::X; }
-    if mat4_close(mat, &Y_MAT) { return Gate1q::Y; }
-    if mat4_close(mat, &Z_MAT) { return Gate1q::Z; }
-    if mat4_close(mat, &S_MAT) { return Gate1q::S; }
-    if mat4_close(mat, &SDG_MAT) { return Gate1q::Sdg; }
-    if mat4_close(mat, &T_MAT) { return Gate1q::T; }
-    if mat4_close(mat, &TDG_MAT) { return Gate1q::Tdg; }
+    if mat4_close(mat, &H_MAT) {
+        return Gate1q::H;
+    }
+    if mat4_close(mat, &X_MAT) {
+        return Gate1q::X;
+    }
+    if mat4_close(mat, &Y_MAT) {
+        return Gate1q::Y;
+    }
+    if mat4_close(mat, &Z_MAT) {
+        return Gate1q::Z;
+    }
+    if mat4_close(mat, &S_MAT) {
+        return Gate1q::S;
+    }
+    if mat4_close(mat, &SDG_MAT) {
+        return Gate1q::Sdg;
+    }
+    if mat4_close(mat, &T_MAT) {
+        return Gate1q::T;
+    }
+    if mat4_close(mat, &TDG_MAT) {
+        return Gate1q::Tdg;
+    }
     // ZYZ Euler decomposition: any valid unitary becomes U3(theta, phi, lambda)
     if let Some((theta, phi, lambda)) = decompose_zyz(mat) {
         use cqam_core::circuit_ir::Param;
-        return Gate1q::U3(
-            Param::Resolved(theta),
-            Param::Resolved(phi),
-            Param::Resolved(lambda),
-        );
+        return Gate1q::U3(Param::Resolved(theta), Param::Resolved(phi), Param::Resolved(lambda));
     }
     // Safety net: only reached for degenerate (non-unitary) matrices
     Gate1q::Custom(Box::new(*mat))
@@ -196,6 +213,7 @@ fn recognize_gate1q(mat: &[C64; 4]) -> Gate1q {
 
 // CX / CNOT 4x4 matrix (row-major, |00>,|01>,|10>,|11> basis)
 #[allow(clippy::zero_prefixed_literal)]
+#[rustfmt::skip]
 const CX_MAT: [C64; 16] = [
     C64(1.0,0.0), C64(0.0,0.0), C64(0.0,0.0), C64(0.0,0.0),
     C64(0.0,0.0), C64(1.0,0.0), C64(0.0,0.0), C64(0.0,0.0),
@@ -204,6 +222,7 @@ const CX_MAT: [C64; 16] = [
 ];
 
 // CZ 4x4 matrix
+#[rustfmt::skip]
 const CZ_MAT: [C64; 16] = [
     C64(1.0,0.0), C64(0.0,0.0), C64(0.0,0.0), C64(0.0,0.0),
     C64(0.0,0.0), C64(1.0,0.0), C64(0.0,0.0), C64(0.0,0.0),
@@ -212,6 +231,7 @@ const CZ_MAT: [C64; 16] = [
 ];
 
 // SWAP 4x4 matrix
+#[rustfmt::skip]
 const SWAP_MAT: [C64; 16] = [
     C64(1.0,0.0), C64(0.0,0.0), C64(0.0,0.0), C64(0.0,0.0),
     C64(0.0,0.0), C64(0.0,0.0), C64(1.0,0.0), C64(0.0,0.0),
@@ -220,9 +240,15 @@ const SWAP_MAT: [C64; 16] = [
 ];
 
 fn recognize_gate2q(mat: &[C64; 16]) -> Gate2q {
-    if mat16_close(mat, &CX_MAT) { return Gate2q::Cx; }
-    if mat16_close(mat, &CZ_MAT) { return Gate2q::Cz; }
-    if mat16_close(mat, &SWAP_MAT) { return Gate2q::Swap; }
+    if mat16_close(mat, &CX_MAT) {
+        return Gate2q::Cx;
+    }
+    if mat16_close(mat, &CZ_MAT) {
+        return Gate2q::Cz;
+    }
+    if mat16_close(mat, &SWAP_MAT) {
+        return Gate2q::Swap;
+    }
     Gate2q::Custom(Box::new(*mat))
 }
 
@@ -289,10 +315,9 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
 
     /// Validate that a handle exists, returning its wire list.
     fn validate_handle(&self, handle: QRegHandle) -> Result<&Vec<QWire>, CqamError> {
-        self.handle_wires.get(&handle.0).ok_or_else(|| CqamError::UninitializedRegister {
-            file: "Q".to_string(),
-            index: 0,
-        })
+        self.handle_wires
+            .get(&handle.0)
+            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })
     }
 
     /// Validate that a qubit index is in range for the given handle.
@@ -352,9 +377,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let wires = self.wire_allocator.alloc(num_qubits);
         let buf = self.ensure_buffer();
-        buf.num_wires = buf.num_wires.max(
-            wires.last().map(|w| w.0 + 1).unwrap_or(0)
-        );
+        buf.num_wires = buf.num_wires.max(wires.last().map(|w| w.0 + 1).unwrap_or(0));
         buf.push(Op::Prep(Prepare { wires: wires.clone(), dist }));
 
         let handle = self.alloc_handle(wires, num_qubits);
@@ -484,9 +507,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         unitary: &[C64],
         dim: usize,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let num_qubits = self.handle_num_qubits.get(&handle.0).copied().ok_or_else(|| {
-            CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 }
-        })?;
+        let num_qubits =
+            self.handle_num_qubits.get(&handle.0).copied().ok_or_else(|| {
+                CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 }
+            })?;
         let expected_dim = 1usize << num_qubits;
         if dim != expected_dim {
             return Err(CqamError::TypeMismatch {
@@ -496,10 +520,8 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
 
         let wires = self.handle_wires[&handle.0].clone();
-        self.ensure_buffer().push(Op::CustomUnitary {
-            wires: wires.clone(),
-            matrix: unitary.to_vec(),
-        });
+        self.ensure_buffer()
+            .push(Op::CustomUnitary { wires: wires.clone(), matrix: unitary.to_vec() });
 
         self.mark_evolved(handle);
         let new_id = self.next_handle;
@@ -549,19 +571,13 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // Obtain calibration (best-effort)
         let calib_box = self.qpu.calibration().ok();
 
-        let native_circuit = self.pipeline.synthesize(
-            &buffer,
-            calib_box.as_deref(),
-        ).map_err(|e| {
-            let ce: CqamError = e.into();
-            ce
-        })?;
+        let native_circuit =
+            self.pipeline.synthesize(&buffer, calib_box.as_deref()).map_err(|e| {
+                let ce: CqamError = e.into();
+                ce
+            })?;
 
-        let raw = self.qpu.submit(
-            &native_circuit,
-            &self.convergence,
-            self.shot_budget,
-        )?;
+        let raw = self.qpu.submit(&native_circuit, &self.convergence, self.shot_budget)?;
 
         // Update metrics
         self.metrics = raw.metrics.clone();
@@ -581,7 +597,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let result = match mode {
             ObserveMode::Dist => {
                 let total = raw.total_shots as f64;
-                let dist: Vec<(u32, f64)> = raw.counts.iter()
+                let dist: Vec<(u32, f64)> = raw
+                    .counts
+                    .iter()
                     .filter_map(|(&bitstring, &count)| {
                         let prob = count as f64 / total;
                         if prob >= 1e-15 { Some((bitstring as u32, prob)) } else { None }
@@ -636,10 +654,13 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.next_handle += 1;
         self.clone_handle_mapping(handle, new_id);
 
-        Ok((QRegHandle(new_id), MeasResult {
-            outcome: 0, // PLACEHOLDER -- see known limitations in module doc
-            purity: 1.0,
-        }))
+        Ok((
+            QRegHandle(new_id),
+            MeasResult {
+                outcome: 0, // PLACEHOLDER -- see known limitations in module doc
+                purity: 1.0,
+            },
+        ))
     }
 
     // =========================================================================
@@ -732,9 +753,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         let new_wires = self.wire_allocator.alloc(old_nq);
         let buf = self.ensure_buffer();
-        buf.num_wires = buf.num_wires.max(
-            new_wires.last().map(|w| w.0 + 1).unwrap_or(0)
-        );
+        buf.num_wires = buf.num_wires.max(new_wires.last().map(|w| w.0 + 1).unwrap_or(0));
         buf.push(Op::Prep(Prepare { wires: new_wires.clone(), dist: old_dist }));
 
         let new_handle = self.alloc_handle(new_wires, old_nq);
@@ -749,9 +768,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     }
 
     fn num_qubits(&self, handle: QRegHandle) -> Result<u8, CqamError> {
-        self.handle_num_qubits.get(&handle.0).copied().ok_or_else(|| {
-            CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 }
-        })
+        self.handle_num_qubits
+            .get(&handle.0)
+            .copied()
+            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })
     }
 
     fn dimension(&self, handle: QRegHandle) -> Result<usize, CqamError> {
@@ -863,10 +883,10 @@ impl<Q: QpuBackend> CircuitQuantumBackend for CircuitBackend<Q> {
     fn force_flush(&mut self) -> Result<(), CqamError> {
         if let Some(ref buffer) = self.buffer {
             let calib = self.qpu.calibration().ok();
-            let _circuit = self.pipeline.synthesize(
-                buffer,
-                calib.as_deref(),
-            ).map_err(|e| { let ce: CqamError = e.into(); ce })?;
+            let _circuit = self.pipeline.synthesize(buffer, calib.as_deref()).map_err(|e| {
+                let ce: CqamError = e.into();
+                ce
+            })?;
         }
         self.buffer = None;
         self.wire_allocator.reset();
@@ -899,9 +919,9 @@ mod tests {
     use super::*;
     use cqam_core::instruction::KernelId;
 
-    use cqam_qpu::mock::{MockQpuBackend, MockCalibrationData};
-    use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
     use cqam_core::native_ir::NativeGateSet;
+    use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
+    use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 
     fn make_backend() -> CircuitBackend<MockQpuBackend> {
         let qpu = MockQpuBackend::with_config(
@@ -911,11 +931,7 @@ mod tests {
             MockCalibrationData::default(),
             Some(42),
         );
-        CircuitBackend::new(
-            qpu,
-            ConvergenceCriterion::default(),
-            1000,
-        )
+        CircuitBackend::new(qpu, ConvergenceCriterion::default(), 1000)
     }
 
     // Helper: make Hadamard matrix
@@ -995,7 +1011,8 @@ mod tests {
         if let Op::Gate1q(g) = &buf.ops[1] {
             assert!(
                 matches!(g.gate, Gate1q::U3(_, _, _)),
-                "Arbitrary unitary should be decomposed to U3, got {:?}", g.gate
+                "Arbitrary unitary should be decomposed to U3, got {:?}",
+                g.gate
             );
         } else {
             panic!("Expected Gate1q op");
@@ -1198,12 +1215,7 @@ mod tests {
         let el = C64::exp_i(lambda);
         let ep = C64::exp_i(phi);
         let epl = C64::exp_i(phi + lambda);
-        [
-            C64(c, 0.0),
-            C64(-el.0 * s, -el.1 * s),
-            C64(ep.0 * s, ep.1 * s),
-            C64(epl.0 * c, epl.1 * c),
-        ]
+        [C64(c, 0.0), C64(-el.0 * s, -el.1 * s), C64(ep.0 * s, ep.1 * s), C64(epl.0 * c, epl.1 * c)]
     }
 
     fn matrices_equal_up_to_phase(a: &[C64; 4], b: &[C64; 4], tol: f64) -> bool {
@@ -1223,7 +1235,9 @@ mod tests {
                 break;
             }
         }
-        if !found { return true; }
+        if !found {
+            return true;
+        }
 
         let mut frob_sq = 0.0;
         for i in 0..4 {
@@ -1302,7 +1316,8 @@ mod tests {
         let gate = recognize_gate1q(&mat);
         assert!(
             matches!(gate, Gate1q::U3(_, _, _)),
-            "Rx matrix should be recognized as U3, got {:?}", gate
+            "Rx matrix should be recognized as U3, got {:?}",
+            gate
         );
     }
 
@@ -1311,6 +1326,7 @@ mod tests {
         use std::f64::consts::PI;
         // Rz(pi/3): diagonal [e^{-i*pi/6}, e^{i*pi/6}]
         let angle = PI / 3.0;
+        #[rustfmt::skip]
         let mat = [
             C64::exp_i(-angle / 2.0), C64::ZERO,
             C64::ZERO, C64::exp_i(angle / 2.0),
@@ -1318,7 +1334,8 @@ mod tests {
         let gate = recognize_gate1q(&mat);
         assert!(
             matches!(gate, Gate1q::U3(_, _, _)),
-            "Rz matrix should be recognized as U3, got {:?}", gate
+            "Rz matrix should be recognized as U3, got {:?}",
+            gate
         );
     }
 
@@ -1333,7 +1350,8 @@ mod tests {
         let gate = recognize_gate1q(&mat);
         assert!(
             matches!(gate, Gate1q::U3(_, _, _)),
-            "Ry matrix should be recognized as U3, got {:?}", gate
+            "Ry matrix should be recognized as U3, got {:?}",
+            gate
         );
     }
 

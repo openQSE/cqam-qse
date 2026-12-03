@@ -38,7 +38,9 @@ pub fn apply_kraus_to_statevector_single(
         let mut prob = 0.0_f64;
 
         for base in 0..dim {
-            if base & mask != 0 { continue; }
+            if base & mask != 0 {
+                continue;
+            }
             let i0 = base;
             let i1 = base | mask;
             let a0 = amplitudes[i0];
@@ -69,7 +71,9 @@ pub fn apply_kraus_to_statevector_single(
     // Step 3: Apply the selected Kraus operator to the statevector.
     let [k00, k01, k10, k11] = kraus_ops[selected];
     for base in 0..dim {
-        if base & mask != 0 { continue; }
+        if base & mask != 0 {
+            continue;
+        }
         let i0 = base;
         let i1 = base | mask;
         let a0 = amplitudes[i0];
@@ -111,9 +115,7 @@ pub fn apply_kraus_to_statevector_two(
     let mask_a = 1usize << bit_a;
     let mask_b = 1usize << bit_b;
 
-    let bases: Vec<usize> = (0..dim)
-        .filter(|&b| b & (mask_a | mask_b) == 0)
-        .collect();
+    let bases: Vec<usize> = (0..dim).filter(|&b| b & (mask_a | mask_b) == 0).collect();
 
     // Step 1: Compute jump probabilities.
     let mut probs: Vec<f64> = Vec::with_capacity(kraus_ops.len());
@@ -121,12 +123,7 @@ pub fn apply_kraus_to_statevector_two(
     for kraus in kraus_ops {
         let mut prob = 0.0_f64;
         for &base in &bases {
-            let idxs = [
-                base,
-                base | mask_b,
-                base | mask_a,
-                base | mask_a | mask_b,
-            ];
+            let idxs = [base, base | mask_b, base | mask_a, base | mask_a | mask_b];
             let a: [C64; 4] = [
                 amplitudes[idxs[0]],
                 amplitudes[idxs[1]],
@@ -162,18 +159,9 @@ pub fn apply_kraus_to_statevector_two(
     // Step 3: Apply selected operator.
     let kraus = &kraus_ops[selected];
     for &base in &bases {
-        let idxs = [
-            base,
-            base | mask_b,
-            base | mask_a,
-            base | mask_a | mask_b,
-        ];
-        let a: [C64; 4] = [
-            amplitudes[idxs[0]],
-            amplitudes[idxs[1]],
-            amplitudes[idxs[2]],
-            amplitudes[idxs[3]],
-        ];
+        let idxs = [base, base | mask_b, base | mask_a, base | mask_a | mask_b];
+        let a: [C64; 4] =
+            [amplitudes[idxs[0]], amplitudes[idxs[1]], amplitudes[idxs[2]], amplitudes[idxs[3]]];
         for row in 0..4 {
             let mut b = C64::ZERO;
             for col in 0..4 {
@@ -208,9 +196,7 @@ mod tests {
         let original = amps.clone();
         let mut rng = ChaCha8Rng::seed_from_u64(42);
 
-        let jumped = apply_kraus_to_statevector_single(
-            &mut amps, 1, 0, &[identity], &mut rng,
-        );
+        let jumped = apply_kraus_to_statevector_single(&mut amps, 1, 0, &[identity], &mut rng);
         assert!(!jumped);
         for (a, b) in amps.iter().zip(original.iter()) {
             assert!((*a - *b).norm_sq() < 1e-20);
@@ -229,9 +215,7 @@ mod tests {
         let mut amps = vec![C64(inv_sqrt2, 0.0), C64(inv_sqrt2, 0.0)];
         let mut rng = ChaCha8Rng::seed_from_u64(42);
 
-        apply_kraus_to_statevector_single(
-            &mut amps, 1, 0, &[k0, k1], &mut rng,
-        );
+        apply_kraus_to_statevector_single(&mut amps, 1, 0, &[k0, k1], &mut rng);
 
         let norm: f64 = amps.iter().map(|a| a.norm_sq()).sum();
         assert!((norm - 1.0).abs() < 1e-10, "norm = {}", norm);
@@ -248,9 +232,7 @@ mod tests {
         for seed in 0..32 {
             let mut amps = vec![C64::ONE, C64::ZERO];
             let mut rng = ChaCha8Rng::seed_from_u64(seed);
-            apply_kraus_to_statevector_single(
-                &mut amps, 1, 0, &[half_identity, zero], &mut rng,
-            );
+            apply_kraus_to_statevector_single(&mut amps, 1, 0, &[half_identity, zero], &mut rng);
             let norm: f64 = amps.iter().map(|a| a.norm_sq()).sum();
             assert!((norm - 1.0).abs() < 1e-12, "seed {}: norm = {}", seed, norm);
         }

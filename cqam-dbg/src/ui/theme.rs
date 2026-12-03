@@ -25,7 +25,6 @@ pub const BORDER_NORMAL: Color = Color::Indexed(240);
 /// Pane title foreground: Bold White (255).
 pub const FG_TITLE: Color = Color::Indexed(255);
 
-
 /// Command prompt foreground: Green (46).
 pub const FG_PROMPT: Color = Color::Indexed(46);
 
@@ -172,24 +171,17 @@ pub fn style_border_normal() -> Style {
 
 /// Current PC line style: bold white on dark blue.
 pub fn style_current_pc() -> Style {
-    Style::default()
-        .fg(FG_TITLE)
-        .bg(BG_CURRENT_PC)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_TITLE).bg(BG_CURRENT_PC).add_modifier(Modifier::BOLD)
 }
 
 /// Breakpoint marker style: bold red.
 pub fn style_breakpoint() -> Style {
-    Style::default()
-        .fg(FG_BREAKPOINT)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_BREAKPOINT).add_modifier(Modifier::BOLD)
 }
 
 /// Conditional breakpoint marker style: bold yellow.
 pub fn style_conditional_bp() -> Style {
-    Style::default()
-        .fg(FG_CONDITIONAL_BP)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_CONDITIONAL_BP).add_modifier(Modifier::BOLD)
 }
 
 /// Disabled breakpoint marker style: dark gray.
@@ -204,9 +196,7 @@ pub fn style_breakpoint_line() -> Style {
 
 /// Register value that changed since last step: bold yellow.
 pub fn style_reg_changed() -> Style {
-    Style::default()
-        .fg(FG_REG_CHANGED)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_REG_CHANGED).add_modifier(Modifier::BOLD)
 }
 
 /// Register value unchanged: gray.
@@ -226,9 +216,7 @@ pub fn style_reg_empty() -> Style {
 
 /// PSW flag SET style: bold green.
 pub fn style_flag_set() -> Style {
-    Style::default()
-        .fg(FG_FLAG_SET)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_FLAG_SET).add_modifier(Modifier::BOLD)
 }
 
 /// PSW flag CLR style: dark gray.
@@ -238,10 +226,7 @@ pub fn style_flag_clr() -> Style {
 
 /// PSW flag SET with group background.
 pub fn style_flag_set_bg(bg: Color) -> Style {
-    Style::default()
-        .fg(FG_FLAG_SET)
-        .bg(bg)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_FLAG_SET).bg(bg).add_modifier(Modifier::BOLD)
 }
 
 /// PSW flag CLR with group background.
@@ -251,18 +236,12 @@ pub fn style_flag_clr_bg(bg: Color) -> Style {
 
 /// Flag changed with group background.
 pub fn style_flag_changed_bg(bg: Color) -> Style {
-    Style::default()
-        .fg(FG_REG_CHANGED)
-        .bg(bg)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_REG_CHANGED).bg(bg).add_modifier(Modifier::BOLD)
 }
 
 /// Trap flag SET with group background.
 pub fn style_trap_set_bg(bg: Color) -> Style {
-    Style::default()
-        .fg(FG_TRAP_SET)
-        .bg(bg)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_TRAP_SET).bg(bg).add_modifier(Modifier::BOLD)
 }
 
 /// Trap flag CLR with group background.
@@ -277,17 +256,12 @@ pub fn style_sep_bg(bg: Color) -> Style {
 
 /// Trap flag SET style: bold red.
 pub fn style_trap_set() -> Style {
-    Style::default()
-        .fg(FG_TRAP_SET)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_TRAP_SET).add_modifier(Modifier::BOLD)
 }
 
 /// Trap halt SET style: bold white on red background.
 pub fn style_trap_halt() -> Style {
-    Style::default()
-        .fg(FG_STATE_ERROR)
-        .bg(BG_TRAP_HALT)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_STATE_ERROR).bg(BG_TRAP_HALT).add_modifier(Modifier::BOLD)
 }
 
 /// Return the heat-map color for a given probability value.
@@ -318,13 +292,9 @@ pub fn style_prob(p: f64) -> Style {
 /// Style for a quantum state type label (Pure or Mixed).
 pub fn style_quantum_type(is_pure: bool) -> Style {
     if is_pure {
-        Style::default()
-            .fg(FG_PURE)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(FG_PURE).add_modifier(Modifier::BOLD)
     } else {
-        Style::default()
-            .fg(FG_MIXED)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(FG_MIXED).add_modifier(Modifier::BOLD)
     }
 }
 
@@ -340,9 +310,7 @@ pub fn style_stderr() -> Style {
 
 /// Error messages in the OUTPUT pane.
 pub fn style_error() -> Style {
-    Style::default()
-        .fg(FG_BREAKPOINT)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(FG_BREAKPOINT).add_modifier(Modifier::BOLD)
 }
 
 /// Command prompt style: green.
@@ -353,18 +321,11 @@ pub fn style_prompt() -> Style {
 /// Status bar style for a given execution state.
 pub fn style_status_bar(state: &str) -> Style {
     match state {
-        "RUNNING" => Style::default()
-            .fg(FG_STATE_RUNNING)
-            .bg(BG_STATE_RUNNING),
-        "HALTED" => Style::default()
-            .fg(FG_STATE_HALTED)
-            .bg(BG_STATE_HALTED),
-        "ERROR" => Style::default()
-            .fg(FG_STATE_ERROR)
-            .bg(BG_STATE_ERROR)
-            .add_modifier(Modifier::BOLD),
-        _ => Style::default()
-            .fg(FG_STATE_STOPPED)
-            .bg(BG_STATE_STOPPED),
+        "RUNNING" => Style::default().fg(FG_STATE_RUNNING).bg(BG_STATE_RUNNING),
+        "HALTED" => Style::default().fg(FG_STATE_HALTED).bg(BG_STATE_HALTED),
+        "ERROR" => {
+            Style::default().fg(FG_STATE_ERROR).bg(BG_STATE_ERROR).add_modifier(Modifier::BOLD)
+        }
+        _ => Style::default().fg(FG_STATE_STOPPED).bg(BG_STATE_STOPPED),
     }
 }

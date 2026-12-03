@@ -1,10 +1,10 @@
 //! Entanglement kernel: applies a CNOT gate between qubit 0 and qubit 1.
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 
 /// Entanglement kernel: applies CNOT between qubit 0 (control) and qubit 1
 /// (target) within the register.
@@ -19,14 +19,12 @@ impl Kernel for Entangle {
         if n < 2 {
             return Err(CqamError::TypeMismatch {
                 instruction: "QKERNEL/ENTANGLE".to_string(),
-                detail: format!(
-                    "Entangle requires >= 2 qubits, got {}",
-                    n
-                ),
+                detail: format!("Entangle requires >= 2 qubits, got {}", n),
             });
         }
 
         // CNOT 4x4 matrix: |00>->|00>, |01>->|01>, |10>->|11>, |11>->|10>
+        #[rustfmt::skip]
         let cnot: [C64; 16] = [
             C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
@@ -39,7 +37,9 @@ impl Kernel for Entangle {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let n = input.num_qubits();

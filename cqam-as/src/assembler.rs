@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{address_target, Instruction};
+use cqam_core::instruction::{Instruction, address_target};
 use cqam_core::opcode;
 use cqam_core::parser;
 use cqam_core::parser::ProgramMetadata;
@@ -186,10 +186,8 @@ pub fn assemble_with_options(
     // -- Pass 2: encode instructions -----------------------------------------
 
     // We need label name->numeric ID mapping for L-format encoding.
-    let label_name_to_id: HashMap<String, u16> = debug_symbols
-        .iter()
-        .map(|(id, name)| (name.clone(), *id))
-        .collect();
+    let label_name_to_id: HashMap<String, u16> =
+        debug_symbols.iter().map(|(id, name)| (name.clone(), *id)).collect();
 
     let capacity = if options.strip_labels {
         instructions.len() - labels_before as usize
@@ -336,9 +334,7 @@ mod tests {
 
     #[test]
     fn test_assemble_undefined_label() {
-        let program = vec![
-            Instruction::Jmp { target: "missing".to_string() },
-        ];
+        let program = vec![Instruction::Jmp { target: "missing".to_string() }];
         let result = assemble(&program);
         assert!(result.is_err());
     }
@@ -521,10 +517,8 @@ mod tests {
 
     #[test]
     fn test_strip_only_labels() {
-        let program = vec![
-            Instruction::Label("a".to_string()),
-            Instruction::Label("b".to_string()),
-        ];
+        let program =
+            vec![Instruction::Label("a".to_string()), Instruction::Label("b".to_string())];
         let opts = AssemblyOptions { strip_labels: true };
         let result = assemble_with_options(&program, &opts).unwrap();
         assert!(result.code.is_empty());
@@ -551,7 +545,10 @@ mod tests {
     #[test]
     fn test_strip_jmpf_target_resolved() {
         let program = vec![
-            Instruction::JmpF { flag: cqam_core::instruction::FlagId::Zf, target: "branch".to_string() },
+            Instruction::JmpF {
+                flag: cqam_core::instruction::FlagId::Zf,
+                target: "branch".to_string(),
+            },
             Instruction::Halt,
             Instruction::Label("branch".to_string()),
             Instruction::HMerge,
@@ -577,9 +574,7 @@ mod tests {
 
     #[test]
     fn test_strip_undefined_label_error() {
-        let program = vec![
-            Instruction::Jmp { target: "missing".to_string() },
-        ];
+        let program = vec![Instruction::Jmp { target: "missing".to_string() }];
         let opts = AssemblyOptions { strip_labels: true };
         let result = assemble_with_options(&program, &opts);
         assert!(result.is_err());

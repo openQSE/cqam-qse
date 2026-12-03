@@ -16,15 +16,10 @@ use crate::ui::theme;
 pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let is_focused = app.focus == PaneFocus::Cmd;
 
-    let border_style = if is_focused {
-        theme::style_border_focus()
-    } else {
-        theme::style_border_normal()
-    };
+    let border_style =
+        if is_focused { theme::style_border_focus() } else { theme::style_border_normal() };
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(border_style);
+    let block = Block::default().borders(Borders::ALL).border_style(border_style);
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -42,7 +37,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1), // status bar
-            Constraint::Min(1),   // command input
+            Constraint::Min(1),    // command input
         ])
         .split(inner);
 

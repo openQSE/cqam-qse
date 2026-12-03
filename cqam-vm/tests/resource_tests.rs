@@ -54,11 +54,7 @@ fn test_resource_quantum_pipeline() {
 
 #[test]
 fn test_resource_nop_and_label_zero_cost() {
-    let instrs = [
-        Instruction::Nop,
-        Instruction::Label("X".into()),
-        Instruction::Nop,
-    ];
+    let instrs = [Instruction::Nop, Instruction::Label("X".into()), Instruction::Nop];
     let t = accumulate_resources(&instrs);
     assert_eq!(t.total_time, 0);
     assert_eq!(t.total_space, 0);
@@ -94,15 +90,15 @@ fn test_resource_hybrid_operations() {
 #[test]
 fn test_resource_mixed_program() {
     let instrs = [
-        Instruction::ILdi { dst: 0, imm: 1 },                           // t=1, s=1
-        Instruction::FAdd { dst: 0, lhs: 1, rhs: 2 },                   // t=1, s=1
-        Instruction::QPrep { dst: 0, dist: DistId::Uniform },                         // t=2, s=2, sup=1.0
+        Instruction::ILdi { dst: 0, imm: 1 },                 // t=1, s=1
+        Instruction::FAdd { dst: 0, lhs: 1, rhs: 2 },         // t=1, s=1
+        Instruction::QPrep { dst: 0, dist: DistId::Uniform }, // t=2, s=2, sup=1.0
         Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }, // t=3, s=2, sup=0.5, ent=0.7
-        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },                   // t=1, s=1, int=0.3
-        Instruction::HFork,                                              // t=1, s=0
-        Instruction::HMerge,                                             // t=1, s=0
-        Instruction::Nop,                                                // t=0, s=0
-        Instruction::Halt,                                               // t=1, s=0
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }, // t=1, s=1, int=0.3
+        Instruction::HFork,  // t=1, s=0
+        Instruction::HMerge, // t=1, s=0
+        Instruction::Nop,    // t=0, s=0
+        Instruction::Halt,   // t=1, s=0
     ];
     let t = accumulate_resources(&instrs);
     assert_eq!(t.total_time, 11);
@@ -116,10 +112,8 @@ fn test_resource_mixed_program() {
 
 #[test]
 fn test_resource_qload_qstore() {
-    let instrs = [
-        Instruction::QLoad { dst_q: 0, addr: 10 },
-        Instruction::QStore { src_q: 0, addr: 20 },
-    ];
+    let instrs =
+        [Instruction::QLoad { dst_q: 0, addr: 10 }, Instruction::QStore { src_q: 0, addr: 20 }];
     let t = accumulate_resources(&instrs);
     assert_eq!(t.total_time, 6); // 3+3 (teleportation)
     assert_eq!(t.total_space, 2); // 1+1

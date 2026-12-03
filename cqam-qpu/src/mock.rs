@@ -6,20 +6,19 @@
 //!
 //! Enable with `features = ["mock"]` in Cargo.toml.
 
-use std::collections::BTreeMap;
-use rand::SeedableRng;
 use rand::Rng as _;
+use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
+use std::collections::BTreeMap;
 
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::native_ir::{self, NativeGate1, NativeGate2, NativeGateSet, Op};
 
-use crate::traits::{
-    CalibrationData, ConnectivityGraph, ConvergenceCriterion,
-    QpuBackend, QpuMetrics, RawResults,
-};
 use crate::estimator::BayesianEstimator;
+use crate::traits::{
+    CalibrationData, ConnectivityGraph, ConvergenceCriterion, QpuBackend, QpuMetrics, RawResults,
+};
 
 // =============================================================================
 // MockCalibrationData
@@ -59,13 +58,27 @@ impl Default for MockCalibrationData {
 }
 
 impl CalibrationData for MockCalibrationData {
-    fn t1(&self, _qubit: u32) -> f64 { self.t1 }
-    fn t2(&self, _qubit: u32) -> f64 { self.t2 }
-    fn single_gate_error(&self, _qubit: u32) -> f64 { self.single_gate_error }
-    fn two_gate_error(&self, _qubit_a: u32, _qubit_b: u32) -> f64 { self.two_gate_error }
-    fn readout_error(&self, _qubit: u32) -> f64 { self.readout_error }
-    fn single_gate_time(&self) -> f64 { self.single_gate_time }
-    fn two_gate_time(&self) -> f64 { self.two_gate_time }
+    fn t1(&self, _qubit: u32) -> f64 {
+        self.t1
+    }
+    fn t2(&self, _qubit: u32) -> f64 {
+        self.t2
+    }
+    fn single_gate_error(&self, _qubit: u32) -> f64 {
+        self.single_gate_error
+    }
+    fn two_gate_error(&self, _qubit_a: u32, _qubit_b: u32) -> f64 {
+        self.two_gate_error
+    }
+    fn readout_error(&self, _qubit: u32) -> f64 {
+        self.readout_error
+    }
+    fn single_gate_time(&self) -> f64 {
+        self.single_gate_time
+    }
+    fn two_gate_time(&self) -> f64 {
+        self.two_gate_time
+    }
 
     fn estimate_circuit_fidelity(&self, circuit: &native_ir::Circuit) -> f64 {
         let g1 = circuit.gate1q_count();
@@ -254,13 +267,10 @@ impl QpuBackend for MockQpuBackend {
 /// Returns the 2x2 matrix for a native 1-qubit gate.
 fn gate1q_matrix(gate: &NativeGate1) -> [[C64; 2]; 2] {
     match gate {
-        NativeGate1::X => [
-            [C64::ZERO, C64::ONE],
-            [C64::ONE, C64::ZERO],
-        ],
+        NativeGate1::X => [[C64::ZERO, C64::ONE], [C64::ONE, C64::ZERO]],
         NativeGate1::Sx => {
             // Sx = 0.5 * [[1+i, 1-i], [1-i, 1+i]]
-            let a = C64(0.5, 0.5);  // (1+i)/2
+            let a = C64(0.5, 0.5); // (1+i)/2
             let b = C64(0.5, -0.5); // (1-i)/2
             [[a, b], [b, a]]
         }
@@ -271,10 +281,7 @@ fn gate1q_matrix(gate: &NativeGate1) -> [[C64; 2]; 2] {
             let e_pos = C64(half.cos(), half.sin());
             [[e_neg, C64::ZERO], [C64::ZERO, e_pos]]
         }
-        NativeGate1::Id => [
-            [C64::ONE, C64::ZERO],
-            [C64::ZERO, C64::ONE],
-        ],
+        NativeGate1::Id => [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]],
     }
 }
 
@@ -285,10 +292,10 @@ fn gate2q_matrix(gate: &NativeGate2) -> [[C64; 4]; 4] {
             // CNOT: control=q0, target=q1
             // |00>->|00>, |01>->|01>, |10>->|11>, |11>->|10>
             [
-                [C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO],
-                [C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO],
-                [C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE ],
-                [C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO],
+                [C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO],
+                [C64::ZERO, C64::ONE, C64::ZERO, C64::ZERO],
+                [C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE],
+                [C64::ZERO, C64::ZERO, C64::ONE, C64::ZERO],
             ]
         }
     }
@@ -319,7 +326,7 @@ fn apply_gate1q(sv: &mut [C64], n_qubits: u32, qubit: u32, matrix: [[C64; 2]; 2]
         let k1 = k | bit_val;
         let a = sv[k];
         let b = sv[k1];
-        sv[k]  = matrix[0][0] * a + matrix[0][1] * b;
+        sv[k] = matrix[0][0] * a + matrix[0][1] * b;
         sv[k1] = matrix[1][0] * a + matrix[1][1] * b;
         k += 1;
     }
@@ -352,10 +359,10 @@ fn apply_gate2q(sv: &mut [C64], n_qubits: u32, q0: u32, q1: u32, matrix: [[C64; 
         let c = sv[i10];
         let d = sv[i11];
 
-        sv[i00] = matrix[0][0]*a + matrix[0][1]*b + matrix[0][2]*c + matrix[0][3]*d;
-        sv[i01] = matrix[1][0]*a + matrix[1][1]*b + matrix[1][2]*c + matrix[1][3]*d;
-        sv[i10] = matrix[2][0]*a + matrix[2][1]*b + matrix[2][2]*c + matrix[2][3]*d;
-        sv[i11] = matrix[3][0]*a + matrix[3][1]*b + matrix[3][2]*c + matrix[3][3]*d;
+        sv[i00] = matrix[0][0] * a + matrix[0][1] * b + matrix[0][2] * c + matrix[0][3] * d;
+        sv[i01] = matrix[1][0] * a + matrix[1][1] * b + matrix[1][2] * c + matrix[1][3] * d;
+        sv[i10] = matrix[2][0] * a + matrix[2][1] * b + matrix[2][2] * c + matrix[2][3] * d;
+        sv[i11] = matrix[3][0] * a + matrix[3][1] * b + matrix[3][2] * c + matrix[3][3] * d;
 
         base += 1;
     }
@@ -418,10 +425,14 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
     }
     let n_cbits = measures.iter().map(|&(_, c)| c + 1).max().unwrap_or(0);
     let clbit_mask = |clbit: u32| 1u64 << (n_cbits - 1 - clbit);
-    let terminal: Vec<bool> = ops.iter().enumerate().map(|(i, op)| match op {
-        Op::Measure(m) => !ops[i + 1..].iter().any(|later| acts_on(later, m.qubit.0)),
-        _ => false,
-    }).collect();
+    let terminal: Vec<bool> = ops
+        .iter()
+        .enumerate()
+        .map(|(i, op)| match op {
+            Op::Measure(m) => !ops[i + 1..].iter().any(|later| acts_on(later, m.qubit.0)),
+            _ => false,
+        })
+        .collect();
 
     let mut initial = vec![C64::ZERO; dim];
     initial[0] = C64::ONE;
@@ -455,7 +466,9 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
                 operation: "submit".to_string(),
                 detail: format!(
                     "mid-circuit measurements and resets split the mock's state into {} branches of {} amplitudes (limit {} amplitudes)",
-                    branches.len(), dim, MAX_BRANCH_AMPLITUDES
+                    branches.len(),
+                    dim,
+                    MAX_BRANCH_AMPLITUDES
                 ),
             });
         }
@@ -475,7 +488,9 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
     // The marginal over the classical bits: recorded bits from mid-circuit
     // measurements, terminal measurements read from the final state. Only the
     // measured qubits count, so ancillas added by decomposition do not show.
-    let terminal_measures: Vec<(u32, u32)> = ops.iter().zip(&terminal)
+    let terminal_measures: Vec<(u32, u32)> = ops
+        .iter()
+        .zip(&terminal)
         .filter_map(|(op, &t)| match op {
             Op::Measure(m) if t => Some((m.qubit.0, m.clbit)),
             _ => None,
@@ -520,10 +535,8 @@ fn split_branches(
     let bit = 1usize << (n - 1 - qubit);
     let mut out = Vec::with_capacity(branches.len() * 2);
     for b in branches {
-        let p1: f64 = b.sv.iter().enumerate()
-            .filter(|(i, _)| i & bit != 0)
-            .map(|(_, a)| a.norm_sq())
-            .sum();
+        let p1: f64 =
+            b.sv.iter().enumerate().filter(|(i, _)| i & bit != 0).map(|(_, a)| a.norm_sq()).sum();
         let total: f64 = b.sv.iter().map(|a| a.norm_sq()).sum();
         let p0 = (total - p1).max(0.0);
         for (outcome, p) in [(false, p0), (true, p1)] {
@@ -581,16 +594,13 @@ fn sample_bitstrings(probs: &[f64], n_shots: u32, rng: &mut ChaCha8Rng) -> BTree
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::f64::consts::PI;
     use cqam_core::native_ir::{ApplyGate1q, ApplyGate2q, Circuit, Op, PhysicalQubit};
+    use std::f64::consts::PI;
 
     fn make_circuit_x() -> Circuit {
         // X gate on qubit 0 of a 1-qubit circuit
         let mut c = Circuit::new(1);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::X,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }));
         c.depth = 1;
         c
     }
@@ -603,10 +613,7 @@ mod tests {
             qubit: PhysicalQubit(0),
             gate: NativeGate1::Rz(PI / 2.0),
         }));
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         c.ops.push(Op::Gate1q(ApplyGate1q {
             qubit: PhysicalQubit(0),
             gate: NativeGate1::Rz(PI / 2.0),
@@ -645,11 +652,14 @@ mod tests {
     #[test]
     fn test_reset_after_x_gives_zero() {
         // The mock used to skip resets, so this measured 1.
-        let c = circuit_of(1, vec![
-            Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }),
-            reset_op(0),
-            measure_op(0, 0),
-        ]);
+        let c = circuit_of(
+            1,
+            vec![
+                Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }),
+                reset_op(0),
+                measure_op(0, 0),
+            ],
+        );
         let probs = outcome_distribution(&c).unwrap();
         assert!((probs[0] - 1.0).abs() < 1e-12, "{probs:?}");
     }
@@ -659,7 +669,9 @@ mod tests {
         // Bell pair, then reset qubit 0: c0 is always 0, c1 is 0 or 1 at 1/2.
         let mut ops = h_ops(0);
         ops.push(Op::Gate2q(ApplyGate2q {
-            qubit_a: PhysicalQubit(0), qubit_b: PhysicalQubit(1), gate: NativeGate2::Cx,
+            qubit_a: PhysicalQubit(0),
+            qubit_b: PhysicalQubit(1),
+            gate: NativeGate2::Cx,
         }));
         ops.extend([reset_op(0), measure_op(0, 0), measure_op(1, 1)]);
         let probs = outcome_distribution(&circuit_of(2, ops)).unwrap();
@@ -687,11 +699,14 @@ mod tests {
     #[test]
     fn test_submit_samples_the_branched_distribution() {
         let mut backend = make_backend_seeded(3);
-        let c = circuit_of(1, vec![
-            Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }),
-            reset_op(0),
-            measure_op(0, 0),
-        ]);
+        let c = circuit_of(
+            1,
+            vec![
+                Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }),
+                reset_op(0),
+                measure_op(0, 0),
+            ],
+        );
         let result = backend.submit(&c, &convergence(), 500).unwrap();
         assert_eq!(result.counts.get(&0).copied().unwrap_or(0), result.total_shots);
     }
@@ -724,10 +739,19 @@ mod tests {
         // X gate on |0> produces |1>; expect bitstring 1 to dominate
         let count_1 = *result.counts.get(&1).unwrap_or(&0);
         let count_0 = *result.counts.get(&0).unwrap_or(&0);
-        assert!(count_1 > count_0, "X gate should produce |1> state; got 0:{} 1:{}", count_0, count_1);
+        assert!(
+            count_1 > count_0,
+            "X gate should produce |1> state; got 0:{} 1:{}",
+            count_0,
+            count_1
+        );
         // All shots should be on |1> (no |0> expected)
         assert_eq!(count_0, 0, "X gate on |0> must not produce any |0> outcomes");
-        assert_eq!(count_1, result.total_shots, "X gate should produce 100% |1>; got {}/{}", count_1, result.total_shots);
+        assert_eq!(
+            count_1, result.total_shots,
+            "X gate should produce 100% |1>; got {}/{}",
+            count_1, result.total_shots
+        );
     }
 
     #[test]
@@ -741,7 +765,8 @@ mod tests {
             assert!(
                 bitstring == 0 || bitstring == 3,
                 "Bell state should only produce 00 or 11, got bitstring {} with {} shots",
-                bitstring, count
+                bitstring,
+                count
             );
         }
         let count_00 = *result.counts.get(&0).unwrap_or(&0);
@@ -759,7 +784,8 @@ mod tests {
         assert!(
             result.total_shots <= budget,
             "total_shots {} must not exceed budget {}",
-            result.total_shots, budget
+            result.total_shots,
+            budget
         );
     }
 
@@ -815,17 +841,12 @@ mod tests {
     fn test_fidelity_decreases_with_depth() {
         let data = MockCalibrationData::default();
         let mut shallow = Circuit::new(2);
-        shallow.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::X,
-        }));
+        shallow.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }));
 
         let mut deep = Circuit::new(2);
         for _ in 0..20 {
-            deep.ops.push(Op::Gate1q(ApplyGate1q {
-                qubit: PhysicalQubit(0),
-                gate: NativeGate1::X,
-            }));
+            deep.ops
+                .push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }));
             deep.ops.push(Op::Gate2q(ApplyGate2q {
                 qubit_a: PhysicalQubit(0),
                 qubit_b: PhysicalQubit(1),
@@ -899,16 +920,19 @@ mod tests {
             qubit: PhysicalQubit(0),
             gate: NativeGate1::Rz(PI / 2.0),
         }));
-        circuit.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        circuit
+            .ops
+            .push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         circuit.ops.push(Op::Gate1q(ApplyGate1q {
             qubit: PhysicalQubit(0),
             gate: NativeGate1::Rz(PI / 2.0),
         }));
 
-        let conv = ConvergenceCriterion { confidence: 0.95, max_relative_error: 0.10, min_batch_size: 200 };
+        let conv = ConvergenceCriterion {
+            confidence: 0.95,
+            max_relative_error: 0.10,
+            min_batch_size: 200,
+        };
         let result = backend.submit(&circuit, &conv, 5000).unwrap();
         let total = result.total_shots as f64;
         let p0 = *result.counts.get(&0).unwrap_or(&0) as f64 / total;

@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use cqam_core::instruction::{Instruction, FlagId};
+use cqam_core::instruction::{FlagId, Instruction};
 use cqam_core::opcode::{decode, encode};
 use cqam_core::parser::parse_instruction;
+use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
-use cqam_sim::backend::SimulationBackend;
 
 // ===========================================================================
 // Helpers
@@ -22,7 +22,12 @@ fn make_ctx() -> (ExecutionContext, ForkManager, SimulationBackend) {
     (ctx, fm, be)
 }
 
-fn exec(ctx: &mut ExecutionContext, instr: Instruction, fm: &mut ForkManager, be: &mut SimulationBackend) {
+fn exec(
+    ctx: &mut ExecutionContext,
+    instr: Instruction,
+    fm: &mut ForkManager,
+    be: &mut SimulationBackend,
+) {
     execute_instruction(ctx, &instr, fm, be).unwrap();
 }
 
@@ -126,15 +131,24 @@ fn jmpfn_jumps_when_flag_clear() {
     // ExecutionContext requires the program to have the label.
     // We'll use a program with a label at position 5.
     let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Nop, Instruction::Nop,
-        Instruction::Nop, Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
         Instruction::Label("target".to_string()),
         Instruction::Nop,
     ]);
     ctx.labels.insert("target".to_string(), 5);
     ctx.psw.zf = false;
     let old_pc = ctx.pc;
-    execute_instruction(&mut ctx, &Instruction::JmpFN { flag: FlagId::Zf, target: "target".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::JmpFN { flag: FlagId::Zf, target: "target".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     assert_eq!(ctx.pc, 5, "JmpFN should jump when flag is clear");
     let _ = old_pc; // suppress warning
 }
@@ -143,13 +157,18 @@ fn jmpfn_jumps_when_flag_clear() {
 fn jmpfn_does_not_jump_when_flag_set() {
     let mut fm = ForkManager::new();
     let mut be = SimulationBackend::new();
-    let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Label("target".to_string()),
-    ]);
+    let mut ctx =
+        ExecutionContext::new(vec![Instruction::Nop, Instruction::Label("target".to_string())]);
     ctx.labels.insert("target".to_string(), 1);
     ctx.psw.zf = true; // flag IS set → should NOT jump
     let start_pc = ctx.pc;
-    execute_instruction(&mut ctx, &Instruction::JmpFN { flag: FlagId::Zf, target: "target".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::JmpFN { flag: FlagId::Zf, target: "target".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     // PC advances by 1 (no jump taken)
     assert_eq!(ctx.pc, start_pc + 1, "JmpFN should NOT jump when flag is set");
 }
@@ -163,7 +182,9 @@ fn jgt_jumps_when_greater_than() {
     let mut fm = ForkManager::new();
     let mut be = SimulationBackend::new();
     let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Nop, Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
         Instruction::Label("tgt".to_string()),
     ]);
     ctx.labels.insert("tgt".to_string(), 3);
@@ -171,7 +192,13 @@ fn jgt_jumps_when_greater_than() {
     ctx.psw.zf = false;
     ctx.psw.nf = false;
     ctx.psw.of = false;
-    execute_instruction(&mut ctx, &Instruction::Jgt { target: "tgt".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::Jgt { target: "tgt".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     assert_eq!(ctx.pc, 3);
 }
 
@@ -179,16 +206,21 @@ fn jgt_jumps_when_greater_than() {
 fn jgt_does_not_jump_when_equal() {
     let mut fm = ForkManager::new();
     let mut be = SimulationBackend::new();
-    let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Label("tgt".to_string()),
-    ]);
+    let mut ctx =
+        ExecutionContext::new(vec![Instruction::Nop, Instruction::Label("tgt".to_string())]);
     ctx.labels.insert("tgt".to_string(), 1);
     // ZF=1 → equal, NOT greater than
     ctx.psw.zf = true;
     ctx.psw.nf = false;
     ctx.psw.of = false;
     let pc_before = ctx.pc;
-    execute_instruction(&mut ctx, &Instruction::Jgt { target: "tgt".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::Jgt { target: "tgt".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     assert_eq!(ctx.pc, pc_before + 1, "JGT should not jump when ZF=1");
 }
 
@@ -197,7 +229,8 @@ fn jle_jumps_when_equal() {
     let mut fm = ForkManager::new();
     let mut be = SimulationBackend::new();
     let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
         Instruction::Label("tgt".to_string()),
     ]);
     ctx.labels.insert("tgt".to_string(), 2);
@@ -205,7 +238,13 @@ fn jle_jumps_when_equal() {
     ctx.psw.zf = true;
     ctx.psw.nf = false;
     ctx.psw.of = false;
-    execute_instruction(&mut ctx, &Instruction::Jle { target: "tgt".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::Jle { target: "tgt".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     assert_eq!(ctx.pc, 2);
 }
 
@@ -214,7 +253,8 @@ fn jle_jumps_when_less_than() {
     let mut fm = ForkManager::new();
     let mut be = SimulationBackend::new();
     let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Nop,
+        Instruction::Nop,
+        Instruction::Nop,
         Instruction::Label("tgt".to_string()),
     ]);
     ctx.labels.insert("tgt".to_string(), 2);
@@ -222,7 +262,13 @@ fn jle_jumps_when_less_than() {
     ctx.psw.zf = false;
     ctx.psw.nf = true;
     ctx.psw.of = false;
-    execute_instruction(&mut ctx, &Instruction::Jle { target: "tgt".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::Jle { target: "tgt".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     assert_eq!(ctx.pc, 2);
 }
 
@@ -230,16 +276,21 @@ fn jle_jumps_when_less_than() {
 fn jle_does_not_jump_when_greater_than() {
     let mut fm = ForkManager::new();
     let mut be = SimulationBackend::new();
-    let mut ctx = ExecutionContext::new(vec![
-        Instruction::Nop, Instruction::Label("tgt".to_string()),
-    ]);
+    let mut ctx =
+        ExecutionContext::new(vec![Instruction::Nop, Instruction::Label("tgt".to_string())]);
     ctx.labels.insert("tgt".to_string(), 1);
     // ZF=0, NF=false, OF=false → NOT (ZF=1 OR NF!=OF) → should NOT jump
     ctx.psw.zf = false;
     ctx.psw.nf = false;
     ctx.psw.of = false;
     let pc_before = ctx.pc;
-    execute_instruction(&mut ctx, &Instruction::Jle { target: "tgt".to_string() }, &mut fm, &mut be).unwrap();
+    execute_instruction(
+        &mut ctx,
+        &Instruction::Jle { target: "tgt".to_string() },
+        &mut fm,
+        &mut be,
+    )
+    .unwrap();
     assert_eq!(ctx.pc, pc_before + 1, "JLE should not jump when ZF=0 and NF==OF");
 }
 

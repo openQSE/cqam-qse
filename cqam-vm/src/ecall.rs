@@ -127,9 +127,7 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
             ),
         });
     }
-    let fmt: Vec<u8> = (base..base + len)
-        .map(|addr| ctx.cmem.load(addr as u16) as u8)
-        .collect();
+    let fmt: Vec<u8> = (base..base + len).map(|addr| ctx.cmem.load(addr as u16) as u8).collect();
 
     let mut int_cursor = 2u8;
     let mut float_cursor = 1u8;
@@ -173,11 +171,7 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
 }
 
 fn format_complex(re: f64, im: f64) -> String {
-    if im >= 0.0 {
-        format!("{} + i{}", re, im)
-    } else {
-        format!("{} - i{}", re, -im)
-    }
+    if im >= 0.0 { format!("{} + i{}", re, im) } else { format!("{} - i{}", re, -im) }
 }
 
 #[cfg(test)]
@@ -234,10 +228,8 @@ mod tests {
         let worker = c.clone();
         worker.emit(EcallOutput { stream: OutputStream::Stdout, text: "w".into() });
         c.emit(EcallOutput { stream: OutputStream::Stdout, text: "m".into() });
-        let got: Vec<String> = drain_capture(c.output_capture.as_ref().unwrap())
-            .into_iter()
-            .map(|o| o.text)
-            .collect();
+        let got: Vec<String> =
+            drain_capture(c.output_capture.as_ref().unwrap()).into_iter().map(|o| o.text).collect();
         assert_eq!(got, vec!["w", "m"]);
     }
 }

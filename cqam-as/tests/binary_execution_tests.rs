@@ -4,10 +4,10 @@
 use std::io::Cursor;
 
 use cqam_as::assembler::assemble_source;
-use cqam_as::binary::{write_cqb, read_cqb};
+use cqam_as::binary::{read_cqb, write_cqb};
 use cqam_as::disassembler::disassemble;
-use cqam_core::parser::parse_program;
 use cqam_core::instruction::*;
+use cqam_core::parser::parse_program;
 
 /// Run the full assemble -> write -> read -> disassemble -> re-parse pipeline.
 fn roundtrip_parse(source: &str) -> Vec<Instruction> {
@@ -25,8 +25,13 @@ fn test_binary_roundtrip_arithmetic() {
     let original = parse_program(source).unwrap().instructions;
     let roundtripped = roundtrip_parse(source);
 
-    assert_eq!(roundtripped.len(), original.len(),
-        "Instruction count mismatch: expected {}, got {}", original.len(), roundtripped.len());
+    assert_eq!(
+        roundtripped.len(),
+        original.len(),
+        "Instruction count mismatch: expected {}, got {}",
+        original.len(),
+        roundtripped.len()
+    );
 
     // Verify operand-level equivalence
     assert!(matches!(roundtripped[0], Instruction::ILdi { dst: 0, imm: 42 }));
@@ -48,8 +53,14 @@ HALT
     assert_eq!(roundtripped.len(), original.len());
 
     assert!(matches!(roundtripped[0], Instruction::QPrep { dst: 0, dist: DistId::Zero }));
-    assert!(matches!(roundtripped[1], Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }));
-    assert!(matches!(roundtripped[2], Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }));
+    assert!(matches!(
+        roundtripped[1],
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }
+    ));
+    assert!(matches!(
+        roundtripped[2],
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }
+    ));
     assert!(matches!(roundtripped[3], Instruction::Halt));
 }
 

@@ -16,17 +16,14 @@ impl DensityMatrix {
     ///
     /// # Panics
     /// Panics if `target >= self.num_qubits`.
-    pub fn apply_single_qubit_channel(
-        &mut self,
-        target: u8,
-        kraus_ops: &[[C64; 4]],
-    ) {
+    pub fn apply_single_qubit_channel(&mut self, target: u8, kraus_ops: &[[C64; 4]]) {
         let n = self.num_qubits as usize;
         let dim = self.dimension();
         assert!(
             (target as usize) < n,
             "target qubit {} out of range for {}-qubit system",
-            target, n
+            target,
+            n
         );
 
         let bit = n - 1 - target as usize;
@@ -40,7 +37,9 @@ impl DensityMatrix {
             // Step 1: temp = K * rho (apply K to rows)
             let mut temp = vec![C64::ZERO; dim * dim];
             for i0 in 0..dim {
-                if i0 & mask != 0 { continue; }
+                if i0 & mask != 0 {
+                    continue;
+                }
                 let i1 = i0 | mask;
                 for j in 0..dim {
                     let r0 = self.data[i0 * dim + j];
@@ -52,15 +51,15 @@ impl DensityMatrix {
 
             // Step 2: result += temp * K^dag (apply K^dag to columns)
             for j0 in 0..dim {
-                if j0 & mask != 0 { continue; }
+                if j0 & mask != 0 {
+                    continue;
+                }
                 let j1 = j0 | mask;
                 for i in 0..dim {
                     let c0 = temp[i * dim + j0];
                     let c1 = temp[i * dim + j1];
-                    result[i * dim + j0] +=
-                        c0 * k00.conj() + c1 * k01.conj();
-                    result[i * dim + j1] +=
-                        c0 * k10.conj() + c1 * k11.conj();
+                    result[i * dim + j0] += c0 * k00.conj() + c1 * k01.conj();
+                    result[i * dim + j1] += c0 * k10.conj() + c1 * k11.conj();
                 }
             }
         }
@@ -74,18 +73,15 @@ impl DensityMatrix {
     ///
     /// # Panics
     /// Panics if qubit indices are out of range or equal.
-    pub fn apply_two_qubit_channel(
-        &mut self,
-        qubit_a: u8,
-        qubit_b: u8,
-        kraus_ops: &[[C64; 16]],
-    ) {
+    pub fn apply_two_qubit_channel(&mut self, qubit_a: u8, qubit_b: u8, kraus_ops: &[[C64; 16]]) {
         let n = self.num_qubits as usize;
         let dim = self.dimension();
         assert!(
             (qubit_a as usize) < n && (qubit_b as usize) < n,
             "qubit indices ({}, {}) out of range for {}-qubit system",
-            qubit_a, qubit_b, n
+            qubit_a,
+            qubit_b,
+            n
         );
         assert!(qubit_a != qubit_b);
 
@@ -94,9 +90,7 @@ impl DensityMatrix {
         let mask_a = 1usize << bit_a;
         let mask_b = 1usize << bit_b;
 
-        let bases: Vec<usize> = (0..dim)
-            .filter(|&b| b & (mask_a | mask_b) == 0)
-            .collect();
+        let bases: Vec<usize> = (0..dim).filter(|&b| b & (mask_a | mask_b) == 0).collect();
 
         let mut result = vec![C64::ZERO; dim * dim];
 

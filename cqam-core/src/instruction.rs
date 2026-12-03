@@ -19,7 +19,6 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Instruction {
     // -- No-op / pseudo -------------------------------------------------------
-
     /// No operation: an explicit `nop` (or a `qxch` self-swap). Occupies one
     /// instruction word like any other instruction.
     Nop,
@@ -29,7 +28,6 @@ pub enum Instruction {
     Label(String),
 
     // -- Integer arithmetic (R-file: i64 x 16) --------------------------------
-
     /// Integer addition: R[dst] = R[lhs] + R[rhs]
     IAdd { dst: u8, lhs: u8, rhs: u8 },
 
@@ -48,7 +46,6 @@ pub enum Instruction {
     IMod { dst: u8, lhs: u8, rhs: u8 },
 
     // -- Integer bitwise (R-file) ---------------------------------------------
-
     /// Bitwise AND: R[dst] = R[lhs] & R[rhs]
     IAnd { dst: u8, lhs: u8, rhs: u8 },
 
@@ -84,7 +81,6 @@ pub enum Instruction {
     IShr { dst: u8, src: u8, amt: u8 },
 
     // -- Integer memory -------------------------------------------------------
-
     /// Load 16-bit signed immediate into integer register.
     /// R[dst] = sign_extend(imm)
     ILdi { dst: u8, imm: i16 },
@@ -96,7 +92,6 @@ pub enum Instruction {
     IStr { src: u8, addr: u16 },
 
     // -- Integer comparison ---------------------------------------------------
-
     /// Integer equality: R[dst] = (R[lhs] == R[rhs]) ? 1 : 0
     IEq { dst: u8, lhs: u8, rhs: u8 },
 
@@ -113,7 +108,6 @@ pub enum Instruction {
     ICmpI { src: u8, imm: i16 },
 
     // -- Float arithmetic (F-file: f64 x 16) ----------------------------------
-
     /// Float addition: F[dst] = F[lhs] + F[rhs]
     FAdd { dst: u8, lhs: u8, rhs: u8 },
 
@@ -156,7 +150,6 @@ pub enum Instruction {
     FGt { dst: u8, lhs: u8, rhs: u8 },
 
     // -- Complex arithmetic (Z-file: (f64, f64) x 16) ------------------------
-
     /// Complex addition: Z[dst] = Z[lhs] + Z[rhs]
     ZAdd { dst: u8, lhs: u8, rhs: u8 },
 
@@ -188,7 +181,6 @@ pub enum Instruction {
     ZStr { src: u8, addr: u16 },
 
     // -- Register-indirect memory ---------------------------------------------
-
     /// Indirect integer load: R[dst] = CMEM[R[addr_reg] as u16]
     ILdx { dst: u8, addr_reg: u8 },
 
@@ -208,7 +200,6 @@ pub enum Instruction {
     ZStrx { src: u8, addr_reg: u8 },
 
     // -- Type conversion ------------------------------------------------------
-
     /// Convert integer to float: F[dst_f] = R[src_i] as f64
     CvtIF { dst_f: u8, src_i: u8 },
 
@@ -222,7 +213,6 @@ pub enum Instruction {
     CvtZF { dst_f: u8, src_z: u8 },
 
     // -- Configuration query --------------------------------------------------
-
     /// Load the configured qubit count into an integer register.
     /// R[dst] = ctx.config.default_qubits as i64
     ///
@@ -246,7 +236,6 @@ pub enum Instruction {
     Ecall { proc_id: ProcId },
 
     // -- Control flow ---------------------------------------------------------
-
     /// Unconditional jump to label.
     /// PC = address_of(target)
     Jmp { target: String },
@@ -266,7 +255,6 @@ pub enum Instruction {
     Halt,
 
     // -- Quantum (Q-file: QDist<u16> x 8) ------------------------------------
-
     /// Prepare quantum register with distribution.
     /// Q[dst] = new_qdist(dist)
     /// dist: 0=zero, 1=uniform, 2=bell, 3=ghz (see dist_id module)
@@ -462,7 +450,6 @@ pub enum Instruction {
     QXch { qa: u8, qb: u8 },
 
     // -- Hybrid (H-file: HybridValue x 8) ------------------------------------
-
     /// Fork hybrid execution into parallel threads. Sets PSW fork flags.
     HFork,
 
@@ -501,7 +488,6 @@ pub enum Instruction {
     HReduce { src: u8, dst: u8, func: ReduceFn },
 
     // -- Interrupt handling ---------------------------------------------------
-
     /// Return from interrupt handler.
     /// Pop saved PC from call stack, clear maskable trap flags, resume.
     Reti,
@@ -560,8 +546,8 @@ pub fn address_target(target: &str) -> Option<usize> {
 // Type-safe ID enums
 // =============================================================================
 
-use std::fmt;
 use crate::error::CqamError;
+use std::fmt;
 
 /// Trap IDs for SetIV instruction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -588,7 +574,9 @@ impl TryFrom<u8> for TrapId {
 }
 
 impl From<TrapId> for u8 {
-    fn from(v: TrapId) -> u8 { v as u8 }
+    fn from(v: TrapId) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for TrapId {
@@ -646,7 +634,9 @@ impl TryFrom<u8> for DistId {
 }
 
 impl From<DistId> for u8 {
-    fn from(v: DistId) -> u8 { v as u8 }
+    fn from(v: DistId) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for DistId {
@@ -728,7 +718,9 @@ impl TryFrom<u8> for KernelId {
 }
 
 impl From<KernelId> for u8 {
-    fn from(v: KernelId) -> u8 { v as u8 }
+    fn from(v: KernelId) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for KernelId {
@@ -852,7 +844,9 @@ impl TryFrom<u8> for FlagId {
 }
 
 impl From<FlagId> for u8 {
-    fn from(v: FlagId) -> u8 { v as u8 }
+    fn from(v: FlagId) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for FlagId {
@@ -926,7 +920,7 @@ impl TryFrom<u8> for ObserveMode {
         match v {
             0 => Ok(ObserveMode::Dist),
             1 => Ok(ObserveMode::Prob),
-            2 => Err(CqamError::InvalidId { domain: "ObserveMode", value: v }),  // reserved (was AMP, removed)
+            2 => Err(CqamError::InvalidId { domain: "ObserveMode", value: v }), // reserved (was AMP, removed)
             3 => Ok(ObserveMode::Sample),
             _ => Err(CqamError::InvalidId { domain: "ObserveMode", value: v }),
         }
@@ -934,7 +928,9 @@ impl TryFrom<u8> for ObserveMode {
 }
 
 impl From<ObserveMode> for u8 {
-    fn from(v: ObserveMode) -> u8 { v as u8 }
+    fn from(v: ObserveMode) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for ObserveMode {
@@ -1015,7 +1011,9 @@ impl TryFrom<u8> for ReduceFn {
 }
 
 impl From<ReduceFn> for u8 {
-    fn from(v: ReduceFn) -> u8 { v as u8 }
+    fn from(v: ReduceFn) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for ReduceFn {
@@ -1098,11 +1096,20 @@ impl ReduceFn {
     /// Which register file the output goes to.
     pub fn output_file(self) -> ReduceOutput {
         match self {
-            ReduceFn::Round | ReduceFn::Floor | ReduceFn::Ceil
-            | ReduceFn::Trunc | ReduceFn::Abs | ReduceFn::Negate
-            | ReduceFn::Mode | ReduceFn::Argmax => ReduceOutput::IntReg,
-            ReduceFn::Magnitude | ReduceFn::Phase | ReduceFn::Real
-            | ReduceFn::Imag | ReduceFn::Mean | ReduceFn::Variance
+            ReduceFn::Round
+            | ReduceFn::Floor
+            | ReduceFn::Ceil
+            | ReduceFn::Trunc
+            | ReduceFn::Abs
+            | ReduceFn::Negate
+            | ReduceFn::Mode
+            | ReduceFn::Argmax => ReduceOutput::IntReg,
+            ReduceFn::Magnitude
+            | ReduceFn::Phase
+            | ReduceFn::Real
+            | ReduceFn::Imag
+            | ReduceFn::Mean
+            | ReduceFn::Variance
             | ReduceFn::Expect => ReduceOutput::FloatReg,
             ReduceFn::ConjZ | ReduceFn::NegateZ => ReduceOutput::ComplexReg,
         }
@@ -1134,7 +1141,9 @@ impl TryFrom<u8> for RotAxis {
 }
 
 impl From<RotAxis> for u8 {
-    fn from(v: RotAxis) -> u8 { v as u8 }
+    fn from(v: RotAxis) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for RotAxis {
@@ -1179,7 +1188,9 @@ impl TryFrom<u8> for FileSel {
 }
 
 impl From<FileSel> for u8 {
-    fn from(v: FileSel) -> u8 { v as u8 }
+    fn from(v: FileSel) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for FileSel {
@@ -1236,7 +1247,9 @@ impl TryFrom<u8> for ProcId {
 }
 
 impl From<ProcId> for u8 {
-    fn from(v: ProcId) -> u8 { v as u8 }
+    fn from(v: ProcId) -> u8 {
+        v as u8
+    }
 }
 
 impl fmt::Display for ProcId {

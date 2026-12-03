@@ -52,10 +52,7 @@ fn test_label_resolution_cache() {
 
 #[test]
 fn test_jump_to_label() {
-    let program = vec![
-        Instruction::Label("TARGET".into()),
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::Label("TARGET".into()), Instruction::ILdi { dst: 0, imm: 1 }];
 
     let mut ctx = ExecutionContext::new(program);
     ctx.pc = 1;

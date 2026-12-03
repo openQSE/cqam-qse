@@ -4,11 +4,11 @@
 //! sequences and verify flag transitions through quantum and hybrid operations.
 
 use cqam_core::instruction::*;
+use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::hybrid::execute_hybrid;
 use cqam_vm::qop::execute_qop;
-use cqam_sim::backend::SimulationBackend;
 
 // =============================================================================
 // DF (flag_id=8, sticky): set by QOBSERVE/QMEAS, cleared by QPREP or clear()
@@ -19,12 +19,8 @@ fn test_df_set_by_qobserve() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = SimulationBackend::new();
 
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
 
     // Before observation, DF and CF should be false.
     assert!(!ctx.psw.df, "DF should be false after QPREP");
@@ -46,21 +42,13 @@ fn test_df_set_by_qmeas() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = SimulationBackend::new();
 
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+        .unwrap();
 
     // QMEAS measures a single qubit (qubit index comes from an integer register).
     ctx.iregs.set(0, 0).unwrap(); // qubit index 0
-    execute_qop(
-        &mut ctx,
-        &Instruction::QMeas { dst_r: 1, src_q: 0, qubit_reg: 0 },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QMeas { dst_r: 1, src_q: 0, qubit_reg: 0 }, &mut backend)
+        .unwrap();
 
     assert!(ctx.psw.df, "DF should be true after QMEAS");
     assert!(ctx.psw.cf, "CF should be true after QMEAS");
@@ -77,20 +65,12 @@ fn test_cf_cleared_by_update_from_qmeta() {
 
     // Step 1: Prepare the register we will use for QKERNEL *before* setting DF/CF,
     // because QPREP clears DF.
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 1, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 1, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
 
     // Step 2: QPREP -> QOBSERVE on a different register to set both DF and CF.
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
     execute_qop(
         &mut ctx,
         &Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
@@ -107,21 +87,12 @@ fn test_cf_cleared_by_update_from_qmeta() {
     ctx.iregs.set(1, 0).unwrap();
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel {
-            dst: 2,
-            src: 1,
-            kernel: KernelId::Init,
-            ctx0: 0,
-            ctx1: 1,
-        },
+        &Instruction::QKernel { dst: 2, src: 1, kernel: KernelId::Init, ctx0: 0, ctx1: 1 },
         &mut backend,
     )
     .unwrap();
 
-    assert!(
-        ctx.psw.df,
-        "DF must remain true after QKERNEL (sticky across kernels)"
-    );
+    assert!(ctx.psw.df, "DF must remain true after QKERNEL (sticky across kernels)");
     assert!(
         !ctx.psw.cf,
         "CF must be false after QKERNEL (transient, cleared by update_from_qmeta)"
@@ -134,12 +105,8 @@ fn test_cf_cleared_by_hreduce() {
     let mut backend = SimulationBackend::new();
 
     // QOBSERVE sets CF.
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
     execute_qop(
         &mut ctx,
         &Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
@@ -162,10 +129,7 @@ fn test_cf_cleared_by_hreduce() {
         !ctx.psw.cf,
         "CF should be false after HREDUCE (consuming measurement clears collapsed signal)"
     );
-    assert!(
-        ctx.psw.df,
-        "DF must remain true after HREDUCE (sticky)"
-    );
+    assert!(ctx.psw.df, "DF must remain true after HREDUCE (sticky)");
 }
 
 // =============================================================================
@@ -178,12 +142,8 @@ fn test_df_cleared_by_qprep() {
     let mut backend = SimulationBackend::new();
 
     // Set DF via QOBSERVE.
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
     execute_qop(
         &mut ctx,
         &Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
@@ -193,21 +153,11 @@ fn test_df_cleared_by_qprep() {
     assert!(ctx.psw.df, "DF should be set after QOBSERVE");
 
     // A new QPREP clears DF (fresh quantum state, no decoherence).
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+        .unwrap();
 
-    assert!(
-        !ctx.psw.df,
-        "DF should be false after QPREP (re-initialisation clears decoherence)"
-    );
-    assert!(
-        !ctx.psw.cf,
-        "CF should be false after QPREP"
-    );
+    assert!(!ctx.psw.df, "DF should be false after QPREP (re-initialisation clears decoherence)");
+    assert!(!ctx.psw.cf, "CF should be false after QPREP");
 }
 
 // =============================================================================
@@ -248,14 +198,8 @@ fn test_mg_cleared_by_hfork() {
 
     // HFORK should clear MG and set FK.
     execute_hybrid(&mut ctx, &Instruction::HFork, &mut fm, &mut backend).unwrap();
-    assert!(
-        !ctx.psw.merged,
-        "MG should be false after HFORK (HFORK clears MG)"
-    );
-    assert!(
-        ctx.psw.forked,
-        "FK should be true after HFORK"
-    );
+    assert!(!ctx.psw.merged, "MG should be false after HFORK (HFORK clears MG)");
+    assert!(ctx.psw.forked, "FK should be true after HFORK");
 }
 
 #[test]
@@ -270,14 +214,8 @@ fn test_fk_cleared_by_hmerge() {
 
     // HMERGE should clear FK and set MG.
     execute_hybrid(&mut ctx, &Instruction::HMerge, &mut fm, &mut backend).unwrap();
-    assert!(
-        !ctx.psw.forked,
-        "FK should be false after HMERGE (HMERGE clears FK)"
-    );
-    assert!(
-        ctx.psw.merged,
-        "MG should be true after HMERGE"
-    );
+    assert!(!ctx.psw.forked, "FK should be false after HMERGE (HMERGE clears FK)");
+    assert!(ctx.psw.merged, "MG should be true after HMERGE");
 }
 
 // =============================================================================
@@ -334,12 +272,8 @@ fn test_full_df_cf_lifecycle() {
     let mut backend = SimulationBackend::new();
 
     // 1. QPREP: fresh state, DF=false, CF=false.
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 0, dist: DistId::Bell },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Bell }, &mut backend)
+        .unwrap();
     assert!(!ctx.psw.df, "DF false after initial QPREP");
     assert!(!ctx.psw.cf, "CF false after initial QPREP");
 
@@ -354,24 +288,16 @@ fn test_full_df_cf_lifecycle() {
     assert!(ctx.psw.cf, "CF true after QOBSERVE");
 
     // 3. QKERNEL: CF is cleared (transient), DF remains (sticky).
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 1, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 1, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
     // Note: QPREP above also clears DF. To test the QKERNEL CF-clearing path
     // properly, we need to re-set DF manually first, then observe, then kernel.
     // Let's restart the lifecycle more carefully:
 
     // Reset for a clean QKERNEL CF-clearing test.
     ctx.psw.clear();
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 2, dist: DistId::Uniform },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 2, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
     execute_qop(
         &mut ctx,
         &Instruction::QObserve { dst_h: 1, src_q: 2, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
@@ -388,7 +314,7 @@ fn test_full_df_cf_lifecycle() {
         &mut ctx,
         &Instruction::QKernel {
             dst: 3,
-            src: 1,  // Q1 was prepared above
+            src: 1, // Q1 was prepared above
             kernel: KernelId::Init,
             ctx0: 0,
             ctx1: 1,
@@ -400,12 +326,8 @@ fn test_full_df_cf_lifecycle() {
     assert!(!ctx.psw.cf, "CF must be cleared by QKERNEL");
 
     // 4. QPREP clears DF.
-    execute_qop(
-        &mut ctx,
-        &Instruction::QPrep { dst: 4, dist: DistId::Zero },
-        &mut backend,
-    )
-    .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 4, dist: DistId::Zero }, &mut backend)
+        .unwrap();
     assert!(!ctx.psw.df, "DF false after QPREP (re-initialisation)");
     assert!(!ctx.psw.cf, "CF false after QPREP");
 }

@@ -4,7 +4,7 @@
 //! both tools with the same keys and defaults. Keys that only make sense for
 //! a batch run (`shots`, QPU settings) are ignored by the debugger.
 
-pub use cqam_run::simconfig::{SimConfig, DEFAULT_FIDELITY_THRESHOLD, DEFAULT_MAX_CYCLES};
+pub use cqam_run::simconfig::{DEFAULT_FIDELITY_THRESHOLD, DEFAULT_MAX_CYCLES, SimConfig};
 
 #[cfg(test)]
 mod tests {

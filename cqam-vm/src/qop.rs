@@ -3,15 +3,13 @@
 //! Dispatches quantum instructions to the QuantumBackend trait, extracts
 //! parameters from registers/CMEM, and updates PSW flags from operation results.
 
+use crate::context::ExecutionContext;
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{Instruction, DistId, FileSel, KernelId, RotAxis};
-use cqam_core::quantum_backend::{
-    KernelParams, ObserveResult, QuantumBackend,
-};
+use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
+use cqam_core::quantum_backend::{KernelParams, ObserveResult, QuantumBackend};
 use cqam_core::register::HybridValue;
 use cqam_sim::complex::C64;
-use crate::context::ExecutionContext;
 
 // =============================================================================
 // Intent flag functions (ISA-level, not backend-specific)
@@ -20,17 +18,17 @@ use crate::context::ExecutionContext;
 /// Return (SF, EF, IF) intent flags for a kernel ID.
 fn kernel_intent(kid: KernelId) -> (bool, bool, bool) {
     match kid {
-        KernelId::Init             => (true,  false, false),
-        KernelId::Entangle         => (true,  true,  false),
-        KernelId::Fourier          => (true,  false, true),
-        KernelId::Diffuse          => (true,  false, true),
-        KernelId::GroverIter       => (true,  false, true),
-        KernelId::PhaseShift       => (false, false, true),
-        KernelId::Rotate           => (true,  false, false),
-        KernelId::FourierInv       => (true,  false, true),
-        KernelId::ControlledU      => (true,  true,  false),
-        KernelId::Permutation      => (false, false, false),
-        KernelId::DiagonalUnitary  => (false, false, true),
+        KernelId::Init => (true, false, false),
+        KernelId::Entangle => (true, true, false),
+        KernelId::Fourier => (true, false, true),
+        KernelId::Diffuse => (true, false, true),
+        KernelId::GroverIter => (true, false, true),
+        KernelId::PhaseShift => (false, false, true),
+        KernelId::Rotate => (true, false, false),
+        KernelId::FourierInv => (true, false, true),
+        KernelId::ControlledU => (true, true, false),
+        KernelId::Permutation => (false, false, false),
+        KernelId::DiagonalUnitary => (false, false, true),
     }
 }
 
@@ -39,9 +37,9 @@ fn kernel_intent(kid: KernelId) -> (bool, bool, bool) {
 fn dist_intent(dist: DistId) -> (bool, bool) {
     match dist {
         DistId::Uniform => (true, false),
-        DistId::Zero    => (false, false),
-        DistId::Bell    => (true, true),
-        DistId::Ghz     => (true, true),
+        DistId::Zero => (false, false),
+        DistId::Bell => (true, true),
+        DistId::Ghz => (true, true),
     }
 }
 
@@ -66,6 +64,7 @@ fn pauli_z() -> [C64; 4] {
 }
 
 /// CZ gate (4x4): diag(1, 1, 1, -1)
+#[rustfmt::skip]
 fn cz_gate() -> [C64; 16] {
     [
         C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
@@ -76,6 +75,7 @@ fn cz_gate() -> [C64; 16] {
 }
 
 /// SWAP gate (4x4): swaps |01> <-> |10>
+#[rustfmt::skip]
 fn swap_gate() -> [C64; 16] {
     [
         C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
@@ -86,6 +86,7 @@ fn swap_gate() -> [C64; 16] {
 }
 
 /// CNOT gate (4x4)
+#[rustfmt::skip]
 fn cnot_gate() -> [C64; 16] {
     [
         C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
@@ -96,6 +97,7 @@ fn cnot_gate() -> [C64; 16] {
 }
 
 /// Build Rx(theta)
+#[rustfmt::skip]
 fn rotation_x(theta: f64) -> [C64; 4] {
     let half = theta / 2.0;
     let c = half.cos();
@@ -107,6 +109,7 @@ fn rotation_x(theta: f64) -> [C64; 4] {
 }
 
 /// Build Ry(theta)
+#[rustfmt::skip]
 fn rotation_y(theta: f64) -> [C64; 4] {
     let half = theta / 2.0;
     let c = half.cos();
@@ -118,6 +121,7 @@ fn rotation_y(theta: f64) -> [C64; 4] {
 }
 
 /// Build Rz(theta)
+#[rustfmt::skip]
 fn rotation_z(theta: f64) -> [C64; 4] {
     let half = theta / 2.0;
     [
@@ -210,10 +214,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = inf;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -233,10 +234,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = inf;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -245,7 +243,10 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let zparam1 = ctx.zregs.get(*zctx1)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
-                let params = KernelParams::Complex { param0: C64(zparam0.0, zparam0.1), param1: C64(zparam1.0, zparam1.1) };
+                let params = KernelParams::Complex {
+                    param0: C64(zparam0.0, zparam0.1),
+                    param1: C64(zparam1.0, zparam1.1),
+                };
                 let (new_handle, result) = backend.apply_kernel(handle, *kernel, &params)?;
 
                 ctx.set_qreg(*dst, new_handle, backend);
@@ -256,10 +257,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = inf;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -287,29 +285,23 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.qf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src_q,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src_q })
             }
         }
 
         Instruction::QLoad { dst_q, addr } => {
             // Teleportation semantics: MOVE from QMEM[addr] to Q[dst] (consumes QMEM slot)
-            let handle = ctx.qmem.take(*addr)
-                .ok_or_else(|| CqamError::UninitializedRegister {
-                    file: "QMEM".to_string(),
-                    index: *addr,
-                })?;
+            let handle = ctx.qmem.take(*addr).ok_or_else(|| CqamError::UninitializedRegister {
+                file: "QMEM".to_string(),
+                index: *addr,
+            })?;
 
             // Check Bell pair budget (0 = unlimited)
             if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {
                 // Put handle back before returning error
                 ctx.qmem.store(*addr, handle);
                 ctx.psw.int_quantum_err = true;
-                return Err(CqamError::BellPairExhausted {
-                    instruction: "QLOAD".to_string(),
-                });
+                return Err(CqamError::BellPairExhausted { instruction: "QLOAD".to_string() });
             }
             if ctx.config.bell_pair_budget != 0 {
                 ctx.bell_pair_budget -= 1;
@@ -337,18 +329,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
         Instruction::QStore { src_q, addr } => {
             // Teleportation semantics: MOVE from Q[src] to QMEM[addr] (consumes source)
-            let handle = ctx.qregs[*src_q as usize]
-                .ok_or_else(|| CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src_q,
-                })?;
+            let handle = ctx.qregs[*src_q as usize].ok_or_else(|| {
+                CqamError::UninitializedRegister { file: "Q".to_string(), index: *src_q }
+            })?;
 
             // Check Bell pair budget (0 = unlimited)
             if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {
                 ctx.psw.int_quantum_err = true;
-                return Err(CqamError::BellPairExhausted {
-                    instruction: "QSTORE".to_string(),
-                });
+                return Err(CqamError::BellPairExhausted { instruction: "QSTORE".to_string() });
             }
             if ctx.config.bell_pair_budget != 0 {
                 ctx.bell_pair_budget -= 1;
@@ -374,17 +362,38 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             Ok(())
         }
 
-        Instruction::QHadM { dst, src, mask_reg } => {
-            execute_masked_gate_backend(ctx, backend, *dst, *src, *mask_reg, hadamard, "QHADM", (true, false, false))
-        }
+        Instruction::QHadM { dst, src, mask_reg } => execute_masked_gate_backend(
+            ctx,
+            backend,
+            *dst,
+            *src,
+            *mask_reg,
+            hadamard,
+            "QHADM",
+            (true, false, false),
+        ),
 
-        Instruction::QFlip { dst, src, mask_reg } => {
-            execute_masked_gate_backend(ctx, backend, *dst, *src, *mask_reg, pauli_x, "QFLIP", (false, false, false))
-        }
+        Instruction::QFlip { dst, src, mask_reg } => execute_masked_gate_backend(
+            ctx,
+            backend,
+            *dst,
+            *src,
+            *mask_reg,
+            pauli_x,
+            "QFLIP",
+            (false, false, false),
+        ),
 
-        Instruction::QPhase { dst, src, mask_reg } => {
-            execute_masked_gate_backend(ctx, backend, *dst, *src, *mask_reg, pauli_z, "QPHASE", (false, false, false))
-        }
+        Instruction::QPhase { dst, src, mask_reg } => execute_masked_gate_backend(
+            ctx,
+            backend,
+            *dst,
+            *src,
+            *mask_reg,
+            pauli_z,
+            "QPHASE",
+            (false, false, false),
+        ),
 
         Instruction::QEncode { dst, src_base, count, file_sel: fs } => {
             let count_val = *count as usize;
@@ -392,10 +401,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             if count_val == 0 || (count_val & (count_val - 1)) != 0 {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QENCODE".to_string(),
-                    detail: format!(
-                        "count must be a power of 2, got {}",
-                        count_val
-                    ),
+                    detail: format!("count must be a power of 2, got {}", count_val),
                 });
             }
 
@@ -419,9 +425,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 psi.push(amplitude);
             }
 
-            let norm_sq: f64 = psi.iter()
-                .map(|c| c.0 * c.0 + c.1 * c.1)
-                .sum();
+            let norm_sq: f64 = psi.iter().map(|c| c.0 * c.0 + c.1 * c.1).sum();
             if norm_sq < 1e-30 {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QENCODE".to_string(),
@@ -459,7 +463,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 let gate = cnot_gate();
-                let (new_handle, result) = backend.apply_two_qubit_gate(handle, ctrl, tgt, &gate)?;
+                let (new_handle, result) =
+                    backend.apply_two_qubit_gate(handle, ctrl, tgt, &gate)?;
 
                 ctx.set_qreg(*dst, new_handle, backend);
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
@@ -468,10 +473,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -504,10 +506,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -541,27 +540,19 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.zf = meas.outcome == 0;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src_q,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src_q })
             }
         }
 
         Instruction::QTensor { dst, src0, src1 } => {
-            let h0 = ctx.take_qreg(*src0).ok_or_else(|| {
-                CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src0,
-                }
+            let h0 = ctx.take_qreg(*src0).ok_or_else(|| CqamError::UninitializedRegister {
+                file: "Q".to_string(),
+                index: *src0,
             })?;
             let h1 = ctx.take_qreg(*src1).ok_or_else(|| {
                 // Put h0 back
                 ctx.qregs[*src0 as usize] = Some(h0);
-                CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src1,
-                }
+                CqamError::UninitializedRegister { file: "Q".to_string(), index: *src1 }
             })?;
 
             let (new_handle, result) = backend.tensor_product(h0, h1)?;
@@ -594,7 +585,9 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                         instruction: "QCUSTOM".to_string(),
                         detail: format!(
                             "a {0}x{0} unitary takes {1} CMEM cells; CMEM has {2}",
-                            dim_val, 2 * dim_val * dim_val, CMEM_SIZE
+                            dim_val,
+                            2 * dim_val * dim_val,
+                            CMEM_SIZE
                         ),
                     });
                 }
@@ -608,7 +601,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     unitary.push(C64(re, im));
                 }
 
-                let (new_handle, result) = backend.apply_custom_unitary(handle, &unitary, dim_val)?;
+                let (new_handle, result) =
+                    backend.apply_custom_unitary(handle, &unitary, dim_val)?;
 
                 ctx.set_qreg(*dst, new_handle, backend);
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
@@ -617,10 +611,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -645,7 +636,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 let gate = cz_gate();
-                let (new_handle, result) = backend.apply_two_qubit_gate(handle, ctrl, tgt, &gate)?;
+                let (new_handle, result) =
+                    backend.apply_two_qubit_gate(handle, ctrl, tgt, &gate)?;
 
                 ctx.set_qreg(*dst, new_handle, backend);
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
@@ -654,10 +646,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -682,7 +671,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 let gate = swap_gate();
-                let (new_handle, result) = backend.apply_two_qubit_gate(handle, qubit_a, qubit_b, &gate)?;
+                let (new_handle, result) =
+                    backend.apply_two_qubit_gate(handle, qubit_a, qubit_b, &gate)?;
 
                 ctx.set_qreg(*dst, new_handle, backend);
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
@@ -691,10 +681,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -748,9 +735,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 states.push((weight, psi));
             }
 
-            let refs: Vec<(f64, &[C64])> = states.iter()
-                .map(|(w, psi)| (*w, psi.as_slice()))
-                .collect();
+            let refs: Vec<(f64, &[C64])> =
+                states.iter().map(|(w, psi)| (*w, psi.as_slice())).collect();
 
             let (handle, _result) = backend.prep_mixed(&refs)?;
 
@@ -770,10 +756,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 if num_qubits_a == 0 || num_qubits_a >= n {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QPTRACE".to_string(),
-                        detail: format!(
-                            "num_qubits_a must be 1..{}, got {}",
-                            n, num_qubits_a
-                        ),
+                        detail: format!("num_qubits_a must be 1..{}, got {}", n, num_qubits_a),
                     });
                 }
 
@@ -786,10 +769,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -816,10 +796,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *src,
-                })
+                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
             }
         }
 
@@ -828,10 +805,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             // Validate Qdst holds a valid handle
             let handle = ctx.qregs[*dst as usize].ok_or_else(|| {
-                CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *dst,
-                }
+                CqamError::UninitializedRegister { file: "Q".to_string(), index: *dst }
             })?;
 
             // Validate count does not exceed register qubit count
@@ -859,8 +833,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 let mut beta = C64(beta_z.0, beta_z.1);
 
                 // Zero check
-                let norm_sq = alpha.0 * alpha.0 + alpha.1 * alpha.1
-                    + beta.0 * beta.0 + beta.1 * beta.1;
+                let norm_sq =
+                    alpha.0 * alpha.0 + alpha.1 * alpha.1 + beta.0 * beta.0 + beta.1 * beta.1;
                 if norm_sq < 1e-30 {
                     ctx.psw.trap_arith = true;
                     return Err(CqamError::TypeMismatch {
@@ -903,10 +877,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             // Validate Qdst holds a valid handle
             let handle = ctx.qregs[*dst as usize].ok_or_else(|| {
-                CqamError::UninitializedRegister {
-                    file: "Q".to_string(),
-                    index: *dst,
-                }
+                CqamError::UninitializedRegister { file: "Q".to_string(), index: *dst }
             })?;
 
             // Validate count does not exceed register qubit count
@@ -944,8 +915,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 let mut beta = C64(re_b, im_b);
 
                 // Zero check
-                let norm_sq = alpha.0 * alpha.0 + alpha.1 * alpha.1
-                    + beta.0 * beta.0 + beta.1 * beta.1;
+                let norm_sq =
+                    alpha.0 * alpha.0 + alpha.1 * alpha.1 + beta.0 * beta.0 + beta.1 * beta.1;
                 if norm_sq < 1e-30 {
                     ctx.psw.trap_arith = true;
                     return Err(CqamError::TypeMismatch {
@@ -982,12 +953,10 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             Ok(())
         }
 
-        _ => {
-            Err(CqamError::TypeMismatch {
-                instruction: format!("{:?}", instr),
-                detail: "Invalid instruction passed to execute_qop".to_string(),
-            })
-        }
+        _ => Err(CqamError::TypeMismatch {
+            instruction: format!("{:?}", instr),
+            detail: "Invalid instruction passed to execute_qop".to_string(),
+        }),
     }
 }
 
@@ -1016,7 +985,8 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         let mut last_purity = 1.0_f64;
         for qubit in 0..n {
             if (mask >> qubit) & 1 == 1 {
-                let (new_handle, result) = backend.apply_single_gate(current_handle, qubit, &gate)?;
+                let (new_handle, result) =
+                    backend.apply_single_gate(current_handle, qubit, &gate)?;
                 if current_handle != handle {
                     backend.release(current_handle);
                 }
@@ -1043,10 +1013,7 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         ctx.psw.inf = intent.2;
         Ok(())
     } else {
-        Err(CqamError::UninitializedRegister {
-            file: "Q".to_string(),
-            index: src,
-        })
+        Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: src })
     }
 }
 
@@ -1082,7 +1049,8 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
                             instruction: "QKERNEL/GROVER_ITER".to_string(),
                             detail: format!(
                                 "target count must be 0..={}, got {}",
-                                CMEM_SIZE - 1, count_raw
+                                CMEM_SIZE - 1,
+                                count_raw
                             ),
                         });
                     }
@@ -1106,7 +1074,8 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
             let param_im_bits = ctx.cmem.load(base.wrapping_add(3));
             let target_qubits = ctx.cmem.load(base.wrapping_add(4));
 
-            let mut data = vec![sub_kernel_id_raw, power, param_re_bits, param_im_bits, target_qubits];
+            let mut data =
+                vec![sub_kernel_id_raw, power, param_re_bits, param_im_bits, target_qubits];
 
             // Check if sub-kernel needs CMEM data
             let sub_kernel_id = KernelId::try_from(sub_kernel_id_raw as u8)?;
@@ -1125,11 +1094,7 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
             match sub_kernel_id {
                 KernelId::DiagonalUnitary => {
                     let sub_base = param_re_bits as u16; // CMEM[base+2] is the sub-data addr
-                    let t = if tq == 0 {
-                        backend.num_qubits(handle)? - 1
-                    } else {
-                        tq
-                    };
+                    let t = if tq == 0 { backend.num_qubits(handle)? - 1 } else { tq };
                     let sub_dim = 1usize << t;
                     for k in 0..sub_dim {
                         let addr = sub_base.wrapping_add((2 * k) as u16);
@@ -1139,11 +1104,7 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
                 }
                 KernelId::Permutation => {
                     let sub_base = param_re_bits as u16;
-                    let t = if tq == 0 {
-                        backend.num_qubits(handle)? - 1
-                    } else {
-                        tq
-                    };
+                    let t = if tq == 0 { backend.num_qubits(handle)? - 1 } else { tq };
                     let sub_dim = 1usize << t;
                     for k in 0..sub_dim {
                         let addr = sub_base.wrapping_add(k as u16);

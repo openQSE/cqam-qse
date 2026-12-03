@@ -1,9 +1,9 @@
 //! Tests for the Statevector pure-state backend.
 
 use cqam_sim::complex::C64;
-use cqam_sim::statevector::Statevector;
 use cqam_sim::density_matrix::DensityMatrix;
 use cqam_sim::kernel::Kernel;
+use cqam_sim::statevector::Statevector;
 
 // =============================================================================
 // Construction tests
@@ -28,7 +28,9 @@ fn test_sv_uniform() {
         assert!(
             (sv.amplitude(k).0 - expected).abs() < 1e-12,
             "amplitude[{}] = {}, expected {}",
-            k, sv.amplitude(k).0, expected
+            k,
+            sv.amplitude(k).0,
+            expected
         );
     }
 }
@@ -83,10 +85,8 @@ fn test_sv_from_amplitudes_bad_length() {
 fn test_sv_hadamard() {
     let mut sv = Statevector::new_zero_state(1);
     let inv_sqrt2 = 1.0 / 2.0_f64.sqrt();
-    let h_gate: [C64; 4] = [
-        C64(inv_sqrt2, 0.0), C64(inv_sqrt2, 0.0),
-        C64(inv_sqrt2, 0.0), C64(-inv_sqrt2, 0.0),
-    ];
+    let h_gate: [C64; 4] =
+        [C64(inv_sqrt2, 0.0), C64(inv_sqrt2, 0.0), C64(inv_sqrt2, 0.0), C64(-inv_sqrt2, 0.0)];
     sv.apply_single_qubit_gate(0, &h_gate);
 
     // H|0> = |+>
@@ -97,10 +97,7 @@ fn test_sv_hadamard() {
 #[test]
 fn test_sv_not_gate() {
     let mut sv = Statevector::new_zero_state(1);
-    let x_gate: Vec<C64> = vec![
-        C64::ZERO, C64::ONE,
-        C64::ONE, C64::ZERO,
-    ];
+    let x_gate: Vec<C64> = vec![C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
     sv.apply_unitary(&x_gate);
     assert!(sv.amplitude(0).0.abs() < 1e-12);
     assert!((sv.amplitude(1).0 - 1.0).abs() < 1e-12);
@@ -123,10 +120,7 @@ fn test_sv_apply_unitary_matches_dm() {
     let sv_probs = sv_result.diagonal_probabilities();
 
     for (k, (&dp, &sp)) in dm_probs.iter().zip(sv_probs.iter()).enumerate() {
-        assert!(
-            (dp - sp).abs() < 1e-10,
-            "Prob mismatch at |{}> : dm={}, sv={}", k, dp, sp
-        );
+        assert!((dp - sp).abs() < 1e-10, "Prob mismatch at |{}> : dm={}, sv={}", k, dp, sp);
     }
 }
 
@@ -175,7 +169,9 @@ fn test_sv_purity_always_one() {
     for (i, sv) in states.iter().enumerate() {
         assert!(
             (sv.purity() - 1.0).abs() < 1e-12,
-            "State {} purity should be 1.0, got {}", i, sv.purity()
+            "State {} purity should be 1.0, got {}",
+            i,
+            sv.purity()
         );
     }
 }
@@ -202,10 +198,7 @@ fn test_sv_to_dm_roundtrip_probabilities() {
     let dm_probs = dm.diagonal_probabilities();
 
     for (k, (&sp, &dp)) in sv_probs.iter().zip(dm_probs.iter()).enumerate() {
-        assert!(
-            (sp - dp).abs() < 1e-10,
-            "Prob mismatch at |{}> : sv={}, dm={}", k, sp, dp
-        );
+        assert!((sp - dp).abs() < 1e-10, "Prob mismatch at |{}> : sv={}, dm={}", k, sp, dp);
     }
 }
 
@@ -259,7 +252,8 @@ fn test_grover_sv_2q() {
     let probs = result.diagonal_probabilities();
     assert!(
         (probs[3] - 1.0).abs() < 1e-10,
-        "Grover 2q SV target=3: p[3]={} should be 1.0", probs[3]
+        "Grover 2q SV target=3: p[3]={} should be 1.0",
+        probs[3]
     );
 }
 
@@ -277,10 +271,7 @@ fn test_grover_sv_matches_dm() {
     let dm_probs = dm_result.diagonal_probabilities();
 
     for (k, (&sp, &dp)) in sv_probs.iter().zip(dm_probs.iter()).enumerate() {
-        assert!(
-            (sp - dp).abs() < 1e-8,
-            "Grover prob mismatch at |{}> : sv={}, dm={}", k, sp, dp
-        );
+        assert!((sp - dp).abs() < 1e-8, "Grover prob mismatch at |{}> : sv={}, dm={}", k, sp, dp);
     }
 }
 
@@ -297,10 +288,7 @@ fn test_diffuse_sv_matches_dm() {
     let dm_probs = dm_result.diagonal_probabilities();
 
     for (k, (&sp, &dp)) in sv_probs.iter().zip(dm_probs.iter()).enumerate() {
-        assert!(
-            (sp - dp).abs() < 1e-10,
-            "Diffuse prob mismatch at |{}> : sv={}, dm={}", k, sp, dp
-        );
+        assert!((sp - dp).abs() < 1e-10, "Diffuse prob mismatch at |{}> : sv={}, dm={}", k, sp, dp);
     }
 }
 
@@ -362,10 +350,13 @@ fn test_quantum_register_get_element() {
             let pure_elem = qr_pure.get_element(i, j);
             let mixed_elem = qr_mixed.get_element(i, j);
             assert!(
-                (pure_elem.0 - mixed_elem.0).abs() < 1e-10 &&
-                (pure_elem.1 - mixed_elem.1).abs() < 1e-10,
+                (pure_elem.0 - mixed_elem.0).abs() < 1e-10
+                    && (pure_elem.1 - mixed_elem.1).abs() < 1e-10,
                 "Element mismatch at ({}, {}): pure={:?}, mixed={:?}",
-                i, j, pure_elem, mixed_elem
+                i,
+                j,
+                pure_elem,
+                mixed_elem
             );
         }
     }
@@ -379,24 +370,21 @@ fn test_quantum_register_get_element() {
 fn test_entanglement_single_qubit() {
     // A single-qubit statevector cannot be entangled.
     let sv = Statevector::new_zero_state(1);
-    assert!(!sv.is_any_qubit_entangled(),
-        "single-qubit state should never be entangled");
+    assert!(!sv.is_any_qubit_entangled(), "single-qubit state should never be entangled");
 }
 
 #[test]
 fn test_entanglement_product_state() {
     // |00> is a product state -- no entanglement.
     let sv = Statevector::new_zero_state(2);
-    assert!(!sv.is_any_qubit_entangled(),
-        "|00> is a product state, should not be entangled");
+    assert!(!sv.is_any_qubit_entangled(), "|00> is a product state, should not be entangled");
 }
 
 #[test]
 fn test_entanglement_bell_state() {
     // (|00> + |11>)/sqrt(2) is maximally entangled.
     let sv = Statevector::new_bell();
-    assert!(sv.is_any_qubit_entangled(),
-        "Bell state should be entangled");
+    assert!(sv.is_any_qubit_entangled(), "Bell state should be entangled");
     let min_purity = sv.min_single_qubit_purity();
     assert!(
         (min_purity - 0.5).abs() < 1e-10,
@@ -410,16 +398,14 @@ fn test_entanglement_superposition_no_entanglement() {
     // |+> tensor |+> = (|00> + |01> + |10> + |11>)/2 is a product state
     // of two superposed qubits -- NOT entangled.
     let sv = Statevector::new_uniform(2);
-    assert!(!sv.is_any_qubit_entangled(),
-        "|+>|+> is a product state, should not be entangled");
+    assert!(!sv.is_any_qubit_entangled(), "|+>|+> is a product state, should not be entangled");
 }
 
 #[test]
 fn test_entanglement_ghz_3qubit() {
     // (|000> + |111>)/sqrt(2) is entangled across all 3 qubits.
     let sv = Statevector::new_ghz(3).unwrap();
-    assert!(sv.is_any_qubit_entangled(),
-        "3-qubit GHZ state should be entangled");
+    assert!(sv.is_any_qubit_entangled(), "3-qubit GHZ state should be entangled");
     let min_purity = sv.min_single_qubit_purity();
     assert!(
         (min_purity - 0.5).abs() < 1e-10,
@@ -436,8 +422,10 @@ fn test_entanglement_partial() {
     let sv = bell.tensor_product(&zero).unwrap();
 
     assert_eq!(sv.num_qubits(), 3);
-    assert!(sv.is_any_qubit_entangled(),
-        "Bell(q0,q1) tensor |0>(q2) should detect entanglement between q0 and q1");
+    assert!(
+        sv.is_any_qubit_entangled(),
+        "Bell(q0,q1) tensor |0>(q2) should detect entanglement between q0 and q1"
+    );
 
     // min purity should be 0.5 (from the entangled pair), not 1.0
     let min_purity = sv.min_single_qubit_purity();

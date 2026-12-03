@@ -59,15 +59,11 @@ impl IqmQpuBackend {
             })
             .collect::<Result<Vec<_>, _>>()?;
         if qubits.is_empty() || qubits.len() > u32::MAX as usize {
-            return Err(IqmError::Api(
-                "dynamic architecture has no usable qubits".into(),
-            ));
+            return Err(IqmError::Api("dynamic architecture has no usable qubits".into()));
         }
         let unique = qubits.iter().collect::<std::collections::HashSet<_>>();
         if unique.len() != qubits.len() {
-            return Err(IqmError::Api(
-                "dynamic architecture has duplicate qubit names".into(),
-            ));
+            return Err(IqmError::Api("dynamic architecture has duplicate qubit names".into()));
         }
         let gates = architecture
             .get("gates")
@@ -75,9 +71,7 @@ impl IqmQpuBackend {
             .ok_or_else(|| IqmError::Api("dynamic architecture has no gates".into()))?;
         for gate in ["prx", "measure"] {
             if !gates.contains_key(gate) {
-                return Err(IqmError::Api(format!(
-                    "calibration does not support {gate}"
-                )));
+                return Err(IqmError::Api(format!("calibration does not support {gate}")));
             }
         }
         let mut edges = Vec::new();
@@ -114,17 +108,10 @@ impl IqmQpuBackend {
             }
         }
         if qubits.len() > 1 && edges.is_empty() {
-            return Err(IqmError::Api(
-                "no calibrated qubit-qubit CZ loci found".into(),
-            ));
+            return Err(IqmError::Api("no calibrated qubit-qubit CZ loci found".into()));
         }
         let connectivity = ConnectivityGraph::from_edges(qubits.len() as u32, &edges);
-        Ok(Self {
-            device,
-            qubits,
-            connectivity,
-            rest,
-        })
+        Ok(Self { device, qubits, connectivity, rest })
     }
 
     pub fn with_poll_timeout(mut self, seconds: u64) -> Self {
@@ -158,9 +145,7 @@ impl IqmQpuBackend {
             .try_fold(0u32, |sum, n| sum.checked_add(*n))
             .ok_or_else(|| IqmError::InvalidResult("shot count overflow".into()))?;
         if total_shots == 0 {
-            return Err(IqmError::InvalidResult(
-                "completed job has no measurements".into(),
-            ));
+            return Err(IqmError::InvalidResult("completed job has no measurements".into()));
         }
         let metrics = QpuMetrics {
             shots_used: total_shots,
@@ -169,11 +154,7 @@ impl IqmQpuBackend {
             physical_qubits_used: circuit.map_or(0, |c| c.num_physical_qubits),
             ..QpuMetrics::default()
         };
-        Ok(RawResults {
-            counts,
-            total_shots,
-            metrics,
-        })
+        Ok(RawResults { counts, total_shots, metrics })
     }
 }
 
@@ -189,9 +170,7 @@ impl QpuBackend for IqmQpuBackend {
     }
 
     fn compile(&self, circuit: &native_ir::Circuit) -> Result<(), CqamError> {
-        convert(circuit, &self.qubits, &self.connectivity)
-            .map(|_| ())
-            .map_err(Into::into)
+        convert(circuit, &self.qubits, &self.connectivity).map(|_| ()).map_err(Into::into)
     }
 
     fn submit(
@@ -235,15 +214,13 @@ impl QpuBackend for IqmQpuBackend {
     fn poll_results(&self, job_id: &str) -> Result<Option<RawResults>, CqamError> {
         let job = self.rest.status(job_id)?;
         match job.get("status").and_then(Value::as_str) {
-            Some("completed") => self
-                .results(self.rest.counts(job_id)?, None)
-                .map(Some)
-                .map_err(Into::into),
-            Some("failed" | "cancelled" | "canceled") => Err(IqmError::Api(format!(
-                "job {job_id} {}: {}",
-                job["status"], job["errors"]
-            ))
-            .into()),
+            Some("completed") => {
+                self.results(self.rest.counts(job_id)?, None).map(Some).map_err(Into::into)
+            }
+            Some("failed" | "cancelled" | "canceled") => {
+                Err(IqmError::Api(format!("job {job_id} {}: {}", job["status"], job["errors"]))
+                    .into())
+            }
             Some(_) => Ok(None),
             None => Err(IqmError::Api(format!("job {job_id} response has no status")).into()),
         }
@@ -308,9 +285,7 @@ mod tests {
                         Err(e) => panic!("mock server accept failed: {e}"),
                     }
                 };
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
@@ -348,31 +323,21 @@ mod tests {
         assert_eq!(backend.qubit_names(), &["QB1", "QB7"]);
         assert!(backend.connectivity().are_connected(0, 1));
         let mut circuit = native_ir::Circuit::new(2);
-        circuit.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        circuit
+            .ops
+            .push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         circuit.ops.push(Op::Gate2q(ApplyGate2q {
             qubit_a: PhysicalQubit(0),
             qubit_b: PhysicalQubit(1),
             gate: NativeGate2::Cx,
         }));
-        circuit.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 1,
-        }));
-        circuit.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(1),
-            clbit: 0,
-        }));
+        circuit.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 1 }));
+        circuit.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(1), clbit: 0 }));
         backend.compile(&circuit).unwrap();
         let raw = backend
             .submit(
                 &circuit,
-                &ConvergenceCriterion {
-                    min_batch_size: 3,
-                    ..ConvergenceCriterion::default()
-                },
+                &ConvergenceCriterion { min_batch_size: 3, ..ConvergenceCriterion::default() },
                 3,
             )
             .unwrap();

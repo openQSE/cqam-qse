@@ -21,9 +21,7 @@ pub struct CMem {
 
 impl Default for CMem {
     fn default() -> Self {
-        Self {
-            cells: vec![0i64; CMEM_SIZE],
-        }
+        Self { cells: vec![0i64; CMEM_SIZE] }
     }
 }
 
@@ -67,10 +65,11 @@ impl CMem {
     /// [`CqamError::AddressOutOfRange`] if `data` has more cells than CMEM;
     /// CMEM is left unchanged.
     pub fn load_data(&mut self, data: &[i64]) -> Result<(), CqamError> {
-        let cells = self.cells.get_mut(..data.len()).ok_or_else(|| CqamError::AddressOutOfRange {
-            instruction: ".data preload".to_string(),
-            address: data.len() as i64 - 1,
-        })?;
+        let cells =
+            self.cells.get_mut(..data.len()).ok_or_else(|| CqamError::AddressOutOfRange {
+                instruction: ".data preload".to_string(),
+                address: data.len() as i64 - 1,
+            })?;
         cells.copy_from_slice(data);
         Ok(())
     }
@@ -78,11 +77,7 @@ impl CMem {
     /// Iterate over all non-zero (addr, value) pairs.
     /// Useful for printing memory dumps without iterating all 64K cells.
     pub fn non_zero_entries(&self) -> impl Iterator<Item = (u16, i64)> + '_ {
-        self.cells
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| **v != 0)
-            .map(|(i, v)| (i as u16, *v))
+        self.cells.iter().enumerate().filter(|(_, v)| **v != 0).map(|(i, v)| (i as u16, *v))
     }
 }
 
@@ -103,9 +98,7 @@ pub struct QMem<Q: Clone + std::fmt::Debug> {
 
 impl<Q: Clone + std::fmt::Debug> Default for QMem<Q> {
     fn default() -> Self {
-        Self {
-            slots: (0..QMEM_SLOTS).map(|_| None).collect(),
-        }
+        Self { slots: (0..QMEM_SLOTS).map(|_| None).collect() }
     }
 }
 

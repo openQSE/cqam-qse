@@ -50,27 +50,17 @@ fn comment_start(line: &str) -> Option<usize> {
 
 /// Extract the opcode token and operand remainder from a line.
 pub(crate) fn extract_opcode_and_remainder(line: &str) -> (&str, &str) {
-    let boundary = line
-        .find(|c: char| c.is_whitespace() || c == ',')
-        .unwrap_or(line.len());
+    let boundary = line.find(|c: char| c.is_whitespace() || c == ',').unwrap_or(line.len());
 
     let opcode = &line[..boundary];
-    let remainder = if boundary < line.len() {
-        line[boundary..].trim_start()
-    } else {
-        ""
-    };
+    let remainder = if boundary < line.len() { line[boundary..].trim_start() } else { "" };
 
     (opcode, remainder)
 }
 
 /// Parse a comma-separated operand string into trimmed tokens.
 pub(crate) fn parse_operands(remainder: &str) -> Vec<&str> {
-    remainder
-        .split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect()
+    remainder.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect()
 }
 
 /// `line` without `prefix`, matched in any case (`LABEL:`, `.ascii`, ...).
@@ -105,10 +95,18 @@ pub fn parse_reg(token: &str) -> Option<u8> {
             // Validate range: R/F/Z allow 0-15, Q/H allow 0-7
             match first {
                 b'R' | b'F' | b'Z' => {
-                    if idx < 16 { Some(idx) } else { None }
+                    if idx < 16 {
+                        Some(idx)
+                    } else {
+                        None
+                    }
                 }
                 b'Q' | b'H' => {
-                    if idx < 8 { Some(idx) } else { None }
+                    if idx < 8 {
+                        Some(idx)
+                    } else {
+                        None
+                    }
                 }
                 _ => None,
             }
@@ -208,7 +206,12 @@ pub fn parse_reg_of(token: &str, file: RegFile) -> Option<u8> {
 
 /// Operand `token` of instruction `name` as a register of `file`. The error
 /// gives the line and the register file the operand needs.
-pub(crate) fn reg(token: &str, file: RegFile, name: &str, line_num: usize) -> Result<u8, CqamError> {
+pub(crate) fn reg(
+    token: &str,
+    file: RegFile,
+    name: &str,
+    line_num: usize,
+) -> Result<u8, CqamError> {
     parse_reg_of(token, file).ok_or_else(|| CqamError::ParseError {
         line: line_num,
         message: format!("{}: invalid register '{}' (expected {})", name, token, file.describe()),
@@ -226,7 +229,11 @@ pub fn parse_u8(token: &str) -> Option<u8> {
 }
 
 /// Parse a kernel mnemonic or numeric ID.
-pub(crate) fn parse_kernel_id(token: &str, instr: &str, line_num: usize) -> Result<crate::instruction::KernelId, CqamError> {
+pub(crate) fn parse_kernel_id(
+    token: &str,
+    instr: &str,
+    line_num: usize,
+) -> Result<crate::instruction::KernelId, CqamError> {
     if let Some(id) = crate::instruction::KernelId::from_mnemonic(token) {
         Ok(id)
     } else if let Some(raw) = parse_u8(token) {
@@ -276,7 +283,13 @@ pub(crate) fn parse_u16(token: &str) -> Option<u16> {
 
 /// Helper: parse a 3-register instruction (RRR-type) whose operands belong
 /// to `files`.
-pub(crate) fn parse_rrr<F>(ops: &[&str], files: [RegFile; 3], build: F, name: &str, line_num: usize) -> ParseResult
+pub(crate) fn parse_rrr<F>(
+    ops: &[&str],
+    files: [RegFile; 3],
+    build: F,
+    name: &str,
+    line_num: usize,
+) -> ParseResult
 where
     F: FnOnce(u8, u8, u8) -> Instruction,
 {
@@ -294,7 +307,13 @@ where
 
 /// Helper: parse a 2-register instruction (RR-type) whose operands belong
 /// to `files`.
-pub(crate) fn parse_rr<F>(ops: &[&str], files: [RegFile; 2], build: F, name: &str, line_num: usize) -> ParseResult
+pub(crate) fn parse_rr<F>(
+    ops: &[&str],
+    files: [RegFile; 2],
+    build: F,
+    name: &str,
+    line_num: usize,
+) -> ParseResult
 where
     F: FnOnce(u8, u8) -> Instruction,
 {
@@ -338,7 +357,13 @@ where
 }
 
 /// Helper: parse reg, i16 instruction (e.g. ILDI, FLDI), the register in `file`.
-pub(crate) fn parse_reg_i16<F>(ops: &[&str], file: RegFile, build: F, name: &str, line_num: usize) -> ParseResult
+pub(crate) fn parse_reg_i16<F>(
+    ops: &[&str],
+    file: RegFile,
+    build: F,
+    name: &str,
+    line_num: usize,
+) -> ParseResult
 where
     F: FnOnce(u8, i16) -> Instruction,
 {
@@ -412,7 +437,13 @@ pub(crate) fn parse_qobserve(ops: &[&str], name: &str, line_num: usize) -> Parse
 }
 
 /// Helper: parse reg, u16 instruction (e.g. ILDM, ISTR), the register in `file`.
-pub(crate) fn parse_reg_u16<F>(ops: &[&str], file: RegFile, build: F, name: &str, line_num: usize) -> ParseResult
+pub(crate) fn parse_reg_u16<F>(
+    ops: &[&str],
+    file: RegFile,
+    build: F,
+    name: &str,
+    line_num: usize,
+) -> ParseResult
 where
     F: FnOnce(u8, u16) -> Instruction,
 {

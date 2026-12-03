@@ -1,10 +1,9 @@
 //! Tests for the QASM code generator: instruction-level emit correctness.
 
-use cqam_core::instruction::*;
 use cqam_codegen::qasm::{
-    EmitConfig, QasmFormat, UsedRegisters,
-    emit_declarations, emit_qasm_program, scan_registers,
+    EmitConfig, QasmFormat, UsedRegisters, emit_declarations, emit_qasm_program, scan_registers,
 };
+use cqam_core::instruction::*;
 
 // ===========================================================================
 // Section 1: scan_registers tests
@@ -27,9 +26,7 @@ fn test_scan_empty_program() {
 
 #[test]
 fn test_scan_int_regs() {
-    let program = vec![
-        Instruction::IAdd { dst: 3, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::IAdd { dst: 3, lhs: 1, rhs: 2 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&1));
     assert!(used.int_regs.contains(&2));
@@ -39,10 +36,8 @@ fn test_scan_int_regs() {
 
 #[test]
 fn test_scan_int_regs_deduplicated() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-        Instruction::IAdd { dst: 1, lhs: 0, rhs: 0 },
-    ];
+    let program =
+        vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::IAdd { dst: 1, lhs: 0, rhs: 0 }];
     let used = scan_registers(&program);
     assert_eq!(used.int_regs.len(), 2);
     assert!(used.int_regs.contains(&0));
@@ -51,9 +46,7 @@ fn test_scan_int_regs_deduplicated() {
 
 #[test]
 fn test_scan_float_regs() {
-    let program = vec![
-        Instruction::FAdd { dst: 2, lhs: 0, rhs: 1 },
-    ];
+    let program = vec![Instruction::FAdd { dst: 2, lhs: 0, rhs: 1 }];
     let used = scan_registers(&program);
     assert!(used.float_regs.contains(&0));
     assert!(used.float_regs.contains(&1));
@@ -63,9 +56,7 @@ fn test_scan_float_regs() {
 
 #[test]
 fn test_scan_complex_regs() {
-    let program = vec![
-        Instruction::ZAdd { dst: 3, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::ZAdd { dst: 3, lhs: 1, rhs: 2 }];
     let used = scan_registers(&program);
     assert!(used.complex_regs.contains(&1));
     assert!(used.complex_regs.contains(&2));
@@ -88,9 +79,13 @@ fn test_scan_quantum_regs() {
 
 #[test]
 fn test_scan_hybrid_regs() {
-    let program = vec![
-        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
-    ];
+    let program = vec![Instruction::QObserve {
+        dst_h: 0,
+        src_q: 1,
+        mode: ObserveMode::Dist,
+        ctx0: 0,
+        ctx1: 0,
+    }];
     let used = scan_registers(&program);
     assert!(used.hybrid_regs.contains(&0));
     assert_eq!(used.hybrid_regs.len(), 1);
@@ -98,12 +93,8 @@ fn test_scan_hybrid_regs() {
 
 #[test]
 fn test_scan_cmem_flag() {
-    let program_with = vec![
-        Instruction::ILdm { dst: 0, addr: 100 },
-    ];
-    let program_without = vec![
-        Instruction::IAdd { dst: 0, lhs: 1, rhs: 2 },
-    ];
+    let program_with = vec![Instruction::ILdm { dst: 0, addr: 100 }];
+    let program_without = vec![Instruction::IAdd { dst: 0, lhs: 1, rhs: 2 }];
     let used_with = scan_registers(&program_with);
     let used_without = scan_registers(&program_without);
     assert!(used_with.uses_cmem);
@@ -112,36 +103,28 @@ fn test_scan_cmem_flag() {
 
 #[test]
 fn test_scan_cmem_flag_from_fldm() {
-    let program = vec![
-        Instruction::FLdm { dst: 0, addr: 100 },
-    ];
+    let program = vec![Instruction::FLdm { dst: 0, addr: 100 }];
     let used = scan_registers(&program);
     assert!(used.uses_cmem);
 }
 
 #[test]
 fn test_scan_cmem_flag_from_zstr() {
-    let program = vec![
-        Instruction::ZStr { src: 0, addr: 100 },
-    ];
+    let program = vec![Instruction::ZStr { src: 0, addr: 100 }];
     let used = scan_registers(&program);
     assert!(used.uses_cmem);
 }
 
 #[test]
 fn test_scan_qmem_flag() {
-    let program = vec![
-        Instruction::QLoad { dst_q: 0, addr: 10 },
-    ];
+    let program = vec![Instruction::QLoad { dst_q: 0, addr: 10 }];
     let used = scan_registers(&program);
     assert!(used.uses_qmem);
 }
 
 #[test]
 fn test_scan_qmem_flag_from_qstore() {
-    let program = vec![
-        Instruction::QStore { src_q: 0, addr: 10 },
-    ];
+    let program = vec![Instruction::QStore { src_q: 0, addr: 10 }];
     let used = scan_registers(&program);
     assert!(used.uses_qmem);
 }
@@ -162,9 +145,7 @@ fn test_scan_kernel_ids() {
 
 #[test]
 fn test_scan_ildx_regs() {
-    let program = vec![
-        Instruction::ILdx { dst: 0, addr_reg: 3 },
-    ];
+    let program = vec![Instruction::ILdx { dst: 0, addr_reg: 3 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&0));
     assert!(used.int_regs.contains(&3));
@@ -173,9 +154,7 @@ fn test_scan_ildx_regs() {
 
 #[test]
 fn test_scan_istrx_regs() {
-    let program = vec![
-        Instruction::IStrx { src: 5, addr_reg: 2 },
-    ];
+    let program = vec![Instruction::IStrx { src: 5, addr_reg: 2 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&5));
     assert!(used.int_regs.contains(&2));
@@ -184,9 +163,7 @@ fn test_scan_istrx_regs() {
 
 #[test]
 fn test_scan_fldx_regs() {
-    let program = vec![
-        Instruction::FLdx { dst: 1, addr_reg: 4 },
-    ];
+    let program = vec![Instruction::FLdx { dst: 1, addr_reg: 4 }];
     let used = scan_registers(&program);
     assert!(used.float_regs.contains(&1));
     assert!(used.int_regs.contains(&4));
@@ -195,9 +172,7 @@ fn test_scan_fldx_regs() {
 
 #[test]
 fn test_scan_fstrx_regs() {
-    let program = vec![
-        Instruction::FStrx { src: 7, addr_reg: 6 },
-    ];
+    let program = vec![Instruction::FStrx { src: 7, addr_reg: 6 }];
     let used = scan_registers(&program);
     assert!(used.float_regs.contains(&7));
     assert!(used.int_regs.contains(&6));
@@ -206,9 +181,7 @@ fn test_scan_fstrx_regs() {
 
 #[test]
 fn test_scan_zldx_regs() {
-    let program = vec![
-        Instruction::ZLdx { dst: 2, addr_reg: 8 },
-    ];
+    let program = vec![Instruction::ZLdx { dst: 2, addr_reg: 8 }];
     let used = scan_registers(&program);
     assert!(used.complex_regs.contains(&2));
     assert!(used.int_regs.contains(&8));
@@ -217,9 +190,7 @@ fn test_scan_zldx_regs() {
 
 #[test]
 fn test_scan_zstrx_regs() {
-    let program = vec![
-        Instruction::ZStrx { src: 3, addr_reg: 9 },
-    ];
+    let program = vec![Instruction::ZStrx { src: 3, addr_reg: 9 }];
     let used = scan_registers(&program);
     assert!(used.complex_regs.contains(&3));
     assert!(used.int_regs.contains(&9));
@@ -241,9 +212,7 @@ fn test_scan_indirect_no_qmem() {
 
 #[test]
 fn test_scan_cross_file_ops() {
-    let program = vec![
-        Instruction::FEq { dst: 5, lhs: 0, rhs: 1 },
-    ];
+    let program = vec![Instruction::FEq { dst: 5, lhs: 0, rhs: 1 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&5));
     assert!(used.float_regs.contains(&0));
@@ -252,9 +221,7 @@ fn test_scan_cross_file_ops() {
 
 #[test]
 fn test_scan_hreduce_int_target() {
-    let program = vec![
-        Instruction::HReduce { src: 0, dst: 3, func: ReduceFn::Round },
-    ];
+    let program = vec![Instruction::HReduce { src: 0, dst: 3, func: ReduceFn::Round }];
     let used = scan_registers(&program);
     assert!(used.hybrid_regs.contains(&0));
     assert!(used.int_regs.contains(&3));
@@ -262,9 +229,7 @@ fn test_scan_hreduce_int_target() {
 
 #[test]
 fn test_scan_hreduce_float_target() {
-    let program = vec![
-        Instruction::HReduce { src: 1, dst: 4, func: ReduceFn::Magnitude },
-    ];
+    let program = vec![Instruction::HReduce { src: 1, dst: 4, func: ReduceFn::Magnitude }];
     let used = scan_registers(&program);
     assert!(used.hybrid_regs.contains(&1));
     assert!(used.float_regs.contains(&4));
@@ -272,9 +237,7 @@ fn test_scan_hreduce_float_target() {
 
 #[test]
 fn test_scan_conversion_ops() {
-    let program = vec![
-        Instruction::CvtIF { dst_f: 0, src_i: 1 },
-    ];
+    let program = vec![Instruction::CvtIF { dst_f: 0, src_i: 1 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&1));
     assert!(used.float_regs.contains(&0));
@@ -282,9 +245,7 @@ fn test_scan_conversion_ops() {
 
 #[test]
 fn test_scan_conversion_fi() {
-    let program = vec![
-        Instruction::CvtFI { dst_i: 2, src_f: 3 },
-    ];
+    let program = vec![Instruction::CvtFI { dst_i: 2, src_f: 3 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&2));
     assert!(used.float_regs.contains(&3));
@@ -292,9 +253,7 @@ fn test_scan_conversion_fi() {
 
 #[test]
 fn test_scan_conversion_fz() {
-    let program = vec![
-        Instruction::CvtFZ { dst_z: 0, src_f: 1 },
-    ];
+    let program = vec![Instruction::CvtFZ { dst_z: 0, src_f: 1 }];
     let used = scan_registers(&program);
     assert!(used.complex_regs.contains(&0));
     assert!(used.float_regs.contains(&1));
@@ -302,9 +261,7 @@ fn test_scan_conversion_fz() {
 
 #[test]
 fn test_scan_conversion_zf() {
-    let program = vec![
-        Instruction::CvtZF { dst_f: 2, src_z: 3 },
-    ];
+    let program = vec![Instruction::CvtZF { dst_f: 2, src_z: 3 }];
     let used = scan_registers(&program);
     assert!(used.float_regs.contains(&2));
     assert!(used.complex_regs.contains(&3));
@@ -323,18 +280,15 @@ fn test_scan_labels() {
 
 #[test]
 fn test_scan_jif_registers_pred() {
-    let program = vec![
-        Instruction::Jif { pred: 5, target: "LBL".into() },
-    ];
+    let program = vec![Instruction::Jif { pred: 5, target: "LBL".into() }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&5));
 }
 
 #[test]
 fn test_scan_qkernel_registers_ctx() {
-    let program = vec![
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 7, ctx1: 8 },
-    ];
+    let program =
+        vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 7, ctx1: 8 }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&7));
     assert!(used.int_regs.contains(&8));
@@ -397,7 +351,9 @@ fn test_decl_hybrid_regs() {
 fn test_decl_cmem() {
     let used = UsedRegisters { uses_cmem: true, ..Default::default() };
     let decls = emit_declarations(&used);
-    assert!(decls.contains("// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent"));
+    assert!(
+        decls.contains("// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent")
+    );
 }
 
 #[test]
@@ -879,13 +835,9 @@ fn test_emit_qprep_zero_dist() {
 
 #[test]
 fn test_emit_qkernel_no_expand() {
-    let config = EmitConfig {
-        expand_templates: false,
-        ..EmitConfig::default()
-    };
-    let instr = Instruction::QKernel {
-        dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3,
-    };
+    let config = EmitConfig { expand_templates: false, ..EmitConfig::default() };
+    let instr =
+        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
     let lines = instr.to_qasm(&config);
     assert!(lines.len() >= 2);
     assert!(lines[0].contains("QKernel:"));
@@ -900,9 +852,8 @@ fn test_emit_qkernel_with_expand_missing_template() {
         template_dir: "/nonexistent/path".to_string(),
         ..EmitConfig::default()
     };
-    let instr = Instruction::QKernel {
-        dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0,
-    };
+    let instr =
+        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 };
     let lines = instr.to_qasm(&config);
     assert!(lines.len() >= 2);
     assert!(lines[1].contains("[Missing QASM template for fourier]"));
@@ -910,7 +861,8 @@ fn test_emit_qkernel_with_expand_missing_template() {
 
 #[test]
 fn test_emit_qobserve() {
-    let instr = Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     let lines = instr.to_qasm(&fragment_config());
     assert_eq!(lines[0], "H0 = measure q1;");
 }
@@ -1004,9 +956,7 @@ fn test_emit_label() {
 
 #[test]
 fn test_standalone_has_header() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 1 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.starts_with("OPENQASM 3.0;"));
@@ -1014,9 +964,7 @@ fn test_standalone_has_header() {
 
 #[test]
 fn test_standalone_has_include() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 1 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("include \"stdgates.inc\";"));
@@ -1024,10 +972,8 @@ fn test_standalone_has_include() {
 
 #[test]
 fn test_standalone_has_declarations() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-        Instruction::IAdd { dst: 1, lhs: 0, rhs: 0 },
-    ];
+    let program =
+        vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::IAdd { dst: 1, lhs: 0, rhs: 0 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("int[64] R0;"));
@@ -1036,9 +982,7 @@ fn test_standalone_has_declarations() {
 
 #[test]
 fn test_standalone_declarations_before_body() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 42 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     let decl_pos = output.find("int[64] R0;").unwrap();
@@ -1061,9 +1005,7 @@ fn test_standalone_no_repeated_declarations() {
 
 #[test]
 fn test_fragment_no_header() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 42 }];
     let config = EmitConfig::fragment();
     let output = emit_qasm_program(&program, &config);
     assert!(!output.contains("OPENQASM"));
@@ -1072,10 +1014,8 @@ fn test_fragment_no_header() {
 
 #[test]
 fn test_fragment_no_declarations() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-        Instruction::FAdd { dst: 0, lhs: 1, rhs: 2 },
-    ];
+    let program =
+        vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::FAdd { dst: 0, lhs: 1, rhs: 2 }];
     let config = EmitConfig::fragment();
     let output = emit_qasm_program(&program, &config);
     assert!(!output.contains("int[64] R0;"));
@@ -1084,10 +1024,8 @@ fn test_fragment_no_declarations() {
 
 #[test]
 fn test_fragment_body_only() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-        Instruction::IAdd { dst: 1, lhs: 0, rhs: 0 },
-    ];
+    let program =
+        vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::IAdd { dst: 1, lhs: 0, rhs: 0 }];
     let config = EmitConfig::fragment();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("R0 = 42;"));
@@ -1098,15 +1036,9 @@ fn test_fragment_body_only() {
 
 #[test]
 fn test_kernel_stubs_emitted() {
-    let program = vec![
-        Instruction::QKernel {
-            dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0,
-        },
-    ];
-    let config = EmitConfig {
-        expand_templates: false,
-        ..EmitConfig::standalone()
-    };
+    let program =
+        vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 }];
+    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("gate fourier q {"));
 }
@@ -1114,17 +1046,10 @@ fn test_kernel_stubs_emitted() {
 #[test]
 fn test_kernel_stubs_deduplicated() {
     let program = vec![
-        Instruction::QKernel {
-            dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0,
-        },
-        Instruction::QKernel {
-            dst: 2, src: 3, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0,
-        },
+        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel { dst: 2, src: 3, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
     ];
-    let config = EmitConfig {
-        expand_templates: false,
-        ..EmitConfig::standalone()
-    };
+    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
     let gate_count = output.matches("gate entangle").count();
     assert_eq!(gate_count, 1);
@@ -1132,11 +1057,8 @@ fn test_kernel_stubs_deduplicated() {
 
 #[test]
 fn test_kernel_stubs_not_emitted_when_expanding() {
-    let program = vec![
-        Instruction::QKernel {
-            dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0,
-        },
-    ];
+    let program =
+        vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 }];
     let config = EmitConfig::standalone(); // expand_templates = true
     let output = emit_qasm_program(&program, &config);
     // Gate stubs should NOT be present when expanding templates
@@ -1169,9 +1091,7 @@ fn test_empty_program() {
 
 #[test]
 fn test_complex_ops_produce_paired_floats() {
-    let program = vec![
-        Instruction::ZAdd { dst: 0, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::ZAdd { dst: 0, lhs: 1, rhs: 2 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("Z0_re ="));
@@ -1182,10 +1102,7 @@ fn test_complex_ops_produce_paired_floats() {
 
 #[test]
 fn test_label_emitted_in_body() {
-    let program = vec![
-        Instruction::Label("START".into()),
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::Label("START".into()), Instruction::ILdi { dst: 0, imm: 1 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("// @cqam.label START"));
@@ -1193,9 +1110,7 @@ fn test_label_emitted_in_body() {
 
 #[test]
 fn test_standalone_has_footer() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 1 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("// === End CQAM Generated QASM ==="));
@@ -1228,9 +1143,7 @@ fn test_standalone_indirect_declarations() {
 
 #[test]
 fn test_fragment_no_footer() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 1 }];
     let config = EmitConfig::fragment();
     let output = emit_qasm_program(&program, &config);
     assert!(!output.contains("End CQAM"));

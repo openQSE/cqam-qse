@@ -9,11 +9,11 @@
 //! formula, this kernel reads entries from CMEM, allowing fully arbitrary
 //! diagonal unitaries.
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -76,7 +76,8 @@ impl Kernel for DiagonalUnitary {
                 instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
                 detail: format!(
                     "diagonal has {} entries but register dimension is {}",
-                    self.diagonal.len(), dim
+                    self.diagonal.len(),
+                    dim
                 ),
             });
         }
@@ -86,7 +87,9 @@ impl Kernel for DiagonalUnitary {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
@@ -95,7 +98,8 @@ impl Kernel for DiagonalUnitary {
                 instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
                 detail: format!(
                     "diagonal has {} entries but register dimension is {}",
-                    self.diagonal.len(), dim
+                    self.diagonal.len(),
+                    dim
                 ),
             });
         }
@@ -103,13 +107,9 @@ impl Kernel for DiagonalUnitary {
         let amps = input.amplitudes();
         let diag = &self.diagonal;
         let result_amps: Vec<C64> = if dim >= PAR_THRESHOLD {
-            amps.par_iter().zip(diag.par_iter()).map(|(&a, &d)| {
-                d * a
-            }).collect()
+            amps.par_iter().zip(diag.par_iter()).map(|(&a, &d)| d * a).collect()
         } else {
-            amps.iter().zip(diag.iter()).map(|(&a, &d)| {
-                d * a
-            }).collect()
+            amps.iter().zip(diag.iter()).map(|(&a, &d)| d * a).collect()
         };
         Ok(Statevector::from_amplitudes(result_amps)
             .expect("DiagonalUnitary apply_sv produced invalid amplitudes"))

@@ -10,9 +10,9 @@
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, Instruction, ObserveMode};
+use cqam_core::native_ir::NativeGateSet;
 use cqam_core::quantum_backend::{ObserveResult, QuantumBackend};
 use cqam_core::register::HybridValue;
-use cqam_core::native_ir::NativeGateSet;
 
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
@@ -84,10 +84,7 @@ fn mock_qpu_config() -> SimConfig {
 
 /// Build a SimConfig with a finite Bell pair budget.
 fn mock_qpu_config_with_bell_budget(budget: u32) -> SimConfig {
-    SimConfig {
-        bell_pair_budget: Some(budget),
-        ..mock_qpu_config()
-    }
+    SimConfig { bell_pair_budget: Some(budget), ..mock_qpu_config() }
 }
 
 /// Hadamard matrix (2x2, row-major, C64).
@@ -97,6 +94,7 @@ fn h_gate() -> [C64; 4] {
 }
 
 /// CNOT / CX matrix (4x4, row-major, C64).
+#[rustfmt::skip]
 fn cx_gate() -> [C64; 16] {
     [
         C64(1.0, 0.0), C64(0.0, 0.0), C64(0.0, 0.0), C64(0.0, 0.0),
@@ -158,7 +156,8 @@ fn test_qubit_limit_exceeded_at_submit() {
     let err = cb.observe(h, ObserveMode::Dist, 0, 0);
     assert!(
         matches!(err, Err(CqamError::QpuQubitAllocationFailed { required: 4, available: 3 })),
-        "Expected QpuQubitAllocationFailed{{required:4, available:3}}, got: {:?}", err
+        "Expected QpuQubitAllocationFailed{{required:4, available:3}}, got: {:?}",
+        err
     );
 }
 
@@ -182,7 +181,8 @@ fn test_qubit_limit_via_qprepn() {
     assert!(
         matches!(err, Err(CqamError::QubitLimitExceeded { ref instruction, .. })
             if instruction == "QPREPN"),
-        "Expected QubitLimitExceeded(QPREPN), got: {:?}", err.err()
+        "Expected QubitLimitExceeded(QPREPN), got: {:?}",
+        err.err()
     );
 }
 
@@ -205,7 +205,8 @@ fn test_connectivity_violation_inserts_swaps() {
     let result = cb.observe(h2, ObserveMode::Dist, 0, 0);
     assert!(
         result.is_ok(),
-        "CX on non-adjacent qubits should succeed via SWAP insertion; got: {:?}", result
+        "CX on non-adjacent qubits should succeed via SWAP insertion; got: {:?}",
+        result
     );
     assert!(
         matches!(result.unwrap(), ObserveResult::Dist(_)),
@@ -237,14 +238,8 @@ fn test_empty_circuit_qprep_qobserve() {
     let h0 = ctx.hregs.get(0).unwrap();
     if let HybridValue::Dist(entries) = h0 {
         assert!(!entries.is_empty(), "Empty-circuit Dist must have at least one entry");
-        let p0: f64 = entries.iter()
-            .filter(|(bs, _)| *bs == 0)
-            .map(|(_, p)| *p)
-            .sum();
-        assert!(
-            p0 > 0.95,
-            "Zero state (no gates) should have P(|0>)>0.95; got {:.4}", p0
-        );
+        let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
+        assert!(p0 > 0.95, "Zero state (no gates) should have P(|0>)>0.95; got {:.4}", p0);
     } else {
         panic!("H0 should be HybridValue::Dist; got {:?}", h0);
     }
@@ -277,7 +272,8 @@ fn test_qmeas_mid_circuit_returns_dummy_zero() {
     let observe_result = cb.observe(h2, ObserveMode::Dist, 0, 0);
     assert!(
         observe_result.is_ok(),
-        "observe() after mid-circuit QMEAS should succeed; got: {:?}", observe_result
+        "observe() after mid-circuit QMEAS should succeed; got: {:?}",
+        observe_result
     );
 }
 
@@ -292,7 +288,8 @@ fn test_qmeas_mid_circuit_observe_is_dist() {
     let result = cb.observe(h3, ObserveMode::Dist, 0, 0).unwrap();
     assert!(
         matches!(result, ObserveResult::Dist(_)),
-        "observe() after mid-circuit QMEAS must return Dist; got: {:?}", result
+        "observe() after mid-circuit QMEAS must return Dist; got: {:?}",
+        result
     );
 }
 
@@ -317,7 +314,8 @@ fn test_clone_state_evolved_fails() {
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { ref operation, .. })
             if operation == "clone_state"),
-        "Expected QpuUnsupportedOperation(clone_state) for evolved handle; got: {:?}", err
+        "Expected QpuUnsupportedOperation(clone_state) for evolved handle; got: {:?}",
+        err
     );
 }
 
@@ -327,10 +325,7 @@ fn test_clone_state_unevolved_succeeds() {
     let mut cb = make_test_backend(8);
     let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
     let h2 = cb.clone_state(h);
-    assert!(
-        h2.is_ok(),
-        "clone_state on unevolved handle should succeed; got: {:?}", h2
-    );
+    assert!(h2.is_ok(), "clone_state on unevolved handle should succeed; got: {:?}", h2);
 }
 
 // =============================================================================
@@ -352,15 +347,16 @@ fn test_bell_pair_budget_exhaustion_at_qload() {
     let config = mock_qpu_config_with_bell_budget(1);
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        Instruction::QStore { src_q: 0, addr: 0 },  // uses 1 bell pair (0 remaining)
-        Instruction::QLoad { dst_q: 1, addr: 0 },   // budget exhausted -> error
+        Instruction::QStore { src_q: 0, addr: 0 }, // uses 1 bell pair (0 remaining)
+        Instruction::QLoad { dst_q: 1, addr: 0 },  // budget exhausted -> error
         Instruction::Halt,
     ];
     let err = run_program_with_config(program, &config);
     assert!(
         matches!(err, Err(CqamError::BellPairExhausted { ref instruction })
             if instruction == "QLOAD"),
-        "Expected BellPairExhausted(QLOAD), got: {:?}", err.err()
+        "Expected BellPairExhausted(QLOAD), got: {:?}",
+        err.err()
     );
 }
 
@@ -372,16 +368,13 @@ fn test_bell_pair_unlimited_budget_succeeds() {
     let config = mock_qpu_config_with_bell_budget(0);
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        Instruction::QStore { src_q: 0, addr: 0 },  // no budget check when budget=0
-        Instruction::QLoad { dst_q: 0, addr: 0 },   // no budget check
+        Instruction::QStore { src_q: 0, addr: 0 }, // no budget check when budget=0
+        Instruction::QLoad { dst_q: 0, addr: 0 },  // no budget check
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
     ];
     let result = run_program_with_config(program, &config);
-    assert!(
-        result.is_ok(),
-        "Unlimited budget (0) should not exhaust; got: {:?}", result.err()
-    );
+    assert!(result.is_ok(), "Unlimited budget (0) should not exhaust; got: {:?}", result.err());
 }
 
 // =============================================================================
@@ -402,7 +395,8 @@ fn test_shot_budget_exhausted_error_type_display() {
     assert!(msg.contains("100"), "Display must include the budget value");
     assert!(
         msg.contains("budget") || msg.contains("exhausted"),
-        "Display must indicate budget exhaustion; got: {}", msg
+        "Display must indicate budget exhaustion; got: {}",
+        msg
     );
 }
 
@@ -432,7 +426,8 @@ fn test_prep_from_amplitudes_unsupported() {
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { ref operation, .. })
             if operation == "QENCODE"),
-        "Expected QpuUnsupportedOperation(QENCODE); got: {:?}", err
+        "Expected QpuUnsupportedOperation(QENCODE); got: {:?}",
+        err
     );
 }
 
@@ -453,7 +448,8 @@ fn test_partial_trace_unsupported() {
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { ref operation, .. })
             if operation == "QPTRACE"),
-        "Expected QpuUnsupportedOperation(QPTRACE); got: {:?}", err
+        "Expected QpuUnsupportedOperation(QPTRACE); got: {:?}",
+        err
     );
 }
 
@@ -474,7 +470,8 @@ fn test_purity_unsupported() {
     let err = cb.purity(h);
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { .. })),
-        "purity() must return QpuUnsupportedOperation; got: {:?}", err
+        "purity() must return QpuUnsupportedOperation; got: {:?}",
+        err
     );
 }
 
@@ -485,7 +482,8 @@ fn test_is_pure_unsupported() {
     let err = cb.is_pure(h);
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { .. })),
-        "is_pure() must return QpuUnsupportedOperation; got: {:?}", err
+        "is_pure() must return QpuUnsupportedOperation; got: {:?}",
+        err
     );
 }
 
@@ -496,7 +494,8 @@ fn test_diagonal_probabilities_unsupported() {
     let err = cb.diagonal_probabilities(h);
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { .. })),
-        "diagonal_probabilities() must return QpuUnsupportedOperation; got: {:?}", err
+        "diagonal_probabilities() must return QpuUnsupportedOperation; got: {:?}",
+        err
     );
 }
 
@@ -507,7 +506,8 @@ fn test_get_element_unsupported() {
     let err = cb.get_element(h, 0, 0);
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { .. })),
-        "get_element() must return QpuUnsupportedOperation; got: {:?}", err
+        "get_element() must return QpuUnsupportedOperation; got: {:?}",
+        err
     );
 }
 
@@ -518,7 +518,8 @@ fn test_amplitude_unsupported() {
     let err = cb.amplitude(h, 0);
     assert!(
         matches!(err, Err(CqamError::QpuUnsupportedOperation { .. })),
-        "amplitude() must return QpuUnsupportedOperation; got: {:?}", err
+        "amplitude() must return QpuUnsupportedOperation; got: {:?}",
+        err
     );
 }
 
@@ -549,10 +550,7 @@ fn test_stale_handle_returns_error_not_panic() {
     // Construct a handle ID that was never allocated
     let stale_handle = QRegHandle(9999);
     let err = cb.observe(stale_handle, ObserveMode::Dist, 0, 0);
-    assert!(
-        err.is_err(),
-        "observe() on a stale handle must return Err, not panic; got: {:?}", err
-    );
+    assert!(err.is_err(), "observe() on a stale handle must return Err, not panic; got: {:?}", err);
 }
 
 /// A handle consumed by `observe()` cannot be re-observed.
@@ -566,10 +564,7 @@ fn test_double_observe_returns_error_not_panic() {
     let _ = cb.observe(h, ObserveMode::Dist, 0, 0).unwrap();
     // Second observe on the same (now released) handle
     let err = cb.observe(h, ObserveMode::Dist, 0, 0);
-    assert!(
-        err.is_err(),
-        "Second observe on consumed handle must return Err; got: {:?}", err
-    );
+    assert!(err.is_err(), "Second observe on consumed handle must return Err; got: {:?}", err);
 }
 
 /// Qubit index out of range returns `QuantumIndexOutOfRange`, not a panic.
@@ -585,7 +580,8 @@ fn test_out_of_range_qubit_returns_error() {
     let err = cb.apply_single_gate(h, 5, &gate);
     assert!(
         matches!(err, Err(CqamError::QuantumIndexOutOfRange { .. })),
-        "Out-of-range qubit must return QuantumIndexOutOfRange; got: {:?}", err
+        "Out-of-range qubit must return QuantumIndexOutOfRange; got: {:?}",
+        err
     );
 }
 
@@ -615,14 +611,15 @@ fn test_bell_pair_exhaustion_at_second_qstore() {
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
         Instruction::QPrep { dst: 1, dist: DistId::Zero },
-        Instruction::QStore { src_q: 0, addr: 0 },  // uses 1 bell pair (0 remaining)
-        Instruction::QStore { src_q: 1, addr: 1 },  // budget=0 -> BellPairExhausted
+        Instruction::QStore { src_q: 0, addr: 0 }, // uses 1 bell pair (0 remaining)
+        Instruction::QStore { src_q: 1, addr: 1 }, // budget=0 -> BellPairExhausted
         Instruction::Halt,
     ];
     let err = run_program_with_config(program, &config);
     assert!(
         matches!(err, Err(CqamError::BellPairExhausted { ref instruction })
             if instruction == "QSTORE"),
-        "Expected BellPairExhausted(QSTORE) on second store; got: {:?}", err.err()
+        "Expected BellPairExhausted(QSTORE) on second store; got: {:?}",
+        err.err()
     );
 }

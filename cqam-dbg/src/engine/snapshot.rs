@@ -37,12 +37,7 @@ impl RegisterSnapshot {
 
         let psw_flags = std::array::from_fn(|id| ctx.psw.get_flag(id as u8));
 
-        Self {
-            iregs,
-            fregs,
-            zregs,
-            psw_flags,
-        }
+        Self { iregs, fregs, zregs, psw_flags }
     }
 
     /// Check if integer register `idx` changed between this snapshot and current state.
@@ -73,7 +68,6 @@ impl RegisterSnapshot {
         let current = ctx.psw.get_flag(flag_id as u8);
         self.psw_flags[flag_id] != current
     }
-
 }
 
 #[cfg(test)]
@@ -161,11 +155,13 @@ mod tests {
                     assert_eq!(
                         snap.psw_flag_changed(&ctx, u8::from(other) as usize),
                         other == flag,
-                        "{} set to {}: is {} changed?", flag, value, other
+                        "{} set to {}: is {} changed?",
+                        flag,
+                        value,
+                        other
                     );
                 }
             }
         }
     }
-
 }

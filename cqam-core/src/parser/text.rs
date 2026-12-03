@@ -3,10 +3,12 @@
 //! Contains `parse_instruction()`, `parse_instruction_at()` (the giant opcode
 //! match), and `parse_program()` (the multi-pass orchestrator).
 
-use super::types::{DataSection, ParseResult, ProgramMetadata, ParsedProgram};
-use super::sections::{parse_data_section, parse_shared_section, parse_private_section, parse_pragma};
-use super::symbols::{parse_equ, split_plain_label, substitute_refs, Constants, Symbols};
 use super::helpers::*;
+use super::sections::{
+    parse_data_section, parse_pragma, parse_private_section, parse_shared_section,
+};
+use super::symbols::{Constants, Symbols, parse_equ, split_plain_label, substitute_refs};
+use super::types::{DataSection, ParseResult, ParsedProgram, ProgramMetadata};
 use crate::error::CqamError;
 use crate::instruction::Instruction;
 
@@ -47,7 +49,6 @@ pub fn parse_line_at(line: &str, line_num: usize) -> Result<Option<Instruction>,
 
 /// Parse a non-empty, comment-free line.
 fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
-
     // Special case: LABEL: prefix (any case; the label name keeps its case)
     if let Some(rest) = strip_prefix_ignore_case(line, "LABEL:") {
         let name = rest.trim();
@@ -84,16 +85,64 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
 
     match opcode {
         // -- Integer arithmetic (3-register) ----------------------------------
-        "IADD" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IAdd { dst, lhs, rhs }, "IADD", line_num),
-        "ISUB" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::ISub { dst, lhs, rhs }, "ISUB", line_num),
-        "IMUL" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IMul { dst, lhs, rhs }, "IMUL", line_num),
-        "IDIV" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IDiv { dst, lhs, rhs }, "IDIV", line_num),
-        "IMOD" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IMod { dst, lhs, rhs }, "IMOD", line_num),
+        "IADD" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IAdd { dst, lhs, rhs },
+            "IADD",
+            line_num,
+        ),
+        "ISUB" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::ISub { dst, lhs, rhs },
+            "ISUB",
+            line_num,
+        ),
+        "IMUL" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IMul { dst, lhs, rhs },
+            "IMUL",
+            line_num,
+        ),
+        "IDIV" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IDiv { dst, lhs, rhs },
+            "IDIV",
+            line_num,
+        ),
+        "IMOD" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IMod { dst, lhs, rhs },
+            "IMOD",
+            line_num,
+        ),
 
         // -- Integer bitwise --------------------------------------------------
-        "IAND" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IAnd { dst, lhs, rhs }, "IAND", line_num),
-        "IOR"  => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IOr  { dst, lhs, rhs }, "IOR", line_num),
-        "IXOR" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IXor { dst, lhs, rhs }, "IXOR", line_num),
+        "IAND" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IAnd { dst, lhs, rhs },
+            "IAND",
+            line_num,
+        ),
+        "IOR" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IOr { dst, lhs, rhs },
+            "IOR",
+            line_num,
+        ),
+        "IXOR" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IXor { dst, lhs, rhs },
+            "IXOR",
+            line_num,
+        ),
         "INOT" => {
             if ops.len() != 2 {
                 return Err(CqamError::ParseError {
@@ -105,55 +154,109 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
             let src = reg(ops[1], RegFile::R, "INOT", line_num)?;
             Ok(Instruction::INot { dst, src })
         }
-        "IINC" => {
-            match ops.len() {
-                1 => {
-                    let dst = reg(ops[0], RegFile::R, "IINC", line_num)?;
-                    Ok(Instruction::IInc { dst, src: dst })
-                }
-                2 => {
-                    let dst = reg(ops[0], RegFile::R, "IINC", line_num)?;
-                    let src = reg(ops[1], RegFile::R, "IINC", line_num)?;
-                    Ok(Instruction::IInc { dst, src })
-                }
-                _ => Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("IINC requires 1 or 2 operands, got {}", ops.len()),
-                }),
+        "IINC" => match ops.len() {
+            1 => {
+                let dst = reg(ops[0], RegFile::R, "IINC", line_num)?;
+                Ok(Instruction::IInc { dst, src: dst })
             }
-        }
-        "IDEC" => {
-            match ops.len() {
-                1 => {
-                    let dst = reg(ops[0], RegFile::R, "IDEC", line_num)?;
-                    Ok(Instruction::IDec { dst, src: dst })
-                }
-                2 => {
-                    let dst = reg(ops[0], RegFile::R, "IDEC", line_num)?;
-                    let src = reg(ops[1], RegFile::R, "IDEC", line_num)?;
-                    Ok(Instruction::IDec { dst, src })
-                }
-                _ => Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("IDEC requires 1 or 2 operands, got {}", ops.len()),
-                }),
+            2 => {
+                let dst = reg(ops[0], RegFile::R, "IINC", line_num)?;
+                let src = reg(ops[1], RegFile::R, "IINC", line_num)?;
+                Ok(Instruction::IInc { dst, src })
             }
+            _ => Err(CqamError::ParseError {
+                line: line_num,
+                message: format!("IINC requires 1 or 2 operands, got {}", ops.len()),
+            }),
+        },
+        "IDEC" => match ops.len() {
+            1 => {
+                let dst = reg(ops[0], RegFile::R, "IDEC", line_num)?;
+                Ok(Instruction::IDec { dst, src: dst })
+            }
+            2 => {
+                let dst = reg(ops[0], RegFile::R, "IDEC", line_num)?;
+                let src = reg(ops[1], RegFile::R, "IDEC", line_num)?;
+                Ok(Instruction::IDec { dst, src })
+            }
+            _ => Err(CqamError::ParseError {
+                line: line_num,
+                message: format!("IDEC requires 1 or 2 operands, got {}", ops.len()),
+            }),
+        },
+        "IMOV" => parse_rr(
+            &ops,
+            [RegFile::R, RegFile::R],
+            |dst, src| Instruction::IMov { dst, src },
+            "IMOV",
+            line_num,
+        ),
+        "FMOV" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::F],
+            |dst, src| Instruction::FMov { dst, src },
+            "FMOV",
+            line_num,
+        ),
+        "ZMOV" => parse_rr(
+            &ops,
+            [RegFile::Z, RegFile::Z],
+            |dst, src| Instruction::ZMov { dst, src },
+            "ZMOV",
+            line_num,
+        ),
+        "ISHL" => {
+            parse_rr_u8(&ops, |dst, src, amt| Instruction::IShl { dst, src, amt }, "ISHL", line_num)
         }
-        "IMOV" => parse_rr(&ops, [RegFile::R, RegFile::R], |dst, src| Instruction::IMov { dst, src }, "IMOV", line_num),
-        "FMOV" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FMov { dst, src }, "FMOV", line_num),
-        "ZMOV" => parse_rr(&ops, [RegFile::Z, RegFile::Z], |dst, src| Instruction::ZMov { dst, src }, "ZMOV", line_num),
-        "ISHL" => parse_rr_u8(&ops, |dst, src, amt| Instruction::IShl { dst, src, amt }, "ISHL", line_num),
-        "ISHR" => parse_rr_u8(&ops, |dst, src, amt| Instruction::IShr { dst, src, amt }, "ISHR", line_num),
+        "ISHR" => {
+            parse_rr_u8(&ops, |dst, src, amt| Instruction::IShr { dst, src, amt }, "ISHR", line_num)
+        }
 
         // -- Integer memory ---------------------------------------------------
-        "ILDI" => parse_reg_i16(&ops, RegFile::R, |dst, imm| Instruction::ILdi { dst, imm }, "ILDI", line_num),
-        "ILDM" => parse_reg_u16(&ops, RegFile::R, |dst, addr| Instruction::ILdm { dst, addr }, "ILDM", line_num),
-        "ISTR" => parse_reg_u16(&ops, RegFile::R, |src, addr| Instruction::IStr { src, addr }, "ISTR", line_num),
+        "ILDI" => parse_reg_i16(
+            &ops,
+            RegFile::R,
+            |dst, imm| Instruction::ILdi { dst, imm },
+            "ILDI",
+            line_num,
+        ),
+        "ILDM" => parse_reg_u16(
+            &ops,
+            RegFile::R,
+            |dst, addr| Instruction::ILdm { dst, addr },
+            "ILDM",
+            line_num,
+        ),
+        "ISTR" => parse_reg_u16(
+            &ops,
+            RegFile::R,
+            |src, addr| Instruction::IStr { src, addr },
+            "ISTR",
+            line_num,
+        ),
 
         // -- Integer comparison -----------------------------------------------
-        "IEQ" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IEq { dst, lhs, rhs }, "IEQ", line_num),
-        "ILT" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::ILt { dst, lhs, rhs }, "ILT", line_num),
-        "IGT" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IGt { dst, lhs, rhs }, "IGT", line_num),
+        "IEQ" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IEq { dst, lhs, rhs },
+            "IEQ",
+            line_num,
+        ),
+        "ILT" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::ILt { dst, lhs, rhs },
+            "ILT",
+            line_num,
+        ),
+        "IGT" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::R, RegFile::R],
+            |dst, lhs, rhs| Instruction::IGt { dst, lhs, rhs },
+            "IGT",
+            line_num,
+        ),
         "ICMP" => {
             if ops.len() != 2 {
                 return Err(CqamError::ParseError {
@@ -181,22 +284,106 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
         }
 
         // -- Float arithmetic ------------------------------------------------
-        "FADD" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FAdd { dst, lhs, rhs }, "FADD", line_num),
-        "FSUB" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FSub { dst, lhs, rhs }, "FSUB", line_num),
-        "FMUL" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FMul { dst, lhs, rhs }, "FMUL", line_num),
-        "FDIV" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FDiv { dst, lhs, rhs }, "FDIV", line_num),
-        "FLDI" => parse_reg_i16(&ops, RegFile::F, |dst, imm| Instruction::FLdi { dst, imm }, "FLDI", line_num),
-        "FLDM" => parse_reg_u16(&ops, RegFile::F, |dst, addr| Instruction::FLdm { dst, addr }, "FLDM", line_num),
-        "FSTR" => parse_reg_u16(&ops, RegFile::F, |src, addr| Instruction::FStr { src, addr }, "FSTR", line_num),
-        "FEQ" => parse_rrr(&ops, [RegFile::R, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FEq { dst, lhs, rhs }, "FEQ", line_num),
-        "FLT" => parse_rrr(&ops, [RegFile::R, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FLt { dst, lhs, rhs }, "FLT", line_num),
-        "FGT" => parse_rrr(&ops, [RegFile::R, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FGt { dst, lhs, rhs }, "FGT", line_num),
+        "FADD" => parse_rrr(
+            &ops,
+            [RegFile::F, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FAdd { dst, lhs, rhs },
+            "FADD",
+            line_num,
+        ),
+        "FSUB" => parse_rrr(
+            &ops,
+            [RegFile::F, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FSub { dst, lhs, rhs },
+            "FSUB",
+            line_num,
+        ),
+        "FMUL" => parse_rrr(
+            &ops,
+            [RegFile::F, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FMul { dst, lhs, rhs },
+            "FMUL",
+            line_num,
+        ),
+        "FDIV" => parse_rrr(
+            &ops,
+            [RegFile::F, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FDiv { dst, lhs, rhs },
+            "FDIV",
+            line_num,
+        ),
+        "FLDI" => parse_reg_i16(
+            &ops,
+            RegFile::F,
+            |dst, imm| Instruction::FLdi { dst, imm },
+            "FLDI",
+            line_num,
+        ),
+        "FLDM" => parse_reg_u16(
+            &ops,
+            RegFile::F,
+            |dst, addr| Instruction::FLdm { dst, addr },
+            "FLDM",
+            line_num,
+        ),
+        "FSTR" => parse_reg_u16(
+            &ops,
+            RegFile::F,
+            |src, addr| Instruction::FStr { src, addr },
+            "FSTR",
+            line_num,
+        ),
+        "FEQ" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FEq { dst, lhs, rhs },
+            "FEQ",
+            line_num,
+        ),
+        "FLT" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FLt { dst, lhs, rhs },
+            "FLT",
+            line_num,
+        ),
+        "FGT" => parse_rrr(
+            &ops,
+            [RegFile::R, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FGt { dst, lhs, rhs },
+            "FGT",
+            line_num,
+        ),
 
         // -- Complex arithmetic -----------------------------------------------
-        "ZADD" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZAdd { dst, lhs, rhs }, "ZADD", line_num),
-        "ZSUB" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZSub { dst, lhs, rhs }, "ZSUB", line_num),
-        "ZMUL" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZMul { dst, lhs, rhs }, "ZMUL", line_num),
-        "ZDIV" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZDiv { dst, lhs, rhs }, "ZDIV", line_num),
+        "ZADD" => parse_rrr(
+            &ops,
+            [RegFile::Z, RegFile::Z, RegFile::Z],
+            |dst, lhs, rhs| Instruction::ZAdd { dst, lhs, rhs },
+            "ZADD",
+            line_num,
+        ),
+        "ZSUB" => parse_rrr(
+            &ops,
+            [RegFile::Z, RegFile::Z, RegFile::Z],
+            |dst, lhs, rhs| Instruction::ZSub { dst, lhs, rhs },
+            "ZSUB",
+            line_num,
+        ),
+        "ZMUL" => parse_rrr(
+            &ops,
+            [RegFile::Z, RegFile::Z, RegFile::Z],
+            |dst, lhs, rhs| Instruction::ZMul { dst, lhs, rhs },
+            "ZMUL",
+            line_num,
+        ),
+        "ZDIV" => parse_rrr(
+            &ops,
+            [RegFile::Z, RegFile::Z, RegFile::Z],
+            |dst, lhs, rhs| Instruction::ZDiv { dst, lhs, rhs },
+            "ZDIV",
+            line_num,
+        ),
         "ZLDI" => {
             if ops.len() != 3 {
                 return Err(CqamError::ParseError {
@@ -215,22 +402,94 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
             })?;
             Ok(Instruction::ZLdi { dst, imm_re, imm_im })
         }
-        "ZLDM" => parse_reg_u16(&ops, RegFile::Z, |dst, addr| Instruction::ZLdm { dst, addr }, "ZLDM", line_num),
-        "ZSTR" => parse_reg_u16(&ops, RegFile::Z, |src, addr| Instruction::ZStr { src, addr }, "ZSTR", line_num),
+        "ZLDM" => parse_reg_u16(
+            &ops,
+            RegFile::Z,
+            |dst, addr| Instruction::ZLdm { dst, addr },
+            "ZLDM",
+            line_num,
+        ),
+        "ZSTR" => parse_reg_u16(
+            &ops,
+            RegFile::Z,
+            |src, addr| Instruction::ZStr { src, addr },
+            "ZSTR",
+            line_num,
+        ),
 
         // -- Register-indirect memory -----------------------------------------
-        "ILDX"  => parse_rr(&ops, [RegFile::R, RegFile::R], |dst, addr_reg| Instruction::ILdx { dst, addr_reg }, "ILDX", line_num),
-        "ISTRX" => parse_rr(&ops, [RegFile::R, RegFile::R], |src, addr_reg| Instruction::IStrx { src, addr_reg }, "ISTRX", line_num),
-        "FLDX"  => parse_rr(&ops, [RegFile::F, RegFile::R], |dst, addr_reg| Instruction::FLdx { dst, addr_reg }, "FLDX", line_num),
-        "FSTRX" => parse_rr(&ops, [RegFile::F, RegFile::R], |src, addr_reg| Instruction::FStrx { src, addr_reg }, "FSTRX", line_num),
-        "ZLDX"  => parse_rr(&ops, [RegFile::Z, RegFile::R], |dst, addr_reg| Instruction::ZLdx { dst, addr_reg }, "ZLDX", line_num),
-        "ZSTRX" => parse_rr(&ops, [RegFile::Z, RegFile::R], |src, addr_reg| Instruction::ZStrx { src, addr_reg }, "ZSTRX", line_num),
+        "ILDX" => parse_rr(
+            &ops,
+            [RegFile::R, RegFile::R],
+            |dst, addr_reg| Instruction::ILdx { dst, addr_reg },
+            "ILDX",
+            line_num,
+        ),
+        "ISTRX" => parse_rr(
+            &ops,
+            [RegFile::R, RegFile::R],
+            |src, addr_reg| Instruction::IStrx { src, addr_reg },
+            "ISTRX",
+            line_num,
+        ),
+        "FLDX" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::R],
+            |dst, addr_reg| Instruction::FLdx { dst, addr_reg },
+            "FLDX",
+            line_num,
+        ),
+        "FSTRX" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::R],
+            |src, addr_reg| Instruction::FStrx { src, addr_reg },
+            "FSTRX",
+            line_num,
+        ),
+        "ZLDX" => parse_rr(
+            &ops,
+            [RegFile::Z, RegFile::R],
+            |dst, addr_reg| Instruction::ZLdx { dst, addr_reg },
+            "ZLDX",
+            line_num,
+        ),
+        "ZSTRX" => parse_rr(
+            &ops,
+            [RegFile::Z, RegFile::R],
+            |src, addr_reg| Instruction::ZStrx { src, addr_reg },
+            "ZSTRX",
+            line_num,
+        ),
 
         // -- Type conversion --------------------------------------------------
-        "CVTIF" => parse_rr(&ops, [RegFile::F, RegFile::R], |dst_f, src_i| Instruction::CvtIF { dst_f, src_i }, "CVTIF", line_num),
-        "CVTFI" => parse_rr(&ops, [RegFile::R, RegFile::F], |dst_i, src_f| Instruction::CvtFI { dst_i, src_f }, "CVTFI", line_num),
-        "CVTFZ" => parse_rr(&ops, [RegFile::Z, RegFile::F], |dst_z, src_f| Instruction::CvtFZ { dst_z, src_f }, "CVTFZ", line_num),
-        "CVTZF" => parse_rr(&ops, [RegFile::F, RegFile::Z], |dst_f, src_z| Instruction::CvtZF { dst_f, src_z }, "CVTZF", line_num),
+        "CVTIF" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::R],
+            |dst_f, src_i| Instruction::CvtIF { dst_f, src_i },
+            "CVTIF",
+            line_num,
+        ),
+        "CVTFI" => parse_rr(
+            &ops,
+            [RegFile::R, RegFile::F],
+            |dst_i, src_f| Instruction::CvtFI { dst_i, src_f },
+            "CVTFI",
+            line_num,
+        ),
+        "CVTFZ" => parse_rr(
+            &ops,
+            [RegFile::Z, RegFile::F],
+            |dst_z, src_f| Instruction::CvtFZ { dst_z, src_f },
+            "CVTFZ",
+            line_num,
+        ),
+        "CVTZF" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::Z],
+            |dst_f, src_z| Instruction::CvtZF { dst_f, src_z },
+            "CVTZF",
+            line_num,
+        ),
 
         // -- Configuration query ----------------------------------------------
         "IQCFG" => {
@@ -339,9 +598,11 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("SETIV requires 2 operands, got {}", ops.len()),
                 });
             }
-            let trap_id = crate::instruction::TrapId::from_token(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("SETIV: invalid trap ID '{}'", ops[0]),
+            let trap_id = crate::instruction::TrapId::from_token(ops[0]).ok_or_else(|| {
+                CqamError::ParseError {
+                    line: line_num,
+                    message: format!("SETIV: invalid trap ID '{}'", ops[0]),
+                }
             })?;
             let target = ops[1].to_string();
             if target.is_empty() {
@@ -362,9 +623,11 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 });
             }
             let dst = reg(ops[0], RegFile::Q, "QPREP", line_num)?;
-            let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREP: invalid distribution ID '{}'", ops[1]),
+            let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| {
+                CqamError::ParseError {
+                    line: line_num,
+                    message: format!("QPREP: invalid distribution ID '{}'", ops[1]),
+                }
             })?;
             Ok(Instruction::QPrep { dst, dist })
         }
@@ -608,17 +871,43 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 });
             }
             let dst = reg(ops[0], RegFile::Q, "QPREPN", line_num)?;
-            let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPN: invalid distribution ID '{}'", ops[1]),
+            let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| {
+                CqamError::ParseError {
+                    line: line_num,
+                    message: format!("QPREPN: invalid distribution ID '{}'", ops[1]),
+                }
             })?;
             let qubit_count_reg = reg(ops[2], RegFile::R, "QPREPN", line_num)?;
             Ok(Instruction::QPrepN { dst, dist, qubit_count_reg })
         }
-        "FSIN" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FSin { dst, src }, "FSIN", line_num),
-        "FCOS" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FCos { dst, src }, "FCOS", line_num),
-        "FATAN2" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FAtan2 { dst, lhs, rhs }, "FATAN2", line_num),
-        "FSQRT" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FSqrt { dst, src }, "FSQRT", line_num),
+        "FSIN" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::F],
+            |dst, src| Instruction::FSin { dst, src },
+            "FSIN",
+            line_num,
+        ),
+        "FCOS" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::F],
+            |dst, src| Instruction::FCos { dst, src },
+            "FCOS",
+            line_num,
+        ),
+        "FATAN2" => parse_rrr(
+            &ops,
+            [RegFile::F, RegFile::F, RegFile::F],
+            |dst, lhs, rhs| Instruction::FAtan2 { dst, lhs, rhs },
+            "FATAN2",
+            line_num,
+        ),
+        "FSQRT" => parse_rr(
+            &ops,
+            [RegFile::F, RegFile::F],
+            |dst, src| Instruction::FSqrt { dst, src },
+            "FSQRT",
+            line_num,
+        ),
         "QPTRACE" => parse_qqr(
             &ops,
             |dst, src, num_qubits_a_reg| Instruction::QPtrace { dst, src, num_qubits_a_reg },
@@ -652,7 +941,8 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     line: line_num,
                     message: format!(
                         "QPREPS: z_start({}) + 2*count({}) = {} exceeds Z-file size (8)",
-                        z_start, count,
+                        z_start,
+                        count,
                         z_start as u16 + 2 * count as u16
                     ),
                 });
@@ -784,7 +1074,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("{} requires a target label", opcode),
                 })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Zf, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Zf,
+                    target: label.to_string(),
+                })
             }
         }
         // JNE/JNZ -> JmpFN ZF
@@ -796,7 +1089,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("{} requires a target label", opcode),
                 })
             } else {
-                Ok(Instruction::JmpFN { flag: crate::instruction::FlagId::Zf, target: label.to_string() })
+                Ok(Instruction::JmpFN {
+                    flag: crate::instruction::FlagId::Zf,
+                    target: label.to_string(),
+                })
             }
         }
         // JLT -> JmpF NF
@@ -808,7 +1104,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: "JLT requires a target label".to_string(),
                 })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Nf, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Nf,
+                    target: label.to_string(),
+                })
             }
         }
         // JGE -> JmpFN NF
@@ -820,7 +1119,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: "JGE requires a target label".to_string(),
                 })
             } else {
-                Ok(Instruction::JmpFN { flag: crate::instruction::FlagId::Nf, target: label.to_string() })
+                Ok(Instruction::JmpFN {
+                    flag: crate::instruction::FlagId::Nf,
+                    target: label.to_string(),
+                })
             }
         }
         // JOV -> JmpF OF
@@ -832,7 +1134,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: "JOV requires a target label".to_string(),
                 })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Of, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Of,
+                    target: label.to_string(),
+                })
             }
         }
         // JNO -> JmpFN OF
@@ -844,7 +1149,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: "JNO requires a target label".to_string(),
                 })
             } else {
-                Ok(Instruction::JmpFN { flag: crate::instruction::FlagId::Of, target: label.to_string() })
+                Ok(Instruction::JmpFN {
+                    flag: crate::instruction::FlagId::Of,
+                    target: label.to_string(),
+                })
             }
         }
 
@@ -853,63 +1161,105 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
         "JQACT" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JQACT requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JQACT requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Qf, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Qf,
+                    target: label.to_string(),
+                })
             }
         }
         // JSUP -> JmpF SF
         "JSUP" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JSUP requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JSUP requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Sf, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Sf,
+                    target: label.to_string(),
+                })
             }
         }
         // JENT -> JmpF EF
         "JENT" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JENT requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JENT requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Ef, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Ef,
+                    target: label.to_string(),
+                })
             }
         }
         // JINF -> JmpF IF
         "JINF" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JINF requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JINF requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::If, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::If,
+                    target: label.to_string(),
+                })
             }
         }
         // JCOL -> JmpF CF
         "JCOL" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JCOL requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JCOL requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Cf, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Cf,
+                    target: label.to_string(),
+                })
             }
         }
         // JDEC -> JmpF DF
         "JDEC" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JDEC requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JDEC requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Df, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Df,
+                    target: label.to_string(),
+                })
             }
         }
         // JNRM -> JmpF NW
         "JNRM" => {
             let label = remainder.trim();
             if label.is_empty() {
-                Err(CqamError::ParseError { line: line_num, message: "JNRM requires a target label".to_string() })
+                Err(CqamError::ParseError {
+                    line: line_num,
+                    message: "JNRM requires a target label".to_string(),
+                })
             } else {
-                Ok(Instruction::JmpF { flag: crate::instruction::FlagId::Nw, target: label.to_string() })
+                Ok(Instruction::JmpF {
+                    flag: crate::instruction::FlagId::Nw,
+                    target: label.to_string(),
+                })
             }
         }
         "HREDUCE" => {
@@ -984,9 +1334,14 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
 
     // --- Pass 1: Split lines into sections, extract pragmas and .equ ------
     #[derive(PartialEq)]
-    enum Section { Code, Data, Shared, Private }
+    enum Section {
+        Code,
+        Data,
+        Shared,
+        Private,
+    }
     let mut current_section = Section::Code;
-    let mut data_lines: Vec<(usize, &str)> = Vec::new();   // (1-based line num, line)
+    let mut data_lines: Vec<(usize, &str)> = Vec::new(); // (1-based line num, line)
     let mut shared_lines: Vec<(usize, &str)> = Vec::new();
     let mut private_lines: Vec<(usize, &str)> = Vec::new();
     let mut code_lines: Vec<(usize, &str)> = Vec::new();
@@ -1035,7 +1390,8 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
     // Data directives may use constants and the labels defined above them
     // (`.org @BASE`, `.i64 @N, @table`); `.shared` may use any `.data` label.
     let in_data = |line: &str, n: usize, so_far: &DataSection| {
-        let symbols = Symbols { constants: &constants, data: None, shared: None, partial: Some(so_far) };
+        let symbols =
+            Symbols { constants: &constants, data: None, shared: None, partial: Some(so_far) };
         substitute_refs(line, n, &symbols)
     };
 
@@ -1044,8 +1400,12 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
 
     // --- Pass 2b: Parse .shared section (reuses data directive parser) -----
     let in_shared = |line: &str, n: usize, so_far: &DataSection| {
-        let symbols =
-            Symbols { constants: &constants, data: Some(&data_section), shared: None, partial: Some(so_far) };
+        let symbols = Symbols {
+            constants: &constants,
+            data: Some(&data_section),
+            shared: None,
+            partial: Some(so_far),
+        };
         substitute_refs(line, n, &symbols)
     };
     let shared_section = parse_shared_section(&shared_lines, &in_shared)?;
@@ -1056,7 +1416,8 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
         .iter()
         .map(|&(n, l)| substitute_refs(l, n, &only_constants).map(|l| (n, l)))
         .collect::<Result<Vec<_>, _>>()?;
-    let private_lines: Vec<(usize, &str)> = private_lines.iter().map(|(n, l)| (*n, l.as_str())).collect();
+    let private_lines: Vec<(usize, &str)> =
+        private_lines.iter().map(|(n, l)| (*n, l.as_str())).collect();
     let private_section = parse_private_section(&private_lines)?;
 
     // A name means one thing: a constant or a data label, not both.

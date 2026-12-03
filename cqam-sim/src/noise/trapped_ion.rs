@@ -1,9 +1,9 @@
 //! Trapped ion noise model (Quantinuum H2-class).
 
-use serde::Deserialize;
+use super::{NoiseModel, channels};
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use super::{NoiseModel, channels};
+use serde::Deserialize;
 
 /// Noise parameters for trapped ion qubits.
 #[derive(Deserialize)]
@@ -52,15 +52,8 @@ impl Default for TrappedIonNoise {
 }
 
 impl NoiseModel for TrappedIonNoise {
-    fn post_single_gate(
-        &self,
-        state: &mut DensityMatrix,
-        target_qubit: u8,
-        gate_time: f64,
-    ) {
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, gate_time, 0.0
-        );
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
+        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
         state.apply_single_qubit_channel(target_qubit, &kraus);
 
         if self.single_gate_error > 0.0 {
@@ -77,9 +70,7 @@ impl NoiseModel for TrappedIonNoise {
         gate_time: f64,
     ) {
         // Thermal relaxation on both qubits
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, gate_time, 0.0
-        );
+        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
         state.apply_single_qubit_channel(qubit_a, &kraus);
         state.apply_single_qubit_channel(qubit_b, &kraus);
 
@@ -98,52 +89,40 @@ impl NoiseModel for TrappedIonNoise {
         }
     }
 
-    fn idle_noise(
-        &self,
-        state: &mut DensityMatrix,
-        duration: f64,
-    ) {
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, duration, 0.0
-        );
+    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
+        let kraus = channels::thermal_relaxation(self.t1, self.t2, duration, 0.0);
         for q in 0..state.num_qubits() {
             state.apply_single_qubit_channel(q, &kraus);
         }
     }
 
-    fn readout_noise(
-        &self,
-        probabilities: &mut [f64],
-        _qubit: u8,
-    ) {
-        channels::apply_readout_confusion(
-            probabilities,
-            self.readout_error,
-            self.readout_error,
-        );
+    fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
+        channels::apply_readout_confusion(probabilities, self.readout_error, self.readout_error);
     }
 
-    fn bell_pair_fidelity(&self) -> f64 { 1.0 - self.ms_gate_error }
+    fn bell_pair_fidelity(&self) -> f64 {
+        1.0 - self.ms_gate_error
+    }
 
     // No kraus_prep: Hyperfine qubits: T1 >> circuit time, no thermal population.
 
-    fn name(&self) -> &str { "trapped-ion" }
+    fn name(&self) -> &str {
+        "trapped-ion"
+    }
 
     fn has_readout_noise(&self) -> bool {
         self.readout_error > 0.0
     }
 
-    fn single_gate_time(&self) -> f64 { self.single_gate_time }
-    fn two_gate_time(&self) -> f64 { self.ms_gate_time }
+    fn single_gate_time(&self) -> f64 {
+        self.single_gate_time
+    }
+    fn two_gate_time(&self) -> f64 {
+        self.ms_gate_time
+    }
 
-    fn kraus_single_gate(
-        &self,
-        _target_qubit: u8,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
-        let mut result = vec![
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0),
-        ];
+    fn kraus_single_gate(&self, _target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
+        let mut result = vec![channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0)];
         if self.single_gate_error > 0.0 {
             result.push(channels::depolarizing_single(self.single_gate_error));
         }
@@ -163,13 +142,8 @@ impl NoiseModel for TrappedIonNoise {
         }
     }
 
-    fn kraus_two_qubit_per_qubit(
-        &self,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
-        let mut result = vec![
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0),
-        ];
+    fn kraus_two_qubit_per_qubit(&self, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
+        let mut result = vec![channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0)];
         let heating_dephasing = (self.heating_rate * gate_time).min(1.0);
         if heating_dephasing > 0.0 {
             result.push(channels::phase_damping(heating_dephasing));

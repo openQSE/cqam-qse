@@ -3,15 +3,15 @@
 
 use cqam_sim::complex::C64;
 use cqam_sim::density_matrix::DensityMatrix;
-use cqam_sim::kernels::init::Init;
+use cqam_sim::kernel::Kernel;
+use cqam_sim::kernels::diffuse::Diffuse;
 use cqam_sim::kernels::entangle::Entangle;
 use cqam_sim::kernels::fourier::Fourier;
 use cqam_sim::kernels::fourier_inv::FourierInv;
-use cqam_sim::kernels::diffuse::Diffuse;
 use cqam_sim::kernels::grover::GroverIter;
-use cqam_sim::kernels::rotate::Rotate;
+use cqam_sim::kernels::init::Init;
 use cqam_sim::kernels::phase::PhaseShift;
-use cqam_sim::kernel::Kernel;
+use cqam_sim::kernels::rotate::Rotate;
 
 // =============================================================================
 // Init kernel tests
@@ -44,11 +44,7 @@ fn test_fourier_zero_to_uniform() {
 
     let probs = output.diagonal_probabilities();
     for &p in &probs {
-        assert!(
-            (p - 0.25).abs() < 1e-10,
-            "QFT of |0> should be uniform, got p={}",
-            p
-        );
+        assert!((p - 0.25).abs() < 1e-10, "QFT of |0> should be uniform, got p={}", p);
     }
 }
 
@@ -60,11 +56,7 @@ fn test_fourier_uniform_to_zero() {
     let output = fourier.apply(&input).unwrap();
 
     let probs = output.diagonal_probabilities();
-    assert!(
-        probs[0] > 0.99,
-        "QFT of uniform should concentrate on state 0, got p[0]={}",
-        probs[0]
-    );
+    assert!(probs[0] > 0.99, "QFT of uniform should concentrate on state 0, got p[0]={}", probs[0]);
 }
 
 #[test]
@@ -87,11 +79,7 @@ fn test_fourier_preserves_trace() {
     let output = fourier.apply(&input).unwrap();
 
     let tr = output.trace();
-    assert!(
-        (tr.0 - 1.0).abs() < 1e-10,
-        "QFT should preserve trace, got ({}, {})",
-        tr.0, tr.1
-    );
+    assert!((tr.0 - 1.0).abs() < 1e-10, "QFT should preserve trace, got ({}, {})", tr.0, tr.1);
 }
 
 // =============================================================================
@@ -107,11 +95,7 @@ fn test_diffuse_on_uniform_is_identity() {
 
     let probs = output.diagonal_probabilities();
     for &p in &probs {
-        assert!(
-            (p - 0.25).abs() < 1e-10,
-            "Diffuse on uniform should stay uniform, got p={}",
-            p
-        );
+        assert!((p - 0.25).abs() < 1e-10, "Diffuse on uniform should stay uniform, got p={}", p);
     }
 }
 
@@ -157,7 +141,8 @@ fn test_grover_amplifies_target() {
     assert!(
         probs[2] > probs[0],
         "Grover should amplify target. target_p={}, other_p={}",
-        probs[2], probs[0]
+        probs[2],
+        probs[0]
     );
 }
 
@@ -171,7 +156,8 @@ fn test_grover_preserves_normalization() {
     assert!(
         (tr.0 - 1.0).abs() < 1e-10,
         "Grover output should have trace 1, got ({}, {})",
-        tr.0, tr.1
+        tr.0,
+        tr.1
     );
 }
 
@@ -255,13 +241,13 @@ fn test_rotate_kernel_identity() {
         assert!(
             (pi - po).abs() < 1e-10,
             "Rotate(0) should be identity: p_in[{}]={}, p_out[{}]={}",
-            i, pi, i, po
+            i,
+            pi,
+            i,
+            po
         );
     }
-    assert!(
-        (output.purity() - input.purity()).abs() < 1e-10,
-        "Rotate(0) should preserve purity"
-    );
+    assert!((output.purity() - input.purity()).abs() < 1e-10, "Rotate(0) should preserve purity");
 }
 
 #[test]
@@ -277,7 +263,10 @@ fn test_rotate_kernel_pi() {
         assert!(
             (pi - po).abs() < 1e-10,
             "Rotate(PI) should preserve diagonal probs: p_in[{}]={}, p_out[{}]={}",
-            i, pi, i, po
+            i,
+            pi,
+            i,
+            po
         );
     }
     assert!(
@@ -293,11 +282,7 @@ fn test_rotate_kernel_preserves_trace() {
     let output = rotate.apply(&input).unwrap();
 
     let tr = output.trace();
-    assert!(
-        (tr.0 - 1.0).abs() < 1e-10,
-        "Rotate should preserve trace, got ({}, {})",
-        tr.0, tr.1
-    );
+    assert!((tr.0 - 1.0).abs() < 1e-10, "Rotate should preserve trace, got ({}, {})", tr.0, tr.1);
 }
 
 // =============================================================================
@@ -317,7 +302,9 @@ fn test_phase_shift_kernel_zero() {
         assert!(
             (pi - po).abs() < 1e-10,
             "PhaseShift(0,0) should be identity: p[{}] in={}, out={}",
-            i, pi, po
+            i,
+            pi,
+            po
         );
     }
 }
@@ -340,7 +327,12 @@ fn test_phase_shift_kernel_real() {
             assert!(
                 (re_ps - re_rot).abs() < 1e-10 && (im_ps - im_rot).abs() < 1e-10,
                 "PhaseShift(1.0, 0.0) should equal Rotate(1.0) at [{},{}]: ({},{}) vs ({},{})",
-                i, j, re_ps, im_ps, re_rot, im_rot
+                i,
+                j,
+                re_ps,
+                im_ps,
+                re_rot,
+                im_rot
             );
         }
     }
@@ -382,21 +374,26 @@ fn test_rotate_kernel_negative_theta() {
         assert!(
             (pp - pn).abs() < 1e-10,
             "Rotate(+theta) and Rotate(-theta) should give same diagonal probs: p[{}] pos={}, neg={}",
-            i, pp, pn
+            i,
+            pp,
+            pn
         );
     }
 
     // Purity preserved
     assert!(
         (out_neg.purity() - 1.0).abs() < 1e-10,
-        "Rotate(-theta) should preserve purity, got {}", out_neg.purity()
+        "Rotate(-theta) should preserve purity, got {}",
+        out_neg.purity()
     );
 
     // Trace preserved
     let tr = out_neg.trace();
     assert!(
         (tr.0 - 1.0).abs() < 1e-10,
-        "Rotate(-theta) should preserve trace, got ({}, {})", tr.0, tr.1
+        "Rotate(-theta) should preserve trace, got ({}, {})",
+        tr.0,
+        tr.1
     );
 }
 
@@ -416,12 +413,15 @@ fn test_rotate_preserves_zero_state_diagonal() {
     let probs = output.diagonal_probabilities();
     assert!(
         (probs[0] - 1.0).abs() < 1e-10,
-        "Rotate on |0><0| should keep p[0]=1.0, got {}", probs[0]
+        "Rotate on |0><0| should keep p[0]=1.0, got {}",
+        probs[0]
     );
     for k in 1..probs.len() {
         assert!(
             probs[k].abs() < 1e-10,
-            "Rotate on |0><0| should keep p[{}]=0.0, got {}", k, probs[k]
+            "Rotate on |0><0| should keep p[{}]=0.0, got {}",
+            k,
+            probs[k]
         );
     }
 }
@@ -453,8 +453,14 @@ fn test_rotate_large_theta_wraps() {
             assert!(
                 (re_s - re_l).abs() < 1e-6 && (im_s - im_l).abs() < 1e-6,
                 "Rotate({}) and Rotate({}) should agree at [{},{}]: ({},{}) vs ({},{})",
-                theta, theta + 200.0 * std::f64::consts::PI,
-                i, j, re_s, im_s, re_l, im_l
+                theta,
+                theta + 200.0 * std::f64::consts::PI,
+                i,
+                j,
+                re_s,
+                im_s,
+                re_l,
+                im_l
             );
         }
     }
@@ -482,7 +488,12 @@ fn test_phase_shift_purely_imaginary() {
             assert!(
                 (re_ps - re_rot).abs() < 1e-10 && (im_ps - im_rot).abs() < 1e-10,
                 "PhaseShift(0, 3.0) should equal Rotate(3.0) at [{},{}]: ({},{}) vs ({},{})",
-                i, j, re_ps, im_ps, re_rot, im_rot
+                i,
+                j,
+                re_ps,
+                im_ps,
+                re_rot,
+                im_rot
             );
         }
     }
@@ -507,7 +518,9 @@ fn test_phase_shift_preserves_trace() {
     let tr = output.trace();
     assert!(
         (tr.0 - 1.0).abs() < 1e-10,
-        "PhaseShift should preserve trace, got ({}, {})", tr.0, tr.1
+        "PhaseShift should preserve trace, got ({}, {})",
+        tr.0,
+        tr.1
     );
 }
 
@@ -533,7 +546,12 @@ fn test_fourier_inv_is_inverse_of_fourier() {
             assert!(
                 (re_in - re_rt).abs() < 1e-9 && (im_in - im_rt).abs() < 1e-9,
                 "QFT then IQFT should recover input at [{},{}]: ({},{}) vs ({},{})",
-                i, j, re_in, im_in, re_rt, im_rt
+                i,
+                j,
+                re_in,
+                im_in,
+                re_rt,
+                im_rt
             );
         }
     }
@@ -546,10 +564,7 @@ fn test_fourier_inv_preserves_trace() {
     let output = inv.apply(&input).unwrap();
 
     let tr = output.trace();
-    assert!(
-        (tr.0 - 1.0).abs() < 1e-10,
-        "IQFT should preserve trace, got ({}, {})", tr.0, tr.1
-    );
+    assert!((tr.0 - 1.0).abs() < 1e-10, "IQFT should preserve trace, got ({}, {})", tr.0, tr.1);
 }
 
 #[test]
@@ -601,7 +616,9 @@ fn test_tensor_product_preserves_trace() {
     let tr = result.trace();
     assert!(
         (tr.0 - 1.0).abs() < 1e-10,
-        "Tensor product should preserve trace, got ({}, {})", tr.0, tr.1
+        "Tensor product should preserve trace, got ({}, {})",
+        tr.0,
+        tr.1
     );
 }
 
@@ -617,7 +634,8 @@ fn test_tensor_product_uniform_states() {
         assert!(
             (p - 0.25).abs() < 1e-10,
             "tensor uniform(1) x uniform(1) should be uniform(2): p[{}] = {}",
-            i, p
+            i,
+            p
         );
     }
 }
@@ -644,7 +662,8 @@ fn test_grover_multi_target_backward_compat() {
             assert!(
                 (re1 - re2).abs() < 1e-12 && (im1 - im2).abs() < 1e-12,
                 "single() should match struct literal at [{},{}]",
-                i, j
+                i,
+                j
             );
         }
     }
@@ -663,13 +682,15 @@ fn test_grover_multi_target_two_targets() {
     assert!(
         (probs[1] - probs[2]).abs() < 1e-10,
         "Multi-target: targets should have equal prob, got p[1]={}, p[2]={}",
-        probs[1], probs[2]
+        probs[1],
+        probs[2]
     );
     // Targets should be amplified over non-targets
     assert!(
         probs[1] > probs[0],
         "Multi-target: target prob {} should exceed non-target prob {}",
-        probs[1], probs[0]
+        probs[1],
+        probs[0]
     );
 }
 
@@ -683,7 +704,8 @@ fn test_grover_multi_target_preserves_trace() {
     assert!(
         (tr.0 - 1.0).abs() < 1e-10,
         "Multi-target Grover should preserve trace, got ({}, {})",
-        tr.0, tr.1
+        tr.0,
+        tr.1
     );
 }
 
@@ -722,8 +744,10 @@ fn assert_kernel_is_dft(kernel: &dyn Kernel, sign: f64, name: &str) {
 
             let sv = kernel.apply_sv(&Statevector::from_amplitudes(amps.clone()).unwrap()).unwrap();
             for (row, (got, want)) in sv.amplitudes().iter().zip(&expected).enumerate() {
-                assert!((*got - *want).norm() < 1e-12,
-                    "{name} n={n} sv column {col} row {row}: got {got:?}, expected {want:?}");
+                assert!(
+                    (*got - *want).norm() < 1e-12,
+                    "{name} n={n} sv column {col} row {row}: got {got:?}, expected {want:?}"
+                );
             }
 
             // Density matrix: F|col><col|F^dagger = |f><f|.
@@ -731,8 +755,10 @@ fn assert_kernel_is_dft(kernel: &dyn Kernel, sign: f64, name: &str) {
             for r in 0..dim {
                 for c in 0..dim {
                     let want = expected[r] * expected[c].conj();
-                    assert!((rho.get(r, c) - want).norm() < 1e-12,
-                        "{name} n={n} dm column {col} entry ({r},{c})");
+                    assert!(
+                        (rho.get(r, c) - want).norm() < 1e-12,
+                        "{name} n={n} dm column {col} entry ({r},{c})"
+                    );
                 }
             }
         }

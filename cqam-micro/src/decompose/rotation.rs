@@ -1,13 +1,13 @@
 //! Rotate, PhaseShift, and ControlledU kernel decomposers.
 
+use super::controlled::add_control;
+use super::decompose_kernel_with_ancilla;
+use super::helpers::{cx, rz};
+use super::params::{extract_complex_param0, extract_float_param0, extract_int_params};
+use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::instruction::KernelId;
 use cqam_core::quantum_backend::KernelParams;
-use crate::error::MicroError;
-use super::helpers::{rz, cx};
-use super::params::{extract_float_param0, extract_complex_param0, extract_int_params};
-use super::controlled::add_control;
-use super::decompose_kernel_with_ancilla;
 
 // =============================================================================
 // Kernel: Rotate
@@ -28,7 +28,9 @@ pub fn decompose_rotate(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op
 /// theta * (2^n - 1) / 2.
 fn binary_phase_ramp(wires: &[QWire], theta: f64) -> Vec<Op> {
     let n = wires.len();
-    let mut ops: Vec<Op> = wires.iter().enumerate()
+    let mut ops: Vec<Op> = wires
+        .iter()
+        .enumerate()
         .map(|(j, &w)| rz(w, theta * (1u64 << (n - 1 - j)) as f64))
         .collect();
     if n > 0 {
@@ -42,7 +44,10 @@ fn binary_phase_ramp(wires: &[QWire], theta: f64) -> Vec<Op> {
 // =============================================================================
 
 /// Decompose the PhaseShift kernel: same as Rotate with theta = |amplitude|.
-pub fn decompose_phase_shift(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_phase_shift(
+    wires: &[QWire],
+    params: &KernelParams,
+) -> Result<Vec<Op>, MicroError> {
     let amplitude = extract_complex_param0(params, "PhaseShift")?;
     Ok(binary_phase_ramp(wires, amplitude.norm()))
 }
@@ -98,12 +103,11 @@ pub fn decompose_controlled_u(
     };
     let target_qubits_field = cmem_data[4] as u8;
 
-    let sub_kernel_id = KernelId::try_from(sub_kernel_id_raw).map_err(|_| {
-        MicroError::DecompositionFailed {
+    let sub_kernel_id =
+        KernelId::try_from(sub_kernel_id_raw).map_err(|_| MicroError::DecompositionFailed {
             kernel: "ControlledU".to_string(),
             detail: format!("invalid sub-kernel ID {}", sub_kernel_id_raw),
-        }
-    })?;
+        })?;
 
     let n = wires.len();
     if (control_qubit as usize) >= n {
@@ -114,14 +118,12 @@ pub fn decompose_controlled_u(
     }
 
     let ctrl_wire = wires[control_qubit as usize];
-    let effective_target_qubits = if target_qubits_field == 0 {
-        (n - 1) as u8
-    } else {
-        target_qubits_field
-    };
+    let effective_target_qubits =
+        if target_qubits_field == 0 { (n - 1) as u8 } else { target_qubits_field };
 
     // Target wires are the last `effective_target_qubits` wires, excluding control.
-    let target_wires: Vec<QWire> = wires.iter()
+    let target_wires: Vec<QWire> = wires
+        .iter()
         .enumerate()
         .filter(|&(i, _)| i != control_qubit as usize)
         .map(|(_, &w)| w)
@@ -159,7 +161,11 @@ pub fn decompose_controlled_u(
 
             // Step 2: Decompose U^(2^power) into standard gates.
             let powered_ops = decompose_power_of_two(
-                actual_target_wires, other_kernel, &sub_params, power, ancilla,
+                actual_target_wires,
+                other_kernel,
+                &sub_params,
+                power,
+                ancilla,
             )?;
 
             // Step 3: Add control qubit to every gate.
@@ -210,7 +216,8 @@ fn decompose_power_of_two(
     power: u32,
     ancilla: Option<QWire>,
 ) -> Result<Vec<Op>, MicroError> {
-    let once = |params: &KernelParams| decompose_kernel_with_ancilla(wires, &kernel, params, ancilla);
+    let once =
+        |params: &KernelParams| decompose_kernel_with_ancilla(wires, &kernel, params, ancilla);
     if power == 0 {
         return once(params);
     }
@@ -222,7 +229,8 @@ fn decompose_power_of_two(
             let dim = 1i64 << wires.len();
             let negation: Vec<i64> = (0..dim).map(|x| (dim - x) % dim).collect();
             decompose_kernel_with_ancilla(
-                wires, &KernelId::Permutation,
+                wires,
+                &KernelId::Permutation,
                 &KernelParams::Int { param0: 0, param1: 0, cmem_data: negation },
                 ancilla,
             )
@@ -249,7 +257,11 @@ fn decompose_power_of_two(
                     kernel: "ControlledU".to_string(),
                     detail: format!(
                         "{:?}^(2^{}) would repeat a {}-gate circuit 2^{} times (limit {} gates)",
-                        kernel, power, ops.len(), power, MAX_REPEATED_OPS
+                        kernel,
+                        power,
+                        ops.len(),
+                        power,
+                        MAX_REPEATED_OPS
                     ),
                 }),
             }
@@ -259,7 +271,10 @@ fn decompose_power_of_two(
 
 /// The sub-kernel of a ControlledU op and the number of target wires it acts
 /// on, or None if the params are malformed (the decomposer reports that).
-pub(super) fn controlled_u_sub_kernel(wires: &[QWire], params: &KernelParams) -> Option<(KernelId, usize)> {
+pub(super) fn controlled_u_sub_kernel(
+    wires: &[QWire],
+    params: &KernelParams,
+) -> Option<(KernelId, usize)> {
     let KernelParams::Int { cmem_data, .. } = params else { return None };
     if wires.len() < 2 || cmem_data.len() < 5 {
         return None;
@@ -284,10 +299,7 @@ pub(super) fn controlled_u_sub_kernel(wires: &[QWire], params: &KernelParams) ->
 ///   [3] = param_im_bits (f64 as u64 cast to i64, the imaginary part)
 ///   [4] = target_qubits (u8 -- number of target qubits, 0 means all non-control)
 ///   [5..] = sub-kernel-specific extra data (e.g., target state indices)
-fn reconstruct_sub_params(
-    kernel: KernelId,
-    cmem_data: &[i64],
-) -> Result<KernelParams, MicroError> {
+fn reconstruct_sub_params(kernel: KernelId, cmem_data: &[i64]) -> Result<KernelParams, MicroError> {
     match kernel {
         KernelId::GroverIter => {
             // For GroverIter, cmem_data[5] holds the target state index if present;
@@ -297,33 +309,24 @@ fn reconstruct_sub_params(
             } else {
                 f64::from_bits(cmem_data[2] as u64) as i64
             };
-            Ok(KernelParams::Int {
-                param0: target,
-                param1: 0,
-                cmem_data: vec![],
-            })
+            Ok(KernelParams::Int { param0: target, param1: 0, cmem_data: vec![] })
         }
-        KernelId::Fourier | KernelId::FourierInv => Ok(KernelParams::Float {
-            param0: 0.0,
-            param1: 0.0,
-        }),
+        KernelId::Fourier | KernelId::FourierInv => {
+            Ok(KernelParams::Float { param0: 0.0, param1: 0.0 })
+        }
         // INIT discards its input (reset, then H^n): it is not unitary, so
         // there is nothing to control.
         KernelId::Init => Err(MicroError::DecompositionFailed {
             kernel: "ControlledU".to_string(),
-            detail: "INIT is not unitary (it ignores its input state) and cannot be controlled".to_string(),
+            detail: "INIT is not unitary (it ignores its input state) and cannot be controlled"
+                .to_string(),
         }),
-        KernelId::Entangle | KernelId::Diffuse => Ok(KernelParams::Int {
-            param0: 0,
-            param1: 0,
-            cmem_data: vec![],
-        }),
+        KernelId::Entangle | KernelId::Diffuse => {
+            Ok(KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] })
+        }
         KernelId::Rotate => {
             let theta = f64::from_bits(cmem_data[2] as u64);
-            Ok(KernelParams::Float {
-                param0: theta,
-                param1: 0.0,
-            })
+            Ok(KernelParams::Float { param0: theta, param1: 0.0 })
         }
         KernelId::PhaseShift => {
             let re = f64::from_bits(cmem_data[2] as u64);
@@ -336,16 +339,9 @@ fn reconstruct_sub_params(
         KernelId::Permutation => {
             // cmem_data[5..] contains the permutation table entries.
             // The table has 2^target_qubits entries.
-            let table_data: Vec<i64> = if cmem_data.len() > 5 {
-                cmem_data[5..].to_vec()
-            } else {
-                vec![]
-            };
-            Ok(KernelParams::Int {
-                param0: 0,
-                param1: 0,
-                cmem_data: table_data,
-            })
+            let table_data: Vec<i64> =
+                if cmem_data.len() > 5 { cmem_data[5..].to_vec() } else { vec![] };
+            Ok(KernelParams::Int { param0: 0, param1: 0, cmem_data: table_data })
         }
         _ => Err(MicroError::DecompositionFailed {
             kernel: "ControlledU".to_string(),

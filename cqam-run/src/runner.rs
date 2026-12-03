@@ -13,25 +13,25 @@
 //! sole authority on PC advancement; this module must not advance the PC
 //! independently.
 
+use crate::shot::{
+    EarlyStop, RunResult, STREAM_BACKEND, STREAM_RESAMPLE, STREAM_SAMPLE, derive_seed,
+    resample_dist,
+};
+use crate::simconfig::{BackendChoice, SimConfig};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ObserveMode};
-use cqam_core::parser::{DataSection, ProgramMetadata, SharedSection, PrivateSection};
+use cqam_core::native_ir::NativeGateSet;
+use cqam_core::parser::{DataSection, PrivateSection, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::HybridValue;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
-use cqam_core::native_ir::NativeGateSet;
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::circuit_backend::CircuitBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::isr;
-use crate::simconfig::{BackendChoice, SimConfig};
-use crate::shot::{
-    derive_seed, resample_dist, EarlyStop, RunResult, STREAM_BACKEND, STREAM_RESAMPLE,
-    STREAM_SAMPLE,
-};
 
 /// Run a complete CQAM program to termination with simulator configuration.
 ///
@@ -53,7 +53,6 @@ pub fn run_program_with_config(
     run_program_with_config_and_metadata(program, config, &ProgramMetadata::default())
 }
 
-
 /// Run a complete CQAM program with configuration, metadata, and data section.
 ///
 /// Pre-loads the `.data` section into CMEM before execution begins.
@@ -65,7 +64,14 @@ pub fn run_program_with_data(
     shared: &SharedSection,
     private: &PrivateSection,
 ) -> Result<RunResult, CqamError> {
-    run_program_with_config_metadata_and_data(program, config, metadata, Some(data), shared, private)
+    run_program_with_config_metadata_and_data(
+        program,
+        config,
+        metadata,
+        Some(data),
+        shared,
+        private,
+    )
 }
 
 /// Run a complete CQAM program with configuration and program metadata.
@@ -79,7 +85,14 @@ pub fn run_program_with_config_and_metadata(
     config: &SimConfig,
     metadata: &ProgramMetadata,
 ) -> Result<RunResult, CqamError> {
-    run_program_with_config_metadata_and_data(program, config, metadata, None, &SharedSection::default(), &PrivateSection::default())
+    run_program_with_config_metadata_and_data(
+        program,
+        config,
+        metadata,
+        None,
+        &SharedSection::default(),
+        &PrivateSection::default(),
+    )
 }
 
 fn run_program_with_config_metadata_and_data(
@@ -95,16 +108,23 @@ fn run_program_with_config_metadata_and_data(
             let mut backend = SimulationBackend::new();
             let noise_method = configure_sim_backend(&mut backend, config, metadata)?;
             let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
-            run_sim_with_backend(program, config, metadata, data, shared, private, backend, trajectory_noise)
+            run_sim_with_backend(
+                program,
+                config,
+                metadata,
+                data,
+                shared,
+                private,
+                backend,
+                trajectory_noise,
+            )
         }
         BackendChoice::Qpu { ref provider, ref device, shot_budget, confidence } => {
             match provider.as_str() {
                 "mock" => {
                     let qpu = build_mock_qpu(device.as_deref());
-                    let convergence = ConvergenceCriterion {
-                        confidence,
-                        ..ConvergenceCriterion::default()
-                    };
+                    let convergence =
+                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let mut backend = CircuitBackend::new(qpu, convergence, shot_budget);
                     if let Some(seed) = config.rng_seed {
                         backend.set_rng_seed(seed);
@@ -115,62 +135,65 @@ fn run_program_with_config_metadata_and_data(
                 "ibm" => {
                     let token = resolve_ibm_token(config)?;
                     let opt_level = config.ibm_optimization_level.unwrap_or(1);
-                    let qpu = build_ibm_qpu(&token, device.as_deref(), opt_level, config.qpu_timeout)?;
-                    let convergence = ConvergenceCriterion {
-                        confidence,
-                        ..ConvergenceCriterion::default()
-                    };
+                    let qpu =
+                        build_ibm_qpu(&token, device.as_deref(), opt_level, config.qpu_timeout)?;
+                    let convergence =
+                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
                     run_with_backend(program, config, metadata, data, shared, private, backend)
                 }
                 #[cfg(not(feature = "ibm"))]
                 "ibm" => Err(CqamError::ConfigError(
-                    "IBM backend not available. Rebuild with: cargo build --features ibm".to_string()
+                    "IBM backend not available. Rebuild with: cargo build --features ibm"
+                        .to_string(),
                 )),
                 #[cfg(feature = "ionq")]
                 "ionq" => {
                     let api_key = resolve_ionq_api_key(config)?;
                     let qpu = build_ionq_qpu(&api_key, device.as_deref(), config.qpu_timeout)?;
-                    let convergence = ConvergenceCriterion {
-                        confidence,
-                        ..ConvergenceCriterion::default()
-                    };
+                    let convergence =
+                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
                     run_with_backend(program, config, metadata, data, shared, private, backend)
                 }
                 #[cfg(not(feature = "ionq"))]
                 "ionq" => Err(CqamError::ConfigError(
-                    "IonQ backend not available. Rebuild with: cargo build --features ionq".to_string()
+                    "IonQ backend not available. Rebuild with: cargo build --features ionq"
+                        .to_string(),
                 )),
                 #[cfg(feature = "iqm")]
                 "iqm" => {
                     let server_url = resolve_iqm_server_url(config)?;
-                    let token = config.iqm_token.clone().or_else(|| std::env::var("IQM_TOKEN").ok());
-                    let mut qpu = cqam_qpu_iqm::IqmQpuBackend::connect(&server_url, device.as_deref(), token.as_deref())
-                        .map_err(|e| CqamError::ConfigError(format!("IQM backend initialization failed: {e}")))?;
+                    let token =
+                        config.iqm_token.clone().or_else(|| std::env::var("IQM_TOKEN").ok());
+                    let mut qpu = cqam_qpu_iqm::IqmQpuBackend::connect(
+                        &server_url,
+                        device.as_deref(),
+                        token.as_deref(),
+                    )
+                    .map_err(|e| {
+                        CqamError::ConfigError(format!("IQM backend initialization failed: {e}"))
+                    })?;
                     if let Some(secs) = config.qpu_timeout {
                         qpu = qpu.with_poll_timeout(secs);
                     }
-                    let convergence = ConvergenceCriterion {
-                        confidence,
-                        ..ConvergenceCriterion::default()
-                    };
+                    let convergence =
+                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
                     run_with_backend(program, config, metadata, data, shared, private, backend)
                 }
                 #[cfg(not(feature = "iqm"))]
                 "iqm" => Err(CqamError::ConfigError(
-                    "IQM backend not available. Rebuild with: cargo build --features iqm".to_string()
+                    "IQM backend not available. Rebuild with: cargo build --features iqm"
+                        .to_string(),
                 )),
-                other => Err(CqamError::ConfigError(
-                    format!(
-                        "unknown QPU provider: '{}'. Valid: mock{}{}{}",
-                        other,
-                        if cfg!(feature = "ibm") { ", ibm" } else { "" },
-                        if cfg!(feature = "ionq") { ", ionq" } else { "" },
-                        if cfg!(feature = "iqm") { ", iqm" } else { "" },
-                    )
-                )),
+                other => Err(CqamError::ConfigError(format!(
+                    "unknown QPU provider: '{}'. Valid: mock{}{}{}",
+                    other,
+                    if cfg!(feature = "ibm") { ", ibm" } else { "" },
+                    if cfg!(feature = "ionq") { ", ionq" } else { "" },
+                    if cfg!(feature = "iqm") { ", iqm" } else { "" },
+                ))),
             }
         }
     }
@@ -209,7 +232,13 @@ fn run_sim_with_backend(
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
         });
         let stop = run_with_shots(
-            &mut ctx, &mut backend, &mut fork_mgr, max_cycles, shots, base_seed, trajectory_noise,
+            &mut ctx,
+            &mut backend,
+            &mut fork_mgr,
+            max_cycles,
+            shots,
+            base_seed,
+            trajectory_noise,
         )?;
         return Ok(RunResult { ctx, shots: Some(shots), stop });
     }
@@ -237,7 +266,8 @@ fn configure_sim_backend(
             let noise = crate::simconfig::build_noise_model(noise_name)?;
             // The register size QPREP will use: CLI > `#! qubits` pragma > default.
             let vm_config = config.to_vm_config(metadata);
-            let method = config.resolve_noise_method(vm_config.default_qubits)
+            let method = config
+                .resolve_noise_method(vm_config.default_qubits)
                 .unwrap_or(cqam_sim::noise::NoiseMethod::DensityMatrix);
             if method == cqam_sim::noise::NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
                 eprintln!(
@@ -310,7 +340,8 @@ fn resolve_ibm_token(config: &SimConfig) -> Result<String, CqamError> {
         "IBM Quantum token not found. Provide one of:\n  \
          --ibm-token <TOKEN>\n  \
          IBM_QUANTUM_TOKEN environment variable\n  \
-         ~/.qiskit/ibm_quantum_token file".to_string()
+         ~/.qiskit/ibm_quantum_token file"
+            .to_string(),
     ))
 }
 
@@ -329,10 +360,13 @@ fn build_ibm_qpu(
 ) -> Result<cqam_qpu_ibm::IbmQpuBackend, CqamError> {
     let device_name = device.unwrap_or("ibm_torino");
 
-    let mut backend = cqam_qpu_ibm::IbmQpuBackend::from_device(token, device_name)
-        .map_err(|e| CqamError::ConfigError(
-            format!("IBM backend initialization failed for '{}': {}", device_name, e)
-        ))?;
+    let mut backend =
+        cqam_qpu_ibm::IbmQpuBackend::from_device(token, device_name).map_err(|e| {
+            CqamError::ConfigError(format!(
+                "IBM backend initialization failed for '{}': {}",
+                device_name, e
+            ))
+        })?;
 
     backend = backend.with_optimization_level(optimization_level);
     if let Some(secs) = poll_timeout {
@@ -372,7 +406,8 @@ fn resolve_ionq_api_key(config: &SimConfig) -> Result<String, CqamError> {
     Err(CqamError::ConfigError(
         "IonQ API key not found. Provide one of:\n  \
          --ionq-api-key <KEY>\n  \
-         IONQ_API_KEY environment variable".to_string()
+         IONQ_API_KEY environment variable"
+            .to_string(),
     ))
 }
 
@@ -389,10 +424,12 @@ fn build_ionq_qpu(
 ) -> Result<cqam_qpu_ionq::IonQQpuBackend, CqamError> {
     let target = device.unwrap_or("simulator");
 
-    let mut backend = cqam_qpu_ionq::IonQQpuBackend::from_device(api_key, target)
-        .map_err(|e| CqamError::ConfigError(
-            format!("IonQ backend initialization failed for '{}': {}", target, e)
-        ))?;
+    let mut backend = cqam_qpu_ionq::IonQQpuBackend::from_device(api_key, target).map_err(|e| {
+        CqamError::ConfigError(format!(
+            "IonQ backend initialization failed for '{}': {}",
+            target, e
+        ))
+    })?;
 
     if let Some(secs) = poll_timeout {
         backend = backend.with_poll_timeout(secs);
@@ -403,11 +440,16 @@ fn build_ionq_qpu(
 
 #[cfg(feature = "iqm")]
 fn resolve_iqm_server_url(config: &SimConfig) -> Result<String, CqamError> {
-    config.iqm_server_url.clone().or_else(|| std::env::var("IQM_SERVER_URL").ok())
+    config
+        .iqm_server_url
+        .clone()
+        .or_else(|| std::env::var("IQM_SERVER_URL").ok())
         .filter(|url| !url.is_empty())
-        .ok_or_else(|| CqamError::ConfigError(
-            "IQM Server URL not found. Use --iqm-server-url or IQM_SERVER_URL".into()
-        ))
+        .ok_or_else(|| {
+            CqamError::ConfigError(
+                "IQM Server URL not found. Use --iqm-server-url or IQM_SERVER_URL".into(),
+            )
+        })
 }
 
 /// Generic execution loop: creates context, loads memory sections, and runs
@@ -441,7 +483,12 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     while ctx.pc < ctx.program.len() {
         // Enforce max_cycles loop guard
         if cycle_count >= max_cycles {
-            stop = Some(EarlyStop::CycleLimit { thread: 0, pc: ctx.pc, limit: max_cycles, shot: None });
+            stop = Some(EarlyStop::CycleLimit {
+                thread: 0,
+                pc: ctx.pc,
+                limit: max_cycles,
+                shot: None,
+            });
             break;
         }
 
@@ -477,9 +524,7 @@ fn cycle_limit_or(error: CqamError, fork_mgr: &mut ForkManager) -> Result<EarlyS
         _ => None,
     };
     let worker_errors = fork_mgr.abort();
-    as_stop(&error)
-        .or_else(|| worker_errors.iter().find_map(as_stop))
-        .ok_or(error)
+    as_stop(&error).or_else(|| worker_errors.iter().find_map(as_stop)).ok_or(error)
 }
 
 /// Run a complete CQAM program to termination with default configuration.
@@ -558,8 +603,8 @@ fn run_with_shots(
     base_seed: u64,
     trajectory_noise: bool,
 ) -> Result<Option<EarlyStop>, CqamError> {
-    use std::collections::BTreeMap;
     use cqam_core::shot::ShotHistogram;
+    use std::collections::BTreeMap;
 
     let mut cycle_count: usize = 0;
     let mut in_quantum_section = false;
@@ -605,7 +650,9 @@ fn run_with_shots(
         cycle_count += 1;
         isr::dispatch_pending_traps(ctx, pc);
 
-        if ctx.psw.trap_halt { break; }
+        if ctx.psw.trap_halt {
+            break;
+        }
 
         // Section exit: was in quantum section, QF just went false
         if in_quantum_section && qf_before && !ctx.psw.qf {
@@ -622,7 +669,12 @@ fn run_with_shots(
                             HybridValue::Dist(entries) => {
                                 Some(crate::shot::sample_from_dist_seeded(
                                     entries,
-                                    derive_seed(base_seed, section_index, 0, STREAM_SAMPLE + i as u64),
+                                    derive_seed(
+                                        base_seed,
+                                        section_index,
+                                        0,
+                                        STREAM_SAMPLE + i as u64,
+                                    ),
                                 ))
                             }
                             HybridValue::Int(k) => Some(*k as u32),
@@ -638,7 +690,12 @@ fn run_with_shots(
                 for shot_idx in 1..shots {
                     *ctx = snap.clone();
                     let shot = shot_idx as u64;
-                    backend.set_rng_seed(derive_seed(base_seed, section_index, shot, STREAM_BACKEND));
+                    backend.set_rng_seed(derive_seed(
+                        base_seed,
+                        section_index,
+                        shot,
+                        STREAM_BACKEND,
+                    ));
                     let mut replay_fork_mgr = ForkManager::new();
 
                     // Replay the section until QF goes false (QOBSERVE).
@@ -677,7 +734,9 @@ fn run_with_shots(
                             return Ok(halted(replay_pc, None));
                         }
                         // Section ends when QF transitions from true to false
-                        if qf_pre && !ctx.psw.qf { break; }
+                        if qf_pre && !ctx.psw.qf {
+                            break;
+                        }
                     }
 
                     // Collect outcomes
@@ -687,7 +746,12 @@ fn run_with_shots(
                                 HybridValue::Dist(entries) => {
                                     Some(crate::shot::sample_from_dist_seeded(
                                         entries,
-                                        derive_seed(base_seed, section_index, shot, STREAM_SAMPLE + i as u64),
+                                        derive_seed(
+                                            base_seed,
+                                            section_index,
+                                            shot,
+                                            STREAM_SAMPLE + i as u64,
+                                        ),
                                     ))
                                 }
                                 HybridValue::Int(k) => Some(*k as u32),
@@ -715,8 +779,14 @@ fn run_with_shots(
                     match ctx.hregs.get(i) {
                         Ok(HybridValue::Dist(entries)) => {
                             let hist = resample_dist(
-                                entries, shots,
-                                derive_seed(base_seed, section_index, 0, STREAM_RESAMPLE + i as u64),
+                                entries,
+                                shots,
+                                derive_seed(
+                                    base_seed,
+                                    section_index,
+                                    0,
+                                    STREAM_RESAMPLE + i as u64,
+                                ),
                             );
                             let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
                         }
@@ -743,7 +813,8 @@ fn run_with_shots(
         match ctx.hregs.get(i) {
             Ok(HybridValue::Dist(entries)) => {
                 let hist = resample_dist(
-                    entries, shots,
+                    entries,
+                    shots,
                     derive_seed(base_seed, section_index, 0, STREAM_RESAMPLE + i as u64),
                 );
                 let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
@@ -777,7 +848,8 @@ mod tests {
     // 16-qubit program needs trajectories (a 16-qubit density matrix is 64 GiB).
     #[test]
     fn auto_noise_method_uses_pragma_qubits() {
-        let config = SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
+        let config =
+            SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
         let big = ProgramMetadata { qubits: Some(16), ..ProgramMetadata::default() };
         let mut backend = SimulationBackend::new();
         configure_sim_backend(&mut backend, &config, &big).unwrap();

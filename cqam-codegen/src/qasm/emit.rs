@@ -4,11 +4,11 @@
 //! `to_qasm()` match) and the `emit_qasm_program()` entry point that
 //! orchestrates the scan-declare-emit pipeline.
 
-use super::types::{EmitMode, EmitConfig, QasmFormat};
-use super::scan::scan_registers;
 use super::declare::{emit_declarations, emit_kernel_stubs};
-use super::helpers::{load_template, emit_comparison, hreduce_dst_file};
-use cqam_core::instruction::{Instruction, RotAxis, ObserveMode};
+use super::helpers::{emit_comparison, hreduce_dst_file, load_template};
+use super::scan::scan_registers;
+use super::types::{EmitConfig, EmitMode, QasmFormat};
+use cqam_core::instruction::{Instruction, ObserveMode, RotAxis};
 
 // ---------------------------------------------------------------------------
 // QasmFormat implementation for Instruction
@@ -18,7 +18,6 @@ impl QasmFormat for Instruction {
     fn to_qasm(&self, config: &EmitConfig) -> Vec<String> {
         match self {
             // -- Integer arithmetic ------------------------------------------
-
             Instruction::IAdd { dst, lhs, rhs } => {
                 vec![format!("R{} = R{} + R{};", dst, lhs, rhs)]
             }
@@ -36,7 +35,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Integer bitwise ---------------------------------------------
-
             Instruction::IAnd { dst, lhs, rhs } => {
                 vec![format!("R{} = R{} & R{};", dst, lhs, rhs)]
             }
@@ -62,10 +60,7 @@ impl QasmFormat for Instruction {
                 vec![format!("F{} = F{};", dst, src)]
             }
             Instruction::ZMov { dst, src } => {
-                vec![
-                    format!("Z{}_re = Z{}_re;", dst, src),
-                    format!("Z{}_im = Z{}_im;", dst, src),
-                ]
+                vec![format!("Z{}_re = Z{}_re;", dst, src), format!("Z{}_im = Z{}_im;", dst, src)]
             }
             Instruction::IShl { dst, src, amt } => {
                 vec![format!("R{} = R{} << {};", dst, src, amt)]
@@ -75,7 +70,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Integer memory ----------------------------------------------
-
             Instruction::ILdi { dst, imm } => {
                 vec![format!("R{} = {};", dst, imm)]
             }
@@ -87,19 +81,11 @@ impl QasmFormat for Instruction {
             }
 
             // -- Integer comparison ------------------------------------------
-
-            Instruction::IEq { dst, lhs, rhs } => {
-                emit_comparison(*dst, "R", *lhs, "==", "R", *rhs)
-            }
-            Instruction::ILt { dst, lhs, rhs } => {
-                emit_comparison(*dst, "R", *lhs, "<", "R", *rhs)
-            }
-            Instruction::IGt { dst, lhs, rhs } => {
-                emit_comparison(*dst, "R", *lhs, ">", "R", *rhs)
-            }
+            Instruction::IEq { dst, lhs, rhs } => emit_comparison(*dst, "R", *lhs, "==", "R", *rhs),
+            Instruction::ILt { dst, lhs, rhs } => emit_comparison(*dst, "R", *lhs, "<", "R", *rhs),
+            Instruction::IGt { dst, lhs, rhs } => emit_comparison(*dst, "R", *lhs, ">", "R", *rhs),
 
             // -- Float arithmetic --------------------------------------------
-
             Instruction::FAdd { dst, lhs, rhs } => {
                 vec![format!("F{} = F{} + F{};", dst, lhs, rhs)]
             }
@@ -123,19 +109,11 @@ impl QasmFormat for Instruction {
             }
 
             // -- Float comparison (result to int register) -------------------
-
-            Instruction::FEq { dst, lhs, rhs } => {
-                emit_comparison(*dst, "F", *lhs, "==", "F", *rhs)
-            }
-            Instruction::FLt { dst, lhs, rhs } => {
-                emit_comparison(*dst, "F", *lhs, "<", "F", *rhs)
-            }
-            Instruction::FGt { dst, lhs, rhs } => {
-                emit_comparison(*dst, "F", *lhs, ">", "F", *rhs)
-            }
+            Instruction::FEq { dst, lhs, rhs } => emit_comparison(*dst, "F", *lhs, "==", "F", *rhs),
+            Instruction::FLt { dst, lhs, rhs } => emit_comparison(*dst, "F", *lhs, "<", "F", *rhs),
+            Instruction::FGt { dst, lhs, rhs } => emit_comparison(*dst, "F", *lhs, ">", "F", *rhs),
 
             // -- Complex arithmetic (lowered to paired floats) ---------------
-
             Instruction::ZAdd { dst, lhs, rhs } => {
                 vec![
                     format!("Z{}_re = Z{}_re + Z{}_re;", dst, lhs, rhs),
@@ -184,12 +162,8 @@ impl QasmFormat for Instruction {
             }
 
             // -- Complex memory ----------------------------------------------
-
             Instruction::ZLdi { dst, imm_re, imm_im } => {
-                vec![
-                    format!("Z{}_re = {}.0;", dst, imm_re),
-                    format!("Z{}_im = {}.0;", dst, imm_im),
-                ]
+                vec![format!("Z{}_re = {}.0;", dst, imm_re), format!("Z{}_im = {}.0;", dst, imm_im)]
             }
             Instruction::ZLdm { dst, addr } => {
                 vec![
@@ -205,7 +179,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Register-indirect memory ------------------------------------
-
             Instruction::ILdx { dst, addr_reg } => {
                 vec![format!("// @cqam.ldx R{}, CMEM[R{}]", dst, addr_reg)]
             }
@@ -232,7 +205,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Type conversion ---------------------------------------------
-
             Instruction::CvtIF { dst_f, src_i } => {
                 vec![format!("F{} = float[64](R{});", dst_f, src_i)]
             }
@@ -240,10 +212,7 @@ impl QasmFormat for Instruction {
                 vec![format!("R{} = int[64](F{});", dst_i, src_f)]
             }
             Instruction::CvtFZ { dst_z, src_f } => {
-                vec![
-                    format!("Z{}_re = F{};", dst_z, src_f),
-                    format!("Z{}_im = 0.0;", dst_z),
-                ]
+                vec![format!("Z{}_re = F{};", dst_z, src_f), format!("Z{}_im = 0.0;", dst_z)]
             }
             Instruction::CvtZF { dst_f, src_z } => {
                 vec![format!("F{} = Z{}_re;", dst_f, src_z)]
@@ -259,7 +228,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Integer compare (flag-only) ---------------------------------
-
             Instruction::ICmp { lhs, rhs } => {
                 vec![format!("// @cqam.cmp R{}, R{}", lhs, rhs)]
             }
@@ -268,7 +236,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Control flow ------------------------------------------------
-
             Instruction::Jmp { target } => {
                 vec![format!("// @cqam.jmp {}", target)]
             }
@@ -295,7 +262,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Quantum operations ------------------------------------------
-
             Instruction::QPrep { dst, dist } => {
                 vec![
                     format!("reset q{};", dst),
@@ -319,17 +285,11 @@ impl QasmFormat for Instruction {
                             lines
                         }
                         None => {
-                            vec![
-                                header,
-                                format!("// [Missing QASM template for {}]", kname),
-                            ]
+                            vec![header, format!("// [Missing QASM template for {}]", kname)]
                         }
                     }
                 } else {
-                    vec![
-                        header,
-                        format!("{} q{};", kname, dst),
-                    ]
+                    vec![header, format!("{} q{};", kname, dst)]
                 }
             }
             Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
@@ -346,13 +306,16 @@ impl QasmFormat for Instruction {
                     dst, kname, src, zctx0, zctx1
                 )]
             }
-            Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1: _ } => {
-                match *mode {
-                    ObserveMode::Dist => vec![format!("H{} = measure q{};", dst_h, src_q)],
-                    ObserveMode::Prob => vec![format!("// @cqam.observe_prob H{} = prob(q{}, R{});", dst_h, src_q, ctx0)],
-                    ObserveMode::Sample => vec![format!("// @cqam.observe H{} = observe(q{}, mode={});", dst_h, src_q, mode)],
+            Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1: _ } => match *mode {
+                ObserveMode::Dist => vec![format!("H{} = measure q{};", dst_h, src_q)],
+                ObserveMode::Prob => {
+                    vec![format!("// @cqam.observe_prob H{} = prob(q{}, R{});", dst_h, src_q, ctx0)]
                 }
-            }
+                ObserveMode::Sample => vec![format!(
+                    "// @cqam.observe H{} = observe(q{}, mode={});",
+                    dst_h, src_q, mode
+                )],
+            },
             Instruction::QLoad { dst_q, addr } => {
                 vec![format!("// QLOAD q{} from QMEM[{}] [no QASM equivalent]", dst_q, addr)]
             }
@@ -391,8 +354,12 @@ impl QasmFormat for Instruction {
                 };
                 vec![format!(
                     "{}(F{}) q{}[R{}]; // QROT axis={} angle=F{}",
-                    gate_name, angle_freg, dst, qubit_reg,
-                    axis.name(), angle_freg
+                    gate_name,
+                    angle_freg,
+                    dst,
+                    qubit_reg,
+                    axis.name(),
+                    angle_freg
                 )]
             }
             Instruction::QMeas { dst_r, src_q, qubit_reg } => {
@@ -437,7 +404,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- QASM emission for mixed-state and partial-trace instructions --
-
             Instruction::QMixed { dst, base_addr_reg, count_reg } => {
                 vec![format!(
                     "// @cqam.qmixed Q{} = mixed_state(CMEM[R{}], count=R{}) [no QASM equivalent]",
@@ -447,7 +413,9 @@ impl QasmFormat for Instruction {
             Instruction::QPrepN { dst, dist, qubit_count_reg } => {
                 vec![format!(
                     "// @cqam.qprepn Q{} = prep(dist={}, qubits=R{})",
-                    dst, dist.name(), qubit_count_reg
+                    dst,
+                    dist.name(),
+                    qubit_count_reg
                 )]
             }
             Instruction::FSin { dst, src } => {
@@ -469,14 +437,10 @@ impl QasmFormat for Instruction {
                 )]
             }
             Instruction::QReset { dst, src: _, qubit_reg } => {
-                vec![format!(
-                    "reset q{}[R{}]; // QRESET qubit R{}",
-                    dst, qubit_reg, qubit_reg
-                )]
+                vec![format!("reset q{}[R{}]; // QRESET qubit R{}", dst, qubit_reg, qubit_reg)]
             }
 
             // -- Hybrid operations (CQAM-specific annotations) ---------------
-
             Instruction::HFork => {
                 vec!["// @cqam.hfork: begin parallel execution region".to_string()]
             }
@@ -484,22 +448,15 @@ impl QasmFormat for Instruction {
                 vec!["// @cqam.hmerge: end parallel execution region, merge results".to_string()]
             }
             Instruction::JmpF { flag, target } => {
-                vec![format!(
-                    "// @cqam.jmpf: if PSW.{} goto {}",
-                    flag.mnemonic(), target
-                )]
+                vec![format!("// @cqam.jmpf: if PSW.{} goto {}", flag.mnemonic(), target)]
             }
             Instruction::HReduce { src, dst, func } => {
                 let dst_file = hreduce_dst_file(*func);
                 let fname = func.name();
-                vec![format!(
-                    "// @cqam.hreduce: {}{} = {}(H{})",
-                    dst_file, dst, fname, src
-                )]
+                vec![format!("// @cqam.hreduce: {}{} = {}(H{})", dst_file, dst, fname, src)]
             }
 
             // -- Pseudo-instructions -----------------------------------------
-
             Instruction::Nop => {
                 vec![]
             }
@@ -508,7 +465,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Interrupt handling (no QASM equivalent) ---------------------
-
             Instruction::Reti => {
                 vec!["// @cqam.reti".to_string()]
             }
@@ -517,7 +473,6 @@ impl QasmFormat for Instruction {
             }
 
             // -- Thread configuration (no QASM equivalent) --------------------
-
             Instruction::ICCfg { dst } => {
                 vec![format!("// @cqam.iccfg R{}", dst)]
             }
@@ -532,24 +487,14 @@ impl QasmFormat for Instruction {
             }
 
             // -- Product state preparation -----------------------------------
-
             Instruction::QPreps { dst, z_start, count } => {
-                vec![format!(
-                    "// @cqam.qpreps Q{} from Z{} count {}",
-                    dst, z_start, count
-                )]
+                vec![format!("// @cqam.qpreps Q{} from Z{} count {}", dst, z_start, count)]
             }
             Instruction::QPrepsm { dst, r_base, r_count } => {
-                vec![format!(
-                    "// @cqam.qprepsm Q{} base R{} count R{}",
-                    dst, r_base, r_count
-                )]
+                vec![format!("// @cqam.qprepsm Q{} base R{} count R{}", dst, r_base, r_count)]
             }
             Instruction::QXch { qa, qb } => {
-                vec![format!(
-                    "// @cqam.qxch Q{} <-> Q{} [handle swap, no gates]",
-                    qa, qb
-                )]
+                vec![format!("// @cqam.qxch Q{} <-> Q{} [handle swap, no gates]", qa, qb)]
             }
         }
     }
@@ -574,10 +519,7 @@ impl QasmFormat for Instruction {
 ///   - Footer comment
 ///
 /// In Fragment mode, the output contains only the program body lines.
-pub fn emit_qasm_program(
-    program: &[Instruction],
-    config: &EmitConfig,
-) -> String {
+pub fn emit_qasm_program(program: &[Instruction], config: &EmitConfig) -> String {
     // 1. Scan
     let used = scan_registers(program);
 

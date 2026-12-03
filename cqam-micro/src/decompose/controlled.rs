@@ -10,12 +10,10 @@
 //! intended unitary exactly; decomposers record any deviation as
 //! `Op::GlobalPhase`, which becomes a phase gate on the control.
 
-use std::f64::consts::PI;
-use cqam_core::circuit_ir::{
-    ApplyGate1q, ApplyGate2q, Barrier, Gate1q, Gate2q, Op, Param, QWire,
-};
-use crate::error::MicroError;
 use super::helpers::{cx, h, t_gate, tdg};
+use crate::error::MicroError;
+use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Barrier, Gate1q, Gate2q, Op, Param, QWire};
+use std::f64::consts::PI;
 
 // =============================================================================
 // Public entry point
@@ -109,11 +107,9 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
         ]),
 
         // CZ -- natively a 2q gate in the IR.
-        Gate1q::Z => Ok(vec![Op::Gate2q(ApplyGate2q {
-            wire_a: ctrl,
-            wire_b: tgt,
-            gate: Gate2q::Cz,
-        })]),
+        Gate1q::Z => {
+            Ok(vec![Op::Gate2q(ApplyGate2q { wire_a: ctrl, wire_b: tgt, gate: Gate2q::Cz })])
+        }
 
         // CH (controlled-Hadamard)
         //   Sdg(t) . H(t) . Tdg(t) . CX(c,t) . T(t) . H(t) . S(t)
@@ -240,12 +236,7 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
 /// When ctrl=|1>, the CX gates flip the target qubit twice and the Rz phases combine
 /// to produce Rz(theta) on the target. The result is exactly CRz(theta).
 fn controlled_rz_sequence(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
-    vec![
-        rz(tgt, theta / 2.0),
-        cx(ctrl, tgt),
-        rz(tgt, -theta / 2.0),
-        cx(ctrl, tgt),
-    ]
+    vec![rz(tgt, theta / 2.0), cx(ctrl, tgt), rz(tgt, -theta / 2.0), cx(ctrl, tgt)]
 }
 
 /// Exact controlled phase gate CP(theta), where P(theta) = diag(1, e^{i*theta}).
@@ -347,10 +338,7 @@ pub(super) fn toffoli(c0: QWire, c1: QWire, target: QWire) -> Vec<Op> {
 // =============================================================================
 
 fn rz(wire: QWire, theta: f64) -> Op {
-    Op::Gate1q(ApplyGate1q {
-        wire,
-        gate: Gate1q::Rz(Param::Resolved(theta)),
-    })
+    Op::Gate1q(ApplyGate1q { wire, gate: Gate1q::Rz(Param::Resolved(theta)) })
 }
 
 // =============================================================================
@@ -359,10 +347,10 @@ fn rz(wire: QWire, theta: f64) -> Op {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
     use super::*;
     use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, QWire};
     use cqam_core::complex::C64;
-    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
 
     fn make_cx(ctrl: QWire, tgt: QWire) -> Op {
         Op::Gate2q(ApplyGate2q { wire_a: ctrl, wire_b: tgt, gate: Gate2q::Cx })
@@ -389,16 +377,14 @@ mod tests {
         let u = gate_sequence_unitary(&controlled, 2);
 
         // Expected: CX matrix (big-endian: ctrl=qubit0, tgt=qubit1)
+        #[rustfmt::skip]
         let expected = vec![
             C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
             C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
         ];
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-10),
-            "controlled-X should equal CX"
-        );
+        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-10), "controlled-X should equal CX");
     }
 
     // -------------------------------------------------------------------------
@@ -413,16 +399,14 @@ mod tests {
         let controlled = add_control(ctrl, &ops).unwrap();
         let u = gate_sequence_unitary(&controlled, 2);
 
+        #[rustfmt::skip]
         let expected = vec![
             C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
             C64::ZERO, C64::ZERO, C64::ZERO, C64(-1.0, 0.0),
         ];
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-10),
-            "controlled-Z should equal CZ"
-        );
+        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-10), "controlled-Z should equal CZ");
     }
 
     // -------------------------------------------------------------------------
@@ -439,16 +423,14 @@ mod tests {
 
         // CH: acts as I when ctrl=|0>, H when ctrl=|1>
         let hv = std::f64::consts::FRAC_1_SQRT_2;
+        #[rustfmt::skip]
         let expected = vec![
             C64::ONE,  C64::ZERO,        C64::ZERO,       C64::ZERO,
             C64::ZERO, C64::ONE,         C64::ZERO,        C64::ZERO,
             C64::ZERO, C64::ZERO,        C64(hv, 0.0),    C64(hv, 0.0),
             C64::ZERO, C64::ZERO,        C64(hv, 0.0),    C64(-hv, 0.0),
         ];
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-10),
-            "controlled-H unitary mismatch"
-        );
+        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-10), "controlled-H unitary mismatch");
     }
 
     // -------------------------------------------------------------------------
@@ -467,6 +449,7 @@ mod tests {
         // CRz(pi/2): diagonal with phases (1, 1, e^{-i*pi/4}, e^{i*pi/4})
         let p = C64::exp_i(theta / 2.0);
         let m = C64::exp_i(-theta / 2.0);
+        #[rustfmt::skip]
         let expected = vec![
             C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
@@ -517,9 +500,7 @@ mod tests {
     #[test]
     fn test_barrier_passthrough() {
         let ctrl = QWire(0);
-        let ops = vec![Op::Barrier(Barrier {
-            wires: vec![QWire(1), QWire(2)],
-        })];
+        let ops = vec![Op::Barrier(Barrier { wires: vec![QWire(1), QWire(2)] })];
         let controlled = add_control(ctrl, &ops).unwrap();
         assert_eq!(controlled.len(), 1);
         if let Op::Barrier(b) = &controlled[0] {
@@ -540,10 +521,7 @@ mod tests {
         use cqam_core::circuit_ir::Prepare;
         use cqam_core::instruction::DistId;
         let ctrl = QWire(0);
-        let ops = vec![Op::Prep(Prepare {
-            wires: vec![QWire(1)],
-            dist: DistId::Zero,
-        })];
+        let ops = vec![Op::Prep(Prepare { wires: vec![QWire(1)], dist: DistId::Zero })];
         assert!(add_control(ctrl, &ops).is_err());
     }
 
@@ -580,10 +558,7 @@ mod tests {
         // We compute this directly by letting ctrl=QWire(0) be the MSB (qubit 0) and seeing
         // that the top-left 4x4 block of the 3-qubit unitary should equal the 2-qubit unitary.
         // Build a 2-qubit reference using wire indices 0,1 to avoid out-of-bounds.
-        let ref_ops = vec![
-            make_h(QWire(0)),
-            make_cx(QWire(0), QWire(1)),
-        ];
+        let ref_ops = vec![make_h(QWire(0)), make_cx(QWire(0), QWire(1))];
         let ref_u = gate_sequence_unitary(&ref_ops, 2);
 
         // Controlled version on 3 qubits
@@ -654,7 +629,10 @@ mod tests {
     fn test_controlled_standard_gates_are_exact() {
         use cqam_core::circuit_ir::Param;
         for gate in [
-            Gate1q::H, Gate1q::X, Gate1q::Y, Gate1q::Z,
+            Gate1q::H,
+            Gate1q::X,
+            Gate1q::Y,
+            Gate1q::Z,
             Gate1q::Rx(Param::Resolved(0.7)),
             Gate1q::Ry(Param::Resolved(-1.3)),
             Gate1q::Rz(Param::Resolved(2.1)),

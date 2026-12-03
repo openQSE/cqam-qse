@@ -1,9 +1,9 @@
 //! Initialization kernel: produces the uniform superposition state H^n|0>.
 
-use cqam_core::error::CqamError;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 
 /// Initialization kernel: produces the uniform superposition state H^n|0>.
 ///
@@ -16,7 +16,9 @@ impl Kernel for Init {
         Ok(DensityMatrix::new_uniform(input.num_qubits()))
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         Ok(Statevector::new_uniform(input.num_qubits()))

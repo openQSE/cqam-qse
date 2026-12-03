@@ -91,15 +91,9 @@ pub enum KernelParams {
         cmem_data: Vec<i64>,
     },
     /// Float context from F-file (QKERNELF).
-    Float {
-        param0: f64,
-        param1: f64,
-    },
+    Float { param0: f64, param1: f64 },
     /// Complex context from Z-file (QKERNELZ).
-    Complex {
-        param0: C64,
-        param1: C64,
-    },
+    Complex { param0: C64, param1: C64 },
 }
 
 // =============================================================================
@@ -312,10 +306,7 @@ pub trait QuantumBackend: Send {
     ///
     /// The original handle remains valid. The new handle refers to an
     /// independent copy of the quantum state.
-    fn clone_state(
-        &mut self,
-        handle: QRegHandle,
-    ) -> Result<QRegHandle, CqamError>;
+    fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError>;
 
     /// Release a handle, freeing the associated quantum state.
     ///

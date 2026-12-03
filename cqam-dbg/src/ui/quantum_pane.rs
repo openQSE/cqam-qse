@@ -19,11 +19,8 @@ const BAR_MAX_WIDTH: usize = 20;
 pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let is_focused = app.focus == PaneFocus::Quantum;
 
-    let border_style = if is_focused {
-        theme::style_border_focus()
-    } else {
-        theme::style_border_normal()
-    };
+    let border_style =
+        if is_focused { theme::style_border_focus() } else { theme::style_border_normal() };
 
     // The title names the backend, e.g. " QUANTUM [DM noise=spin/dm] ".
     let title = format!(" QUANTUM [{}] ", app.engine.backend_info().short_label());
@@ -69,10 +66,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
                 // Header line: "Q0: Pure, 3 qubits, dim=8, purity=1.000"
                 let header_text = format_quantum_header(&result, qreg_idx);
                 let header_style = theme::style_quantum_type(is_physically_pure(&result));
-                lines.push(ListItem::new(Line::from(Span::styled(
-                    header_text,
-                    header_style,
-                ))));
+                lines.push(ListItem::new(Line::from(Span::styled(header_text, header_style))));
 
                 // Filter summary line.
                 let summary_text =
@@ -88,11 +82,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
                 // Table header.
                 let table_header = Line::from(vec![
                     Span::styled(
-                        format!(
-                            "{:<width$}",
-                            "Basis",
-                            width = result.num_qubits as usize + 3
-                        ),
+                        format!("{:<width$}", "Basis", width = result.num_qubits as usize + 3),
                         theme::style_dimmed(),
                     ),
                     Span::styled("  Prob     ", theme::style_dimmed()),
@@ -127,10 +117,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
                         Span::styled(format!("  {:<9}", prob_str), prob_style),
                         Span::styled(format!("{:<18}", amp_str), theme::style_normal()),
                         Span::styled(format!("{:<10}", phase_str), theme::style_normal()),
-                        Span::styled(
-                            bar_str,
-                            ratatui::style::Style::default().fg(bar_color),
-                        ),
+                        Span::styled(bar_str, ratatui::style::Style::default().fg(bar_color)),
                     ]);
                     lines.push(ListItem::new(entry_line));
                 }
@@ -150,7 +137,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
                         format_basis_ket(r, result.num_qubits)
                     )));
                 } else if !is_physically_pure(&result) {
-                    lines.push(note("Mixed state: amplitudes and phases are undefined".to_string()));
+                    lines
+                        .push(note("Mixed state: amplitudes and phases are undefined".to_string()));
                 }
 
                 // Coherence summary for density matrices.
@@ -170,11 +158,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let max_scroll = lines.len().saturating_sub(visible_height);
     app.quantum_scroll_max.set(max_scroll);
     let scroll = app.quantum_scroll.min(max_scroll);
-    let visible_items: Vec<ListItem> = lines
-        .into_iter()
-        .skip(scroll)
-        .take(visible_height)
-        .collect();
+    let visible_items: Vec<ListItem> =
+        lines.into_iter().skip(scroll).take(visible_height).collect();
 
     let list = List::new(visible_items);
     frame.render_widget(list, inner);

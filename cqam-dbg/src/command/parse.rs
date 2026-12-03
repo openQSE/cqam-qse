@@ -95,11 +95,7 @@ fn resolve_prefix(prefix: &str) -> Result<&'static str, String> {
                     return Ok(m);
                 }
             }
-            Err(format!(
-                "Ambiguous command '{}': could be {}",
-                prefix,
-                matches.join(", ")
-            ))
+            Err(format!("Ambiguous command '{}': could be {}", prefix, matches.join(", ")))
         }
     }
 }
@@ -140,9 +136,7 @@ fn parse_step(args: &[&str]) -> Result<Command, String> {
     let count = if args.is_empty() {
         1
     } else {
-        args[0]
-            .parse::<usize>()
-            .map_err(|_| format!("Invalid step count: '{}'", args[0]))?
+        args[0].parse::<usize>().map_err(|_| format!("Invalid step count: '{}'", args[0]))?
     };
     if count == 0 {
         return Err("Step count must be at least 1".to_string());
@@ -232,9 +226,7 @@ fn parse_break(args: &[&str]) -> Result<Command, String> {
 }
 
 /// Split breakpoint arguments at the `if` keyword into (target, condition).
-fn split_condition<'a, 'b>(
-    args: &'a [&'b str],
-) -> Result<(&'a [&'b str], Option<String>), String> {
+fn split_condition<'a, 'b>(args: &'a [&'b str]) -> Result<(&'a [&'b str], Option<String>), String> {
     let Some(pos) = args.iter().position(|t| t.eq_ignore_ascii_case("if")) else {
         return Ok((args, None));
     };
@@ -255,9 +247,8 @@ fn parse_delete(args: &[&str]) -> Result<Command, String> {
     if args[0].to_lowercase() == "all" {
         return Ok(Command::Delete(DeleteTarget::All));
     }
-    let id = args[0]
-        .parse::<usize>()
-        .map_err(|_| format!("Invalid breakpoint ID: '{}'", args[0]))?;
+    let id =
+        args[0].parse::<usize>().map_err(|_| format!("Invalid breakpoint ID: '{}'", args[0]))?;
     Ok(Command::Delete(DeleteTarget::Id(id)))
 }
 
@@ -265,9 +256,8 @@ fn parse_enable(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err("Usage: enable N".to_string());
     }
-    let id = args[0]
-        .parse::<usize>()
-        .map_err(|_| format!("Invalid breakpoint ID: '{}'", args[0]))?;
+    let id =
+        args[0].parse::<usize>().map_err(|_| format!("Invalid breakpoint ID: '{}'", args[0]))?;
     Ok(Command::Enable(id))
 }
 
@@ -275,9 +265,8 @@ fn parse_disable(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err("Usage: disable N".to_string());
     }
-    let id = args[0]
-        .parse::<usize>()
-        .map_err(|_| format!("Invalid breakpoint ID: '{}'", args[0]))?;
+    let id =
+        args[0].parse::<usize>().map_err(|_| format!("Invalid breakpoint ID: '{}'", args[0]))?;
     Ok(Command::Disable(id))
 }
 
@@ -295,9 +284,7 @@ fn parse_unwatch(args: &[&str]) -> Result<Command, String> {
     if args[0].to_lowercase() == "all" {
         return Ok(Command::Unwatch(UnwatchTarget::All));
     }
-    Ok(Command::Unwatch(UnwatchTarget::Register(
-        args[0].to_uppercase(),
-    )))
+    Ok(Command::Unwatch(UnwatchTarget::Register(args[0].to_uppercase())))
 }
 
 fn parse_print(args: &[&str]) -> Result<Command, String> {
@@ -330,9 +317,7 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
     }
 
     // Register name
-    Ok(Command::Print(PrintTarget::Register(
-        args[0].to_uppercase(),
-    )))
+    Ok(Command::Print(PrintTarget::Register(args[0].to_uppercase())))
 }
 
 fn parse_info(args: &[&str]) -> Result<Command, String> {
@@ -384,10 +369,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
                     }
                     Ok(Command::Info(InfoSubcommand::Quantum(Some(idx))))
                 } else {
-                    Err(format!(
-                        "Expected Q register name (e.g., Q0), got '{}'",
-                        qarg
-                    ))
+                    Err(format!("Expected Q register name (e.g., Q0), got '{}'", qarg))
                 }
             } else {
                 Ok(Command::Info(InfoSubcommand::Quantum(None)))
@@ -414,17 +396,11 @@ fn resolve_info_sub<'a>(prefix: &str, names: &[&'a str]) -> Result<&'a str, Stri
     }
     let matches: Vec<&str> = names.iter().filter(|n| n.starts_with(prefix)).copied().collect();
     match matches.len() {
-        0 => Err(format!(
-            "Unknown info subcommand: '{}'. Available: {}",
-            prefix,
-            names.join(", ")
-        )),
+        0 => Err(format!("Unknown info subcommand: '{}'. Available: {}", prefix, names.join(", "))),
         1 => Ok(matches[0]),
-        _ => Err(format!(
-            "Ambiguous info subcommand '{}': could be {}",
-            prefix,
-            matches.join(", ")
-        )),
+        _ => {
+            Err(format!("Ambiguous info subcommand '{}': could be {}", prefix, matches.join(", ")))
+        }
     }
 }
 
@@ -439,9 +415,8 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
             if args.len() < 2 {
                 return Err("Usage: set threshold FLOAT".to_string());
             }
-            let val: f64 = args[1]
-                .parse()
-                .map_err(|_| format!("Invalid threshold value: '{}'", args[1]))?;
+            let val: f64 =
+                args[1].parse().map_err(|_| format!("Invalid threshold value: '{}'", args[1]))?;
             if !(0.0..=1.0).contains(&val) {
                 return Err("Threshold must be between 0.0 and 1.0".to_string());
             }
@@ -451,9 +426,8 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
             if args.len() < 2 {
                 return Err("Usage: set topk N".to_string());
             }
-            let val: usize = args[1]
-                .parse()
-                .map_err(|_| format!("Invalid topk value: '{}'", args[1]))?;
+            let val: usize =
+                args[1].parse().map_err(|_| format!("Invalid topk value: '{}'", args[1]))?;
             if val == 0 {
                 return Err("topk must be at least 1".to_string());
             }
@@ -465,18 +439,14 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
             }
             let upper = args[1].to_uppercase();
             if let Some(rest) = upper.strip_prefix('Q') {
-                let idx: u8 = rest
-                    .parse()
-                    .map_err(|_| format!("Invalid Q register: '{}'", args[1]))?;
+                let idx: u8 =
+                    rest.parse().map_err(|_| format!("Invalid Q register: '{}'", args[1]))?;
                 if idx > 7 {
                     return Err(format!("Q register index out of range: {}", idx));
                 }
                 Ok(Command::SetQReg(idx))
             } else {
-                Err(format!(
-                    "Expected Q register name (e.g., Q0), got '{}'",
-                    args[1]
-                ))
+                Err(format!("Expected Q register name (e.g., Q0), got '{}'", args[1]))
             }
         }
         "backend" => {
@@ -595,10 +565,7 @@ fn parse_focus(args: &[&str]) -> Result<Command, String> {
         "state" => Ok(Command::Focus(FocusTarget::State)),
         "quantum" => Ok(Command::Focus(FocusTarget::Quantum)),
         "output" => Ok(Command::Focus(FocusTarget::Output)),
-        _ => Err(format!(
-            "Unknown pane: '{}'. Available: code, state, quantum, output",
-            pane
-        )),
+        _ => Err(format!("Unknown pane: '{}'. Available: code, state, quantum, output", pane)),
     }
 }
 
@@ -727,14 +694,8 @@ mod tests {
 
     #[test]
     fn test_break_line() {
-        assert!(matches!(
-            parse_command("break line 12").unwrap(),
-            Command::BreakLine(12, None)
-        ));
-        assert!(matches!(
-            parse_command("b LINE 7").unwrap(),
-            Command::BreakLine(7, None)
-        ));
+        assert!(matches!(parse_command("break line 12").unwrap(), Command::BreakLine(12, None)));
+        assert!(matches!(parse_command("b LINE 7").unwrap(), Command::BreakLine(7, None)));
     }
 
     #[test]
@@ -767,26 +728,14 @@ mod tests {
 
     #[test]
     fn test_break_alias() {
-        assert!(matches!(
-            parse_command("b 0x10").unwrap(),
-            Command::BreakAddr(0x10, None)
-        ));
+        assert!(matches!(parse_command("b 0x10").unwrap(), Command::BreakAddr(0x10, None)));
     }
 
     #[test]
     fn test_delete() {
-        assert!(matches!(
-            parse_command("delete 3").unwrap(),
-            Command::Delete(DeleteTarget::Id(3))
-        ));
-        assert!(matches!(
-            parse_command("delete all").unwrap(),
-            Command::Delete(DeleteTarget::All)
-        ));
-        assert!(matches!(
-            parse_command("del 1").unwrap(),
-            Command::Delete(DeleteTarget::Id(1))
-        ));
+        assert!(matches!(parse_command("delete 3").unwrap(), Command::Delete(DeleteTarget::Id(3))));
+        assert!(matches!(parse_command("delete all").unwrap(), Command::Delete(DeleteTarget::All)));
+        assert!(matches!(parse_command("del 1").unwrap(), Command::Delete(DeleteTarget::Id(1))));
     }
 
     #[test]
@@ -856,10 +805,7 @@ mod tests {
             parse_command("info watchpoints").unwrap(),
             Command::Info(InfoSubcommand::Watchpoints)
         ));
-        assert!(matches!(
-            parse_command("info psw").unwrap(),
-            Command::Info(InfoSubcommand::Psw)
-        ));
+        assert!(matches!(parse_command("info psw").unwrap(), Command::Info(InfoSubcommand::Psw)));
         assert!(matches!(
             parse_command("info resources").unwrap(),
             Command::Info(InfoSubcommand::Resources)
@@ -916,26 +862,17 @@ mod tests {
 
     #[test]
     fn test_set_topk() {
-        assert!(matches!(
-            parse_command("set topk 8").unwrap(),
-            Command::SetTopK(8)
-        ));
+        assert!(matches!(parse_command("set topk 8").unwrap(), Command::SetTopK(8)));
     }
 
     #[test]
     fn test_set_qreg() {
-        assert!(matches!(
-            parse_command("set qreg Q2").unwrap(),
-            Command::SetQReg(2)
-        ));
+        assert!(matches!(parse_command("set qreg Q2").unwrap(), Command::SetQReg(2)));
     }
 
     #[test]
     fn test_focus() {
-        assert!(matches!(
-            parse_command("focus code").unwrap(),
-            Command::Focus(FocusTarget::Code)
-        ));
+        assert!(matches!(parse_command("focus code").unwrap(), Command::Focus(FocusTarget::Code)));
         assert!(matches!(
             parse_command("focus output").unwrap(),
             Command::Focus(FocusTarget::Output)
@@ -964,10 +901,7 @@ mod tests {
 
     #[test]
     fn test_help() {
-        assert!(matches!(
-            parse_command("help").unwrap(),
-            Command::Help(None)
-        ));
+        assert!(matches!(parse_command("help").unwrap(), Command::Help(None)));
         match parse_command("help step").unwrap() {
             Command::Help(Some(topic)) => assert_eq!(topic, "step"),
             other => panic!("Expected Help(Some), got {:?}", other),

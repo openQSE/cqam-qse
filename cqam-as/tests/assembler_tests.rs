@@ -3,8 +3,8 @@
 use std::io::Cursor;
 
 use cqam_as::assembler::{
-    assemble, assemble_source, assemble_source_with_options, assemble_with_options,
-    AssemblyOptions, AssemblyResult,
+    AssemblyOptions, AssemblyResult, assemble, assemble_source, assemble_source_with_options,
+    assemble_with_options,
 };
 use cqam_as::binary::{read_cqb, write_cqb};
 use cqam_core::instruction::*;
@@ -275,7 +275,8 @@ fn test_source_explicit_nops_keep_label_addresses() {
     assert_eq!(decode_ok(result.code[3]), Instruction::Jmp { target: "@2".to_string() });
     assert_eq!(result.entry_point, 0);
 
-    let stripped = assemble_source_with_options(source, &AssemblyOptions { strip_labels: true }).unwrap();
+    let stripped =
+        assemble_source_with_options(source, &AssemblyOptions { strip_labels: true }).unwrap();
     assert_eq!(stripped.code.len(), 3);
     assert_eq!(stripped.labels["end"], 2);
     assert_eq!(decode_ok(stripped.code[2]), Instruction::Jmp { target: "@2".to_string() });
@@ -314,10 +315,8 @@ fn test_error_undefined_label() {
 
 #[test]
 fn test_error_duplicate_label() {
-    let program = vec![
-        Instruction::Label("dup".to_string()),
-        Instruction::Label("dup".to_string()),
-    ];
+    let program =
+        vec![Instruction::Label("dup".to_string()), Instruction::Label("dup".to_string())];
     let result = assemble(&program);
     assert!(result.is_err(), "Expected error for duplicate label");
 }
@@ -511,10 +510,7 @@ fn test_strip_jif_decoded_target_correct() {
     assert_eq!(result.labels["skip"], 3);
     assert_eq!(result.code.len(), 4);
     let decoded = decode_ok(result.code[1]);
-    assert_eq!(
-        decoded,
-        Instruction::Jif { pred: 0, target: "@3".to_string() }
-    );
+    assert_eq!(decoded, Instruction::Jif { pred: 0, target: "@3".to_string() });
 }
 
 #[test]
@@ -533,10 +529,7 @@ fn test_strip_jmpf_decoded_target_correct() {
     assert_eq!(result.labels["branch"], 2);
     assert_eq!(result.code.len(), 3);
     let decoded = decode_ok(result.code[0]);
-    assert_eq!(
-        decoded,
-        Instruction::JmpF { flag: FlagId::Zf, target: "@2".to_string() }
-    );
+    assert_eq!(decoded, Instruction::JmpF { flag: FlagId::Zf, target: "@2".to_string() });
 }
 
 // -- Edge case: program with no labels (strip is a no-op) ---------------------
@@ -732,10 +725,7 @@ fn test_strip_complex_program_all_branch_types() {
 
     // code[6] = JMPF 0, end -> target @4
     let jmpf = decode_ok(result.code[6]);
-    assert_eq!(
-        jmpf,
-        Instruction::JmpF { flag: FlagId::Zf, target: "@4".to_string() }
-    );
+    assert_eq!(jmpf, Instruction::JmpF { flag: FlagId::Zf, target: "@4".to_string() });
 
     // .cqb round-trip should preserve everything
     let image = cqb_roundtrip(&result, true);
@@ -820,5 +810,9 @@ b:
 #[test]
 fn test_address_target_past_the_end_is_unresolved() {
     let err = assemble_source("    jmp @3\n    halt\n").unwrap_err();
-    assert!(matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "@3"), "{:?}", err);
+    assert!(
+        matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "@3"),
+        "{:?}",
+        err
+    );
 }

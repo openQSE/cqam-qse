@@ -13,18 +13,15 @@ use crate::ui::theme;
 pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let is_focused = app.focus == PaneFocus::Output;
 
-    let border_style = if is_focused {
-        theme::style_border_focus()
-    } else {
-        theme::style_border_normal()
-    };
+    let border_style =
+        if is_focused { theme::style_border_focus() } else { theme::style_border_normal() };
 
     // Program output and diagnostics, then any program output still
     // waiting for its newline (e.g. from PRINT_CHAR).
     let pending = app.engine.output.pending();
     let lines = app.output_buffer.iter().map(|line| (line.cycle, &line.source, line.text.as_str()));
-    let pending_line = (!pending.is_empty())
-        .then_some((app.engine.cycle_count, &OutputSource::Ecall, pending));
+    let pending_line =
+        (!pending.is_empty()).then_some((app.engine.cycle_count, &OutputSource::Ecall, pending));
     let all: Vec<(usize, &OutputSource, &str)> = lines.chain(pending_line).collect();
 
     // Wrap long lines to the pane width; continuation rows are indented

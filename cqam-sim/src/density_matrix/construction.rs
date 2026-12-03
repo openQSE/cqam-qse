@@ -26,10 +26,7 @@ impl DensityMatrix {
         if data.len() != dim * dim {
             return Err(CqamError::TypeMismatch {
                 instruction: "DensityMatrix::from_raw".to_string(),
-                detail: format!(
-                    "data length {} != expected {}",
-                    data.len(), dim * dim
-                ),
+                detail: format!("data length {} != expected {}", data.len(), dim * dim),
             });
         }
         Ok(Self { num_qubits, data })
@@ -40,8 +37,12 @@ impl DensityMatrix {
     /// # Panics
     /// Panics if `num_qubits == 0` or `num_qubits > MAX_QUBITS`.
     pub fn new_zero_state(num_qubits: u8) -> Self {
-        assert!((1..=MAX_QUBITS).contains(&num_qubits),
-            "num_qubits must be 1..={}, got {}", MAX_QUBITS, num_qubits);
+        assert!(
+            (1..=MAX_QUBITS).contains(&num_qubits),
+            "num_qubits must be 1..={}, got {}",
+            MAX_QUBITS,
+            num_qubits
+        );
         let dim = 1usize << num_qubits;
         let mut data = vec![C64::ZERO; dim * dim];
         data[0] = C64::ONE; // rho[0][0] = 1
@@ -78,8 +79,12 @@ impl DensityMatrix {
     /// assert!((dm.purity() - 1.0).abs() < 1e-10);
     /// ```
     pub fn new_uniform(num_qubits: u8) -> Self {
-        assert!((1..=MAX_QUBITS).contains(&num_qubits),
-            "num_qubits must be 1..={}, got {}", MAX_QUBITS, num_qubits);
+        assert!(
+            (1..=MAX_QUBITS).contains(&num_qubits),
+            "num_qubits must be 1..={}, got {}",
+            MAX_QUBITS,
+            num_qubits
+        );
         let dim = 1usize << num_qubits;
         let val = 1.0 / dim as f64;
         let data = vec![C64(val, 0.0); dim * dim];
@@ -94,9 +99,9 @@ impl DensityMatrix {
         let dim = 4usize;
         let mut data = vec![C64::ZERO; dim * dim];
         // rho[0][0] = rho[0][3] = rho[3][0] = rho[3][3] = 0.5
-        data[0]     = C64(0.5, 0.0);
-        data[3]     = C64(0.5, 0.0);
-        data[3 * dim]     = C64(0.5, 0.0);
+        data[0] = C64(0.5, 0.0);
+        data[3] = C64(0.5, 0.0);
+        data[3 * dim] = C64(0.5, 0.0);
         data[3 * dim + 3] = C64(0.5, 0.0);
         Self { num_qubits, data }
     }
@@ -106,13 +111,17 @@ impl DensityMatrix {
     /// # Panics
     /// Panics if `num_qubits < 2` or `num_qubits > MAX_QUBITS`.
     pub fn new_ghz(num_qubits: u8) -> Self {
-        assert!((2..=MAX_QUBITS).contains(&num_qubits),
-            "num_qubits must be 2..={}, got {}", MAX_QUBITS, num_qubits);
+        assert!(
+            (2..=MAX_QUBITS).contains(&num_qubits),
+            "num_qubits must be 2..={}, got {}",
+            MAX_QUBITS,
+            num_qubits
+        );
         let dim = 1usize << num_qubits;
         let mut data = vec![C64::ZERO; dim * dim];
-        data[0]                     = C64(0.5, 0.0);
-        data[dim - 1]               = C64(0.5, 0.0);
-        data[(dim - 1) * dim]       = C64(0.5, 0.0);
+        data[0] = C64(0.5, 0.0);
+        data[dim - 1] = C64(0.5, 0.0);
+        data[(dim - 1) * dim] = C64(0.5, 0.0);
         data[(dim - 1) * dim + (dim - 1)] = C64(0.5, 0.0);
         Self { num_qubits, data }
     }
@@ -156,10 +165,7 @@ impl DensityMatrix {
             if psi.len() != dim {
                 return Err(CqamError::TypeMismatch {
                     instruction: "DensityMatrix::from_mixture".to_string(),
-                    detail: format!(
-                        "state {} has dimension {} but expected {}",
-                        i, psi.len(), dim
-                    ),
+                    detail: format!("state {} has dimension {} but expected {}", i, psi.len(), dim),
                 });
             }
         }

@@ -6,10 +6,7 @@ use cqam_core::instruction::*;
 #[test]
 fn test_iadd_debug_format() {
     let instr = Instruction::IAdd { dst: 3, lhs: 1, rhs: 2 };
-    assert_eq!(
-        format!("{:?}", instr),
-        "IAdd { dst: 3, lhs: 1, rhs: 2 }"
-    );
+    assert_eq!(format!("{:?}", instr), "IAdd { dst: 3, lhs: 1, rhs: 2 }");
 }
 
 #[test]
@@ -20,9 +17,8 @@ fn test_ildi_construction() {
 
 #[test]
 fn test_instruction_clone_and_eq() {
-    let instr = Instruction::QKernel {
-        dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3,
-    };
+    let instr =
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 };
     let cloned = instr.clone();
     assert_eq!(instr, cloned);
 }
@@ -126,8 +122,10 @@ fn test_all_control_flow_variants() {
 #[test]
 fn test_all_quantum_variants() {
     let _prep = Instruction::QPrep { dst: 0, dist: DistId::Uniform };
-    let _kernel = Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 };
-    let _observe = Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let _kernel =
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 };
+    let _observe =
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     let _load = Instruction::QLoad { dst_q: 2, addr: 10 };
     let _store = Instruction::QStore { src_q: 2, addr: 10 };
 }
@@ -143,8 +141,12 @@ fn test_all_hybrid_variants() {
 #[test]
 fn test_qobserve_replaces_qmeas() {
     // QObserve is the sole measurement instruction.
-    let observe = Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
-    assert!(matches!(observe, Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }));
+    let observe =
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    assert!(matches!(
+        observe,
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }
+    ));
 }
 
 #[test]

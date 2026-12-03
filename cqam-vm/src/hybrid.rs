@@ -3,16 +3,16 @@
 //! Provides fork/merge parallelism and reduction operations that bridge
 //! quantum measurement results into classical register values.
 
-use std::sync::Arc;
+use crate::context::ExecutionContext;
+use crate::fork::ForkManager;
+use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ReduceFn};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::HybridValue;
-use crate::context::ExecutionContext;
-use crate::fork::ForkManager;
-use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
-use rayon::prelude::*;
 use cqam_sim::par::ordered_sum;
+use rayon::prelude::*;
+use std::sync::Arc;
 
 use cqam_core::constants::PAR_THRESHOLD;
 
@@ -31,9 +31,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::HFork => {
             // Validate: not already forked
             if ctx.psw.forked {
-                return Err(CqamError::ForkError(
-                    "nested HFORK is not allowed".to_string(),
-                ));
+                return Err(CqamError::ForkError("nested HFORK is not allowed".to_string()));
             }
 
             // Quantum registers are thread-local in a parallel region: none
@@ -59,18 +57,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
             // 1. Create SharedMemory from .shared CMEM region
             let shared_mem = if let Some((base, size)) = ctx.shared_region {
-                let initial: Vec<i64> = (0..size)
-                    .map(|i| ctx.cmem.load(base + i))
-                    .collect();
-                Arc::new(SharedMemory::new(
-                    SharedRegionConfig { base, size },
-                    &initial,
-                ))
+                let initial: Vec<i64> = (0..size).map(|i| ctx.cmem.load(base + i)).collect();
+                Arc::new(SharedMemory::new(SharedRegionConfig { base, size }, &initial))
             } else {
-                Arc::new(SharedMemory::new(
-                    SharedRegionConfig { base: 0, size: 0 },
-                    &[],
-                ))
+                Arc::new(SharedMemory::new(SharedRegionConfig { base: 0, size: 0 }, &[]))
             };
 
             // 2. Create barrier
@@ -171,9 +161,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
         Instruction::HMerge => {
             if !ctx.psw.forked {
-                return Err(CqamError::ForkError(
-                    "HMERGE without prior HFORK".into(),
-                ));
+                return Err(CqamError::ForkError("HMERGE without prior HFORK".into()));
             }
 
             // Each thread's quantum state ends with the region: a register
@@ -306,17 +294,14 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                                     val as f64 * prob
                                 })
                             } else {
-                                entries.iter()
-                                    .map(|(val, prob)| *val as f64 * prob)
-                                    .sum()
+                                entries.iter().map(|(val, prob)| *val as f64 * prob).sum()
                             };
                             $ctx.iregs.set($dst, ($body)(mean))?;
                         }
                         HybridValue::Hist(ref hist) => {
                             let entries = hist.to_dist();
-                            let mean: f64 = entries.iter()
-                                .map(|(val, prob)| *val as f64 * prob)
-                                .sum();
+                            let mean: f64 =
+                                entries.iter().map(|(val, prob)| *val as f64 * prob).sum();
                             $ctx.iregs.set($dst, ($body)(mean))?;
                         }
                         HybridValue::Int(v) => {
@@ -325,7 +310,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         _ => {
                             return Err(CqamError::TypeMismatch {
                                 instruction: concat!("HREDUCE/", $name).to_string(),
-                                detail: format!("expected Float, Complex, Dist, or Int, got {:?}", $val),
+                                detail: format!(
+                                    "expected Float, Complex, Dist, or Int, got {:?}",
+                                    $val
+                                ),
                             });
                         }
                     }
@@ -402,79 +390,153 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             }
 
             match *func {
-                ReduceFn::Round   => hreduce_float_to_int!(hybrid_val, "ROUND",   |x: f64| x.round() as i64,  ctx, *dst),
-                ReduceFn::Floor   => hreduce_float_to_int!(hybrid_val, "FLOOR",   |x: f64| x.floor() as i64,  ctx, *dst),
-                ReduceFn::Ceil    => hreduce_float_to_int!(hybrid_val, "CEIL",    |x: f64| x.ceil() as i64,   ctx, *dst),
-                ReduceFn::Trunc   => hreduce_float_to_int!(hybrid_val, "TRUNC",   |x: f64| x.trunc() as i64,  ctx, *dst),
-                ReduceFn::Abs     => hreduce_float_to_int!(hybrid_val, "ABS",     |x: f64| x.abs() as i64,    ctx, *dst),
-                ReduceFn::Negate  => hreduce_float_to_int!(hybrid_val, "NEGATE",  |x: f64| (-x) as i64,       ctx, *dst),
+                ReduceFn::Round => {
+                    hreduce_float_to_int!(hybrid_val, "ROUND", |x: f64| x.round() as i64, ctx, *dst)
+                }
+                ReduceFn::Floor => {
+                    hreduce_float_to_int!(hybrid_val, "FLOOR", |x: f64| x.floor() as i64, ctx, *dst)
+                }
+                ReduceFn::Ceil => {
+                    hreduce_float_to_int!(hybrid_val, "CEIL", |x: f64| x.ceil() as i64, ctx, *dst)
+                }
+                ReduceFn::Trunc => {
+                    hreduce_float_to_int!(hybrid_val, "TRUNC", |x: f64| x.trunc() as i64, ctx, *dst)
+                }
+                ReduceFn::Abs => {
+                    hreduce_float_to_int!(hybrid_val, "ABS", |x: f64| x.abs() as i64, ctx, *dst)
+                }
+                ReduceFn::Negate => {
+                    hreduce_float_to_int!(hybrid_val, "NEGATE", |x: f64| (-x) as i64, ctx, *dst)
+                }
 
-                ReduceFn::Magnitude => hreduce_complex_to_float!(hybrid_val, "MAGNITUDE", |re: f64, im: f64| (re * re + im * im).sqrt(), ctx, *dst),
-                ReduceFn::Phase     => hreduce_complex_to_float!(hybrid_val, "PHASE",     |re: f64, im: f64| im.atan2(re),               ctx, *dst),
-                ReduceFn::Real      => hreduce_complex_to_float!(hybrid_val, "REAL",      |re: f64, _im: f64| re,                        ctx, *dst),
-                ReduceFn::Imag      => hreduce_complex_to_float!(hybrid_val, "IMAG",      |_re: f64, im: f64| im,                        ctx, *dst),
+                ReduceFn::Magnitude => hreduce_complex_to_float!(
+                    hybrid_val,
+                    "MAGNITUDE",
+                    |re: f64, im: f64| (re * re + im * im).sqrt(),
+                    ctx,
+                    *dst
+                ),
+                ReduceFn::Phase => hreduce_complex_to_float!(
+                    hybrid_val,
+                    "PHASE",
+                    |re: f64, im: f64| im.atan2(re),
+                    ctx,
+                    *dst
+                ),
+                ReduceFn::Real => {
+                    hreduce_complex_to_float!(hybrid_val, "REAL", |re: f64, _im: f64| re, ctx, *dst)
+                }
+                ReduceFn::Imag => {
+                    hreduce_complex_to_float!(hybrid_val, "IMAG", |_re: f64, im: f64| im, ctx, *dst)
+                }
 
-                ReduceFn::Mean => hreduce_dist_to_float!(hybrid_val, "MEAN", |e: &[(u32, f64)]| {
-                    if e.len() >= PAR_THRESHOLD {
-                        ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1)
-                    } else {
-                        e.iter().map(|(val, prob)| *val as f64 * prob).sum::<f64>()
-                    }
-                }, ctx, *dst),
+                ReduceFn::Mean => hreduce_dist_to_float!(
+                    hybrid_val,
+                    "MEAN",
+                    |e: &[(u32, f64)]| {
+                        if e.len() >= PAR_THRESHOLD {
+                            ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1)
+                        } else {
+                            e.iter().map(|(val, prob)| *val as f64 * prob).sum::<f64>()
+                        }
+                    },
+                    ctx,
+                    *dst
+                ),
 
-                ReduceFn::Variance => hreduce_dist_to_float!(hybrid_val, "VARIANCE", |e: &[(u32, f64)]| {
-                    if e.len() >= PAR_THRESHOLD {
-                        let mean = ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1);
-                        ordered_sum(e.len(), 0.0, |i| { let d = e[i].0 as f64 - mean; d * d * e[i].1 })
-                    } else {
-                        let mean: f64 = e.iter().map(|(val, prob)| *val as f64 * prob).sum();
-                        e.iter().map(|(val, prob)| { let d = *val as f64 - mean; d * d * prob }).sum::<f64>()
-                    }
-                }, ctx, *dst),
+                ReduceFn::Variance => hreduce_dist_to_float!(
+                    hybrid_val,
+                    "VARIANCE",
+                    |e: &[(u32, f64)]| {
+                        if e.len() >= PAR_THRESHOLD {
+                            let mean = ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1);
+                            ordered_sum(e.len(), 0.0, |i| {
+                                let d = e[i].0 as f64 - mean;
+                                d * d * e[i].1
+                            })
+                        } else {
+                            let mean: f64 = e.iter().map(|(val, prob)| *val as f64 * prob).sum();
+                            e.iter()
+                                .map(|(val, prob)| {
+                                    let d = *val as f64 - mean;
+                                    d * d * prob
+                                })
+                                .sum::<f64>()
+                        }
+                    },
+                    ctx,
+                    *dst
+                ),
 
-                ReduceFn::Mode => hreduce_dist_to_int!(hybrid_val, "MODE", |e: &[(u32, f64)]| {
-                    if e.len() >= PAR_THRESHOLD {
-                        e.par_iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-                            .map(|(val, _)| *val as i64).unwrap_or(0)
-                    } else {
-                        e.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-                            .map(|(val, _)| *val as i64).unwrap_or(0)
-                    }
-                }, ctx, *dst),
+                ReduceFn::Mode => hreduce_dist_to_int!(
+                    hybrid_val,
+                    "MODE",
+                    |e: &[(u32, f64)]| {
+                        if e.len() >= PAR_THRESHOLD {
+                            e.par_iter()
+                                .max_by(|a, b| {
+                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .map(|(val, _)| *val as i64)
+                                .unwrap_or(0)
+                        } else {
+                            e.iter()
+                                .max_by(|a, b| {
+                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .map(|(val, _)| *val as i64)
+                                .unwrap_or(0)
+                        }
+                    },
+                    ctx,
+                    *dst
+                ),
 
-                ReduceFn::Argmax => hreduce_dist_to_int!(hybrid_val, "ARGMAX", |e: &[(u32, f64)]| {
-                    if e.len() >= PAR_THRESHOLD {
-                        e.par_iter()
-                            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-                            .map(|(val, _)| *val as i64).unwrap_or(0)
-                    } else {
-                        e.iter()
-                            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-                            .map(|(val, _)| *val as i64).unwrap_or(0)
-                    }
-                }, ctx, *dst),
+                ReduceFn::Argmax => hreduce_dist_to_int!(
+                    hybrid_val,
+                    "ARGMAX",
+                    |e: &[(u32, f64)]| {
+                        if e.len() >= PAR_THRESHOLD {
+                            e.par_iter()
+                                .max_by(|a, b| {
+                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .map(|(val, _)| *val as i64)
+                                .unwrap_or(0)
+                        } else {
+                            e.iter()
+                                .max_by(|a, b| {
+                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .map(|(val, _)| *val as i64)
+                                .unwrap_or(0)
+                        }
+                    },
+                    ctx,
+                    *dst
+                ),
 
-                ReduceFn::ConjZ => {
-                    match hybrid_val {
-                        HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (re, -im))?,
-                        HybridValue::Float(v) => ctx.zregs.set(*dst, (v, 0.0))?,
-                        _ => return Err(CqamError::TypeMismatch {
+                ReduceFn::ConjZ => match hybrid_val {
+                    HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (re, -im))?,
+                    HybridValue::Float(v) => ctx.zregs.set(*dst, (v, 0.0))?,
+                    _ => {
+                        return Err(CqamError::TypeMismatch {
                             instruction: "HREDUCE/CONJ_Z".to_string(),
                             detail: format!("expected Complex or Float, got {:?}", hybrid_val),
-                        }),
+                        });
                     }
-                }
+                },
 
-                ReduceFn::NegateZ => {
-                    match hybrid_val {
-                        HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (-re, -im))?,
-                        HybridValue::Float(v) => ctx.zregs.set(*dst, (-v, 0.0))?,
-                        _ => return Err(CqamError::TypeMismatch {
+                ReduceFn::NegateZ => match hybrid_val {
+                    HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (-re, -im))?,
+                    HybridValue::Float(v) => ctx.zregs.set(*dst, (-v, 0.0))?,
+                    _ => {
+                        return Err(CqamError::TypeMismatch {
                             instruction: "HREDUCE/NEGATE_Z".to_string(),
                             detail: format!("expected Complex or Float, got {:?}", hybrid_val),
-                        }),
+                        });
                     }
-                }
+                },
 
                 ReduceFn::Expect => {
                     let entries: Vec<(u32, f64)>;
@@ -519,16 +581,25 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
             // Update PSW flags from the reduction result
             match *func {
-                ReduceFn::Round | ReduceFn::Floor | ReduceFn::Ceil
-                | ReduceFn::Trunc | ReduceFn::Abs | ReduceFn::Negate
-                | ReduceFn::Mode | ReduceFn::Argmax => {
+                ReduceFn::Round
+                | ReduceFn::Floor
+                | ReduceFn::Ceil
+                | ReduceFn::Trunc
+                | ReduceFn::Abs
+                | ReduceFn::Negate
+                | ReduceFn::Mode
+                | ReduceFn::Argmax => {
                     if let Ok(val) = ctx.iregs.get(*dst) {
                         ctx.psw.zf = val == 0;
                         ctx.psw.nf = val < 0;
                     }
                 }
-                ReduceFn::Magnitude | ReduceFn::Phase | ReduceFn::Real
-                | ReduceFn::Imag | ReduceFn::Mean | ReduceFn::Variance
+                ReduceFn::Magnitude
+                | ReduceFn::Phase
+                | ReduceFn::Real
+                | ReduceFn::Imag
+                | ReduceFn::Mean
+                | ReduceFn::Variance
                 | ReduceFn::Expect => {
                     if let Ok(val) = ctx.fregs.get(*dst) {
                         ctx.psw.zf = val == 0.0;
@@ -557,8 +628,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             }
 
             // Full barrier: wait for all threads
-            let barrier = fork_mgr.get_barrier()
-                .expect("barrier must exist in forked region");
+            let barrier = fork_mgr.get_barrier().expect("barrier must exist in forked region");
             let result = barrier
                 .wait(ctx.thread_id)
                 .map_err(|reason| CqamError::ForkError(format!("HATMS: {}", reason)))?;
@@ -593,8 +663,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             }
 
             // Full barrier: all threads synchronize here
-            let barrier = fork_mgr.get_barrier()
-                .expect("barrier must exist in forked region");
+            let barrier = fork_mgr.get_barrier().expect("barrier must exist in forked region");
             barrier
                 .wait(ctx.thread_id)
                 .map_err(|reason| CqamError::ForkError(format!("HATME: {}", reason)))?;
@@ -603,12 +672,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             Ok(false)
         }
 
-        _ => {
-            Err(CqamError::TypeMismatch {
-                instruction: format!("{:?}", instr),
-                detail: "Invalid instruction passed to execute_hybrid".to_string(),
-            })
-        }
+        _ => Err(CqamError::TypeMismatch {
+            instruction: format!("{:?}", instr),
+            detail: "Invalid instruction passed to execute_hybrid".to_string(),
+        }),
     }
 }
 
@@ -622,8 +689,8 @@ pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
     fork_mgr: &mut ForkManager,
     backend: &mut B,
 ) -> Result<(), CqamError> {
-    use std::sync::Arc;
     use crate::executor::execute_instruction;
+    use std::sync::Arc;
 
     let program = Arc::clone(&ctx.program);
     let monitor = fork_mgr.monitor().cloned();

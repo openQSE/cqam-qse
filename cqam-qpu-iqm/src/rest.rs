@@ -25,9 +25,7 @@ impl IqmRestClient {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err(IqmError::Configuration(
-                "server URL must be an HTTP(S) origin".into(),
-            ));
+            return Err(IqmError::Configuration("server URL must be an HTTP(S) origin".into()));
         }
         if url.scheme() == "http"
             && token.is_some()
@@ -75,9 +73,7 @@ impl IqmRestClient {
                 body.chars().take(500).collect::<String>()
             )));
         }
-        response
-            .json()
-            .map_err(|e| IqmError::Api(format!("invalid JSON response: {e}")))
+        response.json().map_err(|e| IqmError::Api(format!("invalid JSON response: {e}")))
     }
 
     pub(crate) fn device(&self, alias: Option<&str>) -> Result<String, IqmError> {
@@ -86,10 +82,8 @@ impl IqmRestClient {
             .get("quantum_computers")
             .and_then(Value::as_array)
             .ok_or_else(|| IqmError::Api("quantum-computers response has no list".into()))?;
-        let names = list
-            .iter()
-            .filter_map(|d| d.get("alias").and_then(Value::as_str))
-            .collect::<Vec<_>>();
+        let names =
+            list.iter().filter_map(|d| d.get("alias").and_then(Value::as_str)).collect::<Vec<_>>();
         match alias {
             Some(name) if names.contains(&name) => Ok(name.into()),
             Some(name) => Err(IqmError::Configuration(format!(
@@ -166,9 +160,7 @@ impl IqmRestClient {
                 }
                 Some(_) => {}
                 None => {
-                    return Err(IqmError::Api(format!(
-                        "job {job_id} response has no status"
-                    )));
+                    return Err(IqmError::Api(format!("job {job_id} response has no status")));
                 }
             }
             if start.elapsed() >= self.timeout {
@@ -227,9 +219,7 @@ impl IqmCounts {
         let mut out = BTreeMap::new();
         for (bits, count) in &self.counts {
             if bits.len() != positions.len() {
-                return Err(IqmError::InvalidResult(format!(
-                    "bitstring {bits} has wrong width"
-                )));
+                return Err(IqmError::InvalidResult(format!("bitstring {bits} has wrong width")));
             }
             let mut state = 0u64;
             let mut digits = bits

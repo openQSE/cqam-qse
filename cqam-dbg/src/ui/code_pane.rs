@@ -1,11 +1,11 @@
 //! CODE pane renderer: displays the instruction listing with PC cursor and
 //! breakpoint markers.
 
+use cqam_core::instruction::Instruction;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem};
-use cqam_core::instruction::Instruction;
 
 use crate::app::{AppState, PaneFocus};
 use crate::format::instruction::format_instruction;
@@ -20,11 +20,8 @@ const NO_BP_MARKER: &str = " ";
 pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let is_focused = app.focus == PaneFocus::Code;
 
-    let border_style = if is_focused {
-        theme::style_border_focus()
-    } else {
-        theme::style_border_normal()
-    };
+    let border_style =
+        if is_focused { theme::style_border_focus() } else { theme::style_border_normal() };
 
     // Line numbers are listing positions when the program has no source.
     let mut title =
@@ -33,10 +30,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         title = format!("{}[thread {}] ", title, app.engine.selected_thread);
     }
     if let Some(cursor) = app.code_cursor {
-        title = format!(
-            "{}— cursor {:04X}: F9 breakpoint, F4 run to, Esc back to PC ",
-            title, cursor
-        );
+        title =
+            format!("{}— cursor {:04X}: F9 breakpoint, F4 run to, Esc back to PC ", title, cursor);
     }
     let block = Block::default()
         .title(Span::styled(title, theme::style_title()))
@@ -59,17 +54,12 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let scroll = compute_scroll(app.code_scroll, app.code_target(), visible_height, program.len());
 
     // Width of the line-number column (lines increase, so the last is widest).
-    let line_width = app
-        .engine
-        .source_lines
-        .last()
-        .map_or(0, |l| l.to_string().len());
+    let line_width = app.engine.source_lines.last().map_or(0, |l| l.to_string().len());
 
     // Build visible list items.
     let end = (scroll + visible_height).min(program.len());
-    let items: Vec<ListItem> = (scroll..end)
-        .map(|idx| build_code_line(app, idx, pc, line_width))
-        .collect();
+    let items: Vec<ListItem> =
+        (scroll..end).map(|idx| build_code_line(app, idx, pc, line_width)).collect();
 
     let list = List::new(items);
     frame.render_widget(list, inner);
@@ -121,11 +111,7 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> 
         None => (NO_BP_MARKER, theme::style_dimmed()),
     };
 
-    let line_no = app
-        .engine
-        .source_lines
-        .get(idx)
-        .map_or_else(String::new, |l| l.to_string());
+    let line_no = app.engine.source_lines.get(idx).map_or_else(String::new, |l| l.to_string());
     let cursor_marker = if is_cursor { "\u{25B6}" } else { " " };
     let mut spans = vec![
         Span::styled(cursor_marker, theme::style_cursor()),

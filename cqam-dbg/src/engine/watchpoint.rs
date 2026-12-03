@@ -49,15 +49,21 @@ impl Watchpoint {
 
         let file = match prefix.to_uppercase().as_str() {
             "R" => {
-                if idx > 15 { return None; }
+                if idx > 15 {
+                    return None;
+                }
                 WatchedRegFile::Int
             }
             "F" => {
-                if idx > 15 { return None; }
+                if idx > 15 {
+                    return None;
+                }
                 WatchedRegFile::Float
             }
             "Z" => {
-                if idx > 15 { return None; }
+                if idx > 15 {
+                    return None;
+                }
                 WatchedRegFile::Complex
             }
             _ => return None,
@@ -85,9 +91,7 @@ pub struct WatchpointTable {
 impl WatchpointTable {
     /// Create a new empty watchpoint table.
     pub fn new() -> Self {
-        Self {
-            watchpoints: Vec::new(),
-        }
+        Self { watchpoints: Vec::new() }
     }
 
     /// Add a watchpoint. Returns `true` if it was added (not already present).
@@ -139,7 +143,6 @@ impl WatchpointTable {
     pub fn is_empty(&self) -> bool {
         self.watchpoints.is_empty()
     }
-
 }
 
 impl Default for WatchpointTable {

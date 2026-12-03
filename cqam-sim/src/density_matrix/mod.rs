@@ -5,13 +5,13 @@
 //! where dim = 2^n. Supports construction of standard states (zero, uniform,
 //! Bell, GHZ), unitary evolution, measurement, and fidelity metrics.
 
-mod core;
 mod construction;
+mod core;
+mod display;
 mod gates;
+mod jacobi;
 mod measurement;
 mod metrics;
-mod display;
-mod jacobi;
 mod noise;
 
 pub use self::core::DensityMatrix;

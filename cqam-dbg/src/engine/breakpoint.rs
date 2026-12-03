@@ -4,9 +4,9 @@
 //! address-based, label-based, source-line-based, class-based, and
 //! conditional breakpoints.
 
-use cqam_core::instruction::*;
 use crate::engine::condition::Condition;
 use crate::format::instruction::instruction_class;
+use cqam_core::instruction::*;
 
 /// Instruction class categories for `break class` commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,24 +85,12 @@ pub struct Breakpoint {
 impl Breakpoint {
     /// Create a new enabled breakpoint with no condition.
     fn new(id: usize, kind: BreakpointKind) -> Self {
-        Self {
-            id,
-            kind,
-            enabled: true,
-            hit_count: 0,
-            condition: None,
-        }
+        Self { id, kind, enabled: true, hit_count: 0, condition: None }
     }
 
     /// Create a new enabled breakpoint with a condition.
     fn new_conditional(id: usize, kind: BreakpointKind, condition: Condition) -> Self {
-        Self {
-            id,
-            kind,
-            enabled: true,
-            hit_count: 0,
-            condition: Some(condition),
-        }
+        Self { id, kind, enabled: true, hit_count: 0, condition: Some(condition) }
     }
 
     /// Check if this breakpoint should fire at the given PC for the given instruction.
@@ -148,10 +136,7 @@ pub struct BreakpointTable {
 impl BreakpointTable {
     /// Create a new empty breakpoint table.
     pub fn new() -> Self {
-        Self {
-            breakpoints: Vec::new(),
-            next_id: 1,
-        }
+        Self { breakpoints: Vec::new(), next_id: 1 }
     }
 
     /// Add an address breakpoint. Returns the new breakpoint ID.
@@ -179,8 +164,7 @@ impl BreakpointTable {
     pub fn add_class(&mut self, class: InstrClass) -> usize {
         let id = self.next_id;
         self.next_id += 1;
-        self.breakpoints
-            .push(Breakpoint::new(id, BreakpointKind::InstructionClass(class)));
+        self.breakpoints.push(Breakpoint::new(id, BreakpointKind::InstructionClass(class)));
         id
     }
 
@@ -247,8 +231,11 @@ impl BreakpointTable {
     pub fn add_conditional(&mut self, addr: usize, condition: Condition) -> usize {
         let id = self.next_id;
         self.next_id += 1;
-        self.breakpoints
-            .push(Breakpoint::new_conditional(id, BreakpointKind::Address(addr), condition));
+        self.breakpoints.push(Breakpoint::new_conditional(
+            id,
+            BreakpointKind::Address(addr),
+            condition,
+        ));
         id
     }
 

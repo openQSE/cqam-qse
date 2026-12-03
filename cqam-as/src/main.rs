@@ -103,13 +103,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let input = input.ok_or("Must specify an input file")?;
     let output = output.unwrap_or_else(|| default_output_path(&input, &mode));
 
-    Ok(CliArgs {
-        mode,
-        input,
-        output,
-        include_debug,
-        strip_labels,
-    })
+    Ok(CliArgs { mode, input, output, include_debug, strip_labels })
 }
 
 /// Derive a default output path from the input path and mode.
@@ -141,12 +135,9 @@ fn main() {
     };
 
     let result = match args.mode {
-        Mode::Assemble => run_assemble(
-            &args.input,
-            &args.output,
-            args.include_debug,
-            args.strip_labels,
-        ),
+        Mode::Assemble => {
+            run_assemble(&args.input, &args.output, args.include_debug, args.strip_labels)
+        }
         Mode::Disassemble => run_disassemble(&args.input, &args.output),
     };
 
@@ -206,10 +197,7 @@ fn run_disassemble(input: &Path, output: &Path) -> Result<(), CqamError> {
         image.version,
     );
 
-    let text = disassembler::disassemble(
-        &image.code,
-        image.debug_symbols.as_ref(),
-    )?;
+    let text = disassembler::disassemble(&image.code, image.debug_symbols.as_ref())?;
 
     std::fs::write(output, text.as_bytes())?;
 

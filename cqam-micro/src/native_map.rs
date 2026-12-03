@@ -4,10 +4,12 @@
 
 use std::f64::consts::PI;
 
-use cqam_core::circuit_ir;
-use cqam_core::native_ir::{self, NativeGateSet, NativeGate1, NativeGate2,
-    PhysicalQubit, Circuit, ApplyGate1q as NApplyGate1q, ApplyGate2q as NApplyGate2q};
 use crate::error::MicroError;
+use cqam_core::circuit_ir;
+use cqam_core::native_ir::{
+    self, ApplyGate1q as NApplyGate1q, ApplyGate2q as NApplyGate2q, Circuit, NativeGate1,
+    NativeGate2, NativeGateSet, PhysicalQubit,
+};
 
 /// Map a decomposed standard-gate MicroProgram to a native gate circuit.
 ///
@@ -28,9 +30,7 @@ pub fn map_to_native(
 /// Map to the IBM superconducting gate set: {SX, X, Rz, CX}.
 fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, MicroError> {
     let mut circuit = Circuit::new(program.num_wires);
-    circuit.qubit_map = (0..program.num_wires)
-        .map(PhysicalQubit)
-        .collect();
+    circuit.qubit_map = (0..program.num_wires).map(PhysicalQubit).collect();
 
     for op in &program.ops {
         match op {
@@ -81,13 +81,12 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
                 });
             }
             circuit_ir::Op::CustomUnitary { .. } => {
-                return Err(MicroError::UnsupportedGate {
-                    gate: "CustomUnitary".to_string(),
-                });
+                return Err(MicroError::UnsupportedGate { gate: "CustomUnitary".to_string() });
             }
             circuit_ir::Op::PrepProduct(_) => {
                 return Err(MicroError::UnsupportedGate {
-                    gate: "PrepProduct op should have been decomposed before native mapping".to_string(),
+                    gate: "PrepProduct op should have been decomposed before native mapping"
+                        .to_string(),
                 });
             }
         }
@@ -120,10 +119,7 @@ fn map_gate1q_superconducting(
         Gate1q::X => Ok(vec![g1(q, NativeGate1::X)]),
         Gate1q::Y => {
             // Y = Rz(pi).X up to global phase
-            Ok(vec![
-                g1(q, NativeGate1::Rz(PI)),
-                g1(q, NativeGate1::X),
-            ])
+            Ok(vec![g1(q, NativeGate1::Rz(PI)), g1(q, NativeGate1::X)])
         }
         Gate1q::Z => Ok(vec![g1(q, NativeGate1::Rz(PI))]),
         Gate1q::S => Ok(vec![g1(q, NativeGate1::Rz(PI / 2.0))]),
@@ -131,9 +127,9 @@ fn map_gate1q_superconducting(
         Gate1q::T => Ok(vec![g1(q, NativeGate1::Rz(PI / 4.0))]),
         Gate1q::Tdg => Ok(vec![g1(q, NativeGate1::Rz(-PI / 4.0))]),
         Gate1q::Rx(p) => {
-            let t = p.value().ok_or_else(|| MicroError::UnresolvedParam {
-                context: "Rx".to_string(),
-            })?;
+            let t = p
+                .value()
+                .ok_or_else(|| MicroError::UnresolvedParam { context: "Rx".to_string() })?;
             // Rx(t) = Rz(-pi/2).SX.Rz(pi-t).SX.Rz(-pi/2)
             Ok(vec![
                 g1(q, NativeGate1::Rz(-PI / 2.0)),
@@ -144,9 +140,9 @@ fn map_gate1q_superconducting(
             ])
         }
         Gate1q::Ry(p) => {
-            let t = p.value().ok_or_else(|| MicroError::UnresolvedParam {
-                context: "Ry".to_string(),
-            })?;
+            let t = p
+                .value()
+                .ok_or_else(|| MicroError::UnresolvedParam { context: "Ry".to_string() })?;
             // Ry(t) = Rz(pi/2).SX.Rz(t-pi).SX.Rz(-pi/2)
             Ok(vec![
                 g1(q, NativeGate1::Rz(PI / 2.0)),
@@ -157,21 +153,21 @@ fn map_gate1q_superconducting(
             ])
         }
         Gate1q::Rz(p) => {
-            let t = p.value().ok_or_else(|| MicroError::UnresolvedParam {
-                context: "Rz".to_string(),
-            })?;
+            let t = p
+                .value()
+                .ok_or_else(|| MicroError::UnresolvedParam { context: "Rz".to_string() })?;
             Ok(vec![g1(q, NativeGate1::Rz(t))])
         }
         Gate1q::U3(theta, phi, lambda) => {
-            let t = theta.value().ok_or_else(|| MicroError::UnresolvedParam {
-                context: "U3.theta".to_string(),
-            })?;
-            let p = phi.value().ok_or_else(|| MicroError::UnresolvedParam {
-                context: "U3.phi".to_string(),
-            })?;
-            let l = lambda.value().ok_or_else(|| MicroError::UnresolvedParam {
-                context: "U3.lambda".to_string(),
-            })?;
+            let t = theta
+                .value()
+                .ok_or_else(|| MicroError::UnresolvedParam { context: "U3.theta".to_string() })?;
+            let p = phi
+                .value()
+                .ok_or_else(|| MicroError::UnresolvedParam { context: "U3.phi".to_string() })?;
+            let l = lambda
+                .value()
+                .ok_or_else(|| MicroError::UnresolvedParam { context: "U3.lambda".to_string() })?;
             // U3(t,p,l) = Rz(l).SX.Rz(t+pi).SX.Rz(p+pi)
             Ok(vec![
                 g1(q, NativeGate1::Rz(l)),
@@ -181,9 +177,9 @@ fn map_gate1q_superconducting(
                 g1(q, NativeGate1::Rz(p + PI)),
             ])
         }
-        Gate1q::Custom(_) => Err(MicroError::UnsupportedGate {
-            gate: "Custom 1q gate".to_string(),
-        }),
+        Gate1q::Custom(_) => {
+            Err(MicroError::UnsupportedGate { gate: "Custom 1q gate".to_string() })
+        }
     }
 }
 
@@ -216,12 +212,12 @@ fn map_gate2q_superconducting(
                 g2(qa, qb, NativeGate2::Cx),
             ])
         }
-        Gate2q::EchoCrossResonance => Err(MicroError::UnsupportedGate {
-            gate: "EchoCrossResonance".to_string(),
-        }),
-        Gate2q::Custom(_) => Err(MicroError::UnsupportedGate {
-            gate: "Custom 2q gate".to_string(),
-        }),
+        Gate2q::EchoCrossResonance => {
+            Err(MicroError::UnsupportedGate { gate: "EchoCrossResonance".to_string() })
+        }
+        Gate2q::Custom(_) => {
+            Err(MicroError::UnsupportedGate { gate: "Custom 2q gate".to_string() })
+        }
     }
 }
 
@@ -269,8 +265,10 @@ pub(crate) fn recalculate_depth(circuit: &mut Circuit) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::circuit_ir::{MicroProgram, Op, QWire, ApplyGate1q, ApplyGate2q,
-        Gate1q, Gate2q, Param, Observe, Barrier as CBarrier};
+    use cqam_core::circuit_ir::{
+        ApplyGate1q, ApplyGate2q, Barrier as CBarrier, Gate1q, Gate2q, MicroProgram, Observe, Op,
+        Param, QWire,
+    };
     use cqam_core::instruction::ObserveMode;
 
     fn make_program_with_gate1q(gate: Gate1q) -> MicroProgram {
@@ -281,11 +279,7 @@ mod tests {
 
     fn make_program_with_gate2q(gate: Gate2q) -> MicroProgram {
         let mut mp = MicroProgram::new(2);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0),
-            wire_b: QWire(1),
-            gate,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate }));
         mp
     }
 
@@ -374,8 +368,10 @@ mod tests {
     #[test]
     fn test_custom_gate_error() {
         let mp = make_program_with_gate1q(Gate1q::Custom(Box::new([
-            cqam_core::complex::C64::ONE, cqam_core::complex::C64::ZERO,
-            cqam_core::complex::C64::ZERO, cqam_core::complex::C64::ONE,
+            cqam_core::complex::C64::ONE,
+            cqam_core::complex::C64::ZERO,
+            cqam_core::complex::C64::ZERO,
+            cqam_core::complex::C64::ONE,
         ])));
         assert!(map_to_native(&mp, &NativeGateSet::Superconducting).is_err());
     }
@@ -390,22 +386,18 @@ mod tests {
             ctx1: 0,
         }));
         let circuit = map_to_native(&mp, &NativeGateSet::Superconducting).unwrap();
-        let meas_count = circuit.ops.iter()
-            .filter(|op| matches!(op, native_ir::Op::Measure(_)))
-            .count();
+        let meas_count =
+            circuit.ops.iter().filter(|op| matches!(op, native_ir::Op::Measure(_))).count();
         assert_eq!(meas_count, 2);
     }
 
     #[test]
     fn test_barrier_mapping() {
         let mut mp = MicroProgram::new(2);
-        mp.push(Op::Barrier(CBarrier {
-            wires: vec![QWire(0), QWire(1)],
-        }));
+        mp.push(Op::Barrier(CBarrier { wires: vec![QWire(0), QWire(1)] }));
         let circuit = map_to_native(&mp, &NativeGateSet::Superconducting).unwrap();
-        let barrier_count = circuit.ops.iter()
-            .filter(|op| matches!(op, native_ir::Op::Barrier(_)))
-            .count();
+        let barrier_count =
+            circuit.ops.iter().filter(|op| matches!(op, native_ir::Op::Barrier(_))).count();
         assert_eq!(barrier_count, 1);
     }
 }

@@ -1,9 +1,9 @@
 //! Superconducting qubit noise model (IBM Eagle/Heron-class).
 
-use serde::Deserialize;
+use super::{NoiseModel, channels};
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use super::{NoiseModel, channels};
+use serde::Deserialize;
 
 /// Noise parameters for superconducting transmon qubits.
 #[derive(Deserialize)]
@@ -52,15 +52,9 @@ impl Default for SuperconductingNoise {
 }
 
 impl NoiseModel for SuperconductingNoise {
-    fn post_single_gate(
-        &self,
-        state: &mut DensityMatrix,
-        target_qubit: u8,
-        gate_time: f64,
-    ) {
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, gate_time, self.thermal_population
-        );
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
+        let kraus =
+            channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population);
         state.apply_single_qubit_channel(target_qubit, &kraus);
 
         if self.single_gate_error > 0.0 {
@@ -76,9 +70,8 @@ impl NoiseModel for SuperconductingNoise {
         qubit_b: u8,
         gate_time: f64,
     ) {
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, gate_time, self.thermal_population
-        );
+        let kraus =
+            channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population);
         state.apply_single_qubit_channel(qubit_a, &kraus);
         state.apply_single_qubit_channel(qubit_b, &kraus);
 
@@ -88,24 +81,15 @@ impl NoiseModel for SuperconductingNoise {
         }
     }
 
-    fn idle_noise(
-        &self,
-        state: &mut DensityMatrix,
-        duration: f64,
-    ) {
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, duration, self.thermal_population
-        );
+    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
+        let kraus =
+            channels::thermal_relaxation(self.t1, self.t2, duration, self.thermal_population);
         for q in 0..state.num_qubits() {
             state.apply_single_qubit_channel(q, &kraus);
         }
     }
 
-    fn readout_noise(
-        &self,
-        probabilities: &mut [f64],
-        _qubit: u8,
-    ) {
+    fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
         channels::apply_readout_confusion(
             probabilities,
             self.readout_error.0,
@@ -122,25 +106,32 @@ impl NoiseModel for SuperconductingNoise {
         }
     }
 
-    fn bell_pair_fidelity(&self) -> f64 { 1.0 - self.two_gate_error }
+    fn bell_pair_fidelity(&self) -> f64 {
+        1.0 - self.two_gate_error
+    }
 
-    fn name(&self) -> &str { "superconducting" }
+    fn name(&self) -> &str {
+        "superconducting"
+    }
 
     fn has_readout_noise(&self) -> bool {
         self.readout_error.0 > 0.0 || self.readout_error.1 > 0.0
     }
 
-    fn single_gate_time(&self) -> f64 { self.single_gate_time }
-    fn two_gate_time(&self) -> f64 { self.two_gate_time }
+    fn single_gate_time(&self) -> f64 {
+        self.single_gate_time
+    }
+    fn two_gate_time(&self) -> f64 {
+        self.two_gate_time
+    }
 
-    fn kraus_single_gate(
-        &self,
-        _target_qubit: u8,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
-        let mut result = vec![
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population),
-        ];
+    fn kraus_single_gate(&self, _target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
+        let mut result = vec![channels::thermal_relaxation(
+            self.t1,
+            self.t2,
+            gate_time,
+            self.thermal_population,
+        )];
         if self.single_gate_error > 0.0 {
             result.push(channels::depolarizing_single(self.single_gate_error));
         }
@@ -160,13 +151,8 @@ impl NoiseModel for SuperconductingNoise {
         }
     }
 
-    fn kraus_two_qubit_per_qubit(
-        &self,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
-        vec![
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population),
-        ]
+    fn kraus_two_qubit_per_qubit(&self, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
+        vec![channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population)]
     }
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {

@@ -214,9 +214,8 @@ fn fork_region_is_explained() {
 fn wait_workers(app: &AppState, threads: u16, state: cqam_vm::monitor::WorkerState) {
     let monitor = app.engine.monitor().expect("parallel region").clone();
     for t in 1..threads {
-        let status = monitor
-            .wait_for(t, std::time::Duration::from_secs(5), |w| w.state == state)
-            .unwrap();
+        let status =
+            monitor.wait_for(t, std::time::Duration::from_secs(5), |w| w.state == state).unwrap();
         assert_eq!(status.state, state, "thread {}", t);
     }
 }
@@ -292,7 +291,11 @@ fn threads_stop_together_and_can_be_stepped_alone() {
 fn waiting_for_other_threads_is_reported_and_interruptible() {
     use cqam_dbg::app::ExecState;
     let src = "HFORK\nITID R0\nJIF R0, spin\nHATMS\nHATME\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
-    let config = SimConfig { default_threads: Some(2), max_cycles: Some(1_000_000_000), ..SimConfig::default() };
+    let config = SimConfig {
+        default_threads: Some(2),
+        max_cycles: Some(1_000_000_000),
+        ..SimConfig::default()
+    };
     let mut app = app_for("spin", src, config);
     app.run_command("continue");
     for _ in 0..1000 {
@@ -303,10 +306,18 @@ fn waiting_for_other_threads_is_reported_and_interruptible() {
     }
     assert!(matches!(app.execution_state, ExecState::Running));
     let waiting = app.waiting.clone().expect("thread 0 waits at HATMS");
-    assert!(waiting.contains("Thread 0 waiting at HATMS: 0 of 1 other threads arrived"), "{}", waiting);
+    assert!(
+        waiting.contains("Thread 0 waiting at HATMS: 0 of 1 other threads arrived"),
+        "{}",
+        waiting
+    );
     assert!(screen(&app, 200, 48).contains(&waiting));
     app.interrupt();
-    assert!(output(&app).contains("** Interrupted at PC 0x0003: Thread 0 waiting at HATMS"), "{}", output(&app));
+    assert!(
+        output(&app).contains("** Interrupted at PC 0x0003: Thread 0 waiting at HATMS"),
+        "{}",
+        output(&app)
+    );
     wait_workers(&app, 2, cqam_vm::monitor::WorkerState::Paused);
     app.run_command("info threads");
     let out = output(&app);
@@ -319,7 +330,8 @@ fn waiting_for_other_threads_is_reported_and_interruptible() {
 #[test]
 fn a_looping_worker_is_stopped_by_the_cycle_limit() {
     let src = "HFORK\nITID R0\nJIF R0, spin\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
-    let config = SimConfig { default_threads: Some(2), max_cycles: Some(100), ..SimConfig::default() };
+    let config =
+        SimConfig { default_threads: Some(2), max_cycles: Some(100), ..SimConfig::default() };
     let mut app = app_for("worker-limit", src, config);
     app.run_command("continue");
     app.finish_run();

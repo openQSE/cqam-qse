@@ -40,9 +40,8 @@ pub mod loader;
 
 // Re-export primary types and functions for convenience.
 pub use assembler::{
-    assemble, assemble_source,
-    assemble_with_options, assemble_source_with_options,
-    AssemblyOptions, AssemblyResult,
+    AssemblyOptions, AssemblyResult, assemble, assemble_source, assemble_source_with_options,
+    assemble_with_options,
 };
-pub use binary::{read_cqb, read_cqb_file, write_cqb, write_cqb_file, CqbImage};
+pub use binary::{CqbImage, read_cqb, read_cqb_file, write_cqb, write_cqb_file};
 pub use disassembler::{disassemble, disassemble_one};

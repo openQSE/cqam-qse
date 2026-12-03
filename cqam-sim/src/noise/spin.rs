@@ -1,9 +1,9 @@
 //! Spin qubit noise model (Silicon quantum dots).
 
-use serde::Deserialize;
+use super::{NoiseModel, channels};
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use super::{NoiseModel, channels};
+use serde::Deserialize;
 
 /// Noise parameters for semiconductor spin qubits.
 #[derive(Deserialize)]
@@ -52,16 +52,9 @@ impl Default for SpinQubitNoise {
 }
 
 impl NoiseModel for SpinQubitNoise {
-    fn post_single_gate(
-        &self,
-        state: &mut DensityMatrix,
-        target_qubit: u8,
-        gate_time: f64,
-    ) {
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
         // Thermal relaxation using T2 (Hahn echo, assumes dynamical decoupling during gates)
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, gate_time, 0.0
-        );
+        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
         state.apply_single_qubit_channel(target_qubit, &kraus);
 
         // Gate error + charge noise
@@ -80,9 +73,7 @@ impl NoiseModel for SpinQubitNoise {
         gate_time: f64,
     ) {
         // Thermal relaxation on both qubits
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2, gate_time, 0.0
-        );
+        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
         state.apply_single_qubit_channel(qubit_a, &kraus);
         state.apply_single_qubit_channel(qubit_b, &kraus);
 
@@ -100,53 +91,41 @@ impl NoiseModel for SpinQubitNoise {
         }
     }
 
-    fn idle_noise(
-        &self,
-        state: &mut DensityMatrix,
-        duration: f64,
-    ) {
+    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
         // Use T2* for idle (free induction decay without echo refocusing)
-        let kraus = channels::thermal_relaxation(
-            self.t1, self.t2_star, duration, 0.0
-        );
+        let kraus = channels::thermal_relaxation(self.t1, self.t2_star, duration, 0.0);
         for q in 0..state.num_qubits() {
             state.apply_single_qubit_channel(q, &kraus);
         }
     }
 
-    fn readout_noise(
-        &self,
-        probabilities: &mut [f64],
-        _qubit: u8,
-    ) {
-        channels::apply_readout_confusion(
-            probabilities,
-            self.readout_error,
-            self.readout_error,
-        );
+    fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
+        channels::apply_readout_confusion(probabilities, self.readout_error, self.readout_error);
     }
 
-    fn bell_pair_fidelity(&self) -> f64 { 1.0 - self.exchange_error }
+    fn bell_pair_fidelity(&self) -> f64 {
+        1.0 - self.exchange_error
+    }
 
     // No kraus_prep: Spin qubits: initialization by measurement-based reset, no thermal population.
 
-    fn name(&self) -> &str { "spin" }
+    fn name(&self) -> &str {
+        "spin"
+    }
 
     fn has_readout_noise(&self) -> bool {
         self.readout_error > 0.0
     }
 
-    fn single_gate_time(&self) -> f64 { self.single_gate_time }
-    fn two_gate_time(&self) -> f64 { self.two_gate_time }
+    fn single_gate_time(&self) -> f64 {
+        self.single_gate_time
+    }
+    fn two_gate_time(&self) -> f64 {
+        self.two_gate_time
+    }
 
-    fn kraus_single_gate(
-        &self,
-        _target_qubit: u8,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
-        let mut result = vec![
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0),
-        ];
+    fn kraus_single_gate(&self, _target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
+        let mut result = vec![channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0)];
         let total_error = (self.single_gate_error + self.charge_noise).min(1.0);
         if total_error > 0.0 {
             result.push(channels::depolarizing_single(total_error));
@@ -167,13 +146,8 @@ impl NoiseModel for SpinQubitNoise {
         }
     }
 
-    fn kraus_two_qubit_per_qubit(
-        &self,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
-        let mut result = vec![
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0),
-        ];
+    fn kraus_two_qubit_per_qubit(&self, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
+        let mut result = vec![channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0)];
         if self.charge_noise > 0.0 {
             result.push(channels::depolarizing_single(self.charge_noise.min(1.0)));
         }

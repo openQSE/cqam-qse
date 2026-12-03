@@ -11,24 +11,24 @@
 use std::f64::consts::PI;
 
 use cqam_core::circuit_ir::{ApplyKernel, MicroProgram, Op, QWire};
+use cqam_core::circuit_ir::{Gate1q, Gate2q};
+use cqam_core::complex::C64;
 use cqam_core::instruction::KernelId;
 use cqam_core::quantum_backend::KernelParams;
-use cqam_core::complex::C64;
-use cqam_core::circuit_ir::{Gate1q, Gate2q};
 
 use cqam_sim::kernel::Kernel as SimKernel;
-use cqam_sim::statevector::Statevector;
-use cqam_sim::kernels::init::Init;
+use cqam_sim::kernels::controlled_u::ControlledU;
+use cqam_sim::kernels::diagonal::DiagonalUnitary;
+use cqam_sim::kernels::diffuse::Diffuse;
 use cqam_sim::kernels::entangle::Entangle;
 use cqam_sim::kernels::fourier::Fourier;
 use cqam_sim::kernels::fourier_inv::FourierInv;
-use cqam_sim::kernels::diffuse::Diffuse;
 use cqam_sim::kernels::grover::GroverIter;
-use cqam_sim::kernels::rotate::Rotate;
-use cqam_sim::kernels::phase::PhaseShift;
-use cqam_sim::kernels::controlled_u::ControlledU;
-use cqam_sim::kernels::diagonal::DiagonalUnitary;
+use cqam_sim::kernels::init::Init;
 use cqam_sim::kernels::permutation::Permutation;
+use cqam_sim::kernels::phase::PhaseShift;
+use cqam_sim::kernels::rotate::Rotate;
+use cqam_sim::statevector::Statevector;
 
 use cqam_micro::decompose::decompose_to_standard;
 
@@ -37,6 +37,7 @@ use cqam_micro::decompose::decompose_to_standard;
 // since those are pub(super) inside #[cfg(test)])
 // =============================================================================
 
+#[rustfmt::skip]
 fn gate1q_matrix(gate: &Gate1q) -> [C64; 4] {
     let h_val = std::f64::consts::FRAC_1_SQRT_2;
     match gate {
@@ -112,6 +113,7 @@ fn gate1q_matrix(gate: &Gate1q) -> [C64; 4] {
     }
 }
 
+#[rustfmt::skip]
 fn gate2q_matrix(gate: &Gate2q) -> [C64; 16] {
     match gate {
         Gate2q::Cx => [
@@ -195,7 +197,13 @@ fn apply_ops_to_sv(amps: &[C64], ops: &[Op], n: u8) -> Vec<C64> {
             }
             Op::Gate2q(g) => {
                 let mat = gate2q_matrix(&g.gate);
-                apply_2q_gate(&mut state, g.wire_a.0 as usize, g.wire_b.0 as usize, n as usize, &mat);
+                apply_2q_gate(
+                    &mut state,
+                    g.wire_a.0 as usize,
+                    g.wire_b.0 as usize,
+                    n as usize,
+                    &mat,
+                );
             }
             Op::GlobalPhase(phi) => {
                 let f = C64::exp_i(*phi);
@@ -231,7 +239,9 @@ fn decomposed_unitary(program: &MicroProgram, n: usize) -> Vec<C64> {
                 assert!(
                     amp.norm() < 1e-10,
                     "ancilla not returned to |0> (column {}, index {}, |amp| = {})",
-                    col, idx, amp.norm()
+                    col,
+                    idx,
+                    amp.norm()
                 );
             }
         }
@@ -273,11 +283,7 @@ fn make_wires(n: usize) -> Vec<QWire> {
 fn make_kernel_program(n: usize, kernel_id: KernelId, params: KernelParams) -> MicroProgram {
     let wires = make_wires(n);
     let mut mp = MicroProgram::new(n as u32);
-    mp.push(Op::Kernel(ApplyKernel {
-        wires,
-        kernel: kernel_id,
-        params,
-    }));
+    mp.push(Op::Kernel(ApplyKernel { wires, kernel: kernel_id, params }));
     mp
 }
 
@@ -305,9 +311,7 @@ fn make_controlled_u_params(
 
 fn make_diagonal_sim(n: usize) -> DiagonalUnitary {
     let dim = 1usize << n;
-    let diagonal: Vec<C64> = (0..dim)
-        .map(|k| C64::exp_i(PI * k as f64 / dim as f64))
-        .collect();
+    let diagonal: Vec<C64> = (0..dim).map(|k| C64::exp_i(PI * k as f64 / dim as f64)).collect();
     DiagonalUnitary { diagonal }
 }
 
@@ -339,7 +343,9 @@ fn make_permutation_params(n: usize) -> KernelParams {
 // =============================================================================
 
 macro_rules! default_int_params {
-    () => { KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] } };
+    () => {
+        KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] }
+    };
 }
 
 macro_rules! validate_kernel {
@@ -354,14 +360,16 @@ macro_rules! validate_kernel {
             let ref_u = kernel_unitary(sim_kernel.as_ref(), n as u8);
 
             let program = make_kernel_program(n, kernel_id, params);
-            let decomposed = decompose_to_standard(&program)
-                .unwrap_or_else(|e| panic!("{:?} decomposition failed for n={}: {:?}", kernel_id, n, e));
+            let decomposed = decompose_to_standard(&program).unwrap_or_else(|e| {
+                panic!("{:?} decomposition failed for n={}: {:?}", kernel_id, n, e)
+            });
             let decomp_u = decomposed_unitary(&decomposed, n);
 
             assert!(
                 unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
                 "{:?} {}-qubit unitary mismatch (Frobenius norm exceeded tolerance)",
-                kernel_id, n
+                kernel_id,
+                n
             );
         }
     };
@@ -386,8 +394,7 @@ macro_rules! validate_kernel {
 fn init_2q() {
     let n = 2usize;
     let program = make_kernel_program(n, KernelId::Init, default_int_params!());
-    let decomposed = decompose_to_standard(&program)
-        .expect("Init decomposition failed for n=2");
+    let decomposed = decompose_to_standard(&program).expect("Init decomposition failed for n=2");
 
     let dim = 1usize << n;
     let mut zero_state = vec![C64::ZERO; dim];
@@ -399,8 +406,15 @@ fn init_2q() {
 
     // Both should produce the uniform superposition from |0...0>
     for (i, (d, r)) in decomp_sv.iter().zip(ref_sv.amplitudes().iter()).enumerate() {
-        assert!((d.0 - r.0).abs() < 1e-10 && (d.1 - r.1).abs() < 1e-10,
-            "Init 2q: amplitude[{}] mismatch: decomp=({},{}) ref=({},{})", i, d.0, d.1, r.0, r.1);
+        assert!(
+            (d.0 - r.0).abs() < 1e-10 && (d.1 - r.1).abs() < 1e-10,
+            "Init 2q: amplitude[{}] mismatch: decomp=({},{}) ref=({},{})",
+            i,
+            d.0,
+            d.1,
+            r.0,
+            r.1
+        );
     }
 }
 
@@ -408,8 +422,7 @@ fn init_2q() {
 fn init_3q() {
     let n = 3usize;
     let program = make_kernel_program(n, KernelId::Init, default_int_params!());
-    let decomposed = decompose_to_standard(&program)
-        .expect("Init decomposition failed for n=3");
+    let decomposed = decompose_to_standard(&program).expect("Init decomposition failed for n=3");
 
     let dim = 1usize << n;
     let mut zero_state = vec![C64::ZERO; dim];
@@ -420,8 +433,11 @@ fn init_3q() {
     let ref_sv = Init.apply_sv(&sv).unwrap();
 
     for (i, (d, r)) in decomp_sv.iter().zip(ref_sv.amplitudes().iter()).enumerate() {
-        assert!((d.0 - r.0).abs() < 1e-10 && (d.1 - r.1).abs() < 1e-10,
-            "Init 3q: amplitude[{}] mismatch", i);
+        assert!(
+            (d.0 - r.0).abs() < 1e-10 && (d.1 - r.1).abs() < 1e-10,
+            "Init 3q: amplitude[{}] mismatch",
+            i
+        );
     }
 }
 
@@ -429,8 +445,7 @@ fn init_3q() {
 fn init_4q() {
     let n = 4usize;
     let program = make_kernel_program(n, KernelId::Init, default_int_params!());
-    let decomposed = decompose_to_standard(&program)
-        .expect("Init decomposition failed for n=4");
+    let decomposed = decompose_to_standard(&program).expect("Init decomposition failed for n=4");
 
     let dim = 1usize << n;
     let mut zero_state = vec![C64::ZERO; dim];
@@ -441,8 +456,11 @@ fn init_4q() {
     let ref_sv = Init.apply_sv(&sv).unwrap();
 
     for (i, (d, r)) in decomp_sv.iter().zip(ref_sv.amplitudes().iter()).enumerate() {
-        assert!((d.0 - r.0).abs() < 1e-10 && (d.1 - r.1).abs() < 1e-10,
-            "Init 4q: amplitude[{}] mismatch", i);
+        assert!(
+            (d.0 - r.0).abs() < 1e-10 && (d.1 - r.1).abs() < 1e-10,
+            "Init 4q: amplitude[{}] mismatch",
+            i
+        );
     }
 }
 
@@ -484,27 +502,29 @@ fn diffuse_4q() {
     let sim_kernel: Box<dyn SimKernel> = Box::new(Diffuse);
     let ref_u = kernel_unitary(sim_kernel.as_ref(), n as u8);
     let program = make_kernel_program(n, KernelId::Diffuse, default_int_params!());
-    let decomposed = decompose_to_standard(&program)
-        .expect("Diffuse decomposition failed for n=4");
+    let decomposed = decompose_to_standard(&program).expect("Diffuse decomposition failed for n=4");
     let decomp_u = decomposed_unitary(&decomposed, n);
-    assert!(
-        unitaries_equal_exact(&decomp_u, &ref_u, 1e-8),
-        "Diffuse 4-qubit unitary mismatch"
-    );
+    assert!(unitaries_equal_exact(&decomp_u, &ref_u, 1e-8), "Diffuse 4-qubit unitary mismatch");
 }
 
 // =============================================================================
 // GroverIter target=0 (3 tests)
 // =============================================================================
 
-validate_kernel!(grover_2q, KernelId::GroverIter,
+validate_kernel!(
+    grover_2q,
+    KernelId::GroverIter,
     GroverIter::single(0),
     KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
-    2);
-validate_kernel!(grover_3q, KernelId::GroverIter,
+    2
+);
+validate_kernel!(
+    grover_3q,
+    KernelId::GroverIter,
     GroverIter::single(0),
     KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
-    3);
+    3
+);
 
 // n=4 GroverIter uses the ancilla-assisted MCZ in both oracle and diffusion.
 #[test]
@@ -513,51 +533,67 @@ fn grover_4q() {
     let sim_kernel: Box<dyn SimKernel> = Box::new(GroverIter::single(0));
     let ref_u = kernel_unitary(sim_kernel.as_ref(), n as u8);
     let program = make_kernel_program(
-        n, KernelId::GroverIter,
+        n,
+        KernelId::GroverIter,
         KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
     );
-    let decomposed = decompose_to_standard(&program)
-        .expect("GroverIter decomposition failed for n=4");
+    let decomposed =
+        decompose_to_standard(&program).expect("GroverIter decomposition failed for n=4");
     let decomp_u = decomposed_unitary(&decomposed, n);
-    assert!(
-        unitaries_equal_exact(&decomp_u, &ref_u, 1e-8),
-        "GroverIter 4-qubit unitary mismatch"
-    );
+    assert!(unitaries_equal_exact(&decomp_u, &ref_u, 1e-8), "GroverIter 4-qubit unitary mismatch");
 }
 
 // =============================================================================
 // Rotate theta=1.0 (3 tests)
 // =============================================================================
 
-validate_kernel!(rotate_2q, KernelId::Rotate,
+validate_kernel!(
+    rotate_2q,
+    KernelId::Rotate,
     Rotate { theta: 1.0 },
     KernelParams::Float { param0: 1.0, param1: 0.0 },
-    2);
-validate_kernel!(rotate_3q, KernelId::Rotate,
+    2
+);
+validate_kernel!(
+    rotate_3q,
+    KernelId::Rotate,
     Rotate { theta: 1.0 },
     KernelParams::Float { param0: 1.0, param1: 0.0 },
-    3);
-validate_kernel!(rotate_4q, KernelId::Rotate,
+    3
+);
+validate_kernel!(
+    rotate_4q,
+    KernelId::Rotate,
     Rotate { theta: 1.0 },
     KernelParams::Float { param0: 1.0, param1: 0.0 },
-    4);
+    4
+);
 
 // =============================================================================
 // PhaseShift amplitude=C64(1.0, 0.0) (3 tests)
 // =============================================================================
 
-validate_kernel!(phase_shift_2q, KernelId::PhaseShift,
+validate_kernel!(
+    phase_shift_2q,
+    KernelId::PhaseShift,
     PhaseShift { amplitude: C64(1.0, 0.0) },
     KernelParams::Complex { param0: C64(1.0, 0.0), param1: C64::ZERO },
-    2);
-validate_kernel!(phase_shift_3q, KernelId::PhaseShift,
+    2
+);
+validate_kernel!(
+    phase_shift_3q,
+    KernelId::PhaseShift,
     PhaseShift { amplitude: C64(1.0, 0.0) },
     KernelParams::Complex { param0: C64(1.0, 0.0), param1: C64::ZERO },
-    3);
-validate_kernel!(phase_shift_4q, KernelId::PhaseShift,
+    3
+);
+validate_kernel!(
+    phase_shift_4q,
+    KernelId::PhaseShift,
     PhaseShift { amplitude: C64(1.0, 0.0) },
     KernelParams::Complex { param0: C64(1.0, 0.0), param1: C64::ZERO },
-    4);
+    4
+);
 
 // =============================================================================
 // ControlledU (ctrl=0, sub=Rotate, theta=1.0) (3 tests)
@@ -566,7 +602,9 @@ validate_kernel!(phase_shift_4q, KernelId::PhaseShift,
 // The decomposer only supports Rotate and PhaseShift as sub-kernels.
 // =============================================================================
 
-validate_kernel!(controlled_u_2q, KernelId::ControlledU,
+validate_kernel!(
+    controlled_u_2q,
+    KernelId::ControlledU,
     ControlledU {
         control_qubit: 0,
         sub_kernel_id: KernelId::Rotate,
@@ -577,8 +615,11 @@ validate_kernel!(controlled_u_2q, KernelId::ControlledU,
         sub_kernel_override: None,
     },
     make_controlled_u_params(0, KernelId::Rotate, 0, 0, 1.0),
-    2);
-validate_kernel!(controlled_u_3q, KernelId::ControlledU,
+    2
+);
+validate_kernel!(
+    controlled_u_3q,
+    KernelId::ControlledU,
     ControlledU {
         control_qubit: 0,
         sub_kernel_id: KernelId::Rotate,
@@ -589,8 +630,11 @@ validate_kernel!(controlled_u_3q, KernelId::ControlledU,
         sub_kernel_override: None,
     },
     make_controlled_u_params(0, KernelId::Rotate, 0, 0, 1.0),
-    3);
-validate_kernel!(controlled_u_4q, KernelId::ControlledU,
+    3
+);
+validate_kernel!(
+    controlled_u_4q,
+    KernelId::ControlledU,
     ControlledU {
         control_qubit: 0,
         sub_kernel_id: KernelId::Rotate,
@@ -601,7 +645,8 @@ validate_kernel!(controlled_u_4q, KernelId::ControlledU,
         sub_kernel_override: None,
     },
     make_controlled_u_params(0, KernelId::Rotate, 0, 0, 1.0),
-    4);
+    4
+);
 
 // =============================================================================
 // DiagonalUnitary (phases 0..dim scaled) (3 tests)
@@ -619,7 +664,8 @@ fn diagonal_2q() {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "DiagonalUnitary {}-qubit unitary mismatch", n
+        "DiagonalUnitary {}-qubit unitary mismatch",
+        n
     );
 }
 
@@ -635,7 +681,8 @@ fn diagonal_3q() {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "DiagonalUnitary {}-qubit unitary mismatch", n
+        "DiagonalUnitary {}-qubit unitary mismatch",
+        n
     );
 }
 
@@ -651,7 +698,8 @@ fn diagonal_4q() {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "DiagonalUnitary {}-qubit unitary mismatch", n
+        "DiagonalUnitary {}-qubit unitary mismatch",
+        n
     );
 }
 
@@ -671,7 +719,8 @@ fn permutation_2q() {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "Permutation {}-qubit unitary mismatch", n
+        "Permutation {}-qubit unitary mismatch",
+        n
     );
 }
 
@@ -687,7 +736,8 @@ fn permutation_3q() {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "Permutation {}-qubit unitary mismatch", n
+        "Permutation {}-qubit unitary mismatch",
+        n
     );
 }
 
@@ -704,7 +754,8 @@ fn permutation_4q() {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "Permutation {}-qubit unitary mismatch", n
+        "Permutation {}-qubit unitary mismatch",
+        n
     );
 }
 
@@ -718,15 +769,19 @@ fn permutation_4q() {
 /// ControlledU params with control qubit 0 and all other qubits as targets:
 /// cmem_data = [sub_kernel_id, power, re_bits, im_bits, target_qubits, extra...].
 fn cu_params(sub: KernelId, power: i64, re: f64, im: f64, extra: &[i64]) -> KernelParams {
-    let mut cmem_data = vec![
-        u8::from(sub) as i64, power, re.to_bits() as i64, im.to_bits() as i64, 0,
-    ];
+    let mut cmem_data =
+        vec![u8::from(sub) as i64, power, re.to_bits() as i64, im.to_bits() as i64, 0];
     cmem_data.extend_from_slice(extra);
     KernelParams::Int { param0: 0, param1: 0, cmem_data }
 }
 
-fn cu_sim(sub: KernelId, power: u32, re: f64, im: f64,
-          sub_kernel_override: Option<Box<dyn SimKernel>>) -> ControlledU {
+fn cu_sim(
+    sub: KernelId,
+    power: u32,
+    re: f64,
+    im: f64,
+    sub_kernel_override: Option<Box<dyn SimKernel>>,
+) -> ControlledU {
     ControlledU {
         control_qubit: 0,
         sub_kernel_id: sub,
@@ -746,91 +801,139 @@ fn assert_controlled_matches(n: usize, params: KernelParams, sim: ControlledU) {
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
-        "ControlledU({:?}) {}-qubit unitary mismatch", sim.sub_kernel_id, n
+        "ControlledU({:?}) {}-qubit unitary mismatch",
+        sim.sub_kernel_id,
+        n
     );
 }
 
 #[test]
 fn controlled_diffuse_3q() {
-    assert_controlled_matches(3, cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
-        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_diffuse_4q() {
-    assert_controlled_matches(4, cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
-        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None));
+    assert_controlled_matches(
+        4,
+        cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_grover_3q() {
     // The simulator reads the Grover target from param_re.
-    assert_controlled_matches(3, cu_params(KernelId::GroverIter, 0, 1.0, 0.0, &[]),
-        cu_sim(KernelId::GroverIter, 0, 1.0, 0.0, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::GroverIter, 0, 1.0, 0.0, &[]),
+        cu_sim(KernelId::GroverIter, 0, 1.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_fourier_3q() {
-    assert_controlled_matches(3, cu_params(KernelId::Fourier, 0, 0.0, 0.0, &[]),
-        cu_sim(KernelId::Fourier, 0, 0.0, 0.0, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::Fourier, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Fourier, 0, 0.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_fourier_inv_3q() {
-    assert_controlled_matches(3, cu_params(KernelId::FourierInv, 0, 0.0, 0.0, &[]),
-        cu_sim(KernelId::FourierInv, 0, 0.0, 0.0, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::FourierInv, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::FourierInv, 0, 0.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_entangle_3q() {
-    assert_controlled_matches(3, cu_params(KernelId::Entangle, 0, 0.0, 0.0, &[]),
-        cu_sim(KernelId::Entangle, 0, 0.0, 0.0, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::Entangle, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Entangle, 0, 0.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_permutation_3q() {
     let table = vec![1usize, 2, 3, 0];
     let extra: Vec<i64> = table.iter().map(|&v| v as i64).collect();
-    assert_controlled_matches(3, cu_params(KernelId::Permutation, 0, 0.0, 0.0, &extra),
-        cu_sim(KernelId::Permutation, 0, 0.0, 0.0,
-            Some(Box::new(Permutation::new(table).unwrap()))));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::Permutation, 0, 0.0, 0.0, &extra),
+        cu_sim(
+            KernelId::Permutation,
+            0,
+            0.0,
+            0.0,
+            Some(Box::new(Permutation::new(table).unwrap())),
+        ),
+    );
 }
 
 #[test]
 fn controlled_phase_shift_complex_param_3q() {
     // theta = |z| = 0.5 for z = 0.3 + 0.4i: the imaginary part counts.
-    assert_controlled_matches(3, cu_params(KernelId::PhaseShift, 0, 0.3, 0.4, &[]),
-        cu_sim(KernelId::PhaseShift, 0, 0.3, 0.4, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::PhaseShift, 0, 0.3, 0.4, &[]),
+        cu_sim(KernelId::PhaseShift, 0, 0.3, 0.4, None),
+    );
 }
 
 // n=5 Diffuse and GroverIter build their MCZ with the clean-ancilla MCX.
 validate_kernel!(diffuse_5q, KernelId::Diffuse, Diffuse, default_int_params!(), 5);
-validate_kernel!(grover_5q, KernelId::GroverIter,
+validate_kernel!(
+    grover_5q,
+    KernelId::GroverIter,
     GroverIter::single(0),
     KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
-    5);
+    5
+);
 
 // ControlledU over a 4-target Diffuse/GroverIter needs the shared ancilla
 // (it used to panic: none was allocated for ControlledU sub-kernels).
 #[test]
 fn controlled_diffuse_5q() {
-    assert_controlled_matches(5, cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
-        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None));
+    assert_controlled_matches(
+        5,
+        cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_grover_5q() {
-    assert_controlled_matches(5, cu_params(KernelId::GroverIter, 0, 6.0, 0.0, &[]),
-        cu_sim(KernelId::GroverIter, 0, 6.0, 0.0, None));
+    assert_controlled_matches(
+        5,
+        cu_params(KernelId::GroverIter, 0, 6.0, 0.0, &[]),
+        cu_sim(KernelId::GroverIter, 0, 6.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_permutation_5q() {
     let table: Vec<usize> = (0..16).map(|k| (k + 3) % 16).collect();
     let extra: Vec<i64> = table.iter().map(|&v| v as i64).collect();
-    assert_controlled_matches(5, cu_params(KernelId::Permutation, 0, 0.0, 0.0, &extra),
-        cu_sim(KernelId::Permutation, 0, 0.0, 0.0,
-            Some(Box::new(Permutation::new(table).unwrap()))));
+    assert_controlled_matches(
+        5,
+        cu_params(KernelId::Permutation, 0, 0.0, 0.0, &extra),
+        cu_sim(
+            KernelId::Permutation,
+            0,
+            0.0,
+            0.0,
+            Some(Box::new(Permutation::new(table).unwrap())),
+        ),
+    );
 }
 
 // =============================================================================
@@ -844,8 +947,11 @@ fn controlled_fourier_powers() {
     // (5, 1): the x -> -x permutation on 4 targets, built without an ancilla.
     for (n, power) in [(3usize, 1u32), (3, 2), (3, 3), (4, 1), (5, 1)] {
         for kernel in [KernelId::Fourier, KernelId::FourierInv] {
-            assert_controlled_matches(n, cu_params(kernel, power as i64, 0.0, 0.0, &[]),
-                cu_sim(kernel, power, 0.0, 0.0, None));
+            assert_controlled_matches(
+                n,
+                cu_params(kernel, power as i64, 0.0, 0.0, &[]),
+                cu_sim(kernel, power, 0.0, 0.0, None),
+            );
         }
     }
 }
@@ -853,10 +959,16 @@ fn controlled_fourier_powers() {
 #[test]
 fn controlled_involution_powers() {
     for power in [1u32, 3] {
-        assert_controlled_matches(3, cu_params(KernelId::Diffuse, power as i64, 0.0, 0.0, &[]),
-            cu_sim(KernelId::Diffuse, power, 0.0, 0.0, None));
-        assert_controlled_matches(3, cu_params(KernelId::Entangle, power as i64, 0.0, 0.0, &[]),
-            cu_sim(KernelId::Entangle, power, 0.0, 0.0, None));
+        assert_controlled_matches(
+            3,
+            cu_params(KernelId::Diffuse, power as i64, 0.0, 0.0, &[]),
+            cu_sim(KernelId::Diffuse, power, 0.0, 0.0, None),
+        );
+        assert_controlled_matches(
+            3,
+            cu_params(KernelId::Entangle, power as i64, 0.0, 0.0, &[]),
+            cu_sim(KernelId::Entangle, power, 0.0, 0.0, None),
+        );
     }
 }
 
@@ -865,23 +977,34 @@ fn controlled_permutation_power() {
     let table = vec![1usize, 2, 0, 5, 6, 7, 3, 4]; // a 3-cycle and a 5-cycle
     let extra: Vec<i64> = table.iter().map(|&v| v as i64).collect();
     for power in [1u32, 2, 3] {
-        assert_controlled_matches(4, cu_params(KernelId::Permutation, power as i64, 0.0, 0.0, &extra),
-            cu_sim(KernelId::Permutation, power, 0.0, 0.0,
-                Some(Box::new(Permutation::new(table.clone()).unwrap()))));
+        assert_controlled_matches(
+            4,
+            cu_params(KernelId::Permutation, power as i64, 0.0, 0.0, &extra),
+            cu_sim(
+                KernelId::Permutation,
+                power,
+                0.0,
+                0.0,
+                Some(Box::new(Permutation::new(table.clone()).unwrap())),
+            ),
+        );
     }
 }
 
 #[test]
 fn controlled_grover_power() {
-    assert_controlled_matches(3, cu_params(KernelId::GroverIter, 2, 1.0, 0.0, &[]),
-        cu_sim(KernelId::GroverIter, 2, 1.0, 0.0, None));
+    assert_controlled_matches(
+        3,
+        cu_params(KernelId::GroverIter, 2, 1.0, 0.0, &[]),
+        cu_sim(KernelId::GroverIter, 2, 1.0, 0.0, None),
+    );
 }
 
 #[test]
 fn controlled_power_limits() {
     let decompose = |kernel: KernelId, power: i64| {
-        let program = make_kernel_program(3, KernelId::ControlledU,
-            cu_params(kernel, power, 1.0, 0.0, &[]));
+        let program =
+            make_kernel_program(3, KernelId::ControlledU, cu_params(kernel, power, 1.0, 0.0, &[]));
         decompose_to_standard(&program)
     };
     // Folded: the circuit does not grow with 2^power.
@@ -909,15 +1032,29 @@ fn controlled_power_fold_equals_repetition() {
     let n = 4;
     for (kernel, extra) in cases {
         let once = decompose_to_standard(&make_kernel_program(
-            n, KernelId::ControlledU, cu_params(kernel, 0, 0.0, 0.0, &extra))).unwrap();
+            n,
+            KernelId::ControlledU,
+            cu_params(kernel, 0, 0.0, 0.0, &extra),
+        ))
+        .unwrap();
         for power in 1..=2u32 {
             let folded = decompose_to_standard(&make_kernel_program(
-                n, KernelId::ControlledU, cu_params(kernel, power as i64, 0.0, 0.0, &extra))).unwrap();
+                n,
+                KernelId::ControlledU,
+                cu_params(kernel, power as i64, 0.0, 0.0, &extra),
+            ))
+            .unwrap();
             let mut repeated = once.clone();
             repeated.ops = std::iter::repeat_n(once.ops.clone(), 1 << power).flatten().collect();
             assert!(
-                unitaries_equal_exact(&decomposed_unitary(&folded, n), &decomposed_unitary(&repeated, n), 1e-9),
-                "{:?}^(2^{}) folded differs from repetition", kernel, power
+                unitaries_equal_exact(
+                    &decomposed_unitary(&folded, n),
+                    &decomposed_unitary(&repeated, n),
+                    1e-9
+                ),
+                "{:?}^(2^{}) folded differs from repetition",
+                kernel,
+                power
             );
         }
     }
@@ -927,8 +1064,8 @@ fn controlled_power_fold_equals_repetition() {
 fn controlled_init_is_an_error() {
     // INIT resets its input before the Hadamards: it is not unitary, so
     // there is no controlled version (the simulator refuses it too).
-    let program = make_kernel_program(3, KernelId::ControlledU,
-        cu_params(KernelId::Init, 0, 0.0, 0.0, &[]));
+    let program =
+        make_kernel_program(3, KernelId::ControlledU, cu_params(KernelId::Init, 0, 0.0, 0.0, &[]));
     assert!(decompose_to_standard(&program).is_err());
     let sv = Statevector::from_amplitudes(vec![C64::ONE; 8]).unwrap();
     assert!(cu_sim(KernelId::Init, 0, 0.0, 0.0, None).apply_sv(&sv).is_err());

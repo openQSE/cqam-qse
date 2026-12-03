@@ -2,11 +2,11 @@
 //!
 //! Implements the Walsh-Hadamard Rz+CNOT synthesis for diagonal unitary matrices.
 
+use super::helpers::{cx, rz};
+use super::params::extract_int_params;
+use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::quantum_backend::KernelParams;
-use crate::error::MicroError;
-use super::helpers::{rz, cx};
-use super::params::extract_int_params;
 
 // =============================================================================
 // Kernel: DiagonalUnitary
@@ -15,7 +15,10 @@ use super::params::extract_int_params;
 /// Decompose a diagonal unitary using the Walsh-Hadamard Rz+CNOT synthesis.
 ///
 /// Limited to n <= 4 qubits in Phase 2. Returns an error for larger sizes.
-pub fn decompose_diagonal_unitary(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_diagonal_unitary(
+    wires: &[QWire],
+    params: &KernelParams,
+) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     if n > 4 {
         return Err(MicroError::DecompositionFailed {
@@ -36,11 +39,13 @@ pub fn decompose_diagonal_unitary(wires: &[QWire], params: &KernelParams) -> Res
         });
     }
 
-    let phases: Vec<f64> = (0..dim).map(|k| {
-        let re = f64::from_bits(cmem_data[2 * k] as u64);
-        let im = f64::from_bits(cmem_data[2 * k + 1] as u64);
-        im.atan2(re)
-    }).collect();
+    let phases: Vec<f64> = (0..dim)
+        .map(|k| {
+            let re = f64::from_bits(cmem_data[2 * k] as u64);
+            let im = f64::from_bits(cmem_data[2 * k + 1] as u64);
+            im.atan2(re)
+        })
+        .collect();
 
     Ok(diagonal_to_gates(wires, &phases))
 }
@@ -147,9 +152,8 @@ fn direct_parity_synthesis(wires: &[QWire], alpha: &[f64]) -> Vec<Op> {
         let target_wire = wires[n - 1 - target_bit];
 
         // Build CX(source → target) for each source bit.
-        let cx_ops: Vec<Op> = source_bits.iter()
-            .map(|&sb| cx(wires[n - 1 - sb], target_wire))
-            .collect();
+        let cx_ops: Vec<Op> =
+            source_bits.iter().map(|&sb| cx(wires[n - 1 - sb], target_wire)).collect();
 
         // Apply CX gates to compute parity, then Rz, then CX again to undo.
         ops.extend_from_slice(&cx_ops);

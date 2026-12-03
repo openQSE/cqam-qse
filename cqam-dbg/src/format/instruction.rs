@@ -119,36 +119,21 @@ pub fn format_instruction(instr: &Instruction) -> String {
             format!("QPREPN Q{}, {}, R{}", dst, dist.name(), qubit_count_reg)
         }
         Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
-            format!(
-                "QKERNEL {}, Q{}, Q{}, R{}, R{}",
-                kernel.mnemonic(), dst, src, ctx0, ctx1
-            )
+            format!("QKERNEL {}, Q{}, Q{}, R{}, R{}", kernel.mnemonic(), dst, src, ctx0, ctx1)
         }
         Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
-            format!(
-                "QKERNELF {}, Q{}, Q{}, F{}, F{}",
-                kernel.mnemonic(), dst, src, fctx0, fctx1
-            )
+            format!("QKERNELF {}, Q{}, Q{}, F{}, F{}", kernel.mnemonic(), dst, src, fctx0, fctx1)
         }
         Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 } => {
-            format!(
-                "QKERNELZ {}, Q{}, Q{}, Z{}, Z{}",
-                kernel.mnemonic(), dst, src, zctx0, zctx1
-            )
+            format!("QKERNELZ {}, Q{}, Q{}, Z{}, Z{}", kernel.mnemonic(), dst, src, zctx0, zctx1)
         }
         Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 } => {
-            format!(
-                "QOBSERVE H{}, Q{}, {}, R{}, R{}",
-                dst_h, src_q, mode.name(), ctx0, ctx1
-            )
+            format!("QOBSERVE H{}, Q{}, {}, R{}, R{}", dst_h, src_q, mode.name(), ctx0, ctx1)
         }
         Instruction::QLoad { dst_q, addr } => format!("QLOAD Q{}, {}", dst_q, addr),
         Instruction::QStore { src_q, addr } => format!("QSTORE Q{}, {}", src_q, addr),
         Instruction::QEncode { dst, src_base, count, file_sel } => {
-            format!(
-                "QENCODE Q{}, {}[{}..+{}]",
-                dst, file_sel.name(), src_base, count
-            )
+            format!("QENCODE Q{}, {}[{}..+{}]", dst, file_sel.name(), src_base, count)
         }
         Instruction::QHadM { dst, src, mask_reg } => {
             format!("QHADM Q{}, Q{}, R{}", dst, src, mask_reg)
@@ -169,10 +154,7 @@ pub fn format_instruction(instr: &Instruction) -> String {
             format!("QSWAP Q{}, Q{}, R{}, R{}", dst, src, qubit_a_reg, qubit_b_reg)
         }
         Instruction::QRot { dst, src, qubit_reg, axis, angle_freg } => {
-            format!(
-                "QROT Q{}, Q{}, R{}, {}, F{}",
-                dst, src, qubit_reg, axis.name(), angle_freg
-            )
+            format!("QROT Q{}, Q{}, R{}, {}, F{}", dst, src, qubit_reg, axis.name(), angle_freg)
         }
         Instruction::QMeas { dst_r, src_q, qubit_reg } => {
             format!("QMEAS R{}, Q{}, R{}", dst_r, src_q, qubit_reg)

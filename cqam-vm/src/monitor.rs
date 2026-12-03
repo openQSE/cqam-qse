@@ -311,11 +311,16 @@ impl SpmdMonitor {
             }
             if !st.paused {
                 let resuming = st.resume_pc[i].take() == Some(ctx.pc);
-                let hit = if resuming { None } else { st.breakpoints.as_ref().and_then(|t| t(ctx)) };
+                let hit =
+                    if resuming { None } else { st.breakpoints.as_ref().and_then(|t| t(ctx)) };
                 if let Some(breakpoint) = hit {
                     st.paused = true;
                     st.resume_pc[i] = Some(ctx.pc);
-                    st.hit.get_or_insert(WorkerBreak { thread_id: ctx.thread_id, pc: ctx.pc, breakpoint });
+                    st.hit.get_or_insert(WorkerBreak {
+                        thread_id: ctx.thread_id,
+                        pc: ctx.pc,
+                        breakpoint,
+                    });
                     self.changed.notify_all();
                     continue;
                 }

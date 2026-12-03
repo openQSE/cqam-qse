@@ -22,18 +22,18 @@ pub enum IonQError {
 impl fmt::Display for IonQError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IonQError::ConversionError { detail } =>
-                write!(f, "Circuit conversion error: {}", detail),
-            IonQError::RestError { detail } =>
-                write!(f, "IonQ REST error: {}", detail),
-            IonQError::HttpError(e) =>
-                write!(f, "HTTP error: {}", e),
-            IonQError::Timeout { job_id, elapsed_secs } =>
-                write!(f, "Job {} timed out after {}s", job_id, elapsed_secs),
-            IonQError::UnexpectedStatus { job_id, status } =>
-                write!(f, "Job {} has unexpected status: {}", job_id, status),
-            IonQError::CalibrationError { detail } =>
-                write!(f, "Calibration error: {}", detail),
+            IonQError::ConversionError { detail } => {
+                write!(f, "Circuit conversion error: {}", detail)
+            }
+            IonQError::RestError { detail } => write!(f, "IonQ REST error: {}", detail),
+            IonQError::HttpError(e) => write!(f, "HTTP error: {}", e),
+            IonQError::Timeout { job_id, elapsed_secs } => {
+                write!(f, "Job {} timed out after {}s", job_id, elapsed_secs)
+            }
+            IonQError::UnexpectedStatus { job_id, status } => {
+                write!(f, "Job {} has unexpected status: {}", job_id, status)
+            }
+            IonQError::CalibrationError { detail } => write!(f, "Calibration error: {}", detail),
         }
     }
 }
@@ -113,8 +113,10 @@ mod tests {
                 assert_eq!(provider, "IonQ");
                 // The explicit RestError arm passes the raw detail string through —
                 // it must NOT add the "IonQ REST error: " Display prefix.
-                assert_eq!(detail, "rate limited",
-                    "RestError arm must pass raw detail, not Display-formatted string: got {detail:?}");
+                assert_eq!(
+                    detail, "rate limited",
+                    "RestError arm must pass raw detail, not Display-formatted string: got {detail:?}"
+                );
             }
             other => panic!("expected QpuSubmissionFailed, got {:?}", other),
         }
@@ -129,8 +131,10 @@ mod tests {
                 assert_eq!(provider, "IonQ");
                 // The explicit Timeout arm formats as "timeout waiting for job <id>",
                 // NOT as the Display string "Job <id> timed out after <n>s".
-                assert_eq!(detail, "timeout waiting for job job-1",
-                    "Timeout arm must use its specific format, not Display: got {detail:?}");
+                assert_eq!(
+                    detail, "timeout waiting for job job-1",
+                    "Timeout arm must use its specific format, not Display: got {detail:?}"
+                );
             }
             other => panic!("expected QpuSubmissionFailed, got {:?}", other),
         }
@@ -138,10 +142,7 @@ mod tests {
 
     #[test]
     fn test_from_unexpected_status_maps_to_submission_failed() {
-        let e = IonQError::UnexpectedStatus {
-            job_id: "j2".into(),
-            status: "canceled".into(),
-        };
+        let e = IonQError::UnexpectedStatus { job_id: "j2".into(), status: "canceled".into() };
         let cqam: CqamError = e.into();
         match cqam {
             CqamError::QpuSubmissionFailed { provider, .. } => assert_eq!(provider, "IonQ"),
@@ -200,7 +201,10 @@ mod tests {
         // The HttpError(e) arm of Display (error.rs:29-30) must format as "HTTP error: ...".
         let e = IonQError::HttpError(make_reqwest_error());
         let s = format!("{e}");
-        assert!(s.starts_with("HTTP error:"), "HttpError Display must start with 'HTTP error:': got {s}");
+        assert!(
+            s.starts_with("HTTP error:"),
+            "HttpError Display must start with 'HTTP error:': got {s}"
+        );
     }
 
     #[test]
@@ -208,7 +212,10 @@ mod tests {
         // The HttpError(e) arm of source() (error.rs:44) must return Some(&reqwest::Error).
         use std::error::Error;
         let e = IonQError::HttpError(make_reqwest_error());
-        assert!(e.source().is_some(), "HttpError must expose its inner reqwest::Error via source()");
+        assert!(
+            e.source().is_some(),
+            "HttpError must expose its inner reqwest::Error via source()"
+        );
     }
 
     #[test]
@@ -217,7 +224,8 @@ mod tests {
         let ionq_err: IonQError = make_reqwest_error().into();
         assert!(
             matches!(ionq_err, IonQError::HttpError(_)),
-            "From<reqwest::Error> must yield IonQError::HttpError, got {:?}", ionq_err
+            "From<reqwest::Error> must yield IonQError::HttpError, got {:?}",
+            ionq_err
         );
     }
 }
@@ -225,21 +233,18 @@ mod tests {
 impl From<IonQError> for cqam_core::error::CqamError {
     fn from(e: IonQError) -> Self {
         match &e {
-            IonQError::RestError { detail } =>
-                cqam_core::error::CqamError::QpuSubmissionFailed {
-                    provider: "IonQ".to_string(),
-                    detail: detail.clone(),
-                },
-            IonQError::Timeout { job_id, .. } =>
-                cqam_core::error::CqamError::QpuSubmissionFailed {
-                    provider: "IonQ".to_string(),
-                    detail: format!("timeout waiting for job {}", job_id),
-                },
-            _ =>
-                cqam_core::error::CqamError::QpuSubmissionFailed {
-                    provider: "IonQ".to_string(),
-                    detail: e.to_string(),
-                },
+            IonQError::RestError { detail } => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: detail.clone(),
+            },
+            IonQError::Timeout { job_id, .. } => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: format!("timeout waiting for job {}", job_id),
+            },
+            _ => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: e.to_string(),
+            },
         }
     }
 }

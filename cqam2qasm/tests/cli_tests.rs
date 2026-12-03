@@ -1,8 +1,8 @@
 //! CLI integration tests for `cqam2qasm`: verifies end-to-end QASM output.
 
-use std::process::Command;
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 
 #[test]
 fn test_cqam2qasm_cli_output() {
@@ -16,9 +16,13 @@ fn test_cqam2qasm_cli_output() {
     // Run CLI
     let status = Command::new("cargo")
         .args([
-            "run", "-p", "cqam2qasm", "--",
+            "run",
+            "-p",
+            "cqam2qasm",
+            "--",
             input_path.to_str().unwrap(),
-            "--out", output_path.to_str().unwrap(),
+            "--out",
+            output_path.to_str().unwrap(),
         ])
         .status()
         .expect("Failed to execute cqam2qasm CLI");

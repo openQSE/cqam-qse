@@ -4,11 +4,11 @@
 //! monotonically increasing `QRegHandle` IDs. All quantum operations are
 //! delegated to the existing kernel infrastructure in `cqam-sim`.
 
-use std::collections::HashMap;
-use std::sync::Arc;
 use rand::SeedableRng;
 use rand::{Rng, RngCore};
 use rand_chacha::ChaCha8Rng;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
@@ -18,7 +18,7 @@ use cqam_core::quantum_backend::{
 
 use crate::complex::C64;
 use crate::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
-use crate::noise::profile::density_matrix_bytes;
+use crate::constants::{MAX_QUBITS, MAX_SV_QUBITS};
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::kernels::controlled_u::ControlledU;
@@ -32,14 +32,19 @@ use crate::kernels::init::Init;
 use crate::kernels::permutation::Permutation;
 use crate::kernels::phase::PhaseShift;
 use crate::kernels::rotate::Rotate;
+use crate::noise::profile::density_matrix_bytes;
+use crate::noise::{NoiseMethod, NoiseModel, channels};
 use crate::quantum_register::QuantumRegister;
-use crate::constants::{MAX_SV_QUBITS, MAX_QUBITS};
-use crate::noise::{NoiseModel, NoiseMethod, channels};
 
 /// An integer kernel argument as an index in `0..limit`, or an error. Checks
 /// the full value, so that out-of-range values cannot alias valid ones
 /// through a narrowing cast.
-fn kernel_index(instruction: &str, what: &str, value: i64, limit: usize) -> Result<usize, CqamError> {
+fn kernel_index(
+    instruction: &str,
+    what: &str,
+    value: i64,
+    limit: usize,
+) -> Result<usize, CqamError> {
     match usize::try_from(value) {
         Ok(v) if v < limit => Ok(v),
         _ => Err(CqamError::TypeMismatch {
@@ -51,7 +56,12 @@ fn kernel_index(instruction: &str, what: &str, value: i64, limit: usize) -> Resu
 
 /// A float kernel argument as an index in `0..limit` (truncated toward
 /// zero, as before), or an error for negative, NaN or too large values.
-fn kernel_index_f64(instruction: &str, what: &str, value: f64, limit: usize) -> Result<usize, CqamError> {
+fn kernel_index_f64(
+    instruction: &str,
+    what: &str,
+    value: f64,
+    limit: usize,
+) -> Result<usize, CqamError> {
     if value >= 0.0 && value < limit as f64 {
         Ok(value as usize)
     } else {
@@ -172,11 +182,7 @@ impl SimulationBackend {
 
     /// Set the noise model and method. When noise_model is Some and
     /// method is DensityMatrix, automatically forces density matrix mode.
-    pub fn set_noise_model(
-        &mut self,
-        model: Option<Arc<dyn NoiseModel>>,
-        method: NoiseMethod,
-    ) {
+    pub fn set_noise_model(&mut self, model: Option<Arc<dyn NoiseModel>>, method: NoiseMethod) {
         if model.is_some() && method == NoiseMethod::DensityMatrix {
             self.force_density_matrix = true;
         }
@@ -192,9 +198,7 @@ impl SimulationBackend {
     /// Ensure a QuantumRegister is in Mixed form.
     fn ensure_density_matrix(qr: &mut QuantumRegister) {
         if let QuantumRegister::Pure(_) = qr {
-            qr.ensure_mixed().expect(
-                "noise model requires density matrix but promotion failed"
-            );
+            qr.ensure_mixed().expect("noise model requires density matrix but promotion failed");
         }
     }
 
@@ -202,9 +206,9 @@ impl SimulationBackend {
     fn as_density_matrix_mut(qr: &mut QuantumRegister) -> &mut DensityMatrix {
         match qr {
             QuantumRegister::Mixed(dm) => dm,
-            QuantumRegister::Pure(_) => panic!(
-                "expected Mixed variant after ensure_density_matrix"
-            ),
+            QuantumRegister::Pure(_) => {
+                panic!("expected Mixed variant after ensure_density_matrix")
+            }
         }
     }
 
@@ -222,8 +226,11 @@ impl SimulationBackend {
                     QuantumRegister::Pure(sv) => {
                         let n = sv.num_qubits();
                         noise.trajectory_single_gate(
-                            sv.amplitudes_mut(), n,
-                            target_qubit, gate_time, &mut self.rng,
+                            sv.amplitudes_mut(),
+                            n,
+                            target_qubit,
+                            gate_time,
+                            &mut self.rng,
                         );
                     }
                     // A mixed register has no trajectory to sample: apply
@@ -252,7 +259,11 @@ impl SimulationBackend {
             match (self.noise_method, &mut *qr) {
                 (Some(NoiseMethod::Trajectory), QuantumRegister::Pure(sv)) => {
                     crate::noise::trajectory::apply_kraus_to_statevector_single(
-                        sv.amplitudes_mut(), n, q, &kraus, &mut self.rng,
+                        sv.amplitudes_mut(),
+                        n,
+                        q,
+                        &kraus,
+                        &mut self.rng,
                     );
                 }
                 (Some(_), QuantumRegister::Mixed(dm)) => dm.apply_single_qubit_channel(q, &kraus),
@@ -276,8 +287,12 @@ impl SimulationBackend {
                     QuantumRegister::Pure(sv) => {
                         let n = sv.num_qubits();
                         noise.trajectory_two_qubit_gate(
-                            sv.amplitudes_mut(), n,
-                            qubit_a, qubit_b, gate_time, &mut self.rng,
+                            sv.amplitudes_mut(),
+                            n,
+                            qubit_a,
+                            qubit_b,
+                            gate_time,
+                            &mut self.rng,
                         );
                     }
                     // Mixed: the channels trajectory_two_qubit_gate samples,
@@ -309,18 +324,14 @@ impl SimulationBackend {
 
     /// Get a reference to the state for a handle.
     fn get_state(&self, handle: QRegHandle) -> Result<&QuantumRegister, CqamError> {
-        self.states.get(&handle.0).ok_or_else(|| CqamError::UninitializedRegister {
-            file: "Q".to_string(),
-            index: 0,
-        })
+        self.states
+            .get(&handle.0)
+            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })
     }
 
     /// Make a QOpResult from a QuantumRegister reference.
     fn op_result(qr: &QuantumRegister) -> QOpResult {
-        QOpResult {
-            purity: qr.purity(),
-            num_qubits: qr.num_qubits(),
-        }
+        QOpResult { purity: qr.purity(), num_qubits: qr.num_qubits() }
     }
 
     /// Build a kernel from a KernelId and KernelParams.
@@ -414,18 +425,20 @@ impl SimulationBackend {
                 let control_qubit = u8::try_from(param0).map_err(|_| {
                     CqamError::AddressOutOfRange { instruction: INSTR.to_string(), address: param0 }
                 })?;
-                let sub_kernel_id = KernelId::try_from(
-                    u8::try_from(cmem_data[0]).map_err(|_| CqamError::TypeMismatch {
-                        instruction: INSTR.to_string(),
-                        detail: format!("sub-kernel id {} is not a kernel", cmem_data[0]),
-                    })?,
-                )?;
+                let sub_kernel_id =
+                    KernelId::try_from(u8::try_from(cmem_data[0]).map_err(|_| {
+                        CqamError::TypeMismatch {
+                            instruction: INSTR.to_string(),
+                            detail: format!("sub-kernel id {} is not a kernel", cmem_data[0]),
+                        }
+                    })?)?;
                 if !(0..=ControlledU::MAX_POWER as i64).contains(&cmem_data[1]) {
                     return Err(CqamError::TypeMismatch {
                         instruction: INSTR.to_string(),
                         detail: format!(
                             "power {} out of range 0..={}",
-                            cmem_data[1], ControlledU::MAX_POWER
+                            cmem_data[1],
+                            ControlledU::MAX_POWER
                         ),
                     });
                 }
@@ -436,47 +449,44 @@ impl SimulationBackend {
                     kernel_index(INSTR, "target_qubits", cmem_data[4], n as usize)? as u8;
 
                 // Check for sub-kernel data for CMEM-dependent kernels
-                let sub_kernel_override: Option<Box<dyn Kernel>> =
-                    if cmem_data.len() > 5 {
-                        // Extra data present: decode based on sub_kernel_id
-                        let extra = &cmem_data[5..];
-                        match sub_kernel_id {
-                            KernelId::DiagonalUnitary => {
-                                let t = if target_qubits == 0 {
-                                    qr.num_qubits() - 1
-                                } else {
-                                    target_qubits
-                                };
-                                let sub_dim = 1usize << t;
-                                require_cmem_data(INSTR, extra, 2 * sub_dim)?;
-                                let mut diagonal = Vec::with_capacity(sub_dim);
-                                for k in 0..sub_dim {
-                                    let re = f64::from_bits(extra[2 * k] as u64);
-                                    let im = f64::from_bits(extra[2 * k + 1] as u64);
-                                    diagonal.push(C64(re, im));
-                                }
-                                Some(Box::new(DiagonalUnitary::new(diagonal)?))
+                let sub_kernel_override: Option<Box<dyn Kernel>> = if cmem_data.len() > 5 {
+                    // Extra data present: decode based on sub_kernel_id
+                    let extra = &cmem_data[5..];
+                    match sub_kernel_id {
+                        KernelId::DiagonalUnitary => {
+                            let t = if target_qubits == 0 {
+                                qr.num_qubits() - 1
+                            } else {
+                                target_qubits
+                            };
+                            let sub_dim = 1usize << t;
+                            require_cmem_data(INSTR, extra, 2 * sub_dim)?;
+                            let mut diagonal = Vec::with_capacity(sub_dim);
+                            for k in 0..sub_dim {
+                                let re = f64::from_bits(extra[2 * k] as u64);
+                                let im = f64::from_bits(extra[2 * k + 1] as u64);
+                                diagonal.push(C64(re, im));
                             }
-                            KernelId::Permutation => {
-                                let t = if target_qubits == 0 {
-                                    qr.num_qubits() - 1
-                                } else {
-                                    target_qubits
-                                };
-                                let sub_dim = 1usize << t;
-                                require_cmem_data(INSTR, extra, sub_dim)?;
-                                let table: Vec<usize> = extra[..sub_dim]
-                                    .iter()
-                                    .map(|&v| v as usize)
-                                    .collect();
-                                let perm = Permutation::new(table)?;
-                                Some(Box::new(perm))
-                            }
-                            _ => None,
+                            Some(Box::new(DiagonalUnitary::new(diagonal)?))
                         }
-                    } else {
-                        None
-                    };
+                        KernelId::Permutation => {
+                            let t = if target_qubits == 0 {
+                                qr.num_qubits() - 1
+                            } else {
+                                target_qubits
+                            };
+                            let sub_dim = 1usize << t;
+                            require_cmem_data(INSTR, extra, sub_dim)?;
+                            let table: Vec<usize> =
+                                extra[..sub_dim].iter().map(|&v| v as usize).collect();
+                            let perm = Permutation::new(table)?;
+                            Some(Box::new(perm))
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
 
                 Ok(Box::new(ControlledU {
                     control_qubit,
@@ -495,10 +505,7 @@ impl SimulationBackend {
                 if dim != qr_dim {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
-                        detail: format!(
-                            "dim_reg={} but Q[src] dimension={}",
-                            dim, qr_dim
-                        ),
+                        detail: format!("dim_reg={} but Q[src] dimension={}", dim, qr_dim),
                     });
                 }
                 require_cmem_data("QKERNEL/DIAGONAL_UNITARY", cmem_data, 2 * dim)?;
@@ -522,21 +529,14 @@ impl SimulationBackend {
                     });
                 }
                 require_cmem_data("QKERNEL/PERMUTATION", cmem_data, dim)?;
-                let table: Vec<usize> = cmem_data[..dim]
-                    .iter()
-                    .map(|&v| v as usize)
-                    .collect();
+                let table: Vec<usize> = cmem_data[..dim].iter().map(|&v| v as usize).collect();
                 let perm = Permutation::new(table)?;
                 Ok(Box::new(perm))
             }
-            _ => {
-                Err(CqamError::UnknownKernel(
-                    format!(
-                        "Kernel {} not supported in QKERNEL (integer context); use QKERNELF or QKERNELZ",
-                        kernel
-                    ),
-                ))
-            }
+            _ => Err(CqamError::UnknownKernel(format!(
+                "Kernel {} not supported in QKERNEL (integer context); use QKERNELF or QKERNELZ",
+                kernel
+            ))),
         }
     }
 
@@ -554,28 +554,23 @@ impl SimulationBackend {
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
             KernelId::GroverIter => {
-                let target = kernel_index_f64("QKERNELF/GROVER_ITER", "target", fparam0, qr.dimension())?;
+                let target =
+                    kernel_index_f64("QKERNELF/GROVER_ITER", "target", fparam0, qr.dimension())?;
                 Ok(Box::new(GroverIter::single(target)))
             }
             KernelId::Rotate => Ok(Box::new(Rotate { theta: fparam0 })),
             KernelId::PhaseShift => Ok(Box::new(PhaseShift { amplitude: C64(fparam0, 0.0) })),
             KernelId::FourierInv => Ok(Box::new(FourierInv)),
-            KernelId::ControlledU => {
-                Ok(Box::new(ControlledU {
-                    control_qubit: fparam0 as u8,
-                    sub_kernel_id: KernelId::Rotate,
-                    power: 0,
-                    param_re: fparam1,
-                    param_im: 0.0,
-                    target_qubits: 0,
-                    sub_kernel_override: None,
-                }))
-            }
-            _ => {
-                Err(CqamError::UnknownKernel(
-                    format!("Unknown kernel ID: {}", kernel),
-                ))
-            }
+            KernelId::ControlledU => Ok(Box::new(ControlledU {
+                control_qubit: fparam0 as u8,
+                sub_kernel_id: KernelId::Rotate,
+                power: 0,
+                param_re: fparam1,
+                param_im: 0.0,
+                target_qubits: 0,
+                sub_kernel_override: None,
+            })),
+            _ => Err(CqamError::UnknownKernel(format!("Unknown kernel ID: {}", kernel))),
         }
     }
 
@@ -593,28 +588,25 @@ impl SimulationBackend {
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
             KernelId::GroverIter => {
-                let target = kernel_index_f64("QKERNELZ/GROVER_ITER", "target", zparam0.0, qr.dimension())?;
+                let target =
+                    kernel_index_f64("QKERNELZ/GROVER_ITER", "target", zparam0.0, qr.dimension())?;
                 Ok(Box::new(GroverIter::single(target)))
             }
             KernelId::Rotate => Ok(Box::new(Rotate { theta: zparam0.0 })),
-            KernelId::PhaseShift => Ok(Box::new(PhaseShift { amplitude: C64(zparam0.0, zparam0.1) })),
+            KernelId::PhaseShift => {
+                Ok(Box::new(PhaseShift { amplitude: C64(zparam0.0, zparam0.1) }))
+            }
             KernelId::FourierInv => Ok(Box::new(FourierInv)),
-            KernelId::ControlledU => {
-                Ok(Box::new(ControlledU {
-                    control_qubit: zparam0.0 as u8,
-                    sub_kernel_id: KernelId::try_from(zparam0.1 as u8)?,
-                    power: 0,
-                    param_re: zparam1.0,
-                    param_im: zparam1.1,
-                    target_qubits: 0,
-                    sub_kernel_override: None,
-                }))
-            }
-            _ => {
-                Err(CqamError::UnknownKernel(
-                    format!("Unknown kernel ID: {}", kernel),
-                ))
-            }
+            KernelId::ControlledU => Ok(Box::new(ControlledU {
+                control_qubit: zparam0.0 as u8,
+                sub_kernel_id: KernelId::try_from(zparam0.1 as u8)?,
+                power: 0,
+                param_re: zparam1.0,
+                param_im: zparam1.1,
+                target_qubits: 0,
+                sub_kernel_override: None,
+            })),
+            _ => Err(CqamError::UnknownKernel(format!("Unknown kernel ID: {}", kernel))),
         }
     }
 
@@ -882,12 +874,10 @@ impl QuantumBackend for SimulationBackend {
         ctx0: usize,
         ctx1: usize,
     ) -> Result<ObserveResult, CqamError> {
-        let qr = self.states.remove(&handle.0).ok_or_else(|| {
-            CqamError::UninitializedRegister {
-                file: "Q".to_string(),
-                index: 0,
-            }
-        })?;
+        let qr = self
+            .states
+            .remove(&handle.0)
+            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })?;
         let mut rng = self.rng.clone();
         let result = self.observe_impl(&qr, mode, ctx0, ctx1, Some(&mut rng));
         // Advance the real RNG if Sample mode was used (to keep determinism)
@@ -918,10 +908,7 @@ impl QuantumBackend for SimulationBackend {
         let (outcome, post_qr) = qr.measure_qubit_with_rng(target_qubit, &mut self.rng);
         let purity = post_qr.purity();
         let new_handle = self.alloc(post_qr);
-        Ok((
-            new_handle,
-            MeasResult { outcome, purity },
-        ))
+        Ok((new_handle, MeasResult { outcome, purity }))
     }
 
     fn tensor_product(
@@ -988,6 +975,7 @@ impl QuantumBackend for SimulationBackend {
         let (outcome, mut post_qr) = qr.measure_qubit_with_rng(target_qubit, &mut self.rng);
         if outcome == 1 {
             // Pauli-X to flip back to |0>
+            #[rustfmt::skip]
             let x_gate: [C64; 4] = [
                 C64(0.0, 0.0), C64(1.0, 0.0),
                 C64(1.0, 0.0), C64(0.0, 0.0),
@@ -1005,12 +993,10 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         amplitudes: &[(C64, C64)],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let mut qr = self.states.remove(&handle.0).ok_or_else(|| {
-            CqamError::UninitializedRegister {
-                file: "Q".to_string(),
-                index: 0,
-            }
-        })?;
+        let mut qr = self
+            .states
+            .remove(&handle.0)
+            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })?;
 
         let n = qr.num_qubits() as usize;
         if amplitudes.len() > n {
@@ -1075,12 +1061,10 @@ impl QuantumBackend for SimulationBackend {
         }
         let p = 1.0 - fidelity; // depolarizing parameter
         let kraus = channels::depolarizing_single(p);
-        let qr = self.states.get_mut(&handle.0).ok_or_else(|| {
-            CqamError::UninitializedRegister {
-                file: "Q".to_string(),
-                index: 0,
-            }
-        })?;
+        let qr = self
+            .states
+            .get_mut(&handle.0)
+            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })?;
         let n = qr.num_qubits();
         match method {
             Some(NoiseMethod::DensityMatrix) => {
@@ -1094,7 +1078,11 @@ impl QuantumBackend for SimulationBackend {
                 QuantumRegister::Pure(sv) => {
                     for q in 0..n {
                         crate::noise::trajectory::apply_kraus_to_statevector_single(
-                            sv.amplitudes_mut(), n, q, &kraus, &mut self.rng,
+                            sv.amplitudes_mut(),
+                            n,
+                            q,
+                            &kraus,
+                            &mut self.rng,
                         );
                     }
                 }
@@ -1109,10 +1097,7 @@ impl QuantumBackend for SimulationBackend {
         Ok(())
     }
 
-    fn clone_state(
-        &mut self,
-        handle: QRegHandle,
-    ) -> Result<QRegHandle, CqamError> {
+    fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError> {
         let qr = self.get_state(handle)?.clone();
         Ok(self.alloc(qr))
     }
@@ -1130,11 +1115,7 @@ impl QuantumBackend for SimulationBackend {
     }
 
     fn max_qubits(&self) -> u8 {
-        if self.force_density_matrix {
-            MAX_QUBITS
-        } else {
-            MAX_SV_QUBITS
-        }
+        if self.force_density_matrix { MAX_QUBITS } else { MAX_SV_QUBITS }
     }
 
     fn fork_rng(&mut self, thread_id: u16) {
@@ -1176,9 +1157,7 @@ impl QuantumBackend for SimulationBackend {
     fn amplitude(&self, handle: QRegHandle, index: usize) -> Result<C64, CqamError> {
         let state = self.get_state(handle)?;
         match state {
-            QuantumRegister::Pure(sv) => {
-                Ok(sv.amplitude(index))
-            }
+            QuantumRegister::Pure(sv) => Ok(sv.amplitude(index)),
             QuantumRegister::Mixed(_) => {
                 let p = state.diagonal_probabilities()[index];
                 Ok(C64(p.sqrt(), 0.0))

@@ -10,12 +10,12 @@ use crate::app::{AppState, ExecState, PaneFocus, RunGoal};
 use crate::engine::breakpoint::InstrClass;
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
-use crate::engine::{format_bytes, worker_state_label, BackendInfo, TrapPolicy};
+use crate::engine::{BackendInfo, TrapPolicy, format_bytes, worker_state_label};
 use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
 use cqam_core::instruction::Instruction;
-use cqam_sim::noise::profile::{density_matrix_bytes, BUILTIN_PROFILES};
 use cqam_sim::noise::NoiseMethod;
+use cqam_sim::noise::profile::{BUILTIN_PROFILES, density_matrix_bytes};
 use cqam_vm::isr::MaskableTrap;
 use cqam_vm::monitor::WorkerState;
 
@@ -49,9 +49,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         Command::Finish => exec_finish(app),
         Command::Thread(thread) => exec_thread(app, *thread),
         Command::BreakAddr(addr, cond_str) => exec_break_addr(app, *addr, cond_str.as_deref()),
-        Command::BreakLabel(label, cond_str) => {
-            exec_break_label(app, label, cond_str.as_deref())
-        }
+        Command::BreakLabel(label, cond_str) => exec_break_label(app, label, cond_str.as_deref()),
         Command::BreakLine(line, cond_str) => exec_break_line(app, *line, cond_str.as_deref()),
         Command::BreakClass(class_name) => exec_break_class(app, class_name),
         Command::Delete(target) => exec_delete(app, target),
@@ -124,8 +122,8 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             apply_backend_change(app)
         }
         Command::SetFidelityThreshold(threshold) => {
-            let mid_run = app.engine.cycle_count > 0
-                && app.engine.ctx.config.min_purity != *threshold;
+            let mid_run =
+                app.engine.cycle_count > 0 && app.engine.ctx.config.min_purity != *threshold;
             app.engine.set_fidelity_threshold(*threshold);
             app.add_diagnostic(format!(
                 "fidelity_threshold set to {}{}",
@@ -166,7 +164,11 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
                 app.engine.trap_policies.set(trap, *policy);
             }
             let names: Vec<&str> = traps.iter().map(|t| t.name()).collect();
-            app.add_diagnostic(format!("Unhandled {}: {}", names.join(", "), describe_policy(*policy)));
+            app.add_diagnostic(format!(
+                "Unhandled {}: {}",
+                names.join(", "),
+                describe_policy(*policy)
+            ));
             if let Some(pending) = app.engine.pending_trap().cloned()
                 && traps.contains(&pending.trap)
             {
@@ -209,8 +211,7 @@ fn is_terminated(state: &ExecState) -> bool {
 fn apply_backend_change(app: &mut AppState) -> Result<(), String> {
     let summary = app.engine.backend_info().summary();
     app.add_diagnostic(format!("Backend: {}", summary));
-    app.do_restart()
-        .map_err(|e| format!("{}; the new backend applies at the next restart", e))
+    app.do_restart().map_err(|e| format!("{}; the new backend applies at the next restart", e))
 }
 
 /// What a trap policy does, for messages.
@@ -284,7 +285,10 @@ fn threads_report(app: &AppState) -> Vec<String> {
 /// The context of the selected thread, for commands that read registers.
 fn view_ctx(app: &AppState) -> Result<&cqam_vm::context::ExecutionContext, String> {
     app.engine.view_ctx().ok_or_else(|| {
-        format!("Thread {} is running; its registers can be read when it stops", app.engine.selected_thread)
+        format!(
+            "Thread {} is running; its registers can be read when it stops",
+            app.engine.selected_thread
+        )
     })
 }
 
@@ -293,10 +297,8 @@ fn exec_next(app: &mut AppState) {
     if !app.thread0_selected("'next'") {
         return;
     }
-    let is_call = matches!(
-        app.engine.ctx.program.get(app.engine.ctx.pc),
-        Some(Instruction::Call { .. })
-    );
+    let is_call =
+        matches!(app.engine.ctx.program.get(app.engine.ctx.pc), Some(Instruction::Call { .. }));
     if is_call {
         let depth = app.engine.ctx.call_stack.len();
         app.start_run(RunGoal::CallDepth { depth, finish: false });
@@ -351,7 +353,8 @@ fn exec_break_addr(app: &mut AppState, addr: usize, cond_str: Option<&str>) -> R
     if addr >= app.engine.ctx.program.len() {
         return Err(format!(
             "Address 0x{:04X} is beyond program length ({})",
-            addr, app.engine.ctx.program.len()
+            addr,
+            app.engine.ctx.program.len()
         ));
     }
 
@@ -517,24 +520,32 @@ fn format_register_value(
     let upper = name.to_uppercase();
     if let Some(rest) = upper.strip_prefix('R') {
         let idx: usize = rest.parse().map_err(|_| format!("Invalid register: {}", name))?;
-        if idx >= 16 { return Err(format!("Register index out of range: {}", idx)); }
+        if idx >= 16 {
+            return Err(format!("Register index out of range: {}", idx));
+        }
         let val = ctx.iregs.regs[idx];
         return Ok(format!("R{} = {} (0x{:016X})", idx, format_int(val), val as u64));
     }
     if let Some(rest) = upper.strip_prefix('F') {
         let idx: usize = rest.parse().map_err(|_| format!("Invalid register: {}", name))?;
-        if idx >= 16 { return Err(format!("Register index out of range: {}", idx)); }
+        if idx >= 16 {
+            return Err(format!("Register index out of range: {}", idx));
+        }
         return Ok(format!("F{} = {}", idx, format_float(ctx.fregs.regs[idx])));
     }
     if let Some(rest) = upper.strip_prefix('Z') {
         let idx: usize = rest.parse().map_err(|_| format!("Invalid register: {}", name))?;
-        if idx >= 16 { return Err(format!("Register index out of range: {}", idx)); }
+        if idx >= 16 {
+            return Err(format!("Register index out of range: {}", idx));
+        }
         let (re, im) = ctx.zregs.regs[idx];
         return Ok(format!("Z{} = {}", idx, format_complex(re, im)));
     }
     if let Some(rest) = upper.strip_prefix('H') {
         let idx: usize = rest.parse().map_err(|_| format!("Invalid register: {}", name))?;
-        if idx >= 8 { return Err(format!("Register index out of range: {}", idx)); }
+        if idx >= 8 {
+            return Err(format!("Register index out of range: {}", idx));
+        }
         return Ok(format!("H{} = {}", idx, format_hybrid(&ctx.hregs.regs[idx])));
     }
     Err(format!("Unknown register name: {}", name))
@@ -547,7 +558,8 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 app.add_diagnostic("No breakpoints set.".to_string());
             } else {
                 app.add_diagnostic(format!("{} breakpoint(s):", app.engine.breakpoints.len()));
-                let descs: Vec<String> = app.engine.breakpoints.iter().map(|bp| bp.describe()).collect();
+                let descs: Vec<String> =
+                    app.engine.breakpoints.iter().map(|bp| bp.describe()).collect();
                 for desc in descs {
                     app.add_diagnostic(format!("  {}", desc));
                 }
@@ -557,7 +569,8 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
             let wp_msg = if app.engine.watchpoints.is_empty() {
                 "No watchpoints set.".to_string()
             } else {
-                let names: Vec<String> = app.engine.watchpoints.iter().map(|wp| wp.name()).collect();
+                let names: Vec<String> =
+                    app.engine.watchpoints.iter().map(|wp| wp.name()).collect();
                 format!("Watchpoints: {}", names.join(", "))
             };
             app.add_diagnostic(wp_msg);
@@ -606,8 +619,10 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                         format!("PSW: {}", flags.join(" ")),
                         format!(
                             "Traps: halt={} arith={} qerr={} sync={}",
-                            psw.trap_halt as u8, psw.trap_arith as u8,
-                            psw.int_quantum_err as u8, psw.int_sync_fail as u8,
+                            psw.trap_halt as u8,
+                            psw.trap_arith as u8,
+                            psw.int_quantum_err as u8,
+                            psw.int_sync_fail as u8,
                         ),
                     )
                 }
@@ -621,8 +636,11 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 let rt = &app.engine.ctx.resource_tracker;
                 format!(
                     "Resources: T={} S={} Sup={:.1} Ent={:.1} Int={:.1}",
-                    rt.total_time, rt.total_space,
-                    rt.total_superposition, rt.total_entanglement, rt.total_interference,
+                    rt.total_time,
+                    rt.total_space,
+                    rt.total_superposition,
+                    rt.total_entanglement,
+                    rt.total_interference,
                 )
             };
             app.add_diagnostic(res_line);
@@ -741,11 +759,17 @@ fn traps_report(app: &AppState) -> Vec<String> {
         cqam_run::report::EXIT_UNHANDLED_TRAP
     )];
     for trap in MaskableTrap::ALL {
-        lines.push(format!("  {:<13} {}", trap.name(), describe_policy(engine.trap_policies.get(&trap))));
+        lines.push(format!(
+            "  {:<13} {}",
+            trap.name(),
+            describe_policy(engine.trap_policies.get(&trap))
+        ));
     }
     lines.push("Worker threads always halt on them, as in cqam-run.".into());
     if !engine.ctx.config.enable_interrupts {
-        lines.push("Interrupts are disabled (enable_interrupts = false): traps are discarded.".into());
+        lines.push(
+            "Interrupts are disabled (enable_interrupts = false): traps are discarded.".into(),
+        );
     }
     let threshold = engine.ctx.config.min_purity;
     lines.push(format!(
@@ -765,8 +789,11 @@ fn traps_report(app: &AppState) -> Vec<String> {
         lines.push("This run differs from cqam-run:".into());
         lines.extend(engine.divergence.describe().into_iter().map(|l| format!("  - {}", l)));
     }
-    lines.push("Change with: trap quantum|arith|sync|all stop|halt|ignore, \
-                set fidelity-threshold X".into());
+    lines.push(
+        "Change with: trap quantum|arith|sync|all stop|halt|ignore, \
+                set fidelity-threshold X"
+            .into(),
+    );
     lines
 }
 
@@ -996,30 +1023,45 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "step" | "s" => "step [N]  Execute N instructions (default 1). Aliases: s",
                 "next" | "n" => "next  Step over CALL. Aliases: n",
                 "continue" | "c" => "continue  Run until breakpoint/halt. Aliases: c",
-                "run" => "run  Synonym for continue.\nrun to ADDR|LABEL  Run until the PC reaches the target\n  (which may be behind the PC, e.g. a loop head).",
+                "run" => {
+                    "run  Synonym for continue.\nrun to ADDR|LABEL  Run until the PC reaches the target\n  (which may be behind the PC, e.g. a loop head)."
+                }
                 "finish" | "fin" => "finish  Run until current call returns. Aliases: fin",
-                "break" | "b" => "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak line N [if COND]  Breakpoint at source line N\n  (moves to the next line with code). Without source (.cqb),\n  N is the listing line shown in the CODE pane.\nbreak class NAME  Break on class. Aliases: b",
-                "delete" | "del" => "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del",
+                "break" | "b" => {
+                    "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak line N [if COND]  Breakpoint at source line N\n  (moves to the next line with code). Without source (.cqb),\n  N is the listing line shown in the CODE pane.\nbreak class NAME  Break on class. Aliases: b"
+                }
+                "delete" | "del" => {
+                    "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del"
+                }
                 "enable" => "enable N  Enable breakpoint N.",
                 "disable" => "disable N  Disable breakpoint N.",
                 "watch" => "watch REG  Watch register (R0-R15, F0-F15, Z0-Z15).",
                 "unwatch" => "unwatch REG  Remove watchpoint.\nunwatch all  Remove all.",
-                "print" | "p" => "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p",
-                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads",
-                "thread" => "thread N  Show thread N of the parallel region (HFORK..HMERGE)\n\
+                "print" | "p" => {
+                    "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p"
+                }
+                "info" | "i" => {
+                    "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads"
+                }
+                "thread" => {
+                    "thread N  Show thread N of the parallel region (HFORK..HMERGE)\n\
                           in the panes, and make 'step' step it alone (the others\n\
                           stay paused). 'thread' alone names the selected thread.\n\
                           info threads  Each thread's PC, cycles and state.\n\
                           When execution stops, every thread stops (a breakpoint in\n\
                           any thread stops all); 'continue' runs them all again.\n\
-                          'next', 'finish' and 'run to' follow thread 0.",
-                "trap" => "trap  Show what happens to traps with no handler (SETIV).\n\
+                          'next', 'finish' and 'run to' follow thread 0."
+                }
+                "trap" => {
+                    "trap  Show what happens to traps with no handler (SETIV).\n\
                           trap quantum|arith|sync|all stop|halt|ignore\n\
                           stop: pause where cqam-run halts; resuming halts (default).\n\
                           halt: halt at once, as cqam-run.\n\
                           ignore: run past it; the run then differs from cqam-run\n\
-                          (flagged in the status bar and summarized at the end).",
-                "set" => "set threshold FLOAT|topk N|qreg QN\n\
+                          (flagged in the status bar and summarized at the end)."
+                }
+                "set" => {
+                    "set threshold FLOAT|topk N|qreg QN\n\
                           set backend sv|dm  Statevector or density-matrix registers.\n\
                           set noise PROFILE|FILE.toml|none  Noise profile.\n\
                           set noise-method auto|density-matrix|trajectory\n\
@@ -1027,9 +1069,12 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                           Backend settings restart the program.\n\
                           set fidelity-threshold X  QuantumError threshold (0 = off).\n\
                           set max-cycles N  Cycle limit.\n\
-                          set dm-limit GiB  Largest density matrix (0 = unlimited).",
-                "backend" | "noise" => "info backend  Show representation, noise, and seed.\n\
-                          set backend sv|dm, set noise P|none, set noise-method M, set seed N|random",
+                          set dm-limit GiB  Largest density matrix (0 = unlimited)."
+                }
+                "backend" | "noise" => {
+                    "info backend  Show representation, noise, and seed.\n\
+                          set backend sv|dm, set noise P|none, set noise-method M, set seed N|random"
+                }
                 "focus" => "focus code|state|quantum|output",
                 "load" => "load FILE  Load .cqam or .cqb file.",
                 "restart" => "restart  Reset VM, reload program.",
@@ -1090,7 +1135,8 @@ mod tests {
     fn loaded_app(name: &str, src: &str) -> AppState {
         let path = write_program(name, src);
         let parsed = cqam_as::loader::load_program(&path).unwrap();
-        let engine = DebuggerEngine::from_parsed(parsed, path.into(), SimConfig::default()).unwrap();
+        let engine =
+            DebuggerEngine::from_parsed(parsed, path.into(), SimConfig::default()).unwrap();
         AppState::new(engine)
     }
 
@@ -1137,7 +1183,9 @@ mod tests {
         let errors_before = app.output_buffer.len();
         app.run_command("set noise nonsense");
         let last = app.output_buffer.last().unwrap();
-        assert!(app.output_buffer.len() > errors_before && last.text.contains("unknown noise model"));
+        assert!(
+            app.output_buffer.len() > errors_before && last.text.contains("unknown noise model")
+        );
         assert_eq!(app.engine.sim_config.noise_profile(), Some("superconducting"));
 
         app.run_command("info backend");

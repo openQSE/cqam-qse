@@ -4,8 +4,8 @@
 //! into hardware-native gates. They are produced by `CircuitBackend` during
 //! eager buffering and consumed by `cqam-micro`'s synthesis pipeline.
 
-use std::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 use crate::complex::C64;
 use crate::instruction::{DistId, KernelId, ObserveMode};
@@ -36,10 +36,7 @@ pub enum Param {
     /// Resolved at buffer time.
     Resolved(f64),
     /// Symbolic placeholder resolved at a later pipeline stage.
-    Symbolic {
-        name: String,
-        tier: Option<BindingTier>,
-    },
+    Symbolic { name: String, tier: Option<BindingTier> },
 }
 
 impl Param {
@@ -182,7 +179,9 @@ pub enum Op {
     },
     Measure(Observe),
     Barrier(Barrier),
-    MeasQubit { wire: QWire },
+    MeasQubit {
+        wire: QWire,
+    },
     Reset(Reset),
     PrepProduct(PrepProduct),
     /// Multiply the state by e^{i*phi}.
@@ -215,12 +214,7 @@ pub struct MicroProgram {
 impl MicroProgram {
     /// Create a new empty micro-program.
     pub fn new(num_wires: u32) -> Self {
-        Self {
-            num_wires,
-            wire_map: Vec::new(),
-            ops: Vec::new(),
-            structure_key: None,
-        }
+        Self { num_wires, wire_map: Vec::new(), ops: Vec::new(), structure_key: None }
     }
 
     /// Push an operation onto the program.
@@ -351,15 +345,8 @@ mod tests {
             wires: vec![QWire(0), QWire(1), QWire(2)],
             dist: DistId::Zero,
         }));
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0),
-            wire_b: QWire(1),
-            gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate: Gate2q::Cx }));
         mp.push(Op::Measure(Observe {
             wires: vec![QWire(0), QWire(1), QWire(2)],
             mode: ObserveMode::Dist,
@@ -389,16 +376,10 @@ mod tests {
     #[test]
     fn test_structure_key_differs_for_different_op_sequences() {
         let mut mp1 = MicroProgram::new(1);
-        mp1.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
+        mp1.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
 
         let mut mp2 = MicroProgram::new(1);
-        mp2.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::X,
-        }));
+        mp2.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::X }));
 
         assert_ne!(mp1.compute_structure_key(), mp2.compute_structure_key());
     }
@@ -406,32 +387,20 @@ mod tests {
     #[test]
     fn test_structure_key_invalidated_on_push() {
         let mut mp = MicroProgram::new(2);
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
         let _key = mp.compute_structure_key();
         assert!(mp.structure_key.is_some());
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(1),
-            gate: Gate1q::X,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(1), gate: Gate1q::X }));
         assert!(mp.structure_key.is_none());
     }
 
     #[test]
     fn test_structure_key_differs_for_different_wires() {
         let mut mp1 = MicroProgram::new(2);
-        mp1.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
+        mp1.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
 
         let mut mp2 = MicroProgram::new(2);
-        mp2.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(1),
-            gate: Gate1q::H,
-        }));
+        mp2.push(Op::Gate1q(ApplyGate1q { wire: QWire(1), gate: Gate1q::H }));
 
         assert_ne!(mp1.compute_structure_key(), mp2.compute_structure_key());
     }
@@ -439,10 +408,7 @@ mod tests {
     #[test]
     fn test_structure_key_cached() {
         let mut mp = MicroProgram::new(1);
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
         let key1 = mp.compute_structure_key();
         let key2 = mp.compute_structure_key();
         assert_eq!(key1, key2);
@@ -455,18 +421,12 @@ mod tests {
         assert_eq!(resolved.value(), Some(2.5));
         assert_eq!(resolved.tier(), None);
 
-        let symbolic = Param::Symbolic {
-            name: "theta".to_string(),
-            tier: Some(BindingTier::Late),
-        };
+        let symbolic = Param::Symbolic { name: "theta".to_string(), tier: Some(BindingTier::Late) };
         assert!(!symbolic.is_resolved());
         assert_eq!(symbolic.value(), None);
         assert_eq!(symbolic.tier(), Some(BindingTier::Late));
 
-        let untiered = Param::Symbolic {
-            name: "phi".to_string(),
-            tier: None,
-        };
+        let untiered = Param::Symbolic { name: "phi".to_string(), tier: None };
         assert_eq!(untiered.tier(), None);
     }
 
@@ -518,20 +478,9 @@ mod tests {
             wires: vec![QWire(0), QWire(1), QWire(2)],
             dist: DistId::Zero,
         }));
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0),
-            wire_b: QWire(1),
-            gate: Gate2q::Cx,
-        }));
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(1),
-            wire_b: QWire(2),
-            gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate: Gate2q::Cx }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(1), wire_b: QWire(2), gate: Gate2q::Cx }));
         mp.push(Op::Measure(Observe {
             wires: vec![QWire(0), QWire(1), QWire(2)],
             mode: ObserveMode::Dist,

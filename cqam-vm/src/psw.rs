@@ -15,7 +15,6 @@ use cqam_core::instruction::FlagId;
 #[derive(Debug, Default, Clone)]
 pub struct ProgramStateWord {
     // --- Classical condition flags ---
-
     /// Zero flag: set when the last arithmetic result was zero.
     pub zf: bool,
     /// Negative flag: set when the last arithmetic result was negative.
@@ -26,7 +25,6 @@ pub struct ProgramStateWord {
     pub pf: bool,
 
     // --- Quantum state flags ---
-
     /// Quantum section active: set by QPREP, cleared by QOBSERVE.
     /// Acts as a section delimiter, not a register occupancy tracker.
     pub qf: bool,
@@ -45,7 +43,6 @@ pub struct ProgramStateWord {
     pub cf: bool,
 
     // --- Hybrid execution context flags ---
-
     /// Hybrid mode: the VM is inside an HFORK/HMERGE block.
     pub hf: bool,
     /// Forked: at least one parallel thread has been spawned (HFORK executed).
@@ -56,7 +53,6 @@ pub struct ProgramStateWord {
     pub af: bool,
 
     // --- Trap and interrupt flags ---
-
     /// Arithmetic trap: set by IDIV or IMOD with a zero divisor.
     /// Dispatched as a maskable interrupt in the ISR loop.
     pub trap_arith: bool,
@@ -69,7 +65,6 @@ pub struct ProgramStateWord {
     pub int_sync_fail: bool,
 
     // --- QPREPS/QPREPSM warning flags ---
-
     /// Normalization warning: set when QPREPS/QPREPSM received unnormalized
     /// amplitudes that were auto-corrected. Cleared at the start of each
     /// QPREPS/QPREPSM execution.

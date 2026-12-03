@@ -53,7 +53,11 @@ fn number(value: &str) -> Option<String> {
 
 /// If `line` (comments stripped, trimmed) is `.equ NAME, value`, record the
 /// constant and return `true`.
-pub(crate) fn parse_equ(line: &str, line_num: usize, constants: &mut Constants) -> Result<bool, CqamError> {
+pub(crate) fn parse_equ(
+    line: &str,
+    line_num: usize,
+    constants: &mut Constants,
+) -> Result<bool, CqamError> {
     let Some(rest) = strip_prefix_ignore_case(line, ".equ") else {
         return Ok(false);
     };
@@ -105,12 +109,19 @@ impl Symbols<'_> {
         None
     }
 
-    fn resolve(&self, name: &str, suffix: Option<&str>, line_num: usize) -> Result<String, CqamError> {
+    fn resolve(
+        &self,
+        name: &str,
+        suffix: Option<&str>,
+        line_num: usize,
+    ) -> Result<String, CqamError> {
         let err = |message: String| CqamError::ParseError { line: line_num, message };
         if let Some((value, _)) = self.constants.get(name) {
             return match suffix {
                 None => Ok(value.clone()),
-                Some(s) => Err(err(format!("@{}.{}: {} is a constant, not a data label", name, s, name))),
+                Some(s) => {
+                    Err(err(format!("@{}.{}: {} is a constant, not a data label", name, s, name)))
+                }
             };
         }
         if let Some((base, len, cells)) = self.label(name) {
@@ -135,7 +146,11 @@ impl Symbols<'_> {
 }
 
 /// Replace every `@` reference in `line` (outside strings and comments).
-pub(crate) fn substitute_refs(line: &str, line_num: usize, symbols: &Symbols) -> Result<String, CqamError> {
+pub(crate) fn substitute_refs(
+    line: &str,
+    line_num: usize,
+    symbols: &Symbols,
+) -> Result<String, CqamError> {
     if !line.contains('@') {
         return Ok(line.to_string());
     }
@@ -178,7 +193,8 @@ pub(crate) fn substitute_refs(line: &str, line_num: usize, symbols: &Symbols) ->
             let mut consumed = 1 + name_len;
             let mut suffix = None;
             if let Some(tail) = after[name_len..].strip_prefix('.') {
-                let word_len = tail.find(|ch: char| !ch.is_ascii_alphanumeric()).unwrap_or(tail.len());
+                let word_len =
+                    tail.find(|ch: char| !ch.is_ascii_alphanumeric()).unwrap_or(tail.len());
                 let word = &tail[..word_len];
                 if word.eq_ignore_ascii_case("len") || word.eq_ignore_ascii_case("strlen") {
                     suffix = Some(word);

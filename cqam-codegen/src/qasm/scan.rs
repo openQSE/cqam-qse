@@ -5,7 +5,7 @@
 //! usage and collects kernel IDs and label names.
 
 use super::types::UsedRegisters;
-use cqam_core::instruction::{Instruction, FileSel, ReduceFn, ObserveMode, ProcId};
+use cqam_core::instruction::{FileSel, Instruction, ObserveMode, ProcId, ReduceFn};
 
 // ---------------------------------------------------------------------------
 // Scan phase
@@ -58,8 +58,7 @@ fn scan_instruction(instr: &Instruction, used: &mut UsedRegisters) {
             used.int_regs.insert(*src);
         }
 
-        Instruction::IShl { dst, src, .. }
-        | Instruction::IShr { dst, src, .. } => {
+        Instruction::IShl { dst, src, .. } | Instruction::IShr { dst, src, .. } => {
             used.int_regs.insert(*dst);
             used.int_regs.insert(*src);
         }
@@ -207,22 +206,27 @@ fn scan_instruction(instr: &Instruction, used: &mut UsedRegisters) {
         }
 
         // -- Environment call: reads registers per calling convention --
-        Instruction::Ecall { proc_id } => {
-            match *proc_id {
-                ProcId::PrintInt | ProcId::PrintChar => { used.int_regs.insert(0); }
-                ProcId::PrintFloat => { used.float_regs.insert(0); }
-                ProcId::PrintStr => { used.int_regs.insert(0); used.int_regs.insert(1); }
-                ProcId::DumpRegs => {}
-                ProcId::PrintHist => {
-                    used.int_regs.insert(0);
-                    used.int_regs.insert(1);
-                    used.int_regs.insert(2);
-                }
-                ProcId::PrintCmpx => {
-                    used.int_regs.insert(0);
-                }
+        Instruction::Ecall { proc_id } => match *proc_id {
+            ProcId::PrintInt | ProcId::PrintChar => {
+                used.int_regs.insert(0);
             }
-        }
+            ProcId::PrintFloat => {
+                used.float_regs.insert(0);
+            }
+            ProcId::PrintStr => {
+                used.int_regs.insert(0);
+                used.int_regs.insert(1);
+            }
+            ProcId::DumpRegs => {}
+            ProcId::PrintHist => {
+                used.int_regs.insert(0);
+                used.int_regs.insert(1);
+                used.int_regs.insert(2);
+            }
+            ProcId::PrintCmpx => {
+                used.int_regs.insert(0);
+            }
+        },
 
         // -- Control flow --
         Instruction::Jmp { .. } => {}
@@ -259,7 +263,9 @@ fn scan_instruction(instr: &Instruction, used: &mut UsedRegisters) {
         Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1: _ } => {
             used.quantum_regs.insert(*src_q);
             used.hybrid_regs.insert(*dst_h);
-            if matches!(mode, ObserveMode::Prob | ObserveMode::Sample) { used.int_regs.insert(*ctx0); }
+            if matches!(mode, ObserveMode::Prob | ObserveMode::Sample) {
+                used.int_regs.insert(*ctx0);
+            }
         }
         Instruction::QLoad { dst_q, .. } => {
             used.quantum_regs.insert(*dst_q);
@@ -325,13 +331,19 @@ fn scan_instruction(instr: &Instruction, used: &mut UsedRegisters) {
             let n = *count;
             match *file_sel {
                 FileSel::RFile => {
-                    for i in 0..n { used.int_regs.insert(*src_base + i); }
+                    for i in 0..n {
+                        used.int_regs.insert(*src_base + i);
+                    }
                 }
                 FileSel::FFile => {
-                    for i in 0..n { used.float_regs.insert(*src_base + i); }
+                    for i in 0..n {
+                        used.float_regs.insert(*src_base + i);
+                    }
                 }
                 FileSel::ZFile => {
-                    for i in 0..n { used.complex_regs.insert(*src_base + i); }
+                    for i in 0..n {
+                        used.complex_regs.insert(*src_base + i);
+                    }
                 }
             }
         }

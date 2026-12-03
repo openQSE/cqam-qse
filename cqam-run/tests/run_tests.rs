@@ -217,10 +217,7 @@ fn test_max_cycles_allows_short_programs() {
 #[test]
 fn test_run_program_with_default_config() {
     // run_program uses default config (max_cycles=1000)
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 100 },
-        Instruction::Halt,
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 100 }, Instruction::Halt];
 
     let result = run_program(program).unwrap();
     let ctx = result.ctx();
@@ -281,7 +278,7 @@ fn test_maskable_trap_ignored_when_interrupts_disabled() {
         Instruction::ILdi { dst: 0, imm: 42 },
         Instruction::ILdi { dst: 1, imm: 0 },
         Instruction::IDiv { dst: 2, lhs: 0, rhs: 1 }, // trap_arith fires
-        Instruction::ILdi { dst: 3, imm: 77 },         // should execute (trap ignored)
+        Instruction::ILdi { dst: 3, imm: 77 },        // should execute (trap ignored)
     ];
 
     let config = SimConfig {
@@ -339,10 +336,7 @@ fn test_setiv_invalid_trap_id_returns_error() {
 #[test]
 fn test_fidelity_threshold_wiring() {
     // Verify SimConfig.fidelity_threshold is wired to context config
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-        Instruction::Halt,
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 1 }, Instruction::Halt];
 
     let config = SimConfig {
         fidelity_threshold: Some(0.85),
@@ -479,9 +473,9 @@ fn test_pragma_qubits_applied() {
         iqm_token: None,
     };
 
-    let result = run_program_with_config_and_metadata(
-        parsed.instructions, &config, &parsed.metadata,
-    ).unwrap();
+    let result =
+        run_program_with_config_and_metadata(parsed.instructions, &config, &parsed.metadata)
+            .unwrap();
     let ctx = result.ctx();
 
     assert!(ctx.psw.trap_halt, "Program should halt");
@@ -520,9 +514,9 @@ fn test_cli_overrides_pragma() {
         iqm_token: None,
     };
 
-    let result = run_program_with_config_and_metadata(
-        parsed.instructions, &config, &parsed.metadata,
-    ).unwrap();
+    let result =
+        run_program_with_config_and_metadata(parsed.instructions, &config, &parsed.metadata)
+            .unwrap();
     let ctx = result.ctx();
 
     assert!(ctx.psw.trap_halt, "Program should halt");

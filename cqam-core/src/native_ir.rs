@@ -182,23 +182,15 @@ mod tests {
     #[test]
     fn test_circuit_gate_counts() {
         let mut c = Circuit::new(3);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(1),
-            gate: NativeGate1::Rz(1.57),
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
+        c.ops
+            .push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(1), gate: NativeGate1::Rz(1.57) }));
         c.ops.push(Op::Gate2q(ApplyGate2q {
             qubit_a: PhysicalQubit(0),
             qubit_b: PhysicalQubit(1),
             gate: NativeGate2::Cx,
         }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 0,
-        }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         assert_eq!(c.len(), 4);
         assert_eq!(c.gate1q_count(), 2);
         assert_eq!(c.gate2q_count(), 1);

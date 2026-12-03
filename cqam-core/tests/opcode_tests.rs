@@ -401,12 +401,7 @@ fn roundtrip_jmp_max_address() {
     let labels = test_labels();
     let instr = Instruction::Jmp { target: "far".to_string() };
     let decoded = roundtrip_with_labels(&instr, &labels);
-    assert_eq!(
-        decoded,
-        Instruction::Jmp {
-            target: format!("@{}", 0x00FF_FFFF)
-        }
-    );
+    assert_eq!(decoded, Instruction::Jmp { target: format!("@{}", 0x00FF_FFFF) });
 }
 
 #[test]
@@ -434,30 +429,15 @@ fn roundtrip_jif() {
     let labels = test_labels();
     let instr = Instruction::Jif { pred: 3, target: "loop".to_string() };
     let decoded = roundtrip_with_labels(&instr, &labels);
-    assert_eq!(
-        decoded,
-        Instruction::Jif {
-            pred: 3,
-            target: "@10".to_string()
-        }
-    );
+    assert_eq!(decoded, Instruction::Jif { pred: 3, target: "@10".to_string() });
 }
 
 #[test]
 fn roundtrip_jif_max_address() {
     let labels = test_labels();
-    let instr = Instruction::Jif {
-        pred: 0,
-        target: "near_max".to_string(),
-    };
+    let instr = Instruction::Jif { pred: 0, target: "near_max".to_string() };
     let decoded = roundtrip_with_labels(&instr, &labels);
-    assert_eq!(
-        decoded,
-        Instruction::Jif {
-            pred: 0,
-            target: "@65535".to_string()
-        }
-    );
+    assert_eq!(decoded, Instruction::Jif { pred: 0, target: "@65535".to_string() });
 }
 
 #[test]
@@ -465,13 +445,7 @@ fn roundtrip_jmpf() {
     let labels = test_labels();
     let instr = Instruction::JmpF { flag: FlagId::Sf, target: "end".to_string() };
     let decoded = roundtrip_with_labels(&instr, &labels);
-    assert_eq!(
-        decoded,
-        Instruction::JmpF {
-            flag: FlagId::Sf,
-            target: "@42".to_string()
-        }
-    );
+    assert_eq!(decoded, Instruction::JmpF { flag: FlagId::Sf, target: "@42".to_string() });
 }
 
 // =============================================================================
@@ -502,37 +476,21 @@ fn roundtrip_qprep_max_dist() {
 
 #[test]
 fn roundtrip_qkernel() {
-    let instr = Instruction::QKernel {
-        dst: 1,
-        src: 0,
-        kernel: KernelId::Fourier,
-        ctx0: 3,
-        ctx1: 4,
-    };
+    let instr =
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernel_max_values() {
-    let instr = Instruction::QKernel {
-        dst: 7,
-        src: 7,
-        kernel: KernelId::Permutation,
-        ctx0: 15,
-        ctx1: 15,
-    };
+    let instr =
+        Instruction::QKernel { dst: 7, src: 7, kernel: KernelId::Permutation, ctx0: 15, ctx1: 15 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernel_zero_values() {
-    let instr = Instruction::QKernel {
-        dst: 0,
-        src: 0,
-        kernel: KernelId::Init,
-        ctx0: 0,
-        ctx1: 0,
-    };
+    let instr = Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Init, ctx0: 0, ctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -542,13 +500,15 @@ fn roundtrip_qkernel_zero_values() {
 
 #[test]
 fn roundtrip_qobserve() {
-    let instr = Instruction::QObserve { dst_h: 2, src_q: 5, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 2, src_q: 5, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qobserve_max() {
-    let instr = Instruction::QObserve { dst_h: 7, src_q: 7, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 7, src_q: 7, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -560,7 +520,8 @@ fn roundtrip_qobserve_max() {
 
 #[test]
 fn roundtrip_qobserve_mode_prob() {
-    let instr = Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Prob, ctx0: 3, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Prob, ctx0: 3, ctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -569,14 +530,16 @@ fn roundtrip_qobserve_mode_prob() {
 #[test]
 fn roundtrip_qobserve_backward_compat() {
     // mode=0, ctx0=0, ctx1=0 should round-trip identically to legacy format
-    let instr = Instruction::QObserve { dst_h: 3, src_q: 6, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 3, src_q: 6, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qobserve_mode_max_ctx() {
     // Max ctx0/ctx1 values (4 bits each = 15) — uses PROB (mode=1) now that AMP is removed.
-    let instr = Instruction::QObserve { dst_h: 7, src_q: 7, mode: ObserveMode::Prob, ctx0: 15, ctx1: 15 };
+    let instr =
+        Instruction::QObserve { dst_h: 7, src_q: 7, mode: ObserveMode::Prob, ctx0: 15, ctx1: 15 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -698,13 +661,8 @@ fn exact_encoding_jmp_256() {
 fn exact_encoding_qkernel() {
     // QKERNEL QFFT, Q1, Q0, R3, R4 -> 0x31204680
     let labels = HashMap::new();
-    let instr = Instruction::QKernel {
-        dst: 1,
-        src: 0,
-        kernel: KernelId::Fourier,
-        ctx0: 3,
-        ctx1: 4,
-    };
+    let instr =
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
     let word = encode(&instr, &labels).unwrap();
     assert_eq!(word, 0x31204680);
 }
@@ -866,10 +824,7 @@ fn error_jif_address_overflow() {
     // encoding should fail.
     let mut labels = HashMap::new();
     labels.insert("too_far".to_string(), 0x10000u32);
-    let instr = Instruction::Jif {
-        pred: 0,
-        target: "too_far".to_string(),
-    };
+    let instr = Instruction::Jif { pred: 0, target: "too_far".to_string() };
     assert!(encode(&instr, &labels).is_err());
 }
 
@@ -877,10 +832,7 @@ fn error_jif_address_overflow() {
 fn error_jmpf_address_overflow() {
     let mut labels = HashMap::new();
     labels.insert("too_far".to_string(), 0x10000u32);
-    let instr = Instruction::JmpF {
-        flag: FlagId::Zf,
-        target: "too_far".to_string(),
-    };
+    let instr = Instruction::JmpF { flag: FlagId::Zf, target: "too_far".to_string() };
     assert!(encode(&instr, &labels).is_err());
 }
 
@@ -896,12 +848,7 @@ fn label_resolution_forward_reference() {
     let instr = Instruction::Jmp { target: "forward".to_string() };
     let word = encode(&instr, &labels).unwrap();
     let decoded = decode(word).unwrap();
-    assert_eq!(
-        decoded,
-        Instruction::Jmp {
-            target: "@100".to_string()
-        }
-    );
+    assert_eq!(decoded, Instruction::Jmp { target: "@100".to_string() });
 }
 
 #[test]
@@ -912,12 +859,7 @@ fn label_resolution_backward_reference() {
     let instr = Instruction::Jmp { target: "backward".to_string() };
     let word = encode(&instr, &labels).unwrap();
     let decoded = decode(word).unwrap();
-    assert_eq!(
-        decoded,
-        Instruction::Jmp {
-            target: "@5".to_string()
-        }
-    );
+    assert_eq!(decoded, Instruction::Jmp { target: "@5".to_string() });
 }
 
 #[test]
@@ -928,12 +870,7 @@ fn label_resolution_address_zero() {
     let instr = Instruction::Jmp { target: "zero_addr".to_string() };
     let word = encode(&instr, &labels).unwrap();
     let decoded = decode(word).unwrap();
-    assert_eq!(
-        decoded,
-        Instruction::Jmp {
-            target: "@0".to_string()
-        }
-    );
+    assert_eq!(decoded, Instruction::Jmp { target: "@0".to_string() });
 }
 
 // =============================================================================
@@ -949,7 +886,8 @@ fn edge_max_reg4_values() {
 
 #[test]
 fn edge_max_reg3_values_qobserve() {
-    let instr = Instruction::QObserve { dst_h: 7, src_q: 7, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 7, src_q: 7, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -978,12 +916,7 @@ fn edge_max_24bit_address() {
     let instr = Instruction::Jmp { target: "max24".to_string() };
     let word = encode(&instr, &labels).unwrap();
     let decoded = decode(word).unwrap();
-    assert_eq!(
-        decoded,
-        Instruction::Jmp {
-            target: format!("@{}", 0x00FF_FFFF)
-        }
-    );
+    assert_eq!(decoded, Instruction::Jmp { target: format!("@{}", 0x00FF_FFFF) });
 }
 
 #[test]
@@ -1084,12 +1017,7 @@ fn mnemonic_all_assigned_opcodes() {
 fn mnemonic_unassigned_returns_none() {
     // Test several unassigned opcode values
     for code in &[0x3F_u8, 0x80, 0xFE, 0xFF] {
-        assert_eq!(
-            mnemonic(*code),
-            None,
-            "Expected None for unassigned opcode 0x{:02X}",
-            code
-        );
+        assert_eq!(mnemonic(*code), None, "Expected None for unassigned opcode 0x{:02X}", code);
     }
 }
 
@@ -1300,49 +1228,53 @@ fn roundtrip_all_variants_comprehensive() {
 
 #[test]
 fn roundtrip_qkernelf() {
-    let instr = Instruction::QKernelF {
-        dst: 1, src: 0, kernel: KernelId::Rotate, fctx0: 3, fctx1: 4,
-    };
+    let instr =
+        Instruction::QKernelF { dst: 1, src: 0, kernel: KernelId::Rotate, fctx0: 3, fctx1: 4 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernelf_max_values() {
     let instr = Instruction::QKernelF {
-        dst: 7, src: 7, kernel: KernelId::Permutation, fctx0: 15, fctx1: 15,
+        dst: 7,
+        src: 7,
+        kernel: KernelId::Permutation,
+        fctx0: 15,
+        fctx1: 15,
     };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernelf_zero_values() {
-    let instr = Instruction::QKernelF {
-        dst: 0, src: 0, kernel: KernelId::Init, fctx0: 0, fctx1: 0,
-    };
+    let instr =
+        Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::Init, fctx0: 0, fctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernelz() {
-    let instr = Instruction::QKernelZ {
-        dst: 1, src: 0, kernel: KernelId::PhaseShift, zctx0: 2, zctx1: 3,
-    };
+    let instr =
+        Instruction::QKernelZ { dst: 1, src: 0, kernel: KernelId::PhaseShift, zctx0: 2, zctx1: 3 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernelz_max_values() {
     let instr = Instruction::QKernelZ {
-        dst: 7, src: 7, kernel: KernelId::Permutation, zctx0: 15, zctx1: 15,
+        dst: 7,
+        src: 7,
+        kernel: KernelId::Permutation,
+        zctx0: 15,
+        zctx1: 15,
     };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernelz_zero_values() {
-    let instr = Instruction::QKernelZ {
-        dst: 0, src: 0, kernel: KernelId::Init, zctx0: 0, zctx1: 0,
-    };
+    let instr =
+        Instruction::QKernelZ { dst: 0, src: 0, kernel: KernelId::Init, zctx0: 0, zctx1: 0 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -1524,7 +1456,8 @@ fn roundtrip_qrot_y() {
 
 #[test]
 fn roundtrip_qrot_z() {
-    let instr = Instruction::QRot { dst: 7, src: 7, qubit_reg: 15, axis: RotAxis::Z, angle_freg: 15 };
+    let instr =
+        Instruction::QRot { dst: 7, src: 7, qubit_reg: 15, axis: RotAxis::Z, angle_freg: 15 };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -1725,7 +1658,8 @@ fn mnemonic_p2_opcodes() {
 #[test]
 fn roundtrip_hreduce_expect() {
     let labels = HashMap::new();
-    let instr = Instruction::HReduce { src: 3, dst: 5, func: cqam_core::instruction::ReduceFn::Expect };
+    let instr =
+        Instruction::HReduce { src: 3, dst: 5, func: cqam_core::instruction::ReduceFn::Expect };
     let word = encode(&instr, &labels).unwrap();
     let decoded = decode(word).unwrap();
     assert_eq!(decoded, instr);
@@ -2003,15 +1937,22 @@ fn error_address_form_overflow_names_the_target() {
         );
     }
     // Too large for any field (and for u32).
-    let err = encode(&Instruction::Jmp { target: "@99999999999".into() }, &HashMap::new()).unwrap_err();
-    assert!(matches!(err, cqam_core::error::CqamError::AddressOverflow { ref label, .. } if label == "@99999999999"));
+    let err =
+        encode(&Instruction::Jmp { target: "@99999999999".into() }, &HashMap::new()).unwrap_err();
+    assert!(
+        matches!(err, cqam_core::error::CqamError::AddressOverflow { ref label, .. } if label == "@99999999999")
+    );
 }
 
 #[test]
 fn error_unknown_label_definition_is_unresolved() {
     // It used to encode as label id 0.
     let err = encode(&Instruction::Label("nowhere".into()), &HashMap::new()).unwrap_err();
-    assert!(matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "nowhere"), "{:?}", err);
+    assert!(
+        matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "nowhere"),
+        "{:?}",
+        err
+    );
 }
 
 #[test]

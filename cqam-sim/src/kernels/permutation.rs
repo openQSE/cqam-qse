@@ -8,11 +8,11 @@
 //! of 1 in each row and column. Together with DIAGONAL_UNITARY (kernel_id = 9),
 //! they form a composable basis for expressing arbitrary unitaries.
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -50,9 +50,7 @@ impl Permutation {
             if sigma_k >= dim {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QKERNEL/PERMUTATION".to_string(),
-                    detail: format!(
-                        "permutation entry {}={} out of range 0..{}", k, sigma_k, dim
-                    ),
+                    detail: format!("permutation entry {}={} out of range 0..{}", k, sigma_k, dim),
                 });
             }
             if seen[sigma_k] {
@@ -83,7 +81,8 @@ impl Kernel for Permutation {
                 instruction: "QKERNEL/PERMUTATION".to_string(),
                 detail: format!(
                     "permutation has {} entries but register dimension is {}",
-                    self.table.len(), dim
+                    self.table.len(),
+                    dim
                 ),
             });
         }
@@ -93,13 +92,18 @@ impl Kernel for Permutation {
         if dim >= PAR_THRESHOLD {
             // Parallel: collect row data then write
             let inv = &self.inverse;
-            let new_data: Vec<C64> = (0..dim).into_par_iter().flat_map(|i| {
-                let src_i = inv[i];
-                (0..dim).map(move |j| {
-                    let src_j = inv[j];
-                    input.get(src_i, src_j)
-                }).collect::<Vec<_>>()
-            }).collect();
+            let new_data: Vec<C64> = (0..dim)
+                .into_par_iter()
+                .flat_map(|i| {
+                    let src_i = inv[i];
+                    (0..dim)
+                        .map(move |j| {
+                            let src_j = inv[j];
+                            input.get(src_i, src_j)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
             for i in 0..dim {
                 for j in 0..dim {
                     result.set(i, j, new_data[i * dim + j]);
@@ -117,7 +121,9 @@ impl Kernel for Permutation {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
@@ -126,7 +132,8 @@ impl Kernel for Permutation {
                 instruction: "QKERNEL/PERMUTATION".to_string(),
                 detail: format!(
                     "permutation has {} entries but register dimension is {}",
-                    self.table.len(), dim
+                    self.table.len(),
+                    dim
                 ),
             });
         }
@@ -136,9 +143,7 @@ impl Kernel for Permutation {
 
         // Gather pattern: new_amps[j] = amps[inverse[j]]
         let new_amps: Vec<C64> = if dim >= PAR_THRESHOLD {
-            (0..dim).into_par_iter()
-                .map(|j| amps[inv[j]])
-                .collect()
+            (0..dim).into_par_iter().map(|j| amps[inv[j]]).collect()
         } else {
             (0..dim).map(|j| amps[inv[j]]).collect()
         };

@@ -4,8 +4,8 @@
 //! quantum register values, including change detection styling.
 #![allow(dead_code)]
 
-use cqam_core::register::HybridValue;
 use cqam_core::quantum_backend::QRegHandle;
+use cqam_core::register::HybridValue;
 
 /// Format an integer register value.
 ///
@@ -28,11 +28,7 @@ pub fn format_float(value: f64) -> String {
         let s = s.trim_end_matches('0');
         let s = s.trim_end_matches('.');
         // Ensure at least one decimal place for floats.
-        if !s.contains('.') {
-            format!("{}.0", s)
-        } else {
-            s.to_string()
-        }
+        if !s.contains('.') { format!("{}.0", s) } else { s.to_string() }
     }
 }
 
@@ -58,7 +54,9 @@ pub fn format_hybrid(value: &HybridValue) -> String {
         HybridValue::Float(f) => format_float(*f),
         HybridValue::Complex(re, im) => format_complex(*re, *im),
         HybridValue::Dist(entries) => format!("Dist({})", entries.len()),
-        HybridValue::Hist(hist) => format!("Hist({} shots, {} outcomes)", hist.total_shots, hist.num_outcomes()),
+        HybridValue::Hist(hist) => {
+            format!("Hist({} shots, {} outcomes)", hist.total_shots, hist.num_outcomes())
+        }
     }
 }
 
@@ -129,5 +127,4 @@ mod tests {
     fn test_format_qreg_summary_none() {
         assert_eq!(format_qreg_summary(&None), "---");
     }
-
 }

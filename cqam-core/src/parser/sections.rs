@@ -3,9 +3,9 @@
 //! Also contains data directive helpers (`.ascii`, `.i64`, `.f64`, `.c64`).
 //! `@` references are resolved in `symbols`.
 
-use super::types::{DataSection, SharedSection, PrivateSection, ProgramMetadata};
 use super::helpers::{strip_comments, strip_prefix_ignore_case};
 use super::symbols::split_plain_label;
+use super::types::{DataSection, PrivateSection, ProgramMetadata, SharedSection};
 use crate::constants::CMEM_SIZE;
 use crate::error::CqamError;
 
@@ -19,7 +19,10 @@ use crate::error::CqamError;
 ///   - `.f64 val1, val2, ...` — stores f64 values bit-cast to i64
 ///   - `.c64 z1, z2, ...` — stores complex values (aJb format), 2 cells each;
 ///     a trailing comma continues on the next line
-pub(crate) fn parse_data_section(lines: &[(usize, &str)], subst: &Subst) -> Result<DataSection, CqamError> {
+pub(crate) fn parse_data_section(
+    lines: &[(usize, &str)],
+    subst: &Subst,
+) -> Result<DataSection, CqamError> {
     parse_data_cells(lines, subst).map(|(ds, _)| ds)
 }
 
@@ -30,7 +33,10 @@ pub(crate) type Subst<'a> = dyn Fn(&str, usize, &DataSection) -> Result<String, 
 /// Parse data directives into a flat cell vector starting at address 0
 /// (`.org` zero-fills up to its address). Also returns the address of the
 /// first data directive, i.e. where the data begins after any leading `.org`.
-fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSection, Option<usize>), CqamError> {
+fn parse_data_cells(
+    lines: &[(usize, &str)],
+    subst: &Subst,
+) -> Result<(DataSection, Option<usize>), CqamError> {
     let mut ds = DataSection::default();
     let mut first_data_addr: Option<usize> = None;
     let mut pending_label: Option<(String, usize)> = None; // (name, line_num)
@@ -115,8 +121,14 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
                 let (next_num, next_raw) = lines[i];
                 let next_resolved = subst(next_raw, next_num, &ds)?;
                 let next = strip_comments(&next_resolved).trim();
-                if next.is_empty() { i += 1; continue; }
-                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() { break; }
+                if next.is_empty() {
+                    i += 1;
+                    continue;
+                }
+                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some()
+                {
+                    break;
+                }
                 i += 1;
                 combined.push_str(", ");
                 combined.push_str(next);
@@ -129,8 +141,14 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
                 let (next_num, next_raw) = lines[i];
                 let next_resolved = subst(next_raw, next_num, &ds)?;
                 let next = strip_comments(&next_resolved).trim();
-                if next.is_empty() { i += 1; continue; }
-                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() { break; }
+                if next.is_empty() {
+                    i += 1;
+                    continue;
+                }
+                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some()
+                {
+                    break;
+                }
                 i += 1;
                 combined.push_str(", ");
                 combined.push_str(next);
@@ -149,7 +167,8 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
                     continue;
                 }
                 // Stop if next line is a label or another directive
-                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() {
+                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some()
+                {
                     break;
                 }
                 i += 1;
@@ -161,19 +180,27 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".qstate") {
             // .qstate re_alpha, im_alpha, re_beta, im_beta
             // Produces exactly 4 CMEM cells. Validates normalization at assembly time.
-            let tokens: Vec<&str> = rest.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+            let tokens: Vec<&str> =
+                rest.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
             if tokens.len() != 4 {
                 return Err(CqamError::ParseError {
                     line: line_num,
-                    message: format!(".qstate requires exactly 4 values (re_a, im_a, re_b, im_b), got {}", tokens.len()),
+                    message: format!(
+                        ".qstate requires exactly 4 values (re_a, im_a, re_b, im_b), got {}",
+                        tokens.len()
+                    ),
                 });
             }
-            let vals: Vec<f64> = tokens.iter().enumerate().map(|(j, t)| {
-                t.parse::<f64>().map_err(|_| CqamError::ParseError {
-                    line: line_num,
-                    message: format!(".qstate: invalid float '{}' at position {}", t, j),
+            let vals: Vec<f64> = tokens
+                .iter()
+                .enumerate()
+                .map(|(j, t)| {
+                    t.parse::<f64>().map_err(|_| CqamError::ParseError {
+                        line: line_num,
+                        message: format!(".qstate: invalid float '{}' at position {}", t, j),
+                    })
                 })
-            }).collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, _>>()?;
             let (re_a, im_a, re_b, im_b) = (vals[0], vals[1], vals[2], vals[3]);
             let norm_sq = re_a * re_a + im_a * im_a + re_b * re_b + im_b * im_b;
             if (norm_sq - 1.0).abs() > 1e-10 {
@@ -212,9 +239,10 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
         // Register the pending label at this base address
         if let Some((name, _)) = pending_label.take() {
             let len = ds.cells.len() - cells_before;
-            let (Ok(base_addr), Ok(count)) =
-                (u16::try_from(cells_before), u16::try_from(logical_count.map_or(len, usize::from)))
-            else {
+            let (Ok(base_addr), Ok(count)) = (
+                u16::try_from(cells_before),
+                u16::try_from(logical_count.map_or(len, usize::from)),
+            ) else {
                 return Err(CqamError::ParseError {
                     line: line_num,
                     message: format!(
@@ -255,11 +283,11 @@ fn parse_ascii_directive(
     while let Some(ch) = chars.next() {
         if ch == '\\' {
             match chars.next() {
-                Some('n') => cells.push(10),   // newline
-                Some('t') => cells.push(9),    // tab
-                Some('\\') => cells.push(92),  // backslash
-                Some('"') => cells.push(34),   // quote
-                Some('0') => cells.push(0),    // NUL
+                Some('n') => cells.push(10),  // newline
+                Some('t') => cells.push(9),   // tab
+                Some('\\') => cells.push(92), // backslash
+                Some('"') => cells.push(34),  // quote
+                Some('0') => cells.push(0),   // NUL
                 Some(c) => {
                     return Err(CqamError::ParseError {
                         line: line_num,
@@ -283,11 +311,7 @@ fn parse_ascii_directive(
 }
 
 /// Parse `.i64 val1, val2, ...`
-fn parse_i64_directive(
-    rest: &str,
-    line_num: usize,
-    cells: &mut Vec<i64>,
-) -> Result<(), CqamError> {
+fn parse_i64_directive(rest: &str, line_num: usize, cells: &mut Vec<i64>) -> Result<(), CqamError> {
     for tok in rest.split(',') {
         let tok = tok.trim();
         if tok.is_empty() {
@@ -303,11 +327,7 @@ fn parse_i64_directive(
 }
 
 /// Parse `.f64 val1, val2, ...` — stores f64 bit-patterns as i64.
-fn parse_f64_directive(
-    rest: &str,
-    line_num: usize,
-    cells: &mut Vec<i64>,
-) -> Result<(), CqamError> {
+fn parse_f64_directive(rest: &str, line_num: usize, cells: &mut Vec<i64>) -> Result<(), CqamError> {
     for tok in rest.split(',') {
         let tok = tok.trim();
         if tok.is_empty() {
@@ -383,7 +403,10 @@ fn parse_c64_directive(
 /// overlap (and, when preloaded, overwrite) memory below it such as `.data`.
 /// A later `.org` reserves zero-filled cells inside the region. Labels keep
 /// their absolute CMEM addresses.
-pub(crate) fn parse_shared_section(lines: &[(usize, &str)], subst: &Subst) -> Result<SharedSection, CqamError> {
+pub(crate) fn parse_shared_section(
+    lines: &[(usize, &str)],
+    subst: &Subst,
+) -> Result<SharedSection, CqamError> {
     if lines.is_empty() {
         return Ok(SharedSection::default());
     }
@@ -395,11 +418,7 @@ pub(crate) fn parse_shared_section(lines: &[(usize, &str)], subst: &Subst) -> Re
         message: format!(".shared base address {} exceeds CMEM", base),
     })?;
     ds.cells.drain(..base as usize);
-    Ok(SharedSection {
-        base,
-        cells: ds.cells,
-        labels: ds.labels,
-    })
+    Ok(SharedSection { base, cells: ds.cells, labels: ds.labels })
 }
 
 /// Parse `.private` section lines into a [`PrivateSection`].

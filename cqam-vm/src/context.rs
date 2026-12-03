@@ -9,18 +9,18 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use cqam_core::error::CqamError;
-use cqam_core::instruction::{address_target, Instruction};
-use cqam_core::memory::{CMem, QMem};
-use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
-use cqam_core::register::{IntRegFile, FloatRegFile, ComplexRegFile, HybridRegFile};
-use crate::isr::{IsrTable, UnhandledTrap};
-use cqam_core::parser::{DataSection, SharedSection};
-use crate::resource::ResourceTracker;
-use crate::psw::ProgramStateWord;
-use cqam_core::config::VmConfig;
-use crate::thread_pool::SharedMemory;
 use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
+use crate::isr::{IsrTable, UnhandledTrap};
+use crate::psw::ProgramStateWord;
+use crate::resource::ResourceTracker;
+use crate::thread_pool::SharedMemory;
+use cqam_core::config::VmConfig;
+use cqam_core::error::CqamError;
+use cqam_core::instruction::{Instruction, address_target};
+use cqam_core::memory::{CMem, QMem};
+use cqam_core::parser::{DataSection, SharedSection};
+use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
+use cqam_core::register::{ComplexRegFile, FloatRegFile, HybridRegFile, IntRegFile};
 
 /// The complete execution state of the CQAM virtual machine.
 ///
@@ -163,7 +163,11 @@ impl ExecutionContext {
     ///
     /// [`CqamError::AddressOutOfRange`] if the `.data` section has more
     /// cells than CMEM.
-    pub fn load_sections(&mut self, data: Option<&DataSection>, shared: &SharedSection) -> Result<(), CqamError> {
+    pub fn load_sections(
+        &mut self,
+        data: Option<&DataSection>,
+        shared: &SharedSection,
+    ) -> Result<(), CqamError> {
         if let Some(ds) = data.filter(|ds| !ds.cells.is_empty()) {
             self.cmem.load_data(&ds.cells)?;
         }
@@ -189,10 +193,9 @@ impl ExecutionContext {
     /// otherwise to stdout/stderr.
     pub fn emit(&self, output: EcallOutput) {
         match &self.output_capture {
-            Some(capture) => capture
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(output),
+            Some(capture) => {
+                capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(output)
+            }
             None => match output.stream {
                 OutputStream::Stdout => print!("{}", output.text),
                 OutputStream::Stderr => eprint!("{}", output.text),

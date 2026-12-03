@@ -4,9 +4,9 @@
 //! the transformation rho' = U rho U†. Kernels operate on the full register;
 //! partial (qubit-selective) application is not currently supported.
 
-use cqam_core::error::CqamError;
 use crate::density_matrix::DensityMatrix;
 use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 
 /// A quantum kernel that transforms a density matrix via unitary evolution.
 ///

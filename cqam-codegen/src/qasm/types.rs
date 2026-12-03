@@ -4,8 +4,8 @@
 //! census struct (`UsedRegisters`), and the `QasmFormat` trait for converting
 //! CQAM instructions into OpenQASM 3.0 strings.
 
-use std::collections::BTreeSet;
 use cqam_core::instruction::KernelId;
+use std::collections::BTreeSet;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,20 +46,12 @@ impl Default for EmitConfig {
 impl EmitConfig {
     /// Create a standalone config with template expansion enabled.
     pub fn standalone() -> Self {
-        EmitConfig {
-            mode: EmitMode::Standalone,
-            expand_templates: true,
-            ..Default::default()
-        }
+        EmitConfig { mode: EmitMode::Standalone, expand_templates: true, ..Default::default() }
     }
 
     /// Create a fragment config with template expansion disabled.
     pub fn fragment() -> Self {
-        EmitConfig {
-            mode: EmitMode::Fragment,
-            expand_templates: false,
-            ..Default::default()
-        }
+        EmitConfig { mode: EmitMode::Fragment, expand_templates: false, ..Default::default() }
     }
 }
 

@@ -16,19 +16,19 @@
 //! through as identity. This is essential for QPE where counting qubits must
 //! not be affected by the sub-kernel.
 
-use cqam_core::error::CqamError;
-use cqam_core::instruction::KernelId;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::kernels::diffuse::Diffuse;
 use crate::kernels::entangle::Entangle;
 use crate::kernels::fourier::Fourier;
-use crate::kernels::diffuse::Diffuse;
-use crate::kernels::grover::GroverIter;
-use crate::kernels::rotate::Rotate;
-use crate::kernels::phase::PhaseShift;
 use crate::kernels::fourier_inv::FourierInv;
+use crate::kernels::grover::GroverIter;
+use crate::kernels::phase::PhaseShift;
+use crate::kernels::rotate::Rotate;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
+use cqam_core::instruction::KernelId;
 
 /// Controlled-U kernel parameterized by control qubit, sub-kernel, power,
 /// and optional target qubit count.
@@ -61,7 +61,8 @@ impl ControlledU {
             // unitary to control: probing it gives a rank-one matrix.
             KernelId::Init => Err(CqamError::TypeMismatch {
                 instruction: "QKERNEL/CONTROLLED_U".to_string(),
-                detail: "INIT is not unitary (it ignores its input state) and cannot be controlled".to_string(),
+                detail: "INIT is not unitary (it ignores its input state) and cannot be controlled"
+                    .to_string(),
             }),
             KernelId::Entangle => Ok(Box::new(Entangle)),
             KernelId::Fourier => Ok(Box::new(Fourier)),
@@ -98,10 +99,7 @@ impl ControlledU {
         if self.power > Self::MAX_POWER {
             return Err(CqamError::TypeMismatch {
                 instruction: "QKERNEL/CONTROLLED_U".to_string(),
-                detail: format!(
-                    "power {} out of range 0..={}",
-                    self.power, Self::MAX_POWER
-                ),
+                detail: format!("power {} out of range 0..={}", self.power, Self::MAX_POWER),
             });
         }
 
@@ -123,8 +121,8 @@ impl ControlledU {
         // powers on large targets, squaring otherwise.
         let doublings = if self.is_power_foldable() { 0 } else { self.power };
         let log_d = target_dim.max(2).ilog2() as u128;
-        let repeat = doublings > 0
-            && (1u128 << doublings) * log_d <= doublings as u128 * target_dim as u128;
+        let repeat =
+            doublings > 0 && (1u128 << doublings) * log_d <= doublings as u128 * target_dim as u128;
         let applications: u64 = if repeat { 1 << doublings } else { 1 };
 
         let mut target_u = vec![C64::ZERO; target_dim * target_dim];
@@ -271,7 +269,9 @@ impl Kernel for ControlledU {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let n = input.num_qubits();
@@ -391,9 +391,8 @@ mod tests {
 
     #[test]
     fn test_controlled_rotate_ctrl1_applies() {
-        let sv = Statevector::from_amplitudes(vec![
-            C64::ZERO, C64::ZERO, C64::ONE, C64::ZERO,
-        ]).unwrap();
+        let sv =
+            Statevector::from_amplitudes(vec![C64::ZERO, C64::ZERO, C64::ONE, C64::ZERO]).unwrap();
         let cu = ControlledU {
             control_qubit: 0,
             sub_kernel_id: KernelId::Rotate,
@@ -410,9 +409,8 @@ mod tests {
 
     #[test]
     fn test_controlled_u_density_matrix() {
-        let sv = Statevector::from_amplitudes(vec![
-            C64::ZERO, C64::ZERO, C64::ONE, C64::ZERO,
-        ]).unwrap();
+        let sv =
+            Statevector::from_amplitudes(vec![C64::ZERO, C64::ZERO, C64::ONE, C64::ZERO]).unwrap();
         let dm = sv.to_density_matrix();
         let cu = ControlledU {
             control_qubit: 0,
@@ -426,16 +424,17 @@ mod tests {
         let result_sv = cu.apply_sv(&sv).unwrap();
         let result_dm = cu.apply(&dm).unwrap();
 
-        let sv_probs: Vec<f64> = result_sv.amplitudes().iter()
-            .map(|a| a.norm_sq())
-            .collect();
+        let sv_probs: Vec<f64> = result_sv.amplitudes().iter().map(|a| a.norm_sq()).collect();
         let dm_dim = result_dm.dimension();
-        let dm_probs: Vec<f64> = (0..dm_dim)
-            .map(|i| result_dm.get(i, i).0)
-            .collect();
+        let dm_probs: Vec<f64> = (0..dm_dim).map(|i| result_dm.get(i, i).0).collect();
         for i in 0..sv_probs.len() {
-            assert!((sv_probs[i] - dm_probs[i]).abs() < 1e-9,
-                "Mismatch at {}: sv={}, dm={}", i, sv_probs[i], dm_probs[i]);
+            assert!(
+                (sv_probs[i] - dm_probs[i]).abs() < 1e-9,
+                "Mismatch at {}: sv={}, dm={}",
+                i,
+                sv_probs[i],
+                dm_probs[i]
+            );
         }
     }
 
@@ -444,6 +443,7 @@ mod tests {
         // 3-qubit register: qubit 0 = control, qubit 1 = spectator, qubit 2 = target
         // State: |1>|0>|1> = |101> = basis state 5
         // C-ROTATE(theta=pi) on target_qubits=1 should only phase qubit 2
+        #[rustfmt::skip]
         let sv = Statevector::from_amplitudes(vec![
             C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO,
             C64::ZERO, C64::ONE, C64::ZERO, C64::ZERO,
@@ -474,6 +474,7 @@ mod tests {
         // 3-qubit register: qubit 0 = control, qubit 1 = spectator, qubit 2 = target
         // Superposition of |100> and |110> (different spectator values)
         let h = std::f64::consts::FRAC_1_SQRT_2;
+        #[rustfmt::skip]
         let sv = Statevector::from_amplitudes(vec![
             C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO,
             C64(h, 0.0), C64::ZERO, C64(h, 0.0), C64::ZERO,
@@ -501,6 +502,7 @@ mod tests {
     fn test_target_qubits_sv_dm_consistency() {
         // Verify SV and DM paths agree with target_qubits
         let h = std::f64::consts::FRAC_1_SQRT_2;
+        #[rustfmt::skip]
         let sv = Statevector::from_amplitudes(vec![
             C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO,
             C64(h, 0.0), C64(h, 0.0), C64::ZERO, C64::ZERO,
@@ -520,15 +522,17 @@ mod tests {
         let result_sv = cu.apply_sv(&sv).unwrap();
         let result_dm = cu.apply(&dm).unwrap();
 
-        let sv_probs: Vec<f64> = result_sv.amplitudes().iter()
-            .map(|a| a.norm_sq())
-            .collect();
-        let dm_probs: Vec<f64> = (0..result_dm.dimension())
-            .map(|i| result_dm.get(i, i).0)
-            .collect();
+        let sv_probs: Vec<f64> = result_sv.amplitudes().iter().map(|a| a.norm_sq()).collect();
+        let dm_probs: Vec<f64> =
+            (0..result_dm.dimension()).map(|i| result_dm.get(i, i).0).collect();
         for i in 0..sv_probs.len() {
-            assert!((sv_probs[i] - dm_probs[i]).abs() < 1e-9,
-                "Mismatch at {}: sv={}, dm={}", i, sv_probs[i], dm_probs[i]);
+            assert!(
+                (sv_probs[i] - dm_probs[i]).abs() < 1e-9,
+                "Mismatch at {}: sv={}, dm={}",
+                i,
+                sv_probs[i],
+                dm_probs[i]
+            );
         }
     }
 
@@ -575,7 +579,8 @@ mod tests {
         // (2^p * 7 <= p * 128), power 8 squares. Both must give G^(2^p).
         let n = 8usize;
         let half = 1usize << (n - 1);
-        let target_amps: Vec<C64> = (0..half).map(|k| C64(1.0 + (k % 5) as f64, 0.25 * (k % 3) as f64)).collect();
+        let target_amps: Vec<C64> =
+            (0..half).map(|k| C64(1.0 + (k % 5) as f64, 0.25 * (k % 3) as f64)).collect();
         let mut amps = vec![C64::ZERO; half];
         amps.extend_from_slice(&target_amps);
         let sv = Statevector::from_amplitudes(amps).unwrap();

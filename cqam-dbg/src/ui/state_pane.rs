@@ -11,8 +11,8 @@ use cqam_vm::context::ExecutionContext;
 use crate::app::{AppState, PaneFocus};
 use crate::engine::snapshot::RegisterSnapshot;
 use crate::format::register::{
-    format_complex, format_float, format_hybrid, format_int, format_qreg_summary,
-    is_complex_zero, is_float_zero, is_hybrid_empty, is_int_zero,
+    format_complex, format_float, format_hybrid, format_int, format_qreg_summary, is_complex_zero,
+    is_float_zero, is_hybrid_empty, is_int_zero,
 };
 use crate::ui::theme;
 
@@ -20,11 +20,8 @@ use crate::ui::theme;
 pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let is_focused = app.focus == PaneFocus::State;
 
-    let border_style = if is_focused {
-        theme::style_border_focus()
-    } else {
-        theme::style_border_normal()
-    };
+    let border_style =
+        if is_focused { theme::style_border_focus() } else { theme::style_border_normal() };
 
     // Between HFORK and HMERGE, `thread N` selects whose registers to show.
     let title = match app.engine.selected_thread {
@@ -110,8 +107,11 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
 }
 
 /// Build integer register display lines (4 per row).
-fn build_ireg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
-
+fn build_ireg_lines(
+    ctx: &ExecutionContext,
+    snap: &RegisterSnapshot,
+    lines: &mut Vec<ListItem<'static>>,
+) {
     for chunk_start in (0..16).step_by(4) {
         let mut spans = vec![Span::styled("R-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 4 {
@@ -127,8 +127,11 @@ fn build_ireg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut
 }
 
 /// Build float register display lines (4 per row).
-fn build_freg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
-
+fn build_freg_lines(
+    ctx: &ExecutionContext,
+    snap: &RegisterSnapshot,
+    lines: &mut Vec<ListItem<'static>>,
+) {
     for chunk_start in (0..16).step_by(4) {
         let mut spans = vec![Span::styled("F-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 4 {
@@ -144,8 +147,11 @@ fn build_freg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut
 }
 
 /// Build complex register display lines (2 per row).
-fn build_zreg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
-
+fn build_zreg_lines(
+    ctx: &ExecutionContext,
+    snap: &RegisterSnapshot,
+    lines: &mut Vec<ListItem<'static>>,
+) {
     for chunk_start in (0..16).step_by(2) {
         let mut spans = vec![Span::styled("Z-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 2 {
@@ -162,7 +168,6 @@ fn build_zreg_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut
 
 /// Build hybrid register display lines (4 per row).
 fn build_hreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
-
     for chunk_start in (0..8).step_by(4) {
         let mut spans = vec![Span::styled("H-file  ", theme::style_dimmed())];
         let end = (chunk_start + 4).min(8);
@@ -182,7 +187,6 @@ fn build_hreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
 
 /// Build quantum register summary lines (4 per row).
 fn build_qreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
-
     for chunk_start in (0..8).step_by(4) {
         let mut spans = vec![Span::styled("Q-file  ", theme::style_dimmed())];
         let end = (chunk_start + 4).min(8);
@@ -204,7 +208,11 @@ fn build_qreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
 /// flags). Every flag is in one group.
 const FLAG_GROUPS: [(&str, ratatui::style::Color, &[FlagId]); 3] = [
     ("Classical", theme::BG_FLAG_CLASSICAL, &[FlagId::Zf, FlagId::Nf, FlagId::Of, FlagId::Pf]),
-    ("Quantum", theme::BG_FLAG_QUANTUM, &[FlagId::Qf, FlagId::Sf, FlagId::Ef, FlagId::If, FlagId::Nw]),
+    (
+        "Quantum",
+        theme::BG_FLAG_QUANTUM,
+        &[FlagId::Qf, FlagId::Sf, FlagId::Ef, FlagId::If, FlagId::Nw],
+    ),
     (
         "Hybrid",
         theme::BG_FLAG_HYBRID,
@@ -213,7 +221,11 @@ const FLAG_GROUPS: [(&str, ratatui::style::Color, &[FlagId]); 3] = [
 ];
 
 /// Build PSW flag display lines, grouped by resource type with colored backgrounds.
-fn build_psw_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
+fn build_psw_lines(
+    ctx: &ExecutionContext,
+    snap: &RegisterSnapshot,
+    lines: &mut Vec<ListItem<'static>>,
+) {
     let mut spans = vec![Span::styled("PSW  ", theme::style_dimmed())];
     for &(label, bg, flags) in &FLAG_GROUPS {
         spans.push(Span::styled(format!(" {} ", label), theme::style_sep_bg(bg)));
@@ -249,11 +261,7 @@ fn build_trap_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
     spans.push(Span::styled(" ", theme::style_sep_bg(bg)));
     for (&name, &value) in trap_names.iter().zip(trap_values.iter()) {
         let flag_str = if value { "1" } else { "0" };
-        let style = if value {
-            theme::style_trap_set_bg(bg)
-        } else {
-            theme::style_trap_clr_bg(bg)
-        };
+        let style = if value { theme::style_trap_set_bg(bg) } else { theme::style_trap_clr_bg(bg) };
         spans.push(Span::styled(format!("{}={}", name, flag_str), style));
         spans.push(Span::styled(" ", theme::style_sep_bg(bg)));
     }
@@ -272,10 +280,7 @@ fn build_stack_line(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
         let addrs: Vec<String> = stack.iter().map(|a| format!("0x{:04X}", a)).collect();
         // Show up to 8 most recent return addresses.
         let display: Vec<&str> = addrs.iter().rev().take(8).map(|s| s.as_str()).collect();
-        spans.push(Span::styled(
-            format!("  [{}]", display.join(", ")),
-            theme::style_dimmed(),
-        ));
+        spans.push(Span::styled(format!("  [{}]", display.join(", ")), theme::style_dimmed()));
     }
 
     lines.push(ListItem::new(Line::from(spans)));
@@ -331,8 +336,10 @@ mod tests {
     // NW (norm_warn) was in no group, so the pane never showed it.
     #[test]
     fn every_psw_flag_is_shown_once() {
-        let mut shown: Vec<u8> =
-            FLAG_GROUPS.iter().flat_map(|(_, _, flags)| flags.iter().map(|&f| u8::from(f))).collect();
+        let mut shown: Vec<u8> = FLAG_GROUPS
+            .iter()
+            .flat_map(|(_, _, flags)| flags.iter().map(|&f| u8::from(f)))
+            .collect();
         shown.sort();
         assert_eq!(shown, (0..ProgramStateWord::FLAG_COUNT as u8).collect::<Vec<_>>());
     }

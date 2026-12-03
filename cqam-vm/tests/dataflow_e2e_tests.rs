@@ -11,10 +11,10 @@
 
 use cqam_core::instruction::*;
 use cqam_core::register::HybridValue;
+use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
-use cqam_sim::backend::SimulationBackend;
 
 // =============================================================================
 // Helper: run a program to completion and return the final context
@@ -179,7 +179,7 @@ fn test_e2e_complex_kernel_phase_shift_to_z_file() {
 #[test]
 fn test_e2e_qobserve_prob_mode() {
     let instrs = vec![
-        Instruction::ILdi { dst: 0, imm: 0 },  // R0 = 0
+        Instruction::ILdi { dst: 0, imm: 0 }, // R0 = 0
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Prob, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -216,7 +216,7 @@ fn test_e2e_qobserve_prob_mode() {
 #[test]
 fn test_e2e_qprepr_dynamic_dist() {
     let instrs = vec![
-        Instruction::ILdi { dst: 0, imm: 0 },  // R0 = ZERO dist_id
+        Instruction::ILdi { dst: 0, imm: 0 }, // R0 = ZERO dist_id
         Instruction::QPrepR { dst: 0, dist_reg: 0 },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -255,10 +255,10 @@ fn test_e2e_qprepr_dynamic_dist() {
 #[test]
 fn test_e2e_qencode_f_file_bell_like() {
     let instrs = vec![
-        Instruction::FLdi { dst: 0, imm: 1 },  // F0 = 1.0
-        Instruction::FLdi { dst: 1, imm: 0 },  // F1 = 0.0
-        Instruction::FLdi { dst: 2, imm: 0 },  // F2 = 0.0
-        Instruction::FLdi { dst: 3, imm: 1 },  // F3 = 1.0
+        Instruction::FLdi { dst: 0, imm: 1 }, // F0 = 1.0
+        Instruction::FLdi { dst: 1, imm: 0 }, // F1 = 0.0
+        Instruction::FLdi { dst: 2, imm: 0 }, // F2 = 0.0
+        Instruction::FLdi { dst: 3, imm: 1 }, // F3 = 1.0
         Instruction::QEncode { dst: 0, src_base: 0, count: 4, file_sel: FileSel::FFile },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -302,8 +302,8 @@ fn test_e2e_qencode_f_file_bell_like() {
 #[test]
 fn test_e2e_qencode_z_file_with_phase() {
     let instrs = vec![
-        Instruction::ZLdi { dst: 0, imm_re: 1, imm_im: 0 },  // Z0 = (1, 0)
-        Instruction::ZLdi { dst: 1, imm_re: 0, imm_im: 1 },  // Z1 = (0, 1) = i
+        Instruction::ZLdi { dst: 0, imm_re: 1, imm_im: 0 }, // Z0 = (1, 0)
+        Instruction::ZLdi { dst: 1, imm_re: 0, imm_im: 1 }, // Z1 = (0, 1) = i
         Instruction::QEncode { dst: 0, src_base: 0, count: 2, file_sel: FileSel::ZFile },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -339,7 +339,7 @@ fn test_e2e_qencode_z_file_with_phase() {
 fn test_e2e_qhadm_selective_superposition() {
     let instrs = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        Instruction::ILdi { dst: 0, imm: 1 },  // mask = 0b01 (qubit 0 = MSB)
+        Instruction::ILdi { dst: 0, imm: 1 }, // mask = 0b01 (qubit 0 = MSB)
         Instruction::QHadM { dst: 1, src: 0, mask_reg: 0 },
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -380,7 +380,7 @@ fn test_e2e_qhadm_selective_superposition() {
 fn test_e2e_qflip_both_qubits() {
     let instrs = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        Instruction::ILdi { dst: 0, imm: 3 },  // mask = 0b11 (both qubits)
+        Instruction::ILdi { dst: 0, imm: 3 }, // mask = 0b11 (both qubits)
         Instruction::QFlip { dst: 1, src: 0, mask_reg: 0 },
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -421,7 +421,7 @@ fn test_e2e_qflip_both_qubits() {
 fn test_e2e_qphase_preserves_probabilities() {
     let instrs = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        Instruction::ILdi { dst: 0, imm: 1 },  // mask = 0b01 (qubit 0)
+        Instruction::ILdi { dst: 0, imm: 1 }, // mask = 0b01 (qubit 0)
         Instruction::QPhase { dst: 1, src: 0, mask_reg: 0 },
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
@@ -432,12 +432,9 @@ fn test_e2e_qphase_preserves_probabilities() {
     if let HybridValue::Dist(entries) = ctx.hregs.get(0).unwrap() {
         // All 4 states should have probability ~0.25
         for state_idx in 0u32..4 {
-            let prob = entries.iter()
-                .find(|(k, _)| *k == state_idx)
-                .map(|(_, p)| *p)
-                .unwrap_or(0.0);
-            assert!((prob - 0.25).abs() < 1e-10,
-                "P({})={}, expected 0.25", state_idx, prob);
+            let prob =
+                entries.iter().find(|(k, _)| *k == state_idx).map(|(_, p)| *p).unwrap_or(0.0);
+            assert!((prob - 0.25).abs() < 1e-10, "P({})={}, expected 0.25", state_idx, prob);
         }
     } else {
         panic!("Expected Dist variant in H0");
@@ -470,7 +467,7 @@ fn test_e2e_conj_z_and_negate_z_reductions() {
     // CONJ_Z and NEGATE_Z accept Float as Complex(v, 0.0).
     // Use |0> state: P(0) = 1.0, so H0 = Float(1.0) after PROB observe.
     let instrs = vec![
-        Instruction::ILdi { dst: 0, imm: 0 },  // R0 = basis state index 0
+        Instruction::ILdi { dst: 0, imm: 0 }, // R0 = basis state index 0
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Prob, ctx0: 0, ctx1: 0 },
         // CONJ_Z: Z0 = conj(Float(1.0)) = (1.0, 0.0)
@@ -543,7 +540,11 @@ fn test_e2e_full_z_pipeline() {
 
     // R2 holds the most probable basis state index (0 or 1 for 1 qubit)
     let most_probable = ctx.iregs.get(2).unwrap();
-    assert!(most_probable == 0 || most_probable == 1, "basis state index out of range: {}", most_probable);
+    assert!(
+        most_probable == 0 || most_probable == 1,
+        "basis state index out of range: {}",
+        most_probable
+    );
 
     // Q0 should be consumed
     assert!(ctx.qregs[0].is_none());

@@ -54,11 +54,11 @@ impl IonQCalibrationData {
     pub fn synthetic(num_qubits: u32) -> Self {
         Self {
             num_qubits,
-            t1_mean: 1000.0,         // ~1000 seconds for trapped-ion (IonQ Forte)
-            t2_mean: 1.0,            // ~1 second
-            single_gate_error: 6e-4, // 99.94% 1Q fidelity
-            two_gate_error: 6e-3,    // 99.4% 2Q fidelity (MS gate)
-            readout_error: 3e-3,     // 99.7% SPAM fidelity
+            t1_mean: 1000.0,             // ~1000 seconds for trapped-ion (IonQ Forte)
+            t2_mean: 1.0,                // ~1 second
+            single_gate_error: 6e-4,     // 99.94% 1Q fidelity
+            two_gate_error: 6e-3,        // 99.4% 2Q fidelity (MS gate)
+            readout_error: 3e-3,         // 99.7% SPAM fidelity
             single_gate_time_s: 1.35e-4, // 135 µs
             two_gate_time_s: 2.1e-4,     // 210 µs
         }
@@ -79,14 +79,10 @@ impl IonQCalibrationData {
         let t2_mean = timing.and_then(|t| t.t2).filter(|&v| v > 0.0).unwrap_or(1.0);
 
         // Gate times are sometimes 0 in the API response; treat 0 as absent.
-        let single_gate_time_s = timing
-            .and_then(|t| t.single_qubit)
-            .filter(|&v| v > 0.0)
-            .unwrap_or(1.35e-4);
-        let two_gate_time_s = timing
-            .and_then(|t| t.two_qubit)
-            .filter(|&v| v > 0.0)
-            .unwrap_or(2.1e-4);
+        let single_gate_time_s =
+            timing.and_then(|t| t.single_qubit).filter(|&v| v > 0.0).unwrap_or(1.35e-4);
+        let two_gate_time_s =
+            timing.and_then(|t| t.two_qubit).filter(|&v| v > 0.0).unwrap_or(2.1e-4);
 
         let readout_error = fidelity
             .and_then(|f| f.spam.as_ref())
@@ -207,10 +203,7 @@ mod tests {
     fn test_fidelity_decreases_with_ops() {
         let cal = IonQCalibrationData::synthetic(2);
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         let f = cal.estimate_circuit_fidelity(&c);
         assert!(f < 1.0);
@@ -227,15 +220,15 @@ mod tests {
             backend: "qpu.forte-1".to_string(),
             qubits: 36,
             fidelity: Some(CharFidelity {
-                spam:         Some(GateFidelity { median: Some(0.9942) }),
+                spam: Some(GateFidelity { median: Some(0.9942) }),
                 single_qubit: Some(GateFidelity { median: Some(0.9998) }),
-                two_qubit:    Some(GateFidelity { median: Some(0.9952) }),
+                two_qubit: Some(GateFidelity { median: Some(0.9952) }),
             }),
             timing: Some(CharTiming {
                 t1: Some(100.0),
                 t2: Some(1.0),
                 single_qubit: Some(0.0), // real API returns 0; should fall back to default
-                two_qubit:    Some(0.0),
+                two_qubit: Some(0.0),
             }),
         };
         let cal = IonQCalibrationData::from_characterization_response(&char_resp);
@@ -282,9 +275,8 @@ mod tests {
         }));
         c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         let f = cal.estimate_circuit_fidelity(&c);
-        let expected = (1.0 - cal.single_gate_error)
-            * (1.0 - cal.two_gate_error)
-            * (1.0 - cal.readout_error);
+        let expected =
+            (1.0 - cal.single_gate_error) * (1.0 - cal.two_gate_error) * (1.0 - cal.readout_error);
         assert!((f - expected).abs() < 1e-12);
     }
 
@@ -318,7 +310,12 @@ mod tests {
             backend: "simulator".into(),
             qubits: 29,
             fidelity: None, // no fidelity — all defaults
-            timing: Some(CharTiming { t1: Some(50.0), t2: Some(0.5), single_qubit: None, two_qubit: None }),
+            timing: Some(CharTiming {
+                t1: Some(50.0),
+                t2: Some(0.5),
+                single_qubit: None,
+                two_qubit: None,
+            }),
         };
         let cal = IonQCalibrationData::from_characterization_response(&char_resp);
         assert!((cal.t1_mean - 50.0).abs() < 1e-9);
@@ -511,7 +508,7 @@ mod tests {
         use cqam_core::native_ir::{ApplyGate2q, Barrier, NativeGate2, QubitReset};
         let cal = IonQCalibrationData::synthetic(4);
         let mut c = Circuit::new(4);
-        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(0) }));          // no cost
+        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(0) })); // no cost
         c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }));
         c.ops.push(Op::Barrier(Barrier { qubits: vec![PhysicalQubit(0), PhysicalQubit(1)] })); // no cost
         c.ops.push(Op::Gate2q(ApplyGate2q {
@@ -520,16 +517,13 @@ mod tests {
             gate: NativeGate2::Cx,
         }));
         c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
-        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(1) }));          // no cost
+        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(1) })); // no cost
 
         let f = cal.estimate_circuit_fidelity(&c);
         let expected = (1.0 - cal.single_gate_error(0))
             * (1.0 - cal.two_gate_error(0, 1))
             * (1.0 - cal.readout_error(0));
-        assert!(
-            (f - expected).abs() < 1e-12,
-            "fidelity={f}, expected={expected}"
-        );
+        assert!((f - expected).abs() < 1e-12, "fidelity={f}, expected={expected}");
     }
 
     #[test]
@@ -542,9 +536,9 @@ mod tests {
             backend: "test".into(),
             qubits: 10,
             fidelity: Some(CharFidelity {
-                spam:         Some(GateFidelity { median: None }),
+                spam: Some(GateFidelity { median: None }),
                 single_qubit: Some(GateFidelity { median: None }),
-                two_qubit:    Some(GateFidelity { median: None }),
+                two_qubit: Some(GateFidelity { median: None }),
             }),
             timing: None,
         };
@@ -588,9 +582,15 @@ mod tests {
             }),
         };
         let cal = IonQCalibrationData::from_characterization_response(&char_resp);
-        assert!((cal.single_gate_time() - 1.5e-4).abs() < 1e-15,
-            "non-zero 1q gate time should come from API, got {}", cal.single_gate_time());
-        assert!((cal.two_gate_time() - 2.5e-4).abs() < 1e-15,
-            "non-zero 2q gate time should come from API, got {}", cal.two_gate_time());
+        assert!(
+            (cal.single_gate_time() - 1.5e-4).abs() < 1e-15,
+            "non-zero 1q gate time should come from API, got {}",
+            cal.single_gate_time()
+        );
+        assert!(
+            (cal.two_gate_time() - 2.5e-4).abs() < 1e-15,
+            "non-zero 2q gate time should come from API, got {}",
+            cal.two_gate_time()
+        );
     }
 }

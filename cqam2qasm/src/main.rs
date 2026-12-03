@@ -78,7 +78,8 @@ fn main() {
     }
 
     let input_path = args[1].clone();
-    let output_path = args.iter().position(|a| a == "-o" || a == "--out").and_then(|i| args.get(i + 1));
+    let output_path =
+        args.iter().position(|a| a == "-o" || a == "--out").and_then(|i| args.get(i + 1));
 
     let input = match fs::read_to_string(&input_path) {
         Ok(content) => content,
@@ -101,11 +102,7 @@ fn main() {
     let has_expand = args.contains(&"--expand".to_string());
     let has_no_expand = args.contains(&"--no-expand".to_string());
 
-    let mode = if is_fragment {
-        EmitMode::Fragment
-    } else {
-        EmitMode::Standalone
-    };
+    let mode = if is_fragment { EmitMode::Fragment } else { EmitMode::Standalone };
 
     // Template expansion defaults:
     //   Standalone -> true (expand by default)
@@ -113,11 +110,8 @@ fn main() {
     // --expand / --no-expand override the default
     let expand_templates = has_expand || (!has_no_expand && !is_fragment);
 
-    let config = EmitConfig {
-        mode,
-        expand_templates,
-        template_dir: "kernels/qasm_templates".to_string(),
-    };
+    let config =
+        EmitConfig { mode, expand_templates, template_dir: "kernels/qasm_templates".to_string() };
 
     let output = emit_qasm_program(&program, &config);
 

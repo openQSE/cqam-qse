@@ -28,20 +28,23 @@ pub(super) fn jacobi_eigenvalues(
     for _sweep in 0..max_sweeps {
         // Find the off-diagonal element with largest magnitude
         let (max_val, p, q) = if dim >= PAR_THRESHOLD {
-            (0..dim).into_par_iter().map(|i| {
-                let mut local_max = 0.0_f64;
-                let mut local_p = i;
-                let mut local_q = if i + 1 < dim { i + 1 } else { i };
-                for j in (i + 1)..dim {
-                    let mag = matrix[i * dim + j].norm_sq();
-                    if mag > local_max {
-                        local_max = mag;
-                        local_p = i;
-                        local_q = j;
+            (0..dim)
+                .into_par_iter()
+                .map(|i| {
+                    let mut local_max = 0.0_f64;
+                    let mut local_p = i;
+                    let mut local_q = if i + 1 < dim { i + 1 } else { i };
+                    for j in (i + 1)..dim {
+                        let mag = matrix[i * dim + j].norm_sq();
+                        if mag > local_max {
+                            local_max = mag;
+                            local_p = i;
+                            local_q = j;
+                        }
                     }
-                }
-                (local_max, local_p, local_q)
-            }).reduce(|| (0.0_f64, 0, 1), |a, b| if a.0 >= b.0 { a } else { b })
+                    (local_max, local_p, local_q)
+                })
+                .reduce(|| (0.0_f64, 0, 1), |a, b| if a.0 >= b.0 { a } else { b })
         } else {
             let mut max_val = 0.0_f64;
             let mut p = 0;
@@ -68,7 +71,7 @@ pub(super) fn jacobi_eigenvalues(
         // For Hermitian matrix: a_pq = conj(a_qp)
         let app = matrix[p * dim + p].0; // real (diagonal)
         let aqq = matrix[q * dim + q].0; // real (diagonal)
-        let apq = matrix[p * dim + q];   // complex off-diagonal
+        let apq = matrix[p * dim + q]; // complex off-diagonal
 
         let apq_mag = apq.norm_sq().sqrt();
         if apq_mag < 1e-30 {
@@ -77,7 +80,7 @@ pub(super) fn jacobi_eigenvalues(
 
         // Phase factor: apq = |apq| * e^{i*phi}
         let phase = C64(apq.0 / apq_mag, apq.1 / apq_mag); // e^{i*phi}
-        let phase_conj = phase.conj();                        // e^{-i*phi}
+        let phase_conj = phase.conj(); // e^{-i*phi}
 
         // Now compute the 2x2 real Jacobi rotation for the matrix
         // [[app, |apq|], [|apq|, aqq]]
@@ -90,7 +93,7 @@ pub(super) fn jacobi_eigenvalues(
         };
 
         let c = 1.0 / (1.0 + t * t).sqrt(); // cos(theta)
-        let s = t * c;                        // sin(theta)
+        let s = t * c; // sin(theta)
 
         // The complex rotation is:
         // G[p,p] = c,  G[p,q] = s * e^{i*phi},  G[q,p] = -s * e^{-i*phi},  G[q,q] = c
@@ -105,7 +108,8 @@ pub(super) fn jacobi_eigenvalues(
 
         // Update the rest of rows/columns p and q
         if dim >= PAR_THRESHOLD {
-            let updates: Vec<(usize, C64, C64)> = (0..dim).into_par_iter()
+            let updates: Vec<(usize, C64, C64)> = (0..dim)
+                .into_par_iter()
                 .filter(|&r| r != p && r != q)
                 .map(|r| {
                     let arp = matrix[r * dim + p];
@@ -113,7 +117,8 @@ pub(super) fn jacobi_eigenvalues(
                     let new_rp = arp.scale(c) + (phase_conj * arq).scale(-s);
                     let new_rq = (phase * arp).scale(s) + arq.scale(c);
                     (r, new_rp, new_rq)
-                }).collect();
+                })
+                .collect();
             for (r, new_rp, new_rq) in updates {
                 matrix[r * dim + p] = new_rp;
                 matrix[r * dim + q] = new_rq;
@@ -138,9 +143,7 @@ pub(super) fn jacobi_eigenvalues(
     }
 
     // Extract diagonal as eigenvalues, clamp negative, sort descending
-    let mut eigenvalues: Vec<f64> = (0..dim)
-        .map(|i| matrix[i * dim + i].0.max(0.0))
-        .collect();
+    let mut eigenvalues: Vec<f64> = (0..dim).map(|i| matrix[i * dim + i].0.max(0.0)).collect();
     eigenvalues.sort_by(|a, b| b.total_cmp(a));
     eigenvalues
 }

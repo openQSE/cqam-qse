@@ -16,8 +16,7 @@ use crate::complex::C64;
 ///
 /// gamma = 1 - exp(-t / T1)
 pub fn amplitude_damping(gamma: f64) -> Vec<[C64; 4]> {
-    assert!((0.0..=1.0).contains(&gamma),
-            "gamma must be in [0, 1], got {}", gamma);
+    assert!((0.0..=1.0).contains(&gamma), "gamma must be in [0, 1], got {}", gamma);
     let sg = (1.0 - gamma).sqrt();
     let sqg = gamma.sqrt();
     vec![
@@ -38,8 +37,7 @@ pub fn amplitude_damping(gamma: f64) -> Vec<[C64; 4]> {
 /// dephasing time T_phi defined by 1/T2 = 1/(2*T1) + 1/T_phi, the
 /// coherence decays as exp(-t / T_phi), so lambda = 1 - exp(-2t / T_phi).
 pub fn phase_damping(lambda: f64) -> Vec<[C64; 4]> {
-    assert!((0.0..=1.0).contains(&lambda),
-            "lambda must be in [0, 1], got {}", lambda);
+    assert!((0.0..=1.0).contains(&lambda), "lambda must be in [0, 1], got {}", lambda);
     let sl = (1.0 - lambda).sqrt();
     let sql = lambda.sqrt();
     vec![
@@ -58,8 +56,7 @@ pub fn phase_damping(lambda: f64) -> Vec<[C64; 4]> {
 ///   K2 = sqrt(p/3) * Y
 ///   K3 = sqrt(p/3) * Z
 pub fn depolarizing_single(p: f64) -> Vec<[C64; 4]> {
-    assert!((0.0..=1.0).contains(&p),
-            "p must be in [0, 1], got {}", p);
+    assert!((0.0..=1.0).contains(&p), "p must be in [0, 1], got {}", p);
     let s0 = (1.0 - p).sqrt();
     let s1 = (p / 3.0).sqrt();
     vec![
@@ -81,8 +78,7 @@ pub fn depolarizing_single(p: f64) -> Vec<[C64; 4]> {
 /// where the sum runs over the 15 non-identity two-qubit Pauli operators
 /// {I,X,Y,Z}^{tensor 2} \ {I tensor I}.
 pub fn depolarizing_two_qubit(p: f64) -> Vec<[C64; 16]> {
-    assert!((0.0..=1.0).contains(&p),
-            "p must be in [0, 1], got {}", p);
+    assert!((0.0..=1.0).contains(&p), "p must be in [0, 1], got {}", p);
 
     let s0 = (1.0 - p).sqrt();
     let s1 = (p / 15.0).sqrt();
@@ -109,8 +105,7 @@ pub fn depolarizing_two_qubit(p: f64) -> Vec<[C64; 16]> {
                     for k in 0..2 {
                         for l in 0..2 {
                             let pb = paulis_1q[b][k * 2 + l];
-                            mat[(i * 2 + k) * 4 + (j * 2 + l)] =
-                                (pa * pb).scale(scale);
+                            mat[(i * 2 + k) * 4 + (j * 2 + l)] = (pa * pb).scale(scale);
                         }
                     }
                 }
@@ -140,12 +135,7 @@ pub fn depolarizing_two_qubit(p: f64) -> Vec<[C64; 16]> {
 ///
 /// If T2 > 2*T1 (unphysical), T2 is clamped to 2*T1, i.e. no pure dephasing
 /// is added beyond what T1 decay implies.
-pub fn thermal_relaxation(
-    t1: f64,
-    t2: f64,
-    time: f64,
-    p_exc: f64,
-) -> Vec<[C64; 4]> {
+pub fn thermal_relaxation(t1: f64, t2: f64, time: f64, p_exc: f64) -> Vec<[C64; 4]> {
     assert!(t1 > 0.0, "T1 must be positive");
     let t2_clamped = t2.min(2.0 * t1);
     assert!(t2_clamped > 0.0, "T2 must be positive");
@@ -217,8 +207,7 @@ pub fn photon_loss(eta: f64) -> Vec<[C64; 4]> {
 ///
 ///   E(rho) = (1 - p) rho + p X rho X
 pub fn bit_flip(p: f64) -> Vec<[C64; 4]> {
-    assert!((0.0..=1.0).contains(&p),
-            "p must be in [0, 1], got {}", p);
+    assert!((0.0..=1.0).contains(&p), "p must be in [0, 1], got {}", p);
     let s0 = (1.0 - p).sqrt();
     let s1 = p.sqrt();
     vec![
@@ -231,11 +220,7 @@ pub fn bit_flip(p: f64) -> Vec<[C64; 4]> {
 ///
 /// For an n-qubit measurement, applies per-qubit 2x2 confusion matrices
 /// sequentially. `p01` = P(1|0), `p10` = P(0|1).
-pub fn apply_readout_confusion(
-    probs: &mut [f64],
-    p01: f64,
-    p10: f64,
-) {
+pub fn apply_readout_confusion(probs: &mut [f64], p01: f64, p10: f64) {
     let n_states = probs.len();
     let n_qubits = (n_states as f64).log2() as usize;
     assert_eq!(1 << n_qubits, n_states, "probs length must be a power of 2");
@@ -243,8 +228,10 @@ pub fn apply_readout_confusion(
     for q in 0..n_qubits {
         let mask = 1 << (n_qubits - 1 - q);
         for base in 0..n_states {
-            if base & mask != 0 { continue; }
-            let idx0 = base;        // bit q = 0
+            if base & mask != 0 {
+                continue;
+            }
+            let idx0 = base; // bit q = 0
             let idx1 = base | mask; // bit q = 1
             let p0_val = probs[idx0];
             let p1_val = probs[idx1];
@@ -344,16 +331,24 @@ mod tests {
             let rho = apply_channel_1q(&ops, one);
             let e1 = (-time / t1).exp();
             let expected_11 = e1 + p_exc * (1.0 - e1);
-            assert!((rho[3].0 - expected_11).abs() < 1e-12,
-                    "rho11 = {}, expected {}", rho[3].0, expected_11);
+            assert!(
+                (rho[3].0 - expected_11).abs() < 1e-12,
+                "rho11 = {}, expected {}",
+                rho[3].0,
+                expected_11
+            );
             assert!((rho[0].0 + rho[3].0 - 1.0).abs() < 1e-12, "trace not preserved");
 
             // |+><+| loses coherence as exp(-t/T2).
             let plus = [C64(0.5, 0.0); 4];
             let rho = apply_channel_1q(&ops, plus);
             let expected_01 = 0.5 * (-time / t2).exp();
-            assert!((rho[1].0 - expected_01).abs() < 1e-12 && rho[1].1.abs() < 1e-12,
-                    "rho01 = {:?}, expected {}", rho[1], expected_01);
+            assert!(
+                (rho[1].0 - expected_01).abs() < 1e-12 && rho[1].1.abs() < 1e-12,
+                "rho01 = {:?}, expected {}",
+                rho[1],
+                expected_01
+            );
         }
     }
 

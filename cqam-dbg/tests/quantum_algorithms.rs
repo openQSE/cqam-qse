@@ -7,11 +7,11 @@
 
 use std::path::PathBuf;
 
+use cqam_as::loader::load_program;
 use cqam_core::instruction::*;
 use cqam_core::parser::ParsedProgram;
 use cqam_dbg::engine::{DebuggerEngine, StopReason};
 use cqam_dbg::simconfig::SimConfig;
-use cqam_as::loader::load_program;
 
 /// Resolve example path relative to workspace root (parent of crate dir).
 fn example_path(name: &str) -> String {
@@ -44,30 +44,24 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
         match result.stopped_reason {
             None => continue,
             Some(StopReason::Halted) | Some(StopReason::EndOfProgram) => break,
-            Some(StopReason::MaxCycles) => panic!(
-                "Max cycles ({}) exceeded at PC 0x{:04X}",
-                engine.max_cycles, engine.ctx.pc
-            ),
-            Some(StopReason::Error(msg)) => panic!(
-                "Runtime error at PC 0x{:04X}: {}",
-                engine.ctx.pc, msg
-            ),
-            Some(StopReason::Breakpoint(id)) => panic!(
-                "Unexpected breakpoint {} at PC 0x{:04X}",
-                id, engine.ctx.pc
-            ),
-            Some(StopReason::Watchpoint(regs)) => panic!(
-                "Unexpected watchpoint trigger: {:?}",
-                regs
-            ),
-            Some(StopReason::TrapHalt(trap) | StopReason::TrapStop(trap)) => panic!(
-                "Unhandled {} trap at PC 0x{:04X}",
-                trap.trap, trap.pc
-            ),
-            Some(StopReason::WorkerBreakpoint { thread, pc, id }) => panic!(
-                "Unexpected breakpoint {} in thread {} at PC 0x{:04X}",
-                id, thread, pc
-            ),
+            Some(StopReason::MaxCycles) => {
+                panic!("Max cycles ({}) exceeded at PC 0x{:04X}", engine.max_cycles, engine.ctx.pc)
+            }
+            Some(StopReason::Error(msg)) => {
+                panic!("Runtime error at PC 0x{:04X}: {}", engine.ctx.pc, msg)
+            }
+            Some(StopReason::Breakpoint(id)) => {
+                panic!("Unexpected breakpoint {} at PC 0x{:04X}", id, engine.ctx.pc)
+            }
+            Some(StopReason::Watchpoint(regs)) => {
+                panic!("Unexpected watchpoint trigger: {:?}", regs)
+            }
+            Some(StopReason::TrapHalt(trap) | StopReason::TrapStop(trap)) => {
+                panic!("Unhandled {} trap at PC 0x{:04X}", trap.trap, trap.pc)
+            }
+            Some(StopReason::WorkerBreakpoint { thread, pc, id }) => {
+                panic!("Unexpected breakpoint {} in thread {} at PC 0x{:04X}", id, thread, pc)
+            }
         }
     }
 }
@@ -91,25 +85,16 @@ fn ghz_verify() {
     let variance = f64::from_bits(engine.ctx.cmem.load(1) as u64);
     let entangled = engine.ctx.cmem.load(4);
 
-    println!("GHZ: mean = {:.4}, variance = {:.4}, entangled = {}",
-        mean, variance, entangled);
+    println!("GHZ: mean = {:.4}, variance = {:.4}, entangled = {}", mean, variance, entangled);
 
     // GHZ state has two outcomes (|0...0> and |1...1>) each with P=0.5.
     // For 16 qubits, outcomes are 0 and 65535.
     // Mean = 0.5 * 0 + 0.5 * 65535 = 32767.5
     let expected_mean = (((1u64 << 16) - 1) as f64) / 2.0;
-    assert!(
-        (mean - expected_mean).abs() < 1.0,
-        "Mean should be ~{}, got {}",
-        expected_mean, mean
-    );
+    assert!((mean - expected_mean).abs() < 1.0, "Mean should be ~{}, got {}", expected_mean, mean);
 
     // Variance should be large (bimodal distribution)
-    assert!(
-        variance > 1e6,
-        "Variance should be large for bimodal GHZ, got {}",
-        variance
-    );
+    assert!(variance > 1e6, "Variance should be large for bimodal GHZ, got {}", variance);
 
     println!("  entanglement flag = {} (informational)", entangled);
 }
@@ -199,20 +184,9 @@ fn deutsch_jozsa() {
         constant_verdict, balanced_verdict, p0_constant, p0_balanced
     );
 
-    assert_eq!(
-        constant_verdict, 1,
-        "constant function should be detected as constant"
-    );
-    assert!(
-        p0_constant > 0.99,
-        "P(|0>) for constant oracle should be ~1.0, got {}",
-        p0_constant
-    );
-    assert!(
-        p0_balanced < 0.01,
-        "P(|0>) for balanced oracle should be ~0.0, got {}",
-        p0_balanced
-    );
+    assert_eq!(constant_verdict, 1, "constant function should be detected as constant");
+    assert!(p0_constant > 0.99, "P(|0>) for constant oracle should be ~1.0, got {}", p0_constant);
+    assert!(p0_balanced < 0.01, "P(|0>) for balanced oracle should be ~0.0, got {}", p0_balanced);
 }
 
 // ===================================================================
@@ -258,14 +232,8 @@ fn test_ef_flag_ghz() {
         !engine.ctx.psw.ef,
         "EF should be false after QOBSERVE (observation clears intent flags)"
     );
-    assert!(
-        !engine.ctx.psw.sf,
-        "SF should be false after QOBSERVE"
-    );
-    assert!(
-        !engine.ctx.psw.inf,
-        "IF should be false after QOBSERVE"
-    );
+    assert!(!engine.ctx.psw.sf, "SF should be false after QOBSERVE");
+    assert!(!engine.ctx.psw.inf, "IF should be false after QOBSERVE");
 
     // The program itself verified entanglement mid-execution via JMPF on
     // the EF flag and stored the result in CMEM[4].  That should be 1.
@@ -289,7 +257,9 @@ fn ghz_stepping_with_breakpoints() {
         .ctx
         .program
         .iter()
-        .position(|i| matches!(i, cqam_core::instruction::Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
+        .position(|i| {
+            matches!(i, cqam_core::instruction::Instruction::QPrep { dst: 0, dist: DistId::Ghz })
+        })
         .expect("Should find QPREP Q0, GHZS in GHZ program");
 
     // Set a breakpoint right after QPREP (to inspect the freshly prepared GHZ state).
@@ -309,8 +279,7 @@ fn ghz_stepping_with_breakpoints() {
     // Verify Q0 is allocated and is a pure state via the backend.
     use cqam_core::quantum_backend::QuantumBackend;
 
-    let handle = engine.ctx.qregs[0]
-        .expect("Q0 should be allocated after QPREP");
+    let handle = engine.ctx.qregs[0].expect("Q0 should be allocated after QPREP");
 
     let is_pure = engine.backend.is_pure(handle).expect("should be able to query state");
     assert!(is_pure, "GHZ state should be pure, got density matrix");
@@ -328,21 +297,9 @@ fn ghz_stepping_with_breakpoints() {
         n, p_zero, p_ones, p_others
     );
 
-    assert!(
-        (p_zero - 0.5).abs() < 1e-10,
-        "P(|0...0>) should be exactly 0.5, got {}",
-        p_zero
-    );
-    assert!(
-        (p_ones - 0.5).abs() < 1e-10,
-        "P(|1...1>) should be exactly 0.5, got {}",
-        p_ones
-    );
-    assert!(
-        p_others < 1e-20,
-        "All other amplitudes should be zero, got total P={}",
-        p_others
-    );
+    assert!((p_zero - 0.5).abs() < 1e-10, "P(|0...0>) should be exactly 0.5, got {}", p_zero);
+    assert!((p_ones - 0.5).abs() < 1e-10, "P(|1...1>) should be exactly 0.5, got {}", p_ones);
+    assert!(p_others < 1e-20, "All other amplitudes should be zero, got total P={}", p_others);
 
     // Now continue to completion.
     // Resume from the breakpoint: it must not fire again.
@@ -366,9 +323,7 @@ fn bv_with_watchpoint() {
     let (mut engine, _) = load_and_build(&example_path("examples/basic/bernstein_vazirani.cqam"));
 
     // Watch R6 (where the recovered secret will be stored).
-    engine
-        .watchpoints
-        .add(Watchpoint::parse("R6").unwrap());
+    engine.watchpoints.add(Watchpoint::parse("R6").unwrap());
 
     // Run until the watchpoint triggers (R6 changes from 0 to the recovered value).
     let mut watchpoint_triggered = false;
@@ -412,17 +367,11 @@ fn test_df_cf_after_observe() {
 
     // QOBSERVE sets DF (sticky). DF is only cleared by QPREP or PSW::clear(),
     // neither of which occurs after QOBSERVE in this program.
-    assert!(
-        engine.ctx.psw.df,
-        "DF should be true after QOBSERVE (sticky decoherence flag)"
-    );
+    assert!(engine.ctx.psw.df, "DF should be true after QOBSERVE (sticky decoherence flag)");
 
     // The program runs HREDUCE after QOBSERVE, which clears CF.
     // No subsequent QOBSERVE/QMEAS re-sets it before HALT.
-    assert!(
-        !engine.ctx.psw.cf,
-        "CF should be false: HREDUCE clears the transient collapsed flag"
-    );
+    assert!(!engine.ctx.psw.cf, "CF should be false: HREDUCE clears the transient collapsed flag");
 }
 
 /// DF is sticky across kernels but cleared by QPREP. Use GHZ with a
@@ -437,7 +386,9 @@ fn test_df_sticky_across_kernels() {
         .ctx
         .program
         .iter()
-        .position(|i| matches!(i, cqam_core::instruction::Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
+        .position(|i| {
+            matches!(i, cqam_core::instruction::Instruction::QPrep { dst: 0, dist: DistId::Ghz })
+        })
         .expect("Should find QPREP Q0, GHZS in GHZ program");
 
     // Set a breakpoint right after QPREP (to inspect flags post-preparation).
@@ -455,14 +406,8 @@ fn test_df_sticky_across_kernels() {
 
     // At the breakpoint (right after QPREP), DF should be false because
     // QPREP calls clear_decoherence().
-    assert!(
-        !engine.ctx.psw.df,
-        "DF should be false right after QPREP (QPREP clears decoherence)"
-    );
-    assert!(
-        !engine.ctx.psw.cf,
-        "CF should be false right after QPREP"
-    );
+    assert!(!engine.ctx.psw.df, "DF should be false right after QPREP (QPREP clears decoherence)");
+    assert!(!engine.ctx.psw.cf, "CF should be false right after QPREP");
 
     // Continue to completion. The GHZ program performs QOBSERVE, which
     // sets DF=true and it should remain set through subsequent operations
@@ -502,22 +447,10 @@ fn test_fk_mg_with_hfork_hmerge() {
     //   FK (forked) = false  (HMERGE clears it)
     //   MG (merged) = true   (HMERGE sets it)
     // No subsequent HFORK occurs before HALT, so these values persist.
-    assert!(
-        !engine.ctx.psw.forked,
-        "FK should be false after HMERGE (HMERGE clears forked)"
-    );
-    assert!(
-        engine.ctx.psw.merged,
-        "MG should be true after HMERGE (HMERGE sets merged)"
-    );
+    assert!(!engine.ctx.psw.forked, "FK should be false after HMERGE (HMERGE clears forked)");
+    assert!(engine.ctx.psw.merged, "MG should be true after HMERGE (HMERGE sets merged)");
 
     // Also verify via get_flag() with numeric IDs.
-    assert!(
-        !engine.ctx.psw.get_flag(10),
-        "get_flag(10) = FK should be false"
-    );
-    assert!(
-        engine.ctx.psw.get_flag(11),
-        "get_flag(11) = MG should be true"
-    );
+    assert!(!engine.ctx.psw.get_flag(10), "get_flag(10) = FK should be false");
+    assert!(engine.ctx.psw.get_flag(11), "get_flag(11) = MG should be true");
 }

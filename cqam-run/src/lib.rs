@@ -28,7 +28,7 @@
 //! ```
 
 pub mod loader;
-pub mod runner;
 pub mod report;
-pub mod simconfig;
+pub mod runner;
 pub mod shot;
+pub mod simconfig;

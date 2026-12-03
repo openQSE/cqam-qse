@@ -8,11 +8,11 @@
 //! - When z = (theta, 0.0), this is equivalent to Rotate{theta}.
 //! - Preserves diagonal probabilities.
 
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -42,22 +42,30 @@ impl Kernel for PhaseShift {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         let dim = input.dimension();
         let rate = self.amplitude.norm();
         let amps = input.amplitudes();
         let result_amps: Vec<_> = if dim >= PAR_THRESHOLD {
-            amps.par_iter().enumerate().map(|(k, &amp)| {
-                let phase = C64::exp_i(rate * (k as f64));
-                phase * amp
-            }).collect()
+            amps.par_iter()
+                .enumerate()
+                .map(|(k, &amp)| {
+                    let phase = C64::exp_i(rate * (k as f64));
+                    phase * amp
+                })
+                .collect()
         } else {
-            amps.iter().enumerate().map(|(k, &amp)| {
-                let phase = C64::exp_i(rate * (k as f64));
-                phase * amp
-            }).collect()
+            amps.iter()
+                .enumerate()
+                .map(|(k, &amp)| {
+                    let phase = C64::exp_i(rate * (k as f64));
+                    phase * amp
+                })
+                .collect()
         };
         Ok(Statevector::from_amplitudes(result_amps)
             .expect("PhaseShift apply_sv produced invalid amplitudes"))

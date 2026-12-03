@@ -1,6 +1,6 @@
 //! Parser tests for QPREPS, QPREPSM, and .qstate directive.
 
-use cqam_core::instruction::{Instruction};
+use cqam_core::instruction::Instruction;
 use cqam_core::parser::{parse_instruction, parse_program};
 
 // =============================================================================
@@ -39,7 +39,11 @@ fn test_parse_qpreps_z_overflow_error() {
     assert!(result.is_err(), "Should error when z_start + 2*count exceeds Z-file size");
     let err = result.unwrap_err();
     let msg = format!("{:?}", err);
-    assert!(msg.contains("exceeds Z-file size") || msg.contains("QPREPS"), "Error should mention QPREPS: {}", msg);
+    assert!(
+        msg.contains("exceeds Z-file size") || msg.contains("QPREPS"),
+        "Error should mention QPREPS: {}",
+        msg
+    );
 }
 
 #[test]
@@ -77,18 +81,18 @@ fn test_parse_qprepsm_wrong_operand_count() {
 // =============================================================================
 
 /// Helper: parse a program with a .data section containing .qstate directives.
-fn parse_with_qstate(qstate_lines: &str) -> Result<cqam_core::parser::ParsedProgram, cqam_core::error::CqamError> {
-    let source = format!(
-        ".data\namps:\n{}\n.code\nHALT\n",
-        qstate_lines
-    );
+fn parse_with_qstate(
+    qstate_lines: &str,
+) -> Result<cqam_core::parser::ParsedProgram, cqam_core::error::CqamError> {
+    let source = format!(".data\namps:\n{}\n.code\nHALT\n", qstate_lines);
     parse_program(&source)
 }
 
 #[test]
 fn test_qstate_plus_state() {
     // |+> = alpha=(1/sqrt(2), 0.0), beta=(1/sqrt(2), 0.0). Use full precision.
-    let result = parse_with_qstate(".qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0").unwrap();
+    let result =
+        parse_with_qstate(".qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0").unwrap();
     let cells = &result.data_section.cells;
     assert_eq!(cells.len(), 4, "One .qstate should produce 4 cells, got {}", cells.len());
 
@@ -152,7 +156,11 @@ fn test_qstate_unnormalized_error() {
     assert!(result.is_err(), "Unnormalized .qstate should produce an error");
     let err = result.unwrap_err();
     let msg = format!("{:?}", err);
-    assert!(msg.contains("normalized") || msg.contains("qstate"), "Error should mention normalization: {}", msg);
+    assert!(
+        msg.contains("normalized") || msg.contains("qstate"),
+        "Error should mention normalization: {}",
+        msg
+    );
 }
 
 #[test]
@@ -196,8 +204,11 @@ amps:
 
     let parsed = result.unwrap();
     // 12 data cells: 3 * 4 cells each, starting at .org 500
-    assert_eq!(parsed.data_section.cells.len(), 500 + 12,
-        "Data section should have 500 + 12 cells");
+    assert_eq!(
+        parsed.data_section.cells.len(),
+        500 + 12,
+        "Data section should have 500 + 12 cells"
+    );
 
     // Verify QPREPSM is in the program
     let has_qprepsm = parsed.instructions.iter().any(|i| matches!(i, Instruction::QPrepsm { .. }));
@@ -207,7 +218,7 @@ amps:
 /// Verify QPREPS round-trips through encode/decode.
 #[test]
 fn test_qpreps_encode_decode_roundtrip() {
-    use cqam_core::opcode::{encode, decode};
+    use cqam_core::opcode::{decode, encode};
     use std::collections::HashMap;
 
     let instr = Instruction::QPreps { dst: 1, z_start: 2, count: 2 };
@@ -220,7 +231,7 @@ fn test_qpreps_encode_decode_roundtrip() {
 /// Verify QPREPSM round-trips through encode/decode.
 #[test]
 fn test_qprepsm_encode_decode_roundtrip() {
-    use cqam_core::opcode::{encode, decode};
+    use cqam_core::opcode::{decode, encode};
     use std::collections::HashMap;
 
     let instr = Instruction::QPrepsm { dst: 0, r_base: 4, r_count: 5 };

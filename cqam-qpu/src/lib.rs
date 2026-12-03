@@ -7,16 +7,15 @@
 //! Provider-specific backends (e.g., `cqam-qpu-ibm`) implement `QpuBackend`
 //! and live in separate crates.
 
-pub mod traits;
 pub mod estimator;
+pub mod traits;
 
 #[cfg(feature = "mock")]
 pub mod mock;
 
 pub use traits::{
-    QpuBackend, CalibrationData, CircuitQuantumBackend,
-    QpuMetrics, ConnectivityGraph, ConvergenceCriterion,
-    RawResults, QpuError,
+    CalibrationData, CircuitQuantumBackend, ConnectivityGraph, ConvergenceCriterion, QpuBackend,
+    QpuError, QpuMetrics, RawResults,
 };
 
 pub use estimator::BayesianEstimator;

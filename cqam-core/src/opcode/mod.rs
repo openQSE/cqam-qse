@@ -20,8 +20,8 @@ pub use encode::{encode, encode_label};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use crate::instruction::*;
+    use std::collections::HashMap;
 
     /// Helper: build a label map for testing.
     fn test_labels() -> HashMap<String, u32> {
@@ -71,9 +71,8 @@ mod tests {
     #[test]
     fn test_roundtrip_qkernel() {
         let labels = HashMap::new();
-        let instr = Instruction::QKernel {
-            dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4,
-        };
+        let instr =
+            Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
         let word = encode(&instr, &labels).unwrap();
         let decoded = decode(word).unwrap();
         assert_eq!(decoded, instr);

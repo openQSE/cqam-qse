@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-use cqam_core::parser::{parse_program, ProgramMetadata, PrivateSection, SharedSection};
+use cqam_core::parser::{PrivateSection, ProgramMetadata, SharedSection, parse_program};
 use cqam_run::report::EXIT_UNHANDLED_TRAP;
 use cqam_run::runner::run_program_with_data;
 use cqam_run::simconfig::SimConfig;
@@ -116,11 +116,7 @@ fn binary_reports_unhandled_traps_and_exits_with_status_3() {
     let path = dir.join("bell.cqam");
     std::fs::write(&path, BELL).unwrap();
     let run = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_cqam-run"))
-            .arg(&path)
-            .args(extra)
-            .output()
-            .unwrap()
+        Command::new(env!("CARGO_BIN_EXE_cqam-run")).arg(&path).args(extra).output().unwrap()
     };
 
     let clean = run(&[]);

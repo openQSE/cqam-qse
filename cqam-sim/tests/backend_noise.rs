@@ -82,10 +82,7 @@ fn trajectory_noise_applies_to_mixed_registers() {
 /// Superconducting noise whose only effect at preparation is thermal
 /// population (a bit flip with that probability on every qubit).
 fn thermal_backend(method: NoiseMethod, seed: u64) -> SimulationBackend {
-    let noise = SuperconductingNoise {
-        thermal_population: 0.3,
-        ..SuperconductingNoise::default()
-    };
+    let noise = SuperconductingNoise { thermal_population: 0.3, ..SuperconductingNoise::default() };
     let mut backend = SimulationBackend::new();
     backend.set_rng_seed(seed);
     backend.set_noise_model(Some(Arc::new(noise)), method);

@@ -3,9 +3,9 @@
 //! Implements a greedy SABRE-like algorithm using BFS shortest path for
 //! SWAP placement.
 
-use cqam_core::circuit_ir::{self, Op, QWire, ApplyGate2q, Gate2q};
-use cqam_qpu::traits::{ConnectivityGraph, CalibrationData};
 use crate::error::MicroError;
+use cqam_core::circuit_ir::{self, ApplyGate2q, Gate2q, Op, QWire};
+use cqam_qpu::traits::{CalibrationData, ConnectivityGraph};
 
 /// Result of the routing pass.
 pub struct RoutingResult {
@@ -37,10 +37,8 @@ pub fn route(
     // No routing needed when every pair of the program's qubits is coupled
     // (the common case for simulators).
     if n <= 1 || all_pairs_connected(connectivity, n) {
-        let result = RoutingResult {
-            virtual_to_physical: (0..n as u32).collect(),
-            swaps_inserted: 0,
-        };
+        let result =
+            RoutingResult { virtual_to_physical: (0..n as u32).collect(), swaps_inserted: 0 };
         return Ok((program.clone(), result));
     }
 
@@ -76,9 +74,7 @@ pub fn route(
                     let path = connectivity.shortest_path(pa, pb);
                     if path.len() < 2 {
                         return Err(MicroError::RoutingFailed {
-                            detail: format!(
-                                "no path between physical qubits {} and {}", pa, pb
-                            ),
+                            detail: format!("no path between physical qubits {} and {}", pa, pb),
                         });
                     }
 
@@ -129,9 +125,8 @@ pub fn route(
                 }));
             }
             Op::Measure(o) => {
-                let mapped_wires: Vec<QWire> = o.wires.iter()
-                    .map(|w| QWire(v2p[w.0 as usize]))
-                    .collect();
+                let mapped_wires: Vec<QWire> =
+                    o.wires.iter().map(|w| QWire(v2p[w.0 as usize])).collect();
                 out.push(Op::Measure(circuit_ir::Observe {
                     wires: mapped_wires,
                     mode: o.mode,
@@ -140,9 +135,8 @@ pub fn route(
                 }));
             }
             Op::Barrier(b) => {
-                let mapped_wires: Vec<QWire> = b.wires.iter()
-                    .map(|w| QWire(v2p[w.0 as usize]))
-                    .collect();
+                let mapped_wires: Vec<QWire> =
+                    b.wires.iter().map(|w| QWire(v2p[w.0 as usize])).collect();
                 out.push(Op::Barrier(circuit_ir::Barrier { wires: mapped_wires }));
             }
             Op::Reset(r) => {
@@ -154,13 +148,9 @@ pub fn route(
                 out.push(Op::MeasQubit { wire: QWire(p) });
             }
             Op::Prep(pr) => {
-                let mapped_wires: Vec<QWire> = pr.wires.iter()
-                    .map(|w| QWire(v2p[w.0 as usize]))
-                    .collect();
-                out.push(Op::Prep(circuit_ir::Prepare {
-                    wires: mapped_wires,
-                    dist: pr.dist,
-                }));
+                let mapped_wires: Vec<QWire> =
+                    pr.wires.iter().map(|w| QWire(v2p[w.0 as usize])).collect();
+                out.push(Op::Prep(circuit_ir::Prepare { wires: mapped_wires, dist: pr.dist }));
             }
             Op::GlobalPhase(phi) => {
                 out.push(Op::GlobalPhase(*phi));
@@ -178,9 +168,8 @@ pub fn route(
             Op::PrepProduct(pp) => {
                 // PrepProduct should have been decomposed to Gate1q::U3 before routing.
                 // If encountered here, route the wires and pass through.
-                let mapped_wires: Vec<circuit_ir::QWire> = pp.wires.iter()
-                    .map(|w| circuit_ir::QWire(v2p[w.0 as usize]))
-                    .collect();
+                let mapped_wires: Vec<circuit_ir::QWire> =
+                    pp.wires.iter().map(|w| circuit_ir::QWire(v2p[w.0 as usize])).collect();
                 out.push(Op::PrepProduct(circuit_ir::PrepProduct {
                     wires: mapped_wires,
                     amplitudes: pp.amplitudes.clone(),
@@ -193,10 +182,7 @@ pub fn route(
     out.num_wires = max_physical + 1;
 
     v2p.truncate(n);
-    let result = RoutingResult {
-        virtual_to_physical: v2p,
-        swaps_inserted,
-    };
+    let result = RoutingResult { virtual_to_physical: v2p, swaps_inserted };
 
     Ok((out, result))
 }
@@ -214,15 +200,14 @@ fn all_pairs_connected(connectivity: &ConnectivityGraph, n: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::circuit_ir::{MicroProgram, Op, QWire, ApplyGate1q, ApplyGate2q,
-        Gate1q, Gate2q};
+    use cqam_core::circuit_ir::{
+        ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, MicroProgram, Op, QWire,
+    };
 
     #[test]
     fn test_route_all_to_all_no_swaps() {
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx }));
         let conn = ConnectivityGraph::all_to_all(3);
         let (routed, result) = route(&mp, &conn, None).unwrap();
         assert_eq!(result.swaps_inserted, 0);
@@ -232,9 +217,7 @@ mod tests {
     #[test]
     fn test_route_linear_adjacent_cx() {
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(1), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate: Gate2q::Cx }));
         let conn = ConnectivityGraph::linear(3);
         let (_, result) = route(&mp, &conn, None).unwrap();
         assert_eq!(result.swaps_inserted, 0);
@@ -243,24 +226,21 @@ mod tests {
     #[test]
     fn test_route_linear_distant_cx() {
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx }));
         let conn = ConnectivityGraph::linear(3);
         let (_, result) = route(&mp, &conn, None).unwrap();
-        assert!(result.swaps_inserted >= 1,
-            "Expected at least 1 SWAP, got {}", result.swaps_inserted);
+        assert!(
+            result.swaps_inserted >= 1,
+            "Expected at least 1 SWAP, got {}",
+            result.swaps_inserted
+        );
     }
 
     #[test]
     fn test_route_preserves_single_qubit_gates() {
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0), gate: Gate1q::H,
-        }));
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(2), gate: Gate1q::X,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(2), gate: Gate1q::X }));
         let conn = ConnectivityGraph::linear(3);
         let (routed, result) = route(&mp, &conn, None).unwrap();
         assert_eq!(result.swaps_inserted, 0);
@@ -279,9 +259,7 @@ mod tests {
     #[test]
     fn test_route_no_two_qubit_gates() {
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0), gate: Gate1q::H,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
         let conn = ConnectivityGraph::linear(3);
         let (_, result) = route(&mp, &conn, None).unwrap();
         assert_eq!(result.swaps_inserted, 0);
@@ -290,12 +268,8 @@ mod tests {
     #[test]
     fn test_route_multiple_distant_cx() {
         let mut mp = MicroProgram::new(4);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx,
-        }));
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(1), wire_b: QWire(3), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(1), wire_b: QWire(3), gate: Gate2q::Cx }));
         let conn = ConnectivityGraph::linear(4);
         let (_, result) = route(&mp, &conn, None).unwrap();
         assert!(result.swaps_inserted >= 1);
@@ -307,7 +281,9 @@ mod tests {
             if let Op::Gate2q(g) = op {
                 assert!(
                     conn.are_connected(g.wire_a.0, g.wire_b.0),
-                    "gate on uncoupled qubits {} and {}", g.wire_a.0, g.wire_b.0
+                    "gate on uncoupled qubits {} and {}",
+                    g.wire_a.0,
+                    g.wire_b.0
                 );
             }
         }
@@ -318,9 +294,7 @@ mod tests {
         // linear(10) has 9 edges, more than the 6 of a complete graph on
         // 4 qubits, but qubits 0 and 3 are not coupled.
         let mut mp = MicroProgram::new(4);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx }));
         let conn = ConnectivityGraph::linear(10);
         let (routed, result) = route(&mp, &conn, None).unwrap();
         assert!(result.swaps_inserted >= 1);
@@ -334,9 +308,7 @@ mod tests {
         // physical qubit 4, which the 3-wire program does not start on.
         let conn = ConnectivityGraph::from_edges(5, &[(0, 4), (4, 2), (2, 3), (3, 1), (1, 0)]);
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx }));
         let (routed, result) = route(&mp, &conn, None).unwrap();
         assert!(result.swaps_inserted >= 1);
         assert_all_2q_gates_coupled(&routed, &conn);
@@ -346,9 +318,7 @@ mod tests {
     #[test]
     fn test_route_program_wider_than_device_is_an_error() {
         let mut mp = MicroProgram::new(4);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx }));
         let conn = ConnectivityGraph::linear(3);
         assert!(matches!(
             route(&mp, &conn, None),

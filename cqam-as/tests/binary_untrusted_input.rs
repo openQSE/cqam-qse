@@ -88,7 +88,11 @@ fn huge_code_length_with_tiny_input_does_not_reserve_it() {
     buf.extend_from_slice(&0u32.to_le_bytes());
     let message = invalid(&buf);
     assert!(message.contains("code section"), "{}", message);
-    assert!(LARGEST.load(Ordering::Relaxed) < SMALL, "reserved {} bytes", LARGEST.load(Ordering::Relaxed));
+    assert!(
+        LARGEST.load(Ordering::Relaxed) < SMALL,
+        "reserved {} bytes",
+        LARGEST.load(Ordering::Relaxed)
+    );
 }
 
 #[test]
@@ -102,7 +106,11 @@ fn huge_data_and_shared_counts_are_rejected_without_reserving_them() {
         let message = invalid(&buf);
         assert!(message.contains("CMEM"), "{}", message);
     }
-    assert!(LARGEST.load(Ordering::Relaxed) < SMALL, "reserved {} bytes", LARGEST.load(Ordering::Relaxed));
+    assert!(
+        LARGEST.load(Ordering::Relaxed) < SMALL,
+        "reserved {} bytes",
+        LARGEST.load(Ordering::Relaxed)
+    );
 }
 
 #[test]

@@ -34,17 +34,17 @@
 //! assert_eq!(word, 0x2B000000);
 //! ```
 
+pub mod circuit_ir;
 pub mod complex;
 pub mod config;
 pub mod constants;
 pub mod error;
 pub mod instruction;
+pub mod memory;
+pub mod native_ir;
+pub mod opcode;
+pub mod parser;
 pub mod quantum_backend;
 pub mod quantum_state;
 pub mod register;
-pub mod memory;
-pub mod parser;
-pub mod opcode;
 pub mod shot;
-pub mod circuit_ir;
-pub mod native_ir;

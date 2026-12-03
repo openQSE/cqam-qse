@@ -59,8 +59,8 @@ fn mock_config() -> SimConfig {
 /// Panics with a helpful message if the program errors.
 fn run_mock(name: &str) -> cqam_run::shot::RunResult {
     let path = example_path(name);
-    let parsed = load_program(&path)
-        .unwrap_or_else(|e| panic!("Failed to load '{}': {:?}", name, e));
+    let parsed =
+        load_program(&path).unwrap_or_else(|e| panic!("Failed to load '{}': {:?}", name, e));
     run_program_with_data(
         parsed.instructions,
         &mock_config(),
@@ -91,11 +91,7 @@ fn test_mock_bernstein_vazirani() {
 
     // R6 = recovered secret (HREDUCE MODEV on final measurement)
     let recovered = ctx.iregs.get(6).unwrap();
-    assert_eq!(
-        recovered, 21,
-        "BV algorithm should recover secret=21; got R6={}",
-        recovered
-    );
+    assert_eq!(recovered, 21, "BV algorithm should recover secret=21; got R6={}", recovered);
 
     // CMEM[2] = success flag (program stores 1 if recovered == secret)
     let success = ctx.cmem.load(2);
@@ -118,11 +114,7 @@ fn test_mock_error_detection() {
     // After correction, the state should be |000> = 0.
     // Due to mock QPU statistical sampling, the mode should still be 0.
     let success = ctx.iregs.get(12).unwrap();
-    assert_eq!(
-        success, 1,
-        "Error correction should succeed (R12==1); got {}",
-        success
-    );
+    assert_eq!(success, 1, "Error correction should succeed (R12==1); got {}", success);
 }
 
 /// Reversible adder: PERMUTATION kernel on basis states.
@@ -139,11 +131,7 @@ fn test_mock_reversible_adder() {
 
     // R14 = pass counter (counts how many of 4 tests passed)
     let passes = ctx.iregs.get(14).unwrap();
-    assert_eq!(
-        passes, 4,
-        "All 4 reversible adder tests should pass; got R14={}",
-        passes
-    );
+    assert_eq!(passes, 4, "All 4 reversible adder tests should pass; got R14={}", passes);
 }
 
 /// Superdense coding: encode and decode all 4 two-bit messages.
@@ -166,15 +154,15 @@ fn test_mock_superdense_coding() {
     let msg3 = ctx.cmem.load(3);
 
     // Allow one message to be wrong due to statistical sampling noise
-    let correct = [msg0 == 0, msg1 == 1, msg2 == 2, msg3 == 3]
-        .iter()
-        .filter(|&&b| b)
-        .count();
+    let correct = [msg0 == 0, msg1 == 1, msg2 == 2, msg3 == 3].iter().filter(|&&b| b).count();
     assert!(
         correct >= 3,
         "At least 3 of 4 superdense coding messages should decode correctly; \
          got msg0={}, msg1={}, msg2={}, msg3={}",
-        msg0, msg1, msg2, msg3
+        msg0,
+        msg1,
+        msg2,
+        msg3
     );
 }
 
@@ -242,11 +230,7 @@ fn test_mock_qaoa() {
 
     // F7 = expected cost (mean), should be finite
     let cost = ctx.fregs.get(7).unwrap();
-    assert!(
-        cost.is_finite(),
-        "Expected cost F7 should be finite; got {}",
-        cost
-    );
+    assert!(cost.is_finite(), "Expected cost F7 should be finite; got {}", cost);
 }
 
 /// VQE loop: variational eigensolver with classical optimization.
@@ -261,11 +245,7 @@ fn test_mock_vqe() {
 
     // R2 = iteration counter
     let iters = ctx.iregs.get(2).unwrap();
-    assert!(
-        iters > 0,
-        "VQE should complete at least 1 iteration; got R2={}",
-        iters
-    );
+    assert!(iters > 0, "VQE should complete at least 1 iteration; got R2={}", iters);
 }
 
 /// Grover's search on 16 qubits: parametric amplification.
@@ -288,11 +268,7 @@ fn test_mock_grover_16q() {
     // With 16 qubits and mock QPU statistical noise, this may not always be 1.
     // Just assert the register contains a valid boolean (0 or 1).
     let found = ctx.iregs.get(1).unwrap();
-    assert!(
-        found == 0 || found == 1,
-        "Found flag R1 should be 0 or 1; got {}",
-        found
-    );
+    assert!(found == 0 || found == 1, "Found flag R1 should be 0 or 1; got {}", found);
 }
 
 /// Phase estimation: QPE on 16 qubits, observe phase distribution.
@@ -307,11 +283,7 @@ fn test_mock_phase_estimation() {
 
     // F4 = mean phase index
     let mean_phase = ctx.fregs.get(4).unwrap();
-    assert!(
-        mean_phase.is_finite(),
-        "Mean phase F4 should be finite; got {}",
-        mean_phase
-    );
+    assert!(mean_phase.is_finite(), "Mean phase F4 should be finite; got {}", mean_phase);
 }
 
 // =============================================================================

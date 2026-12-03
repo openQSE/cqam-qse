@@ -3,7 +3,7 @@
 
 use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
-use cqam_core::parser::{parse_instruction, parse_program, parse_reg_of, RegFile};
+use cqam_core::parser::{RegFile, parse_instruction, parse_program, parse_reg_of};
 
 fn ok(line: &str) -> Instruction {
     parse_instruction(line).unwrap_or_else(|e| panic!("`{}` should parse: {}", line, e))
@@ -52,7 +52,10 @@ fn accepts_operands_of_the_right_file() {
     assert_eq!(ok("jif r3, done"), Instruction::Jif { pred: 3, target: "done".into() });
     // Flag names are not registers.
     assert_eq!(ok("jmpf qf, done"), Instruction::JmpF { flag: FlagId::Qf, target: "done".into() });
-    assert_eq!(ok("jmpfn zf, done"), Instruction::JmpFN { flag: FlagId::Zf, target: "done".into() });
+    assert_eq!(
+        ok("jmpfn zf, done"),
+        Instruction::JmpFN { flag: FlagId::Zf, target: "done".into() }
+    );
 }
 
 #[test]
@@ -109,11 +112,26 @@ fn qencode_source_register_follows_file_sel() {
 
 #[test]
 fn hreduce_destination_follows_the_function() {
-    assert_eq!(ok("hreduce round, h0, r1"), Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Round });
-    assert_eq!(ok("hreduce argmx, h0, r1"), Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Argmax });
-    assert_eq!(ok("hreduce meant, h0, f1"), Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Mean });
-    assert_eq!(ok("hreduce expct, h0, f2"), Instruction::HReduce { src: 0, dst: 2, func: ReduceFn::Expect });
-    assert_eq!(ok("hreduce conjz, h3, z1"), Instruction::HReduce { src: 3, dst: 1, func: ReduceFn::ConjZ });
+    assert_eq!(
+        ok("hreduce round, h0, r1"),
+        Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Round }
+    );
+    assert_eq!(
+        ok("hreduce argmx, h0, r1"),
+        Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Argmax }
+    );
+    assert_eq!(
+        ok("hreduce meant, h0, f1"),
+        Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Mean }
+    );
+    assert_eq!(
+        ok("hreduce expct, h0, f2"),
+        Instruction::HReduce { src: 0, dst: 2, func: ReduceFn::Expect }
+    );
+    assert_eq!(
+        ok("hreduce conjz, h3, z1"),
+        Instruction::HReduce { src: 3, dst: 1, func: ReduceFn::ConjZ }
+    );
     assert!(rejected("hreduce meant, h0, r1").contains("float register"));
     assert!(rejected("hreduce round, h0, f1").contains("integer register"));
     assert!(rejected("hreduce conjz, h0, f1").contains("complex register"));

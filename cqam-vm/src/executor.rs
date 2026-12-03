@@ -9,13 +9,13 @@ use std::sync::Arc;
 
 use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
-use crate::resource::resource_cost;
-use crate::qop::execute_qop;
 use crate::hybrid::execute_hybrid;
+use crate::isr::{MaskableTrap, Trap};
+use crate::qop::execute_qop;
+use crate::resource::resource_cost;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::Instruction;
 use cqam_core::quantum_backend::QuantumBackend;
-use crate::isr::{Trap, MaskableTrap};
 
 /// Execute a single instruction in the given context.
 ///
@@ -50,7 +50,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Integer arithmetic (R-file)
         // =====================================================================
-
         Instruction::IAdd { dst, lhs, rhs } => {
             let (result, overflowed) = ctx.iregs.get(*lhs)?.overflowing_add(ctx.iregs.get(*rhs)?);
             ctx.iregs.set(*dst, result)?;
@@ -102,7 +101,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Integer bitwise (R-file)
         // =====================================================================
-
         Instruction::IAnd { dst, lhs, rhs } => {
             let result = ctx.iregs.get(*lhs)? & ctx.iregs.get(*rhs)?;
             ctx.iregs.set(*dst, result)?;
@@ -174,7 +172,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Integer memory
         // =====================================================================
-
         Instruction::ILdi { dst, imm } => {
             let result = *imm as i64;
             ctx.iregs.set(*dst, result)?;
@@ -195,7 +192,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Integer comparison
         // =====================================================================
-
         Instruction::IEq { dst, lhs, rhs } => {
             let a = ctx.iregs.get(*lhs)?;
             let b = ctx.iregs.get(*rhs)?;
@@ -243,7 +239,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Float arithmetic (F-file)
         // =====================================================================
-
         Instruction::FAdd { dst, lhs, rhs } => {
             let result = ctx.fregs.get(*lhs)? + ctx.fregs.get(*rhs)?;
             ctx.fregs.set(*dst, result)?;
@@ -265,9 +260,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::FDiv { dst, lhs, rhs } => {
             let divisor = ctx.fregs.get(*rhs)?;
             if divisor == 0.0 {
-                return Err(CqamError::DivisionByZero {
-                    instruction: "FDIV".to_string(),
-                });
+                return Err(CqamError::DivisionByZero { instruction: "FDIV".to_string() });
             }
             let result = ctx.fregs.get(*lhs)? / divisor;
             ctx.fregs.set(*dst, result)?;
@@ -324,7 +317,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Complex arithmetic (Z-file)
         // =====================================================================
-
         Instruction::ZAdd { dst, lhs, rhs } => {
             let (ar, ai) = ctx.zregs.get(*lhs)?;
             let (br, bi) = ctx.zregs.get(*rhs)?;
@@ -354,9 +346,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let (br, bi) = ctx.zregs.get(*rhs)?;
             let denom = br * br + bi * bi;
             if denom == 0.0 {
-                return Err(CqamError::DivisionByZero {
-                    instruction: "ZDIV".to_string(),
-                });
+                return Err(CqamError::DivisionByZero { instruction: "ZDIV".to_string() });
             }
             let re = (ar * br + ai * bi) / denom;
             let im = (ai * br - ar * bi) / denom;
@@ -384,7 +374,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Register-indirect memory
         // =====================================================================
-
         Instruction::ILdx { dst, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
             let addr = validate_indirect_addr(raw_addr, 0xFFFF, "ILDX")?;
@@ -433,7 +422,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Type conversion
         // =====================================================================
-
         Instruction::CvtIF { dst_f, src_i } => {
             let ival = ctx.iregs.get(*src_i)?;
             let result = ival as f64;
@@ -466,7 +454,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Configuration query
         // =====================================================================
-
         Instruction::ICCfg { dst } => {
             let n = ctx.thread_count;
             ctx.iregs.set(*dst, n as i64)?;
@@ -497,7 +484,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Environment call
         // =====================================================================
-
         Instruction::Ecall { proc_id } => {
             let output = crate::ecall::render(ctx, *proc_id)?;
             ctx.emit(output);
@@ -506,7 +492,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Control flow
         // =====================================================================
-
         Instruction::Jmp { target } => {
             ctx.jump_to_label(target)?;
             return Ok(()); // Do NOT advance PC
@@ -561,7 +546,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Transcendental float operations (FSIN, FCOS, FATAN2, FSQRT)
         // =====================================================================
-
         Instruction::FSin { dst, src } => {
             let result = ctx.fregs.get(*src)?.sin();
             ctx.fregs.set(*dst, result)?;
@@ -597,16 +581,11 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // QXCH -- quantum register handle swap (zero gates, handle-level only)
         // =====================================================================
-
         Instruction::QXch { qa, qb } => {
-            let handle_a = ctx.qregs[*qa as usize].ok_or(CqamError::UninitializedRegister {
-                file: "Q".to_string(),
-                index: *qa,
-            })?;
-            let handle_b = ctx.qregs[*qb as usize].ok_or(CqamError::UninitializedRegister {
-                file: "Q".to_string(),
-                index: *qb,
-            })?;
+            let handle_a = ctx.qregs[*qa as usize]
+                .ok_or(CqamError::UninitializedRegister { file: "Q".to_string(), index: *qa })?;
+            let handle_b = ctx.qregs[*qb as usize]
+                .ok_or(CqamError::UninitializedRegister { file: "Q".to_string(), index: *qb })?;
             ctx.qregs[*qa as usize] = Some(handle_b);
             ctx.qregs[*qb as usize] = Some(handle_a);
             // PSW untouched
@@ -615,7 +594,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Quantum -- delegate to qop.rs
         // =====================================================================
-
         Instruction::QPrep { .. }
         | Instruction::QPrepR { .. }
         | Instruction::QEncode { .. }
@@ -647,7 +625,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Hybrid -- delegate to hybrid.rs
         // =====================================================================
-
         Instruction::HFork
         | Instruction::HMerge
         | Instruction::JmpF { .. }
@@ -666,7 +643,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Labels and Nops -- no execution, just advance PC
         // =====================================================================
-
         Instruction::Label(_) | Instruction::Nop => {}
     }
 

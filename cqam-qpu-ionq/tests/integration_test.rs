@@ -15,8 +15,7 @@ use cqam_qpu_ionq::IonQQpuBackend;
 use cqam_qpu_ionq::rest::IonQRestClient;
 
 fn api_key() -> String {
-    std::env::var("IONQ_API_KEY")
-        .expect("IONQ_API_KEY must be set to run integration tests")
+    std::env::var("IONQ_API_KEY").expect("IONQ_API_KEY must be set to run integration tests")
 }
 
 // ---------------------------------------------------------------------------
@@ -39,10 +38,7 @@ fn test_live_list_backends() {
     let sim = simulator.unwrap();
     assert_eq!(sim.qubits, Some(29));
     // Simulator has no characterization_id.
-    assert!(
-        sim.characterization_id.is_none(),
-        "simulator should not have a characterization_id"
-    );
+    assert!(sim.characterization_id.is_none(), "simulator should not have a characterization_id");
 }
 
 /// Verify that the forte-1 characterization endpoint returns calibration data.
@@ -52,10 +48,14 @@ fn test_live_get_forte1_characterization() {
     let client = IonQRestClient::new(api_key(), "qpu.forte-enterprise-1");
     let backends = client.list_backends().expect("list_backends should succeed");
 
-    let forte1 = backends.iter().find(|b| b.backend == "qpu.forte-enterprise-1")
+    let forte1 = backends
+        .iter()
+        .find(|b| b.backend == "qpu.forte-enterprise-1")
         .expect("qpu.forte-enterprise-1 must be in backend list");
 
-    let char_id = forte1.characterization_id.as_deref()
+    let char_id = forte1
+        .characterization_id
+        .as_deref()
         .expect("qpu.forte-enterprise-1 must have a characterization_id");
 
     let char_resp = client
@@ -75,12 +75,14 @@ fn test_live_get_forte1_characterization() {
     );
 
     // 1q and 2q fidelity.
-    let sq_fidelity = fidelity.single_qubit
+    let sq_fidelity = fidelity
+        .single_qubit
         .and_then(|g| g.median)
         .expect("single-qubit gate fidelity should be present");
     assert!(sq_fidelity > 0.99, "1Q fidelity should be >99%: got {sq_fidelity}");
 
-    let tq_fidelity = fidelity.two_qubit
+    let tq_fidelity = fidelity
+        .two_qubit
         .and_then(|g| g.median)
         .expect("two-qubit gate fidelity should be present");
     assert!(tq_fidelity > 0.9, "2Q fidelity should be >90%: got {tq_fidelity}");
@@ -114,9 +116,7 @@ fn test_live_bell_circuit_simulator() {
         ]
     });
 
-    let job_id = client
-        .submit_job(circuit_json, 1024)
-        .expect("submit_job should succeed");
+    let job_id = client.submit_job(circuit_json, 1024).expect("submit_job should succeed");
 
     assert!(!job_id.is_empty(), "job ID should not be empty");
     println!("Submitted job: {job_id}");
@@ -130,8 +130,10 @@ fn test_live_bell_circuit_simulator() {
 
     // Fetch probabilities.
     let probs_url = result
-        .results.expect("completed job must have results")
-        .probabilities.expect("completed job must have probabilities URL");
+        .results
+        .expect("completed job must have results")
+        .probabilities
+        .expect("completed job must have probabilities URL");
 
     let (counts, total_shots) = client
         .get_probabilities_with_shots(&probs_url.url, 1024)
@@ -147,14 +149,8 @@ fn test_live_bell_circuit_simulator() {
     // With the ideal simulator both probabilities should be exactly 0.5.
     let p00 = counts[&0] as f64 / total_shots as f64;
     let p11 = counts[&3] as f64 / total_shots as f64;
-    assert!(
-        (p00 - 0.5).abs() < 0.05,
-        "|00⟩ probability should be ~0.5, got {p00}"
-    );
-    assert!(
-        (p11 - 0.5).abs() < 0.05,
-        "|11⟩ probability should be ~0.5, got {p11}"
-    );
+    assert!((p00 - 0.5).abs() < 0.05, "|00⟩ probability should be ~0.5, got {p00}");
+    assert!((p11 - 0.5).abs() < 0.05, "|11⟩ probability should be ~0.5, got {p11}");
 }
 
 /// Full backend workflow: `IonQQpuBackend::from_device` pulls live calibration,
@@ -174,17 +170,11 @@ fn test_live_from_device_calibration() {
 
     // Single-qubit gate fidelity should be better than 99%.
     let sq_err = cal.single_gate_error(0);
-    assert!(
-        sq_err < 0.01,
-        "1Q gate error should be <1%, got {sq_err}"
-    );
+    assert!(sq_err < 0.01, "1Q gate error should be <1%, got {sq_err}");
 
     // compile() should accept a small Bell circuit.
     let mut c = Circuit::new(2);
-    c.ops.push(Op::Gate1q(ApplyGate1q {
-        qubit: PhysicalQubit(0),
-        gate: NativeGate1::Sx,
-    }));
+    c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
     c.ops.push(Op::Gate2q(cqam_core::native_ir::ApplyGate2q {
         qubit_a: PhysicalQubit(0),
         qubit_b: PhysicalQubit(1),
@@ -220,9 +210,8 @@ fn test_live_bell_circuit_forte1() {
         ]
     });
 
-    let job_id = client
-        .submit_job(circuit_json, 100)
-        .expect("submit_job to forte-1 should succeed");
+    let job_id =
+        client.submit_job(circuit_json, 100).expect("submit_job to forte-1 should succeed");
 
     assert!(!job_id.is_empty(), "job ID should not be empty");
     println!("Submitted to qpu.forte-enterprise-1, job_id={job_id}");
@@ -240,8 +229,10 @@ fn test_live_bell_circuit_forte1() {
     assert_eq!(result.status, "completed");
 
     let probs_url = result
-        .results.expect("completed QPU job must have results")
-        .probabilities.expect("completed QPU job must have probabilities URL");
+        .results
+        .expect("completed QPU job must have results")
+        .probabilities
+        .expect("completed QPU job must have probabilities URL");
 
     let (counts, total_shots) = client
         .get_probabilities_with_shots(&probs_url.url, 100)
@@ -257,16 +248,7 @@ fn test_live_bell_circuit_forte1() {
 
     println!("|00⟩={p00:.3}  |11⟩={p11:.3}  Bell fidelity={p_bell:.3}");
 
-    assert!(
-        p_bell > 0.70,
-        "Bell state fidelity on forte-1 should exceed 70%, got {p_bell:.3}"
-    );
-    assert!(
-        p00 > 0.25,
-        "|00⟩ probability should be significant (>25%), got {p00:.3}"
-    );
-    assert!(
-        p11 > 0.25,
-        "|11⟩ probability should be significant (>25%), got {p11:.3}"
-    );
+    assert!(p_bell > 0.70, "Bell state fidelity on forte-1 should exceed 70%, got {p_bell:.3}");
+    assert!(p00 > 0.25, "|00⟩ probability should be significant (>25%), got {p00:.3}");
+    assert!(p11 > 0.25, "|11⟩ probability should be significant (>25%), got {p11:.3}");
 }

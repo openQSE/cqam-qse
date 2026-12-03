@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use cqam_core::parser::{parse_program, PrivateSection, SharedSection};
+use cqam_core::parser::{PrivateSection, SharedSection, parse_program};
 use cqam_core::register::HybridValue;
 use cqam_run::report::EXIT_CYCLE_LIMIT;
 use cqam_run::runner::run_program_with_data;
@@ -175,7 +175,12 @@ fn trajectory_noise_draws_a_trajectory_every_shot() {
     let sampled = p00("trajectory");
     assert!(exact < 0.95, "the noise must be visible: P(00) = {}", exact);
     // Resampling one trajectory gave 0.977 against 0.885 here.
-    assert!((sampled - exact).abs() < 0.04, "trajectory P(00) = {}, density matrix {}", sampled, exact);
+    assert!(
+        (sampled - exact).abs() < 0.04,
+        "trajectory P(00) = {}, density matrix {}",
+        sampled,
+        exact
+    );
 }
 
 // Shots whose mid-circuit outcome is 0 divide by zero.
@@ -230,9 +235,9 @@ fn the_cycle_limit_is_a_reported_stop_not_a_halt() {
 fn a_looping_worker_is_stopped_by_the_cycle_limit() {
     // Thread 1 spins while thread 0 waits at HMERGE, or at HATMS. Both used
     // to hang; the worker's limit is reported, whichever wait thread 0 is in.
-    let at_hmerge = "#! threads 2\nHFORK\nITID R0\nJIF R0, spin\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
-    let at_hatms =
-        "#! threads 2\nHFORK\nITID R0\nJIF R0, spin\nHATMS\nHATME\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let at_hmerge =
+        "#! threads 2\nHFORK\nITID R0\nJIF R0, spin\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let at_hatms = "#! threads 2\nHFORK\nITID R0\nJIF R0, spin\nHATMS\nHATME\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
     let config = SimConfig { max_cycles: Some(100), ..SimConfig::default() };
     for src in [at_hmerge, at_hatms] {
         let result = run(src, &config);

@@ -1,9 +1,9 @@
 //! Photonic qubit noise model (PsiQuantum/Xanadu-class).
 
-use serde::Deserialize;
+use super::{NoiseModel, channels};
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use super::{NoiseModel, channels};
+use serde::Deserialize;
 
 /// Noise parameters for photonic qubits.
 #[derive(Deserialize)]
@@ -50,12 +50,7 @@ impl PhotonicNoise {
 }
 
 impl NoiseModel for PhotonicNoise {
-    fn post_single_gate(
-        &self,
-        state: &mut DensityMatrix,
-        target_qubit: u8,
-        _gate_time: f64,
-    ) {
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, _gate_time: f64) {
         // Photon loss through optical components
         let eta = self.transmission(self.components_per_single_gate);
         if eta < 1.0 {
@@ -102,35 +97,27 @@ impl NoiseModel for PhotonicNoise {
         }
     }
 
-    fn idle_noise(
-        &self,
-        _state: &mut DensityMatrix,
-        _duration: f64,
-    ) {
+    fn idle_noise(&self, _state: &mut DensityMatrix, _duration: f64) {
         // Photons don't decohere in free propagation -- no idle noise
     }
 
-    fn readout_noise(
-        &self,
-        probabilities: &mut [f64],
-        _qubit: u8,
-    ) {
+    fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
         // Detector inefficiency modeled as readout confusion
         let p_miss = 1.0 - self.detector_efficiency;
         if p_miss > 0.0 || self.dark_count_prob > 0.0 {
-            channels::apply_readout_confusion(
-                probabilities,
-                self.dark_count_prob,
-                p_miss,
-            );
+            channels::apply_readout_confusion(probabilities, self.dark_count_prob, p_miss);
         }
     }
 
-    fn bell_pair_fidelity(&self) -> f64 { self.fusion_success_prob * self.detector_efficiency }
+    fn bell_pair_fidelity(&self) -> f64 {
+        self.fusion_success_prob * self.detector_efficiency
+    }
 
     // No kraus_prep: No thermal population for photonic qubits.
 
-    fn name(&self) -> &str { "photonic" }
+    fn name(&self) -> &str {
+        "photonic"
+    }
 
     fn has_readout_noise(&self) -> bool {
         self.detector_efficiency < 1.0 || self.dark_count_prob > 0.0
@@ -145,11 +132,7 @@ impl NoiseModel for PhotonicNoise {
         0.0
     }
 
-    fn kraus_single_gate(
-        &self,
-        _target_qubit: u8,
-        _gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
+    fn kraus_single_gate(&self, _target_qubit: u8, _gate_time: f64) -> Vec<Vec<[C64; 4]>> {
         let mut result = Vec::new();
         let eta = self.transmission(self.components_per_single_gate);
         if eta < 1.0 {
@@ -169,17 +152,10 @@ impl NoiseModel for PhotonicNoise {
         _gate_time: f64,
     ) -> Vec<Vec<[C64; 16]>> {
         let hom_error = 1.0 - self.hom_visibility;
-        if hom_error > 0.0 {
-            vec![channels::depolarizing_two_qubit(hom_error)]
-        } else {
-            vec![]
-        }
+        if hom_error > 0.0 { vec![channels::depolarizing_two_qubit(hom_error)] } else { vec![] }
     }
 
-    fn kraus_two_qubit_per_qubit(
-        &self,
-        _gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
+    fn kraus_two_qubit_per_qubit(&self, _gate_time: f64) -> Vec<Vec<[C64; 4]>> {
         let mut result = Vec::new();
         let eta = self.transmission(self.components_per_two_gate);
         if eta < 1.0 {

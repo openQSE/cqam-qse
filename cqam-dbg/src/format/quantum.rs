@@ -73,7 +73,12 @@ pub struct TopKResult {
 /// * `handle` - The quantum register handle to inspect.
 /// * `topk` - Maximum number of entries to return.
 /// * `threshold` - Minimum probability to include (entries below are suppressed).
-pub fn extract_top_k(backend: &dyn QuantumBackend, handle: QRegHandle, topk: usize, threshold: f64) -> TopKResult {
+pub fn extract_top_k(
+    backend: &dyn QuantumBackend,
+    handle: QRegHandle,
+    topk: usize,
+    threshold: f64,
+) -> TopKResult {
     let is_pure = backend.is_pure(handle).unwrap_or(false);
     let num_qubits = backend.num_qubits(handle).unwrap_or(0);
     let dimension = backend.dimension(handle).unwrap_or(0);
@@ -101,9 +106,8 @@ pub fn extract_top_k(backend: &dyn QuantumBackend, handle: QRegHandle, topk: usi
     // amplitudes: column r of rho is psi * conj(psi_r), so with r the most
     // probable basis state, psi_k = rho[k][r] / sqrt(rho[r][r]) up to a
     // global phase. Mixed states have no amplitudes.
-    let phase_reference = (!is_pure && purity > 1.0 - 1e-9)
-        .then(|| entries.first().map(|&(r, _)| r))
-        .flatten();
+    let phase_reference =
+        (!is_pure && purity > 1.0 - 1e-9).then(|| entries.first().map(|&(r, _)| r)).flatten();
     let ref_norm = phase_reference.map(|r| probs[r].sqrt());
 
     let entries: Vec<TopKEntry> = entries
@@ -123,12 +127,7 @@ pub fn extract_top_k(backend: &dyn QuantumBackend, handle: QRegHandle, topk: usi
                 (C64(p.sqrt(), 0.0), None)
             };
 
-            TopKEntry {
-                basis_index: k,
-                probability: p,
-                amplitude,
-                phase,
-            }
+            TopKEntry { basis_index: k, probability: p, amplitude, phase }
         })
         .collect();
 
@@ -204,7 +203,10 @@ pub struct CoherenceSummary {
 /// mixed states). For mixed states, computes the max off-diagonal magnitude
 /// using exact computation for small matrices (<= 8 qubits) and sampling for
 /// larger ones.
-pub fn coherence_summary(backend: &dyn QuantumBackend, handle: QRegHandle) -> Option<CoherenceSummary> {
+pub fn coherence_summary(
+    backend: &dyn QuantumBackend,
+    handle: QRegHandle,
+) -> Option<CoherenceSummary> {
     let is_pure = backend.is_pure(handle).unwrap_or(true);
     if is_pure {
         return None;
@@ -252,7 +254,12 @@ fn max_off_diagonal_exact(backend: &dyn QuantumBackend, handle: QRegHandle, dim:
 ///
 /// Uses a simple deterministic sampling pattern rather than random sampling
 /// to avoid adding a rand dependency. Samples stride-based off-diagonal pairs.
-fn max_off_diagonal_sampled(backend: &dyn QuantumBackend, handle: QRegHandle, dim: usize, max_samples: usize) -> f64 {
+fn max_off_diagonal_sampled(
+    backend: &dyn QuantumBackend,
+    handle: QRegHandle,
+    dim: usize,
+    max_samples: usize,
+) -> f64 {
     let mut max_val: f64 = 0.0;
     let mut count = 0usize;
 
@@ -287,11 +294,7 @@ fn max_off_diagonal_sampled(backend: &dyn QuantumBackend, handle: QRegHandle, di
 /// Format an amplitude as a string: "re+imi" or "re-imi".
 pub fn format_amplitude(amp: C64) -> String {
     let C64(re, im) = amp;
-    if im >= 0.0 {
-        format!("{:.3}+{:.3}i", re, im)
-    } else {
-        format!("{:.3}{:.3}i", re, im)
-    }
+    if im >= 0.0 { format!("{:.3}+{:.3}i", re, im) } else { format!("{:.3}{:.3}i", re, im) }
 }
 
 /// Format a phase value in radians.
@@ -337,21 +340,14 @@ pub fn format_filter_summary(result: &TopKResult, topk: usize, threshold: f64) -
 ///
 /// Example: "Coherence: max|rho_ij|=0.354  purity=0.750"
 pub fn format_coherence(summary: &CoherenceSummary) -> String {
-    format!(
-        "Coherence: max|rho_ij|={:.3}  purity={:.3}",
-        summary.max_off_diagonal, summary.purity
-    )
+    format!("Coherence: max|rho_ij|={:.3}  purity={:.3}", summary.max_off_diagonal, summary.purity)
 }
 
 /// Format the suppressed count line.
 ///
 /// Example: "(4 entries below threshold)"
 pub fn format_suppressed(count: usize) -> String {
-    if count == 0 {
-        String::new()
-    } else {
-        format!("({} entries below threshold)", count)
-    }
+    if count == 0 { String::new() } else { format!("({} entries below threshold)", count) }
 }
 
 #[cfg(test)]

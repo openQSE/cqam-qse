@@ -8,11 +8,11 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifier
 use ratatui::Terminal;
 use ratatui::backend::Backend;
 
-use crate::command::parse::parse_command;
 use crate::command::exec::execute_command;
+use crate::command::parse::parse_command;
 use crate::ecall::{OutputLine, OutputSource};
-use crate::engine::{worker_state_label, DebuggerEngine, StopReason};
-use crate::format::quantum::{coherence_summary, extract_top_k, CoherenceSummary, TopKResult};
+use crate::engine::{DebuggerEngine, StopReason, worker_state_label};
+use crate::format::quantum::{CoherenceSummary, TopKResult, coherence_summary, extract_top_k};
 use cqam_core::quantum_backend::QRegHandle;
 use cqam_run::report::unhandled_trap_hint;
 use cqam_vm::isr::UnhandledTrap;
@@ -77,11 +77,7 @@ pub struct DisplaySettings {
 
 impl Default for DisplaySettings {
     fn default() -> Self {
-        Self {
-            topk: 16,
-            threshold: 0.01,
-            selected_qreg: 0,
-        }
+        Self { topk: 16, threshold: 0.01, selected_qreg: 0 }
     }
 }
 
@@ -276,7 +272,8 @@ impl AppState {
         match self.focus {
             PaneFocus::Code => self.move_code_cursor(-(n as isize)),
             PaneFocus::State => {
-                self.state_scroll = self.state_scroll.min(self.state_scroll_max.get()).saturating_sub(n)
+                self.state_scroll =
+                    self.state_scroll.min(self.state_scroll_max.get()).saturating_sub(n)
             }
             PaneFocus::Quantum => {
                 self.quantum_scroll =
@@ -414,14 +411,15 @@ impl AppState {
                 "Thread {} is waiting at {} for the other threads; 'continue' runs them",
                 thread, name
             )),
-            WorkerState::Finished => {
-                self.add_diagnostic(format!("Thread {} reached HMERGE and waits for thread 0", thread))
-            }
+            WorkerState::Finished => self
+                .add_diagnostic(format!("Thread {} reached HMERGE and waits for thread 0", thread)),
             WorkerState::Halted => self.add_error(format!(
                 "** Thread {} halted at PC 0x{:04X}; thread 0 reports it at HMERGE **",
                 thread, status.pc
             )),
-            WorkerState::Failed(e) => self.add_error(format!("** Thread {} failed: {} **", thread, e)),
+            WorkerState::Failed(e) => {
+                self.add_error(format!("** Thread {} failed: {} **", thread, e))
+            }
         }
     }
 
@@ -536,7 +534,11 @@ impl AppState {
     /// HMERGE). Worker threads always halt on them, as in cqam-run.
     fn report_worker_traps(&mut self) {
         for trap in self.engine.take_worker_traps() {
-            self.add_error(format!("** Thread {} halted: {} **", trap.thread_id, describe_trap(&trap)));
+            self.add_error(format!(
+                "** Thread {} halted: {} **",
+                trap.thread_id,
+                describe_trap(&trap)
+            ));
             self.add_trap_hint(&trap);
         }
     }
@@ -562,10 +564,7 @@ impl AppState {
         match reason {
             StopReason::Breakpoint(id) => {
                 let pc = self.engine.ctx.pc;
-                self.add_diagnostic(format!(
-                    "** Breakpoint {} hit at PC 0x{:04X} **",
-                    id, pc
-                ));
+                self.add_diagnostic(format!("** Breakpoint {} hit at PC 0x{:04X} **", id, pc));
                 self.execution_state = ExecState::Stopped;
             }
             StopReason::WorkerBreakpoint { thread, pc, id } => {
@@ -743,7 +742,9 @@ impl AppState {
                     && let Event::Key(key) = event::read()?
                     && key.kind == KeyEventKind::Press
                 {
-                    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                    if key.code == KeyCode::Char('c')
+                        && key.modifiers.contains(KeyModifiers::CONTROL)
+                    {
                         self.interrupt();
                         dirty = true;
                         continue;

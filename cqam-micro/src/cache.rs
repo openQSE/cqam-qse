@@ -28,12 +28,7 @@ pub struct CircuitCache {
 
 impl CircuitCache {
     pub fn new(capacity: usize) -> Self {
-        Self {
-            entries: Vec::with_capacity(capacity),
-            capacity,
-            hits: 0,
-            misses: 0,
-        }
+        Self { entries: Vec::with_capacity(capacity), capacity, hits: 0, misses: 0 }
     }
 
     /// Look up a compiled circuit by program key.
@@ -218,10 +213,8 @@ mod tests {
 
     fn make_circuit() -> Circuit {
         let mut c = Circuit::new(1);
-        c.ops.push(NOp::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Rz(1.0),
-        }));
+        c.ops
+            .push(NOp::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Rz(1.0) }));
         c
     }
 

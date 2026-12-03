@@ -1,10 +1,10 @@
 //! Fourier (QFT) and FourierInv (IQFT) kernel decomposers.
 
-use std::f64::consts::PI;
+use super::helpers::{cx, h, rz, swap};
+use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::quantum_backend::KernelParams;
-use crate::error::MicroError;
-use super::helpers::{h, swap, cx, rz};
+use std::f64::consts::PI;
 
 /// Decompose the controlled-phase gate CP(theta) into 5 standard gates:
 /// Rz(t/2) on target, CX(ctrl, tgt), Rz(-t/2) on target,
@@ -45,7 +45,10 @@ pub fn decompose_fourier(wires: &[QWire], _params: &KernelParams) -> Result<Vec<
 }
 
 /// Decompose the inverse QFT kernel.
-pub fn decompose_fourier_inv(wires: &[QWire], _params: &KernelParams) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_fourier_inv(
+    wires: &[QWire],
+    _params: &KernelParams,
+) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     let mut ops = Vec::new();
 

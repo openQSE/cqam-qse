@@ -2,10 +2,8 @@
 //!
 //! Exercises the full pipeline: `Instruction` -> `EmitConfig` -> QASM output.
 
+use cqam_codegen::qasm::{EmitConfig, QasmFormat, emit_qasm_program};
 use cqam_core::instruction::*;
-use cqam_codegen::qasm::{
-    EmitConfig, QasmFormat, emit_qasm_program,
-};
 
 // ===========================================================================
 // Section 1: Integer operation tests
@@ -134,9 +132,7 @@ fn test_qasm_float_ops() {
 
 #[test]
 fn test_qasm_float_comparison_cross_file() {
-    let program = vec![
-        Instruction::FEq { dst: 0, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::FEq { dst: 0, lhs: 1, rhs: 2 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("int[64] R0;"));
@@ -166,9 +162,7 @@ fn test_qasm_float_memory() {
 
 #[test]
 fn test_qasm_complex_lowering() {
-    let program = vec![
-        Instruction::ZAdd { dst: 0, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::ZAdd { dst: 0, lhs: 1, rhs: 2 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
 
@@ -187,9 +181,7 @@ fn test_qasm_complex_lowering() {
 
 #[test]
 fn test_qasm_complex_mul_lowering() {
-    let program = vec![
-        Instruction::ZMul { dst: 0, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::ZMul { dst: 0, lhs: 1, rhs: 2 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     // Check cross-term multiplication formula
@@ -202,9 +194,7 @@ fn test_qasm_complex_mul_lowering() {
 
 #[test]
 fn test_qasm_complex_div_lowering() {
-    let program = vec![
-        Instruction::ZDiv { dst: 3, lhs: 1, rhs: 2 },
-    ];
+    let program = vec![Instruction::ZDiv { dst: 3, lhs: 1, rhs: 2 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("Z3_re ="));
@@ -214,9 +204,7 @@ fn test_qasm_complex_div_lowering() {
 
 #[test]
 fn test_qasm_complex_ldi() {
-    let program = vec![
-        Instruction::ZLdi { dst: 0, imm_re: 3, imm_im: -2 },
-    ];
+    let program = vec![Instruction::ZLdi { dst: 0, imm_re: 3, imm_im: -2 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("Z0_re = 3.0;"));
@@ -225,10 +213,8 @@ fn test_qasm_complex_ldi() {
 
 #[test]
 fn test_qasm_complex_memory() {
-    let program = vec![
-        Instruction::ZLdm { dst: 1, addr: 100 },
-        Instruction::ZStr { src: 2, addr: 200 },
-    ];
+    let program =
+        vec![Instruction::ZLdm { dst: 1, addr: 100 }, Instruction::ZStr { src: 2, addr: 200 }];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("// @cqam.ldm Z1_re, CMEM[100]"));
@@ -246,15 +232,10 @@ fn test_qasm_complex_memory() {
 fn test_qasm_quantum_flow() {
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        Instruction::QKernel {
-            dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0,
-        },
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
     ];
-    let config = EmitConfig {
-        expand_templates: false,
-        ..EmitConfig::standalone()
-    };
+    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
 
     // Declarations
@@ -285,7 +266,8 @@ fn test_qasm_qprep_all_distributions() {
 
 #[test]
 fn test_qasm_qobserve_uses_lowercase_q() {
-    let instr = Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+    let instr =
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
     let lines = instr.to_qasm(&EmitConfig::fragment());
     assert!(lines[0].contains("measure q1"));
     assert!(!lines[0].contains("measure Q1"));
@@ -324,9 +306,7 @@ fn test_qasm_standalone_vs_fragment() {
 
 #[test]
 fn test_qasm_fragment_embeddable() {
-    let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-    ];
+    let program = vec![Instruction::ILdi { dst: 0, imm: 1 }];
     let config = EmitConfig::fragment();
     let output = emit_qasm_program(&program, &config);
 
@@ -449,9 +429,8 @@ fn test_qasm_type_conversion() {
 fn test_qasm_kernel_expansion() {
     // When expand_templates is true and template does NOT exist,
     // we get the fallback comment.
-    let instr = Instruction::QKernel {
-        dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3,
-    };
+    let instr =
+        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
     let config = EmitConfig {
         expand_templates: true,
         template_dir: "/nonexistent/path".to_string(),
@@ -463,13 +442,9 @@ fn test_qasm_kernel_expansion() {
 
 #[test]
 fn test_qasm_kernel_no_expansion() {
-    let instr = Instruction::QKernel {
-        dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3,
-    };
-    let config = EmitConfig {
-        expand_templates: false,
-        ..EmitConfig::standalone()
-    };
+    let instr =
+        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 };
+    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
     let lines = instr.to_qasm(&config);
     assert!(lines.iter().any(|l| l == "entangle q0;"));
 }
@@ -489,12 +464,12 @@ fn test_qasm_nop_produces_nothing() {
 #[test]
 fn test_qasm_all_register_files_declared() {
     let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },         // int
-        Instruction::FLdi { dst: 0, imm: 1 },         // float
-        Instruction::ZLdi { dst: 0, imm_re: 1, imm_im: 0 }, // complex
-        Instruction::QPrep { dst: 0, dist: DistId::Uniform },       // quantum
+        Instruction::ILdi { dst: 0, imm: 1 },                 // int
+        Instruction::FLdi { dst: 0, imm: 1 },                 // float
+        Instruction::ZLdi { dst: 0, imm_re: 1, imm_im: 0 },   // complex
+        Instruction::QPrep { dst: 0, dist: DistId::Uniform }, // quantum
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }, // hybrid
-        Instruction::ILdm { dst: 1, addr: 0 },        // cmem
+        Instruction::ILdm { dst: 1, addr: 0 }, // cmem
     ];
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);

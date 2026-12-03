@@ -39,11 +39,7 @@ impl SharedMemory {
     pub fn new(config: SharedRegionConfig, initial_data: &[i64]) -> Self {
         let data = initial_data.to_vec();
         let snapshot = data.clone();
-        Self {
-            data: RwLock::new(data),
-            config,
-            snapshot: RwLock::new(snapshot),
-        }
+        Self { data: RwLock::new(data), config, snapshot: RwLock::new(snapshot) }
     }
 
     /// Check if an address falls within the shared region.
@@ -216,9 +212,7 @@ impl ThreadBarrier {
             state.arrived = 0;
             state.generation += 1;
             self.cvar.notify_all();
-            Ok(BarrierWaitResult {
-                is_leader: thread_id == elected,
-            })
+            Ok(BarrierWaitResult { is_leader: thread_id == elected })
         } else {
             // Wait for all threads
             while state.generation == my_generation {
@@ -228,9 +222,7 @@ impl ThreadBarrier {
                 state = self.cvar.wait(state).unwrap();
             }
             // Read the resolved leader (safe: set before generation changed)
-            Ok(BarrierWaitResult {
-                is_leader: thread_id == state.resolved_leader,
-            })
+            Ok(BarrierWaitResult { is_leader: thread_id == state.resolved_leader })
         }
     }
 }

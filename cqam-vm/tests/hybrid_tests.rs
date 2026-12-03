@@ -3,11 +3,11 @@
 
 use cqam_core::instruction::*;
 use cqam_core::register::HybridValue;
+use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
+use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::hybrid::execute_hybrid;
-use cqam_vm::executor::execute_instruction;
-use cqam_sim::backend::SimulationBackend;
 
 #[test]
 fn test_hfork_sets_flags() {
@@ -34,10 +34,7 @@ fn test_hmerge_sets_flag() {
 
 #[test]
 fn test_jmpf_jump_on_qf() {
-    let program = vec![
-        Instruction::Label("THEN".into()),
-        Instruction::ILdi { dst: 0, imm: 42 },
-    ];
+    let program = vec![Instruction::Label("THEN".into()), Instruction::ILdi { dst: 0, imm: 42 }];
     let mut ctx = ExecutionContext::new(program);
     ctx.psw.qf = true;
     ctx.pc = 1;
@@ -49,7 +46,8 @@ fn test_jmpf_jump_on_qf() {
         &Instruction::JmpF { flag: FlagId::Qf, target: "THEN".into() },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(jumped);
     assert_eq!(ctx.pc, 0);
@@ -57,10 +55,7 @@ fn test_jmpf_jump_on_qf() {
 
 #[test]
 fn test_jmpf_no_jump_on_false_flag() {
-    let program = vec![
-        Instruction::Label("THEN".into()),
-        Instruction::ILdi { dst: 0, imm: 42 },
-    ];
+    let program = vec![Instruction::Label("THEN".into()), Instruction::ILdi { dst: 0, imm: 42 }];
     let mut ctx = ExecutionContext::new(program);
     ctx.psw.qf = false;
     ctx.pc = 1;
@@ -72,7 +67,8 @@ fn test_jmpf_no_jump_on_false_flag() {
         &Instruction::JmpF { flag: FlagId::Qf, target: "THEN".into() },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(!jumped);
     assert_eq!(ctx.pc, 1);
@@ -90,7 +86,8 @@ fn test_hreduce_round() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Round },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!(!jumped);
     assert_eq!(ctx.iregs.get(1).unwrap(), 3);
@@ -108,7 +105,8 @@ fn test_hreduce_floor() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Floor },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(1).unwrap(), 2);
 }
@@ -125,7 +123,8 @@ fn test_hreduce_ceil() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Ceil },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(1).unwrap(), 3);
 }
@@ -142,7 +141,8 @@ fn test_hreduce_trunc() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Trunc },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(1).unwrap(), 2);
 }
@@ -159,7 +159,8 @@ fn test_hreduce_abs() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Abs },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(1).unwrap(), 5);
 }
@@ -176,7 +177,8 @@ fn test_hreduce_negate() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Negate },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(1).unwrap(), -3);
 }
@@ -193,7 +195,8 @@ fn test_hreduce_magnitude() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Magnitude },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!((ctx.fregs.get(0).unwrap() - 5.0).abs() < 1e-10);
 }
@@ -210,7 +213,8 @@ fn test_hreduce_real_imag() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Real },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
     assert!((ctx.fregs.get(0).unwrap() - 3.125).abs() < 1e-10);
 
     execute_hybrid(
@@ -218,7 +222,8 @@ fn test_hreduce_real_imag() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Imag },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
     assert!((ctx.fregs.get(1).unwrap() - 2.625).abs() < 1e-10);
 }
 
@@ -235,7 +240,8 @@ fn test_hreduce_mean_of_distribution() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Mean },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert!((ctx.fregs.get(0).unwrap() - 1.5).abs() < 1e-10);
 }
@@ -253,18 +259,16 @@ fn test_hreduce_mode_of_distribution() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Mode },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 1);
 }
 
 #[test]
 fn test_hfork_merge_flow_simulation() {
-    let program = vec![
-        Instruction::HFork,
-        Instruction::ILdi { dst: 0, imm: 5 },
-        Instruction::HMerge,
-    ];
+    let program =
+        vec![Instruction::HFork, Instruction::ILdi { dst: 0, imm: 5 }, Instruction::HMerge];
 
     let mut ctx = ExecutionContext::new(program.clone());
     let mut fm = ForkManager::new();
@@ -272,7 +276,9 @@ fn test_hfork_merge_flow_simulation() {
 
     for instr in &program {
         match instr {
-            Instruction::HFork | Instruction::HMerge | Instruction::JmpF { .. }
+            Instruction::HFork
+            | Instruction::HMerge
+            | Instruction::JmpF { .. }
             | Instruction::HReduce { .. } => {
                 execute_hybrid(&mut ctx, instr, &mut fm, &mut backend).unwrap();
                 ctx.advance_pc();
@@ -283,7 +289,7 @@ fn test_hfork_merge_flow_simulation() {
         }
     }
 
-    assert!(!ctx.psw.forked);  // HMERGE clears forked
+    assert!(!ctx.psw.forked); // HMERGE clears forked
     assert!(ctx.psw.merged);
     assert_eq!(ctx.iregs.get(0).unwrap(), 5);
 }
@@ -329,7 +335,8 @@ fn test_hreduce_mode_with_nan_does_not_panic() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Mode },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
     // Should not panic; result is one of the non-NaN entries
 }
 
@@ -339,10 +346,10 @@ fn test_hreduce_mode_with_nan_does_not_panic() {
 fn test_hfork_single_threaded_flag_management() {
     // With thread_count=1 (default), HFORK just sets flags, no thread spawning
     let program = vec![
-        Instruction::HFork,           // 0: fork (single-threaded => just flags)
+        Instruction::HFork,                    // 0: fork (single-threaded => just flags)
         Instruction::ILdi { dst: 0, imm: 42 }, // 1: execute normally
-        Instruction::HMerge,          // 2: join (no-op for single-threaded)
-        Instruction::Halt,            // 3: done
+        Instruction::HMerge,                   // 2: join (no-op for single-threaded)
+        Instruction::Halt,                     // 3: done
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -350,7 +357,7 @@ fn test_hfork_single_threaded_flag_management() {
     let mut backend = SimulationBackend::new();
     cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
 
-    assert!(!ctx.psw.forked);  // HMERGE clears forked
+    assert!(!ctx.psw.forked); // HMERGE clears forked
     assert!(ctx.psw.merged);
     assert_eq!(ctx.iregs.get(0).unwrap(), 42);
     // No fork threads spawned in single-threaded mode
@@ -361,12 +368,12 @@ fn test_hfork_single_threaded_flag_management() {
 fn test_hfork_single_threaded_independence() {
     // Single-threaded: all instructions run in main, no fork thread
     let program = vec![
-        Instruction::ILdi { dst: 0, imm: 10 },  // 0: set R0=10
-        Instruction::HFork,                       // 1: fork (flags only)
-        Instruction::ILdi { dst: 1, imm: 20 },   // 2: R1=20
-        Instruction::HMerge,                      // 3: join (flags only)
-        Instruction::ILdi { dst: 2, imm: 99 },   // 4: R2=99
-        Instruction::Halt,                        // 5: done
+        Instruction::ILdi { dst: 0, imm: 10 }, // 0: set R0=10
+        Instruction::HFork,                    // 1: fork (flags only)
+        Instruction::ILdi { dst: 1, imm: 20 }, // 2: R1=20
+        Instruction::HMerge,                   // 3: join (flags only)
+        Instruction::ILdi { dst: 2, imm: 99 }, // 4: R2=99
+        Instruction::Halt,                     // 5: done
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -382,10 +389,7 @@ fn test_hfork_single_threaded_independence() {
 #[test]
 fn test_hmerge_without_fork_returns_error() {
     // HMERGE without prior HFORK should return an error
-    let program = vec![
-        Instruction::HMerge,
-        Instruction::Halt,
-    ];
+    let program = vec![Instruction::HMerge, Instruction::Halt];
 
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
@@ -442,10 +446,10 @@ fn test_hfork_spmd_two_threads() {
     // Both threads run the same code, then HMERGE joins them
     let program = vec![
         Instruction::ILdi { dst: 0, imm: 42 }, // 0: set R0=42
-        Instruction::HFork,                     // 1: fork (spawns 1 worker)
+        Instruction::HFork,                    // 1: fork (spawns 1 worker)
         Instruction::ILdi { dst: 1, imm: 99 }, // 2: both threads set R1=99
-        Instruction::HMerge,                    // 3: join
-        Instruction::Halt,                      // 4
+        Instruction::HMerge,                   // 3: join
+        Instruction::Halt,                     // 4
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -464,20 +468,20 @@ fn test_hfork_spmd_two_threads() {
 fn test_hfork_spmd_tid_divergence() {
     // Test that threads can identify themselves via ITid and diverge
     let program = vec![
-        Instruction::HFork,                                          // 0
-        Instruction::ITid { dst: 0 },                                // 1: R0 = thread_id
-        Instruction::ILdi { dst: 1, imm: 0 },                       // 2: R1 = 0
-        Instruction::IEq { dst: 2, lhs: 0, rhs: 1 },                // 3: R2 = (tid == 0)
-        Instruction::Jif { pred: 2, target: "IS_LEADER".into() },   // 4
+        Instruction::HFork,                                       // 0
+        Instruction::ITid { dst: 0 },                             // 1: R0 = thread_id
+        Instruction::ILdi { dst: 1, imm: 0 },                     // 2: R1 = 0
+        Instruction::IEq { dst: 2, lhs: 0, rhs: 1 },              // 3: R2 = (tid == 0)
+        Instruction::Jif { pred: 2, target: "IS_LEADER".into() }, // 4
         // Worker: R3 = 200
-        Instruction::ILdi { dst: 3, imm: 200 },                     // 5
-        Instruction::Jmp { target: "DONE".into() },                  // 6
-        Instruction::Label("IS_LEADER".into()),                      // 7
+        Instruction::ILdi { dst: 3, imm: 200 },     // 5
+        Instruction::Jmp { target: "DONE".into() }, // 6
+        Instruction::Label("IS_LEADER".into()),     // 7
         // Leader: R3 = 100
-        Instruction::ILdi { dst: 3, imm: 100 },                     // 8
-        Instruction::Label("DONE".into()),                           // 9
-        Instruction::HMerge,                                         // 10
-        Instruction::Halt,                                           // 11
+        Instruction::ILdi { dst: 3, imm: 100 }, // 8
+        Instruction::Label("DONE".into()),      // 9
+        Instruction::HMerge,                    // 10
+        Instruction::Halt,                      // 11
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -495,18 +499,18 @@ fn test_hfork_spmd_tid_divergence() {
 fn test_hfork_spmd_loop() {
     // Both threads run the same loop: R0 += 1 until R0 == 5
     let program = vec![
-        Instruction::ILdi { dst: 0, imm: 0 },     // 0: R0 = 0
-        Instruction::ILdi { dst: 1, imm: 5 },     // 1: R1 = 5
-        Instruction::ILdi { dst: 2, imm: 1 },     // 2: R2 = 1
-        Instruction::HFork,                        // 3
-        Instruction::Label("LOOP".into()),         // 4
-        Instruction::IEq { dst: 3, lhs: 0, rhs: 1 }, // 5
+        Instruction::ILdi { dst: 0, imm: 0 },                // 0: R0 = 0
+        Instruction::ILdi { dst: 1, imm: 5 },                // 1: R1 = 5
+        Instruction::ILdi { dst: 2, imm: 1 },                // 2: R2 = 1
+        Instruction::HFork,                                  // 3
+        Instruction::Label("LOOP".into()),                   // 4
+        Instruction::IEq { dst: 3, lhs: 0, rhs: 1 },         // 5
         Instruction::Jif { pred: 3, target: "DONE".into() }, // 6
-        Instruction::IAdd { dst: 0, lhs: 0, rhs: 2 }, // 7
-        Instruction::Jmp { target: "LOOP".into() }, // 8
-        Instruction::Label("DONE".into()),         // 9
-        Instruction::HMerge,                       // 10
-        Instruction::Halt,                         // 11
+        Instruction::IAdd { dst: 0, lhs: 0, rhs: 2 },        // 7
+        Instruction::Jmp { target: "LOOP".into() },          // 8
+        Instruction::Label("DONE".into()),                   // 9
+        Instruction::HMerge,                                 // 10
+        Instruction::Halt,                                   // 11
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -522,15 +526,15 @@ fn test_hfork_spmd_loop() {
 fn test_hfork_sequential_pairs() {
     // Two sequential HFORK/HMERGE pairs in single-threaded mode
     let program = vec![
-        Instruction::ILdi { dst: 0, imm: 10 },    // 0
-        Instruction::HFork,                        // 1
-        Instruction::ILdi { dst: 1, imm: 20 },    // 2
-        Instruction::HMerge,                       // 3
-        Instruction::ILdi { dst: 2, imm: 30 },    // 4
-        Instruction::HFork,                        // 5
-        Instruction::ILdi { dst: 3, imm: 40 },    // 6
-        Instruction::HMerge,                       // 7
-        Instruction::Halt,                         // 8
+        Instruction::ILdi { dst: 0, imm: 10 }, // 0
+        Instruction::HFork,                    // 1
+        Instruction::ILdi { dst: 1, imm: 20 }, // 2
+        Instruction::HMerge,                   // 3
+        Instruction::ILdi { dst: 2, imm: 30 }, // 4
+        Instruction::HFork,                    // 5
+        Instruction::ILdi { dst: 3, imm: 40 }, // 6
+        Instruction::HMerge,                   // 7
+        Instruction::Halt,                     // 8
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -550,12 +554,12 @@ fn test_hfork_sequential_pairs() {
 #[test]
 fn test_fork_div_by_zero_sets_trap_flag() {
     let program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },    // 0
-        Instruction::ILdi { dst: 1, imm: 0 },     // 1: divisor = 0
-        Instruction::HFork,                        // 2: fork
+        Instruction::ILdi { dst: 0, imm: 42 },        // 0
+        Instruction::ILdi { dst: 1, imm: 0 },         // 1: divisor = 0
+        Instruction::HFork,                           // 2: fork
         Instruction::IDiv { dst: 2, lhs: 0, rhs: 1 }, // 3: trap_arith
-        Instruction::HMerge,                       // 4
-        Instruction::Halt,                         // 5
+        Instruction::HMerge,                          // 4
+        Instruction::Halt,                            // 5
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -614,9 +618,9 @@ fn test_fork_depth_limit_error_through_hybrid() {
 #[test]
 fn test_hfork_sets_flags_on_all_threads() {
     let program = vec![
-        Instruction::HFork,        // 0
-        Instruction::HMerge,       // 1
-        Instruction::Halt,         // 2
+        Instruction::HFork,  // 0
+        Instruction::HMerge, // 1
+        Instruction::Halt,   // 2
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -699,13 +703,13 @@ fn test_fork_manager_default_equals_new() {
 fn test_hfork_spmd_divergent_paths() {
     // Two threads diverge based on thread_id
     let program = vec![
-        Instruction::ILdi { dst: 5, imm: 50 },    // 0: R5=50
-        Instruction::HFork,                        // 1: fork
-        Instruction::ILdi { dst: 5, imm: 100 },   // 2: both set R5=100
-        Instruction::ILdi { dst: 6, imm: 200 },   // 3: both set R6=200
-        Instruction::HMerge,                       // 4: join
-        Instruction::ILdi { dst: 5, imm: 999 },   // 5: only main's post-merge
-        Instruction::Halt,                         // 6
+        Instruction::ILdi { dst: 5, imm: 50 },  // 0: R5=50
+        Instruction::HFork,                     // 1: fork
+        Instruction::ILdi { dst: 5, imm: 100 }, // 2: both set R5=100
+        Instruction::ILdi { dst: 6, imm: 200 }, // 3: both set R6=200
+        Instruction::HMerge,                    // 4: join
+        Instruction::ILdi { dst: 5, imm: 999 }, // 5: only main's post-merge
+        Instruction::Halt,                      // 6
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -722,10 +726,7 @@ fn test_hfork_spmd_divergent_paths() {
 #[test]
 fn test_hfork_one_branch_halts_early() {
     // Manually spawn a fork with a short program containing HALT
-    let short_program = vec![
-        Instruction::ILdi { dst: 0, imm: 42 },
-        Instruction::Halt,
-    ];
+    let short_program = vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::Halt];
 
     let fork_ctx = ExecutionContext::new(short_program);
     let mut fm = ForkManager::new();
@@ -755,7 +756,8 @@ fn test_hreduce_conj_z() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::ConjZ },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     // conj(3+4i) = 3-4i -> written to Z[0]
     let (re, im) = ctx.zregs.get(0).unwrap();
@@ -775,7 +777,8 @@ fn test_hreduce_negate_z() {
         &Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::NegateZ },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     // negate(3+4i) = -3-4i -> written to Z[1]
     let (re, im) = ctx.zregs.get(1).unwrap();
@@ -834,7 +837,8 @@ fn test_hreduce_round_dist_fallback() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Round },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 2, "round(1.5) = 2");
 }
@@ -852,7 +856,8 @@ fn test_hreduce_floor_dist_fallback() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Floor },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 1, "floor(1.5) = 1");
 }
@@ -870,7 +875,8 @@ fn test_hreduce_ceil_dist_fallback() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Ceil },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 2, "ceil(1.5) = 2");
 }
@@ -888,7 +894,8 @@ fn test_hreduce_negate_dist_fallback() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Negate },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), -1, "negate(mean=1.5) = -1 as i64");
 }
@@ -906,7 +913,8 @@ fn test_hreduce_trunc_dist_fallback() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Trunc },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 1, "trunc(1.5) = 1");
 }
@@ -924,7 +932,8 @@ fn test_hreduce_abs_dist_fallback() {
         &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Abs },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 1, "abs(1.5) = 1 as i64");
 }
@@ -938,12 +947,12 @@ fn test_hreduce_all_six_dist_fallback_skewed() {
     let mean = 2.6_f64;
 
     let funcs_and_expected: Vec<(ReduceFn, i64)> = vec![
-        (ReduceFn::Round,  mean.round() as i64),   // round(2.6) = 3
-        (ReduceFn::Floor,  mean.floor() as i64),    // floor(2.6) = 2
-        (ReduceFn::Ceil,   mean.ceil() as i64),     // ceil(2.6) = 3
-        (ReduceFn::Trunc,  mean.trunc() as i64),    // trunc(2.6) = 2
-        (ReduceFn::Abs,    mean.abs() as i64),      // abs(2.6) = 2
-        (ReduceFn::Negate, (-mean) as i64),          // negate(2.6) = -2
+        (ReduceFn::Round, mean.round() as i64), // round(2.6) = 3
+        (ReduceFn::Floor, mean.floor() as i64), // floor(2.6) = 2
+        (ReduceFn::Ceil, mean.ceil() as i64),   // ceil(2.6) = 3
+        (ReduceFn::Trunc, mean.trunc() as i64), // trunc(2.6) = 2
+        (ReduceFn::Abs, mean.abs() as i64),     // abs(2.6) = 2
+        (ReduceFn::Negate, (-mean) as i64),     // negate(2.6) = -2
     ];
 
     for (func, expected) in funcs_and_expected {
@@ -951,18 +960,23 @@ fn test_hreduce_all_six_dist_fallback_skewed() {
         ctx.hregs.set(0, HybridValue::Dist(dist.clone())).unwrap();
 
         let mut fm = ForkManager::new();
-    let mut backend = SimulationBackend::new();
+        let mut backend = SimulationBackend::new();
         execute_hybrid(
             &mut ctx,
             &Instruction::HReduce { src: 0, dst: 1, func },
             &mut fm,
-        &mut backend,
-    ).unwrap();
+            &mut backend,
+        )
+        .unwrap();
 
         assert_eq!(
-            ctx.iregs.get(1).unwrap(), expected,
+            ctx.iregs.get(1).unwrap(),
+            expected,
             "Dist fallback for func {:?} (mean={}) should yield {}, got {}",
-            func, mean, expected, ctx.iregs.get(1).unwrap()
+            func,
+            mean,
+            expected,
+            ctx.iregs.get(1).unwrap()
         );
     }
 }
@@ -974,8 +988,8 @@ fn test_hreduce_all_six_dist_fallback_skewed() {
 #[test]
 fn test_e2e_text_observe_prob_round_pipeline() {
     use cqam_core::parser::parse_program;
-    use cqam_vm::fork::ForkManager;
     use cqam_vm::executor::run_program;
+    use cqam_vm::fork::ForkManager;
 
     let source = r#"
 # Prepare uniform 2-qubit state: each |k> has p=0.25
@@ -1026,11 +1040,16 @@ fn test_hreduce_expect_simple() {
         &Instruction::HReduce { src: 0, dst: 5, func: ReduceFn::Expect },
         &mut fm,
         &mut backend,
-    ).unwrap();
+    )
+    .unwrap();
 
     // Expected: 0.6 * 2.0 + 0.4 * 5.0 = 1.2 + 2.0 = 3.2
     let result = ctx.fregs.get(5).unwrap();
-    assert!((result - 3.2).abs() < 1e-10, "EXPECT should compute 0.6*2.0 + 0.4*5.0 = 3.2, got {}", result);
+    assert!(
+        (result - 3.2).abs() < 1e-10,
+        "EXPECT should compute 0.6*2.0 + 0.4*5.0 = 3.2, got {}",
+        result
+    );
 }
 
 #[test]

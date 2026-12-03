@@ -44,14 +44,12 @@ impl<T: Clone> QDist<T> {
         if domain.len() != probabilities.len() {
             return Err(format!(
                 "QDist '{}': domain length ({}) != probabilities length ({})",
-                label, domain.len(), probabilities.len()
+                label,
+                domain.len(),
+                probabilities.len()
             ));
         }
-        Ok(Self {
-            label: label.to_string(),
-            domain,
-            probabilities,
-        })
+        Ok(Self { label: label.to_string(), domain, probabilities })
     }
 
     /// Normalise probabilities in-place so they sum to 1.0.
@@ -84,17 +82,11 @@ impl QDist<u16> {
             return 0.0;
         }
 
-        let entropy: f64 = self.probabilities.iter()
-            .filter(|&&p| p > 0.0)
-            .map(|&p| -p * p.log2())
-            .sum();
+        let entropy: f64 =
+            self.probabilities.iter().filter(|&&p| p > 0.0).map(|&p| -p * p.log2()).sum();
 
         let max_entropy = (n as f64).log2();
-        if max_entropy > 0.0 {
-            entropy / max_entropy
-        } else {
-            0.0
-        }
+        if max_entropy > 0.0 { entropy / max_entropy } else { 0.0 }
     }
 
     /// Concentration metric based on the inverse Herfindahl-Hirschman index.
@@ -181,12 +173,6 @@ impl Measurable<u16> for QDist<u16> {
     }
 
     fn expected_value(&self) -> Option<f64> {
-        Some(
-            self.domain
-                .iter()
-                .zip(self.probabilities.iter())
-                .map(|(x, p)| *x as f64 * p)
-                .sum(),
-        )
+        Some(self.domain.iter().zip(self.probabilities.iter()).map(|(x, p)| *x as f64 * p).sum())
     }
 }

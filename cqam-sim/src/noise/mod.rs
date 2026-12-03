@@ -21,24 +21,24 @@
 //!   non-zero value. See [`NoiseModel::unmodelled_parameters`].
 
 pub mod channels;
-pub mod profile;
-pub mod trajectory;
-pub mod superconducting;
-pub mod trapped_ion;
 pub mod neutral_atom;
 pub mod photonic;
+pub mod profile;
 pub mod spin;
+pub mod superconducting;
+pub mod trajectory;
+pub mod trapped_ion;
 
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use rand_chacha::ChaCha8Rng;
 
-pub use superconducting::SuperconductingNoise;
-pub use trapped_ion::TrappedIonNoise;
 pub use neutral_atom::NeutralAtomNoise;
 pub use photonic::PhotonicNoise;
+pub use profile::{BUILTIN_PROFILES, build_noise_model};
 pub use spin::SpinQubitNoise;
-pub use profile::{build_noise_model, BUILTIN_PROFILES};
+pub use superconducting::SuperconductingNoise;
+pub use trapped_ion::TrappedIonNoise;
 
 /// Noise simulation method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,12 +56,7 @@ pub enum NoiseMethod {
 /// in-place. The `gate_time` parameter is in seconds (SI units).
 pub trait NoiseModel: Send + Sync {
     /// Apply noise after a single-qubit gate on `target_qubit`.
-    fn post_single_gate(
-        &self,
-        state: &mut DensityMatrix,
-        target_qubit: u8,
-        gate_time: f64,
-    );
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64);
 
     /// Apply noise after a two-qubit gate on `(qubit_a, qubit_b)`.
     fn post_two_qubit_gate(
@@ -76,18 +71,10 @@ pub trait NoiseModel: Send + Sync {
     ///
     /// The backend applies [`NoiseModel::kraus_idle`] directly to the idle
     /// qubits instead (see the module documentation).
-    fn idle_noise(
-        &self,
-        state: &mut DensityMatrix,
-        duration: f64,
-    );
+    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64);
 
     /// Apply readout noise to measurement probabilities.
-    fn readout_noise(
-        &self,
-        probabilities: &mut [f64],
-        qubit: u8,
-    );
+    fn readout_noise(&self, probabilities: &mut [f64], qubit: u8);
 
     /// Per-qubit Kraus channels of state-preparation error, applied in
     /// sequence to every qubit of a freshly prepared register. Default: none.
@@ -106,12 +93,7 @@ pub trait NoiseModel: Send + Sync {
     }
 
     /// Apply noise after a full-register kernel application.
-    fn post_kernel(
-        &self,
-        state: &mut DensityMatrix,
-        _kernel_gate_count: usize,
-        _kernel_time: f64,
-    ) {
+    fn post_kernel(&self, state: &mut DensityMatrix, _kernel_gate_count: usize, _kernel_time: f64) {
         let _ = state;
     }
 
@@ -135,28 +117,17 @@ pub trait NoiseModel: Send + Sync {
 
     /// Return the Kraus operators for single-qubit post-gate noise.
     /// Each inner Vec is a channel to be applied in sequence.
-    fn kraus_single_gate(
-        &self,
-        target_qubit: u8,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>>;
+    fn kraus_single_gate(&self, target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>>;
 
     /// Return the Kraus operators for two-qubit post-gate noise.
-    fn kraus_two_qubit_gate(
-        &self,
-        qubit_a: u8,
-        qubit_b: u8,
-        gate_time: f64,
-    ) -> Vec<Vec<[C64; 16]>>;
+    fn kraus_two_qubit_gate(&self, qubit_a: u8, qubit_b: u8, gate_time: f64)
+    -> Vec<Vec<[C64; 16]>>;
 
     /// Return per-qubit single-qubit Kraus channels to apply to each qubit
     /// after a two-qubit gate (e.g., thermal relaxation, atom loss).
     /// Each inner Vec is one channel; all channels are applied sequentially
     /// to **both** qubits. Default returns nothing.
-    fn kraus_two_qubit_per_qubit(
-        &self,
-        _gate_time: f64,
-    ) -> Vec<Vec<[C64; 4]>> {
+    fn kraus_two_qubit_per_qubit(&self, _gate_time: f64) -> Vec<Vec<[C64; 4]>> {
         vec![]
     }
 
@@ -186,7 +157,11 @@ pub trait NoiseModel: Send + Sync {
         let mut jumped = false;
         for channel in &channel_sets {
             if trajectory::apply_kraus_to_statevector_single(
-                amplitudes, num_qubits, target_qubit, channel, rng,
+                amplitudes,
+                num_qubits,
+                target_qubit,
+                channel,
+                rng,
             ) {
                 jumped = true;
             }

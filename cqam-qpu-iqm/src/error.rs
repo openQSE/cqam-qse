@@ -28,14 +28,12 @@ impl std::error::Error for IqmError {}
 impl From<IqmError> for CqamError {
     fn from(value: IqmError) -> Self {
         match value {
-            IqmError::InvalidCircuit(detail) => Self::QpuUnsupportedOperation {
-                operation: "IQM circuit".into(),
-                detail,
-            },
-            other => Self::QpuSubmissionFailed {
-                provider: "IQM".into(),
-                detail: other.to_string(),
-            },
+            IqmError::InvalidCircuit(detail) => {
+                Self::QpuUnsupportedOperation { operation: "IQM circuit".into(), detail }
+            }
+            other => {
+                Self::QpuSubmissionFailed { provider: "IQM".into(), detail: other.to_string() }
+            }
         }
     }
 }

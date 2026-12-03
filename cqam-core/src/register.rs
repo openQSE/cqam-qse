@@ -5,7 +5,7 @@
 //! and hybrid (H). Also defines `HybridValue`, the tagged union stored in the
 //! H-file.
 
-use crate::constants::{INT_REG_COUNT, FLOAT_REG_COUNT, COMPLEX_REG_COUNT, H_REG_COUNT};
+use crate::constants::{COMPLEX_REG_COUNT, FLOAT_REG_COUNT, H_REG_COUNT, INT_REG_COUNT};
 use crate::error::CqamError;
 use crate::shot::ShotHistogram;
 
@@ -35,10 +35,7 @@ impl IntRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "R".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "R".to_string(), index: idx })
         }
     }
 
@@ -60,10 +57,7 @@ impl IntRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "R".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "R".to_string(), index: idx })
         }
     }
 }
@@ -99,10 +93,7 @@ impl FloatRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "F".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "F".to_string(), index: idx })
         }
     }
 
@@ -124,10 +115,7 @@ impl FloatRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "F".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "F".to_string(), index: idx })
         }
     }
 }
@@ -163,10 +151,7 @@ impl ComplexRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "Z".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "Z".to_string(), index: idx })
         }
     }
 
@@ -188,10 +173,7 @@ impl ComplexRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "Z".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "Z".to_string(), index: idx })
         }
     }
 }
@@ -226,7 +208,6 @@ pub enum HybridValue {
     Hist(ShotHistogram),
 }
 
-
 // =============================================================================
 // Hybrid register file: H0-H7
 // =============================================================================
@@ -242,9 +223,7 @@ pub struct HybridRegFile {
 
 impl Default for HybridRegFile {
     fn default() -> Self {
-        Self {
-            regs: std::array::from_fn(|_| HybridValue::Empty),
-        }
+        Self { regs: std::array::from_fn(|_| HybridValue::Empty) }
     }
 }
 
@@ -261,10 +240,7 @@ impl HybridRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(&self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "H".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "H".to_string(), index: idx })
         }
     }
 
@@ -286,10 +262,7 @@ impl HybridRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds {
-                file: "H".to_string(),
-                index: idx,
-            })
+            Err(CqamError::RegisterOutOfBounds { file: "H".to_string(), index: idx })
         }
     }
 }

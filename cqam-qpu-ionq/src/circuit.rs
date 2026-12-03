@@ -17,7 +17,7 @@
 //!   its qubit → `IonQError::ConversionError`: the QIS gateset has no
 //!   mid-circuit reset or measurement, and dropping one changes the result
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use cqam_core::native_ir::{Circuit, NativeGate1, NativeGate2, Op};
 
@@ -275,9 +275,7 @@ mod tests {
     #[test]
     fn test_barrier_omitted() {
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Barrier(Barrier {
-            qubits: vec![PhysicalQubit(0), PhysicalQubit(1)],
-        }));
+        c.ops.push(Op::Barrier(Barrier { qubits: vec![PhysicalQubit(0), PhysicalQubit(1)] }));
         let v = circuit_to_ionq_json(&c).unwrap();
         assert_eq!(v["circuit"].as_array().unwrap().len(), 0);
     }
@@ -396,10 +394,7 @@ mod tests {
     fn test_rz_negative_infinity_returns_conversion_error() {
         let mut c = Circuit::new(1);
         c.ops.push(gate1(0, NativeGate1::Rz(f64::NEG_INFINITY)));
-        assert!(
-            circuit_to_ionq_json(&c).is_err(),
-            "Rz(-∞) must return ConversionError"
-        );
+        assert!(circuit_to_ionq_json(&c).is_err(), "Rz(-∞) must return ConversionError");
     }
 
     #[test]
@@ -407,7 +402,7 @@ mod tests {
         // Ensure that valid gates before the NaN gate are NOT emitted —
         // the function must fail fast, not return a partial circuit.
         let mut c = Circuit::new(1);
-        c.ops.push(gate1(0, NativeGate1::X));          // valid
+        c.ops.push(gate1(0, NativeGate1::X)); // valid
         c.ops.push(gate1(0, NativeGate1::Rz(f64::NAN))); // invalid
         assert!(
             circuit_to_ionq_json(&c).is_err(),
@@ -456,12 +451,12 @@ mod tests {
         // Verify that only real gates are emitted, skipped ops don't displace indices.
         let mut c = Circuit::new(2);
         c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(1) })); // skipped: still |0>
-        c.ops.push(gate1(0, NativeGate1::Id));     // skipped
-        c.ops.push(gate1(0, NativeGate1::X));       // kept → index 0
+        c.ops.push(gate1(0, NativeGate1::Id)); // skipped
+        c.ops.push(gate1(0, NativeGate1::X)); // kept → index 0
         c.ops.push(Op::Barrier(Barrier { qubits: vec![PhysicalQubit(0)] })); // skipped
-        c.ops.push(gate2(0, 1));                    // kept → index 1
-        c.ops.push(measure(0, 0));                  // skipped: final
-        c.ops.push(measure(1, 1));                  // skipped: final
+        c.ops.push(gate2(0, 1)); // kept → index 1
+        c.ops.push(measure(0, 0)); // skipped: final
+        c.ops.push(measure(1, 1)); // skipped: final
 
         let v = circuit_to_ionq_json(&c).unwrap();
         let gates = v["circuit"].as_array().unwrap();

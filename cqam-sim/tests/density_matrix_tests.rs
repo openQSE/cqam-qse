@@ -17,9 +17,16 @@ fn test_zero_state_2q() {
     // All other entries zero
     for i in 0..4 {
         for j in 0..4 {
-            if i == 0 && j == 0 { continue; }
-            assert!(dm.get(i, j).0.abs() < 1e-10 && dm.get(i, j).1.abs() < 1e-10,
-                "rho[{}][{}] should be 0, got {:?}", i, j, dm.get(i, j));
+            if i == 0 && j == 0 {
+                continue;
+            }
+            assert!(
+                dm.get(i, j).0.abs() < 1e-10 && dm.get(i, j).1.abs() < 1e-10,
+                "rho[{}][{}] should be 0, got {:?}",
+                i,
+                j,
+                dm.get(i, j)
+            );
         }
     }
     let tr = dm.trace();
@@ -41,8 +48,13 @@ fn test_uniform_2q() {
     // All entries should be 0.25
     for i in 0..4 {
         for j in 0..4 {
-            assert!((dm.get(i, j).0 - 0.25).abs() < 1e-10,
-                "rho[{}][{}] should be 0.25, got {}", i, j, dm.get(i, j).0);
+            assert!(
+                (dm.get(i, j).0 - 0.25).abs() < 1e-10,
+                "rho[{}][{}] should be 0.25, got {}",
+                i,
+                j,
+                dm.get(i, j).0
+            );
         }
     }
     let tr = dm.trace();
@@ -85,8 +97,13 @@ fn test_from_statevector() {
     // All entries should be 0.5
     for i in 0..2 {
         for j in 0..2 {
-            assert!((dm.get(i, j).0 - 0.5).abs() < 1e-10,
-                "rho[{}][{}] should be 0.5, got {}", i, j, dm.get(i, j).0);
+            assert!(
+                (dm.get(i, j).0 - 0.5).abs() < 1e-10,
+                "rho[{}][{}] should be 0.5, got {}",
+                i,
+                j,
+                dm.get(i, j).0
+            );
         }
     }
 }
@@ -125,6 +142,7 @@ fn test_from_mixture_rejects_a_zero_component() {
 fn test_apply_unitary_identity() {
     let mut dm = DensityMatrix::new_zero_state(1);
     // Identity matrix for 1 qubit
+    #[rustfmt::skip]
     let identity: Vec<C64> = vec![
         C64::ONE, C64::ZERO,
         C64::ZERO, C64::ONE,
@@ -138,6 +156,7 @@ fn test_apply_unitary_identity() {
 fn test_apply_unitary_not_gate() {
     let mut dm = DensityMatrix::new_zero_state(1);
     // X (NOT) gate
+    #[rustfmt::skip]
     let x_gate: Vec<C64> = vec![
         C64::ZERO, C64::ONE,
         C64::ONE, C64::ZERO,
@@ -153,6 +172,7 @@ fn test_apply_unitary_hadamard() {
     let mut dm = DensityMatrix::new_zero_state(1);
     // Hadamard gate
     let inv_sqrt2 = 1.0 / 2.0_f64.sqrt();
+    #[rustfmt::skip]
     let h_gate: Vec<C64> = vec![
         C64(inv_sqrt2, 0.0), C64(inv_sqrt2, 0.0),
         C64(inv_sqrt2, 0.0), C64(-inv_sqrt2, 0.0),
@@ -161,8 +181,13 @@ fn test_apply_unitary_hadamard() {
     // H|0> = |+>, so rho = |+><+| = [[0.5, 0.5], [0.5, 0.5]]
     for i in 0..2 {
         for j in 0..2 {
-            assert!((dm.get(i, j).0 - 0.5).abs() < 1e-10,
-                "H|0> rho[{}][{}] should be 0.5, got {}", i, j, dm.get(i, j).0);
+            assert!(
+                (dm.get(i, j).0 - 0.5).abs() < 1e-10,
+                "H|0> rho[{}][{}] should be 0.5, got {}",
+                i,
+                j,
+                dm.get(i, j).0
+            );
         }
     }
 }
@@ -211,13 +236,25 @@ fn test_diagonal_probabilities() {
 fn test_purity_pure_state() {
     // All pure states should have purity 1.0
     let dm = DensityMatrix::new_zero_state(2);
-    assert!((dm.purity() - 1.0).abs() < 1e-10, "Zero state purity should be 1.0, got {}", dm.purity());
+    assert!(
+        (dm.purity() - 1.0).abs() < 1e-10,
+        "Zero state purity should be 1.0, got {}",
+        dm.purity()
+    );
 
     let dm = DensityMatrix::new_uniform(2);
-    assert!((dm.purity() - 1.0).abs() < 1e-10, "Uniform pure state purity should be 1.0, got {}", dm.purity());
+    assert!(
+        (dm.purity() - 1.0).abs() < 1e-10,
+        "Uniform pure state purity should be 1.0, got {}",
+        dm.purity()
+    );
 
     let dm = DensityMatrix::new_bell();
-    assert!((dm.purity() - 1.0).abs() < 1e-10, "Bell state purity should be 1.0, got {}", dm.purity());
+    assert!(
+        (dm.purity() - 1.0).abs() < 1e-10,
+        "Bell state purity should be 1.0, got {}",
+        dm.purity()
+    );
 }
 
 #[test]
@@ -227,15 +264,22 @@ fn test_purity_mixed_state() {
     dm.set(0, 0, C64(0.5, 0.0));
     dm.set(1, 1, C64(0.5, 0.0));
     // purity = Tr(rho^2) = 0.25 + 0.25 = 0.5
-    assert!((dm.purity() - 0.5).abs() < 1e-10, "Maximally mixed 1q purity should be 0.5, got {}", dm.purity());
+    assert!(
+        (dm.purity() - 0.5).abs() < 1e-10,
+        "Maximally mixed 1q purity should be 0.5, got {}",
+        dm.purity()
+    );
 }
 
 #[test]
 fn test_entropy_pure() {
     // Zero state: pure state -> true von Neumann entropy = 0
     let dm = DensityMatrix::new_zero_state(2);
-    assert!(dm.von_neumann_entropy().abs() < 1e-8,
-        "Pure zero state VNE should be 0, got {}", dm.von_neumann_entropy());
+    assert!(
+        dm.von_neumann_entropy().abs() < 1e-8,
+        "Pure zero state VNE should be 0, got {}",
+        dm.von_neumann_entropy()
+    );
 }
 
 #[test]
@@ -306,7 +350,8 @@ fn test_vne_maximally_mixed_is_one() {
     }
     assert!(
         (dm.von_neumann_entropy() - 1.0).abs() < 1e-8,
-        "Maximally mixed VNE should be 1.0, got {}", dm.von_neumann_entropy()
+        "Maximally mixed VNE should be 1.0, got {}",
+        dm.von_neumann_entropy()
     );
 }
 
@@ -318,8 +363,11 @@ fn test_vne_all_pure_states_zero() {
         DensityMatrix::new_bell(),
         DensityMatrix::new_ghz(3),
     ] {
-        assert!(dm.von_neumann_entropy().abs() < 1e-8,
-            "Pure state VNE should be 0, got {}", dm.von_neumann_entropy());
+        assert!(
+            dm.von_neumann_entropy().abs() < 1e-8,
+            "Pure state VNE should be 0, got {}",
+            dm.von_neumann_entropy()
+        );
     }
 }
 
@@ -351,12 +399,12 @@ fn test_is_valid() {
 fn test_cnot_on_plus_zero_gives_bell() {
     // |+>|0> = (1/sqrt(2))(|00> + |10>)
     let inv_sqrt2 = 1.0 / 2.0_f64.sqrt();
-    let psi: Vec<C64> = vec![
-        C64(inv_sqrt2, 0.0), C64(0.0, 0.0), C64(inv_sqrt2, 0.0), C64(0.0, 0.0),
-    ];
+    let psi: Vec<C64> =
+        vec![C64(inv_sqrt2, 0.0), C64(0.0, 0.0), C64(inv_sqrt2, 0.0), C64(0.0, 0.0)];
     let mut dm = DensityMatrix::from_statevector(&psi).unwrap();
 
     // CNOT (qubit 0 control, qubit 1 target)
+    #[rustfmt::skip]
     let cnot: Vec<C64> = vec![
         C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
         C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
@@ -378,8 +426,8 @@ fn test_cnot_on_plus_zero_gives_bell() {
 
 #[test]
 fn test_qft_zero_produces_uniform() {
-    use cqam_sim::kernels::fourier::Fourier;
     use cqam_sim::kernel::Kernel;
+    use cqam_sim::kernels::fourier::Fourier;
 
     let input = DensityMatrix::new_zero_state(2);
     let fourier = Fourier;
@@ -393,8 +441,8 @@ fn test_qft_zero_produces_uniform() {
 
 #[test]
 fn test_qft_uniform_produces_zero() {
-    use cqam_sim::kernels::fourier::Fourier;
     use cqam_sim::kernel::Kernel;
+    use cqam_sim::kernels::fourier::Fourier;
 
     let input = DensityMatrix::new_uniform(2);
     let fourier = Fourier;
@@ -410,8 +458,8 @@ fn test_qft_uniform_produces_zero() {
 
 #[test]
 fn test_grover_2q_target3_probability_one() {
-    use cqam_sim::kernels::grover::GroverIter;
     use cqam_sim::kernel::Kernel;
+    use cqam_sim::kernels::grover::GroverIter;
 
     let input = DensityMatrix::new_uniform(2);
     let grover = GroverIter::single(3);
@@ -427,8 +475,8 @@ fn test_grover_2q_target3_probability_one() {
 
 #[test]
 fn test_grover_3q_multi_iteration() {
-    use cqam_sim::kernels::grover::GroverIter;
     use cqam_sim::kernel::Kernel;
+    use cqam_sim::kernels::grover::GroverIter;
 
     let mut dm = DensityMatrix::new_uniform(3);
     let grover = GroverIter::single(5);
@@ -439,11 +487,7 @@ fn test_grover_3q_multi_iteration() {
     }
 
     let probs = dm.diagonal_probabilities();
-    assert!(
-        probs[5] > 0.9,
-        "Grover 3q target=5 after 2 iters: p[5]={} should be > 0.9",
-        probs[5]
-    );
+    assert!(probs[5] > 0.9, "Grover 3q target=5 after 2 iters: p[5]={} should be > 0.9", probs[5]);
 }
 
 // =============================================================================
@@ -464,20 +508,27 @@ fn test_partial_trace_b_bell_gives_maximally_mixed() {
     assert_eq!(rho_a.dimension(), 2);
 
     // Diagonal: both 0.5
-    assert!((rho_a.get(0, 0).0 - 0.5).abs() < 1e-10,
-        "rho_A[0][0] should be 0.5, got {}", rho_a.get(0, 0).0);
-    assert!((rho_a.get(1, 1).0 - 0.5).abs() < 1e-10,
-        "rho_A[1][1] should be 0.5, got {}", rho_a.get(1, 1).0);
+    assert!(
+        (rho_a.get(0, 0).0 - 0.5).abs() < 1e-10,
+        "rho_A[0][0] should be 0.5, got {}",
+        rho_a.get(0, 0).0
+    );
+    assert!(
+        (rho_a.get(1, 1).0 - 0.5).abs() < 1e-10,
+        "rho_A[1][1] should be 0.5, got {}",
+        rho_a.get(1, 1).0
+    );
 
     // Off-diagonal: zero (no coherence in maximally mixed state)
-    assert!(rho_a.get(0, 1).0.abs() < 1e-10,
-        "rho_A[0][1] should be 0, got {}", rho_a.get(0, 1).0);
-    assert!(rho_a.get(1, 0).0.abs() < 1e-10,
-        "rho_A[1][0] should be 0, got {}", rho_a.get(1, 0).0);
+    assert!(rho_a.get(0, 1).0.abs() < 1e-10, "rho_A[0][1] should be 0, got {}", rho_a.get(0, 1).0);
+    assert!(rho_a.get(1, 0).0.abs() < 1e-10, "rho_A[1][0] should be 0, got {}", rho_a.get(1, 0).0);
 
     // Purity of maximally mixed 1-qubit state: Tr(rho^2) = 0.5
-    assert!((rho_a.purity() - 0.5).abs() < 1e-10,
-        "Maximally mixed 1q purity should be 0.5, got {}", rho_a.purity());
+    assert!(
+        (rho_a.purity() - 0.5).abs() < 1e-10,
+        "Maximally mixed 1q purity should be 0.5, got {}",
+        rho_a.purity()
+    );
 
     // Trace should be 1
     let tr = rho_a.trace();
@@ -492,10 +543,12 @@ fn test_partial_trace_b_product_state_gives_pure() {
     let rho_a = zero_state.partial_trace_b(1);
 
     assert_eq!(rho_a.num_qubits(), 1);
-    assert!((rho_a.get(0, 0).0 - 1.0).abs() < 1e-10,
-        "rho_A[0][0] should be 1.0, got {}", rho_a.get(0, 0).0);
-    assert!(rho_a.get(1, 1).0.abs() < 1e-10,
-        "rho_A[1][1] should be 0, got {}", rho_a.get(1, 1).0);
+    assert!(
+        (rho_a.get(0, 0).0 - 1.0).abs() < 1e-10,
+        "rho_A[0][0] should be 1.0, got {}",
+        rho_a.get(0, 0).0
+    );
+    assert!(rho_a.get(1, 1).0.abs() < 1e-10, "rho_A[1][1] should be 0, got {}", rho_a.get(1, 1).0);
 
     // Purity of pure state: 1.0
     assert!((rho_a.purity() - 1.0).abs() < 1e-10);
@@ -538,10 +591,7 @@ fn test_entanglement_entropy_bell_is_one() {
     // Entanglement entropy S(rho_A) = 1.0 bit.
     let bell = DensityMatrix::new_bell();
     let ee = bell.entanglement_entropy(1);
-    assert!(
-        (ee - 1.0).abs() < 1e-10,
-        "Bell state entanglement entropy should be 1.0, got {}", ee
-    );
+    assert!((ee - 1.0).abs() < 1e-10, "Bell state entanglement entropy should be 1.0, got {}", ee);
 }
 
 #[test]
@@ -550,10 +600,7 @@ fn test_entanglement_entropy_product_state_is_zero() {
     // Entanglement entropy S(rho_A) = 0.0.
     let zero_state = DensityMatrix::new_zero_state(2);
     let ee = zero_state.entanglement_entropy(1);
-    assert!(
-        ee.abs() < 1e-10,
-        "Product state entanglement entropy should be 0.0, got {}", ee
-    );
+    assert!(ee.abs() < 1e-10, "Product state entanglement entropy should be 0.0, got {}", ee);
 }
 
 #[test]
@@ -564,7 +611,8 @@ fn test_entanglement_entropy_ghz_3q_is_one() {
     let ee = ghz.entanglement_entropy(1);
     assert!(
         (ee - 1.0).abs() < 1e-10,
-        "GHZ-3 entanglement entropy (1|2 partition) should be 1.0, got {}", ee
+        "GHZ-3 entanglement entropy (1|2 partition) should be 1.0, got {}",
+        ee
     );
 }
 
@@ -579,10 +627,7 @@ fn test_entanglement_entropy_uniform_pure_state() {
     let uniform = DensityMatrix::new_uniform(2);
     let ee = uniform.entanglement_entropy(1);
 
-    assert!(
-        ee.abs() < 1e-8,
-        "Product state (|+>|+>) entanglement entropy should be 0, got {}", ee
-    );
+    assert!(ee.abs() < 1e-8, "Product state (|+>|+>) entanglement entropy should be 0, got {}", ee);
 }
 
 // =============================================================================
@@ -597,16 +642,14 @@ fn test_entanglement_entropy_uniform_pure_state() {
 fn test_dm_entanglement_product() {
     // |00><00| is a product state -- no entanglement.
     let dm = DensityMatrix::new_zero_state(2);
-    assert!(!dm.is_any_qubit_entangled(),
-        "|00><00| is a product state, should not be entangled");
+    assert!(!dm.is_any_qubit_entangled(), "|00><00| is a product state, should not be entangled");
 }
 
 #[test]
 fn test_dm_entanglement_bell() {
     // Bell state DM is maximally entangled.
     let dm = DensityMatrix::new_bell();
-    assert!(dm.is_any_qubit_entangled(),
-        "Bell state DM should be entangled");
+    assert!(dm.is_any_qubit_entangled(), "Bell state DM should be entangled");
 }
 
 // =============================================================================

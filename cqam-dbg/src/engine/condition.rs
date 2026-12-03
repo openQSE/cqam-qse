@@ -123,7 +123,11 @@ impl CondLhs {
             Self::ZRegRe(idx) => ctx.zregs.regs[*idx as usize].0,
             Self::ZRegIm(idx) => ctx.zregs.regs[*idx as usize].1,
             Self::PswFlag(id) => {
-                if ctx.psw.get_flag(*id) { 1.0 } else { 0.0 }
+                if ctx.psw.get_flag(*id) {
+                    1.0
+                } else {
+                    0.0
+                }
             }
         }
     }
@@ -185,15 +189,11 @@ impl Condition {
         })?;
 
         let op = CompOp::parse(tokens[1]).ok_or_else(|| {
-            format!(
-                "Unknown operator '{}'. Expected ==, !=, <, >, <=, >=",
-                tokens[1]
-            )
+            format!("Unknown operator '{}'. Expected ==, !=, <, >, <=, >=", tokens[1])
         })?;
 
-        let rhs: f64 = tokens[2].parse().map_err(|_| {
-            format!("Invalid numeric literal: '{}'", tokens[2])
-        })?;
+        let rhs: f64 =
+            tokens[2].parse().map_err(|_| format!("Invalid numeric literal: '{}'", tokens[2]))?;
 
         Ok(Self { lhs, op, rhs })
     }

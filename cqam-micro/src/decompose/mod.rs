@@ -8,17 +8,17 @@
 //! most significant bit.
 
 mod controlled;
+mod diagonal;
 mod fourier;
 mod grover;
-mod rotation;
-mod diagonal;
 mod permutation;
+mod rotation;
 
+use crate::error::MicroError;
 use cqam_core::circuit_ir::{self, ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, Param, QWire};
 use cqam_core::complex::C64;
 use cqam_core::instruction::{DistId, KernelId};
 use cqam_core::quantum_backend::KernelParams;
-use crate::error::MicroError;
 
 // =============================================================================
 // ZYZ Euler decomposition (shared utility for CustomUnitary handling)
@@ -136,9 +136,8 @@ pub fn decompose_to_standard(
                 }
             }
             Op::Kernel(k) => {
-                let gates = decompose_kernel_with_ancilla(
-                    &k.wires, &k.kernel, &k.params, shared_ancilla,
-                )?;
+                let gates =
+                    decompose_kernel_with_ancilla(&k.wires, &k.kernel, &k.params, shared_ancilla)?;
                 for g in gates {
                     out.push(g);
                 }
@@ -146,8 +145,8 @@ pub fn decompose_to_standard(
             Op::CustomUnitary { wires, matrix } => {
                 if wires.len() == 1 {
                     // Single-qubit custom unitary: ZYZ decompose to U3
-                    let (theta, phi, lambda) = decompose_zyz_2x2(matrix)
-                        .ok_or_else(|| MicroError::UnsupportedGate {
+                    let (theta, phi, lambda) =
+                        decompose_zyz_2x2(matrix).ok_or_else(|| MicroError::UnsupportedGate {
                             gate: "CustomUnitary: degenerate 1q matrix".to_string(),
                         })?;
                     out.push(Op::Gate1q(ApplyGate1q {
@@ -161,7 +160,10 @@ pub fn decompose_to_standard(
                 } else {
                     // Multi-qubit custom unitaries require KAK decomposition (future work)
                     return Err(MicroError::UnsupportedGate {
-                        gate: format!("CustomUnitary ({}-qubit KAK decomposition not implemented)", wires.len()),
+                        gate: format!(
+                            "CustomUnitary ({}-qubit KAK decomposition not implemented)",
+                            wires.len()
+                        ),
                     });
                 }
             }
@@ -219,7 +221,10 @@ fn decompose_prep_dist(wires: &[QWire], dist: DistId) -> Vec<Op> {
         }
         DistId::Ghz => {
             if wires.len() < 2 {
-                return wires.iter().map(|&w| Op::Gate1q(ApplyGate1q { wire: w, gate: Gate1q::H })).collect();
+                return wires
+                    .iter()
+                    .map(|&w| Op::Gate1q(ApplyGate1q { wire: w, gate: Gate1q::H }))
+                    .collect();
             }
             let mut ops = Vec::with_capacity(wires.len());
             ops.push(Op::Gate1q(ApplyGate1q { wire: wires[0], gate: Gate1q::H }));
@@ -247,7 +252,7 @@ fn decompose_kernel_with_ancilla(
     // Use shared ancilla when n >= 4 (O(n) V-chain path needs it).
     let ancilla = if wires.len() >= 4 { shared_ancilla } else { None };
     match kernel {
-        KernelId::Diffuse    => grover::decompose_diffuse(wires, params, ancilla),
+        KernelId::Diffuse => grover::decompose_diffuse(wires, params, ancilla),
         KernelId::GroverIter => grover::decompose_grover(wires, params, ancilla),
         KernelId::Permutation => permutation::decompose_permutation(wires, params, ancilla),
         // The sub-kernel acts on the targets only; it applies the n >= 4 rule
@@ -264,14 +269,14 @@ pub(super) fn decompose_kernel(
     params: &KernelParams,
 ) -> Result<Vec<Op>, MicroError> {
     match kernel {
-        KernelId::Init        => decompose_init(wires, params),
-        KernelId::Entangle    => decompose_entangle(wires, params),
-        KernelId::Fourier     => fourier::decompose_fourier(wires, params),
-        KernelId::FourierInv  => fourier::decompose_fourier_inv(wires, params),
-        KernelId::Diffuse     => grover::decompose_diffuse(wires, params, None),
-        KernelId::GroverIter  => grover::decompose_grover(wires, params, None),
-        KernelId::Rotate      => rotation::decompose_rotate(wires, params),
-        KernelId::PhaseShift  => rotation::decompose_phase_shift(wires, params),
+        KernelId::Init => decompose_init(wires, params),
+        KernelId::Entangle => decompose_entangle(wires, params),
+        KernelId::Fourier => fourier::decompose_fourier(wires, params),
+        KernelId::FourierInv => fourier::decompose_fourier_inv(wires, params),
+        KernelId::Diffuse => grover::decompose_diffuse(wires, params, None),
+        KernelId::GroverIter => grover::decompose_grover(wires, params, None),
+        KernelId::Rotate => rotation::decompose_rotate(wires, params),
+        KernelId::PhaseShift => rotation::decompose_phase_shift(wires, params),
         KernelId::ControlledU => rotation::decompose_controlled_u(wires, params, None),
         KernelId::DiagonalUnitary => diagonal::decompose_diagonal_unitary(wires, params),
         KernelId::Permutation => permutation::decompose_permutation(wires, params, None),
@@ -283,8 +288,7 @@ pub(super) fn decompose_kernel(
 // =============================================================================
 
 pub(super) mod helpers {
-    use cqam_core::circuit_ir::{Op, QWire, Param, ApplyGate1q, ApplyGate2q,
-        Gate1q, Gate2q};
+    use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, Param, QWire};
 
     pub fn h(wire: QWire) -> Op {
         Op::Gate1q(ApplyGate1q { wire, gate: Gate1q::H })
@@ -322,11 +326,14 @@ pub(super) mod helpers {
 // =============================================================================
 
 pub(super) mod params {
-    use cqam_core::quantum_backend::KernelParams;
     use crate::error::MicroError;
+    use cqam_core::quantum_backend::KernelParams;
 
     /// Extract f64 theta from KernelParams::Float { param0, .. }.
-    pub fn extract_float_param0(params: &KernelParams, kernel_name: &str) -> Result<f64, MicroError> {
+    pub fn extract_float_param0(
+        params: &KernelParams,
+        kernel_name: &str,
+    ) -> Result<f64, MicroError> {
         match params {
             KernelParams::Float { param0, .. } => Ok(*param0),
             _ => Err(MicroError::DecompositionFailed {
@@ -337,9 +344,10 @@ pub(super) mod params {
     }
 
     /// Extract C64 from KernelParams::Complex { param0, .. }.
-    pub fn extract_complex_param0(params: &KernelParams, kernel_name: &str)
-        -> Result<cqam_core::complex::C64, MicroError>
-    {
+    pub fn extract_complex_param0(
+        params: &KernelParams,
+        kernel_name: &str,
+    ) -> Result<cqam_core::complex::C64, MicroError> {
         match params {
             KernelParams::Complex { param0, .. } => Ok(*param0),
             _ => Err(MicroError::DecompositionFailed {
@@ -350,9 +358,10 @@ pub(super) mod params {
     }
 
     /// Extract Int params (param0, param1, cmem_data).
-    pub fn extract_int_params<'a>(params: &'a KernelParams, kernel_name: &str)
-        -> Result<(i64, i64, &'a Vec<i64>), MicroError>
-    {
+    pub fn extract_int_params<'a>(
+        params: &'a KernelParams,
+        kernel_name: &str,
+    ) -> Result<(i64, i64, &'a Vec<i64>), MicroError> {
         match params {
             KernelParams::Int { param0, param1, cmem_data } => Ok((*param0, *param1, cmem_data)),
             _ => Err(MicroError::DecompositionFailed {
@@ -401,17 +410,17 @@ mod tests {
     use super::*;
     use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Gate1q, Gate2q};
     use cqam_core::complex::C64;
-    use cqam_sim::statevector::Statevector;
+    use cqam_core::quantum_backend::KernelParams;
     use cqam_sim::kernel::Kernel as SimKernel;
-    use cqam_sim::kernels::init::Init;
+    use cqam_sim::kernels::diffuse::Diffuse;
     use cqam_sim::kernels::entangle::Entangle;
     use cqam_sim::kernels::fourier::Fourier;
     use cqam_sim::kernels::fourier_inv::FourierInv;
-    use cqam_sim::kernels::diffuse::Diffuse;
     use cqam_sim::kernels::grover::GroverIter;
-    use cqam_sim::kernels::rotate::Rotate;
+    use cqam_sim::kernels::init::Init;
     use cqam_sim::kernels::phase::PhaseShift;
-    use cqam_core::quantum_backend::KernelParams;
+    use cqam_sim::kernels::rotate::Rotate;
+    use cqam_sim::statevector::Statevector;
 
     // =========================================================================
     // Mini statevector simulator for test verification
@@ -428,7 +437,13 @@ mod tests {
                 }
                 Op::Gate2q(g) => {
                     let mat = gate2q_matrix(&g.gate);
-                    apply_2q_gate(&mut state, g.wire_a.0 as usize, g.wire_b.0 as usize, n as usize, &mat);
+                    apply_2q_gate(
+                        &mut state,
+                        g.wire_a.0 as usize,
+                        g.wire_b.0 as usize,
+                        n as usize,
+                        &mat,
+                    );
                 }
                 Op::GlobalPhase(phi) => {
                     let f = C64::exp_i(*phi);
@@ -454,6 +469,7 @@ mod tests {
     }
 
     /// Get the 2x2 unitary matrix for a single-qubit gate.
+    #[rustfmt::skip]
     pub(super) fn gate1q_matrix(gate: &Gate1q) -> [C64; 4] {
         let h_val = std::f64::consts::FRAC_1_SQRT_2;
         match gate {
@@ -530,6 +546,7 @@ mod tests {
     }
 
     /// Get the 4x4 unitary matrix for a two-qubit gate (big-endian ordering).
+    #[rustfmt::skip]
     pub(super) fn gate2q_matrix(gate: &Gate2q) -> [C64; 16] {
         match gate {
             Gate2q::Cx => [
@@ -577,7 +594,13 @@ mod tests {
 
     /// Apply a two-qubit gate to the statevector (big-endian convention).
     /// wire_a, wire_b: qubit indices (0 = MSB).
-    pub(super) fn apply_2q_gate(state: &mut [C64], wire_a: usize, wire_b: usize, n: usize, mat: &[C64; 16]) {
+    pub(super) fn apply_2q_gate(
+        state: &mut [C64],
+        wire_a: usize,
+        wire_b: usize,
+        n: usize,
+        mat: &[C64; 16],
+    ) {
         let dim = 1 << n;
         let bit_a = 1 << (n - 1 - wire_a);
         let bit_b = 1 << (n - 1 - wire_b);
@@ -725,8 +748,16 @@ mod tests {
         let ops = decompose_init(&wires, &params).unwrap();
         assert_eq!(ops.len(), 6);
 
-        let zero = vec![C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO,
-                        C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO];
+        let zero = vec![
+            C64::ONE,
+            C64::ZERO,
+            C64::ZERO,
+            C64::ZERO,
+            C64::ZERO,
+            C64::ZERO,
+            C64::ZERO,
+            C64::ZERO,
+        ];
         let decomp_result = apply_ops_to_sv(&zero, &ops, 3);
         let sv = Statevector::new_zero_state(3);
         let ref_result = Init.apply_sv(&sv).unwrap();
@@ -810,8 +841,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Fourier, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "QFT 2-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "QFT 2-qubit unitary mismatch"
+        );
     }
 
     #[test]
@@ -822,8 +855,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Fourier, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "QFT 3-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "QFT 3-qubit unitary mismatch"
+        );
     }
 
     #[test]
@@ -834,8 +869,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let ref_u = kernel_unitary(&Fourier, 4);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "QFT 4-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "QFT 4-qubit unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -850,8 +887,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&FourierInv, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "IQFT 2-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "IQFT 2-qubit unitary mismatch"
+        );
     }
 
     #[test]
@@ -862,8 +901,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&FourierInv, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "IQFT 3-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "IQFT 3-qubit unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -878,8 +919,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Diffuse, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Diffuse 2-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Diffuse 2-qubit unitary mismatch"
+        );
     }
 
     #[test]
@@ -890,8 +933,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Diffuse, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Diffuse 3-qubit unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Diffuse 3-qubit unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -906,8 +951,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&GroverIter::single(0), 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "GroverIter 2q target=0 unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "GroverIter 2q target=0 unitary mismatch"
+        );
     }
 
     #[test]
@@ -918,8 +965,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&GroverIter::single(3), 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "GroverIter 2q target=3 unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "GroverIter 2q target=3 unitary mismatch"
+        );
     }
 
     #[test]
@@ -930,8 +979,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&GroverIter::multi(vec![2, 5]), 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "GroverIter 3q multi-target unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "GroverIter 3q multi-target unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -946,8 +997,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Rotate { theta: 1.0 }, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Rotate 2q theta=1.0 unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Rotate 2q theta=1.0 unitary mismatch"
+        );
     }
 
     #[test]
@@ -959,8 +1012,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Rotate { theta: PI }, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Rotate 3q theta=pi unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Rotate 3q theta=pi unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -970,16 +1025,15 @@ mod tests {
     #[test]
     fn test_decompose_phase_shift_2q() {
         let wires = make_wires(2);
-        let params = KernelParams::Complex {
-            param0: C64(1.0, 0.0),
-            param1: C64::ZERO,
-        };
+        let params = KernelParams::Complex { param0: C64(1.0, 0.0), param1: C64::ZERO };
         let ops = rotation::decompose_phase_shift(&wires, &params).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&PhaseShift { amplitude: C64(1.0, 0.0) }, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "PhaseShift 2q amp=(1,0) unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "PhaseShift 2q amp=(1,0) unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -988,8 +1042,8 @@ mod tests {
 
     #[test]
     fn test_decompose_diagonal_2q() {
-        use std::f64::consts::PI;
         use cqam_sim::kernels::diagonal::DiagonalUnitary;
+        use std::f64::consts::PI;
 
         let wires = make_wires(2);
         // Diagonal with phases [0, pi/4, pi/2, 3pi/4]
@@ -1010,8 +1064,10 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&DiagonalUnitary { diagonal: diag }, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "DiagonalUnitary 2q unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "DiagonalUnitary 2q unitary mismatch"
+        );
     }
 
     // =========================================================================
@@ -1030,8 +1086,10 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 1);
         let perm = Permutation::new(vec![1, 0]).unwrap();
         let ref_u = kernel_unitary(&perm, 1);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Permutation 1q [1,0] unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Permutation 1q [1,0] unitary mismatch"
+        );
     }
 
     #[test]
@@ -1056,8 +1114,10 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let perm = Permutation::new(vec![0, 2, 1, 3]).unwrap();
         let ref_u = kernel_unitary(&perm, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Permutation 2q [0,2,1,3] unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Permutation 2q [0,2,1,3] unitary mismatch"
+        );
     }
 
     #[test]
@@ -1071,8 +1131,10 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let perm = Permutation::new(vec![1, 2, 3, 4, 5, 6, 7, 0]).unwrap();
         let ref_u = kernel_unitary(&perm, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Permutation 3q cyclic shift unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Permutation 3q cyclic shift unitary mismatch"
+        );
     }
 
     #[test]
@@ -1086,8 +1148,10 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let perm = Permutation::new(vec![1, 0, 3, 2, 4, 5, 6, 7]).unwrap();
         let ref_u = kernel_unitary(&perm, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Permutation 3q disjoint swaps unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            "Permutation 3q disjoint swaps unitary mismatch"
+        );
     }
 
     #[test]
@@ -1098,7 +1162,7 @@ mod tests {
         // Coin=0 (left shift): sigma(k) = (k-1) mod 8 for k=0..7
         // Coin=1 (right shift): sigma(k) = 8 + (k-8+1) mod 8 for k=8..15
         let table = vec![
-            7i64, 0, 1, 2, 3, 4, 5, 6,   // coin=0: left shift
+            7i64, 0, 1, 2, 3, 4, 5, 6, // coin=0: left shift
             9, 10, 11, 12, 13, 14, 15, 8, // coin=1: right shift
         ];
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
@@ -1118,8 +1182,10 @@ mod tests {
         }
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-6),
-            "Permutation 4q walk shift unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-6),
+            "Permutation 4q walk shift unitary mismatch"
+        );
     }
 
     #[test]
@@ -1129,6 +1195,7 @@ mod tests {
         // 5-qubit (1 coin + 4 position = 16-node cycle)
         // Coin=0 (left shift): sigma(k) = (k-1) mod 16 for k=0..15
         // Coin=1 (right shift): sigma(k) = 16 + (k-16+1) mod 16 for k=16..31
+        #[rustfmt::skip]
         let table: Vec<i64> = vec![
             15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 16,
@@ -1150,13 +1217,16 @@ mod tests {
         }
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 5);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-5),
-            "Permutation 5q walk shift unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-5),
+            "Permutation 5q walk shift unitary mismatch"
+        );
     }
 
     #[test]
     fn test_decompose_permutation_5q_gate_count() {
         let wires = make_wires(5);
+        #[rustfmt::skip]
         let table: Vec<i64> = vec![
             15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 16,
@@ -1185,7 +1255,7 @@ mod tests {
         use super::grover::decompose_multi_cx;
         let wires = make_wires(4);
         let controls = &wires[0..3]; // wires 0,1,2 as controls
-        let target = wires[3];       // wire 3 as target
+        let target = wires[3]; // wire 3 as target
 
         let ops = decompose_multi_cx(controls, target, None);
         // MCX should flip the target when all controls are |1>.
@@ -1197,12 +1267,22 @@ mod tests {
             let mut amps = vec![C64::ZERO; dim];
             amps[col] = C64::ONE;
             let result = apply_ops_to_sv(&amps, &ops, n);
-            let expected_col = if col == 15 { 14 } else if col == 14 { 15 } else { col };
+            let expected_col = if col == 15 {
+                14
+            } else if col == 14 {
+                15
+            } else {
+                col
+            };
             let mut expected = vec![C64::ZERO; dim];
             expected[expected_col] = C64::ONE;
             // Allow global phase
             let ok = unitaries_equal_up_to_phase(&result, &expected, 1e-9);
-            assert!(ok, "MCX(3ctrl) wrong on input |{:04b}>: got nonzero at unexpected position", col);
+            assert!(
+                ok,
+                "MCX(3ctrl) wrong on input |{:04b}>: got nonzero at unexpected position",
+                col
+            );
         }
     }
 
@@ -1221,8 +1301,10 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
-            "4q single transposition (0,15) unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
+            "4q single transposition (0,15) unitary mismatch"
+        );
     }
 
     /// Diagnostic: test a 4-qubit permutation with a single 4-cycle to see
@@ -1233,14 +1315,19 @@ mod tests {
         let wires = make_wires(4);
         // 4-cycle: 0->1->2->3->0, rest fixed
         let mut table: Vec<i64> = (0..16).collect();
-        table[0] = 1; table[1] = 2; table[2] = 3; table[3] = 0;
+        table[0] = 1;
+        table[1] = 2;
+        table[2] = 3;
+        table[3] = 0;
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
         let ops = permutation::decompose_permutation(&wires, &params, None).unwrap();
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
-            "4q 4-cycle unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
+            "4q 4-cycle unitary mismatch"
+        );
     }
 
     /// Diagnostic: test a 4-qubit SWAP of adjacent states (0,1) - uses 3 control bits, all 0-controlled.
@@ -1249,7 +1336,8 @@ mod tests {
         use cqam_sim::kernels::permutation::Permutation;
         let wires = make_wires(4);
         let mut table: Vec<i64> = (0..16).collect();
-        table[0] = 1; table[1] = 0;
+        table[0] = 1;
+        table[1] = 0;
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
         let ops = permutation::decompose_permutation(&wires, &params, None).unwrap();
         println!("4q swap (0,1): {} gates", ops.len());
@@ -1260,31 +1348,45 @@ mod tests {
         if !unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9) {
             println!("MISMATCH in 4q swap (0,1):");
             for row in 0..4 {
-                println!("  decomp row {}: {:?}", row,
-                    (0..4).map(|c| decomp_u[row*16+c]).collect::<Vec<_>>());
-                println!("  ref    row {}: {:?}", row,
-                    (0..4).map(|c| ref_u[row*16+c]).collect::<Vec<_>>());
+                println!(
+                    "  decomp row {}: {:?}",
+                    row,
+                    (0..4).map(|c| decomp_u[row * 16 + c]).collect::<Vec<_>>()
+                );
+                println!(
+                    "  ref    row {}: {:?}",
+                    row,
+                    (0..4).map(|c| ref_u[row * 16 + c]).collect::<Vec<_>>()
+                );
             }
             // Print phase of each diagonal element
             println!("Diagonal phases (decomp vs ref):");
             for i in 0..16 {
-                let d = decomp_u[i*16+i];
-                let r = ref_u[i*16+i];
+                let d = decomp_u[i * 16 + i];
+                let r = ref_u[i * 16 + i];
                 if d.norm() > 1e-9 || r.norm() > 1e-9 {
-                    println!("  [{},{}]: decomp={:?} phase={:.4}, ref={:?}",
-                        i, i, d, d.1.atan2(d.0), r);
+                    println!(
+                        "  [{},{}]: decomp={:?} phase={:.4}, ref={:?}",
+                        i,
+                        i,
+                        d,
+                        d.1.atan2(d.0),
+                        r
+                    );
                 }
             }
         }
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
-            "4q swap (0,1) unitary mismatch");
+        assert!(
+            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
+            "4q swap (0,1) unitary mismatch"
+        );
     }
 
     /// Diagnostic: verify diagonal_to_gates directly for MCZ phases (4 wires).
     #[test]
     fn test_diagonal_to_gates_mcz_4wire() {
-        use std::f64::consts::PI;
         use super::diagonal::diagonal_to_gates;
+        use std::f64::consts::PI;
         // All-zero phases except last entry = π. Should implement MCZ (up to global phase).
         let wires = make_wires(4);
         let mut phases = vec![0.0f64; 16];
@@ -1296,12 +1398,16 @@ mod tests {
         println!("MCZ diagonal phases (should be uniform except entry 15 diff by π):");
         let mut ok = true;
         for i in 0..16 {
-            let d = decomp_u[i*16+i];
+            let d = decomp_u[i * 16 + i];
             let phase_i = d.1.atan2(d.0);
             let diff = (phase_i - phase_0).abs() % (2.0 * std::f64::consts::PI);
-            let diff = if diff > std::f64::consts::PI { 2.0*std::f64::consts::PI - diff } else { diff };
+            let diff =
+                if diff > std::f64::consts::PI { 2.0 * std::f64::consts::PI - diff } else { diff };
             let expected_diff = if i == 15 { std::f64::consts::PI } else { 0.0 };
-            println!("  [{},{}]: phase={:.4} diff_from_0={:.4} expected={:.4}", i, i, phase_i, diff, expected_diff);
+            println!(
+                "  [{},{}]: phase={:.4} diff_from_0={:.4} expected={:.4}",
+                i, i, phase_i, diff, expected_diff
+            );
             if (diff - expected_diff).abs() > 1e-9 {
                 ok = false;
             }
@@ -1327,7 +1433,13 @@ mod tests {
             let mut amps = vec![C64::ZERO; dim];
             amps[col] = C64::ONE;
             let result = apply_ops_to_sv(&amps, &ops, n);
-            let expected_col = if col == 15 { 14 } else if col == 14 { 15 } else { col };
+            let expected_col = if col == 15 {
+                14
+            } else if col == 14 {
+                15
+            } else {
+                col
+            };
             let mut expected = vec![C64::ZERO; dim];
             expected[expected_col] = C64::ONE;
             let ok = unitaries_equal_up_to_phase(&result, &expected, 1e-9);
@@ -1339,32 +1451,45 @@ mod tests {
     /// Directly tests what decompose_single_bit_transposition does for (0,1) swap.
     #[test]
     fn test_transposition_building_block_0_1() {
-        use super::helpers::x;
         use super::grover::decompose_multi_cx;
+        use super::helpers::x;
         // Manually build the circuit for transposing |0000>=0 and |0001>=1 in 4 qubits.
         // target_bit = 0 (LSB), target_wire = 3, control bits = 1,2,3 (all must be 0 in a/b)
         let wires = make_wires(4);
         // a = 0, so all control bits (1,2,3) are 0 → we need X-bracket on control wires
-        let w0 = wires[0]; let w1 = wires[1]; let w2 = wires[2]; let w3 = wires[3];
+        let w0 = wires[0];
+        let w1 = wires[1];
+        let w2 = wires[2];
+        let w3 = wires[3];
         let target_wire = w3;
         let control_wires = vec![w2, w1, w0]; // matches decompose_single_bit_transposition order
 
         let mut ops = Vec::new();
         // pre-X for bits 1,2,3 (all are 0 in a=0):
-        ops.push(x(w2)); ops.push(x(w1)); ops.push(x(w0));
+        ops.push(x(w2));
+        ops.push(x(w1));
+        ops.push(x(w0));
         ops.extend(decompose_multi_cx(&control_wires, target_wire, None));
-        ops.push(x(w2)); ops.push(x(w1)); ops.push(x(w0));
+        ops.push(x(w2));
+        ops.push(x(w1));
+        ops.push(x(w0));
 
         let n = 4u8;
         let dim = 16;
         let decomp_u = gate_sequence_unitary(&ops, n);
         println!("transposition (0,1) building block unitary (first 4x4):");
         for row in 0..4 {
-            let phases: Vec<f64> = (0..4).map(|c| {
-                let v = decomp_u[row*16+c];
-                if v.norm() > 1e-9 { v.1.atan2(v.0) } else { 0.0 }
-            }).collect();
-            println!("  row {}: {:?}", row, (0..4).map(|c| decomp_u[row*16+c]).collect::<Vec<_>>());
+            let phases: Vec<f64> = (0..4)
+                .map(|c| {
+                    let v = decomp_u[row * 16 + c];
+                    if v.norm() > 1e-9 { v.1.atan2(v.0) } else { 0.0 }
+                })
+                .collect();
+            println!(
+                "  row {}: {:?}",
+                row,
+                (0..4).map(|c| decomp_u[row * 16 + c]).collect::<Vec<_>>()
+            );
             println!("         phases: {:?}", phases);
         }
         // The transposition should: 0<->1, all others fixed (up to global phase)
@@ -1372,13 +1497,28 @@ mod tests {
             let mut amps = vec![C64::ZERO; dim];
             amps[col] = C64::ONE;
             let result = apply_ops_to_sv(&amps, &ops, n);
-            let expected_col = if col == 0 { 1 } else if col == 1 { 0 } else { col };
+            let expected_col = if col == 0 {
+                1
+            } else if col == 1 {
+                0
+            } else {
+                col
+            };
             let mut expected = vec![C64::ZERO; dim];
             expected[expected_col] = C64::ONE;
             let ok = unitaries_equal_up_to_phase(&result, &expected, 1e-9);
-            assert!(ok, "transposition (0,1) wrong on input |{:04b}>={}. result: {:?}",
-                col, col, result.iter().enumerate().filter(|(_, v)| v.norm() > 1e-9)
-                    .map(|(i, v)| (i, *v)).collect::<Vec<_>>());
+            assert!(
+                ok,
+                "transposition (0,1) wrong on input |{:04b}>={}. result: {:?}",
+                col,
+                col,
+                result
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| v.norm() > 1e-9)
+                    .map(|(i, v)| (i, *v))
+                    .collect::<Vec<_>>()
+            );
         }
     }
 
@@ -1389,10 +1529,7 @@ mod tests {
     #[test]
     fn test_decompose_passthrough_h() {
         let mut mp = circuit_ir::MicroProgram::new(1);
-        mp.push(Op::Gate1q(ApplyGate1q {
-            wire: QWire(0),
-            gate: Gate1q::H,
-        }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
         let result = decompose_to_standard(&mp).unwrap();
         assert_eq!(result.ops.len(), 1);
     }
@@ -1400,11 +1537,7 @@ mod tests {
     #[test]
     fn test_decompose_passthrough_cx() {
         let mut mp = circuit_ir::MicroProgram::new(2);
-        mp.push(Op::Gate2q(ApplyGate2q {
-            wire_a: QWire(0),
-            wire_b: QWire(1),
-            gate: Gate2q::Cx,
-        }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate: Gate2q::Cx }));
         let result = decompose_to_standard(&mp).unwrap();
         assert_eq!(result.ops.len(), 1);
     }
@@ -1426,10 +1559,7 @@ mod tests {
     fn test_decompose_custom_unitary_2q_error() {
         // Multi-qubit CustomUnitary is still unsupported (no KAK decomposition yet).
         let mut mp = circuit_ir::MicroProgram::new(2);
-        mp.push(Op::CustomUnitary {
-            wires: vec![QWire(0), QWire(1)],
-            matrix: vec![C64::ONE; 16],
-        });
+        mp.push(Op::CustomUnitary { wires: vec![QWire(0), QWire(1)], matrix: vec![C64::ONE; 16] });
         assert!(decompose_to_standard(&mp).is_err());
     }
 
@@ -1443,10 +1573,7 @@ mod tests {
         let rx_mat = vec![C64(c, 0.0), C64(0.0, -s), C64(0.0, -s), C64(c, 0.0)];
 
         let mut mp = circuit_ir::MicroProgram::new(1);
-        mp.push(Op::CustomUnitary {
-            wires: vec![QWire(0)],
-            matrix: rx_mat.clone(),
-        });
+        mp.push(Op::CustomUnitary { wires: vec![QWire(0)], matrix: rx_mat.clone() });
         let result = decompose_to_standard(&mp).unwrap();
         assert_eq!(result.ops.len(), 1);
 
@@ -1489,8 +1616,10 @@ mod tests {
                 assert!(found);
                 let mut frob_sq = 0.0;
                 for i in 0..4 {
-                    let pa = C64(phase.0 * rx_mat[i].0 - phase.1 * rx_mat[i].1,
-                                  phase.0 * rx_mat[i].1 + phase.1 * rx_mat[i].0);
+                    let pa = C64(
+                        phase.0 * rx_mat[i].0 - phase.1 * rx_mat[i].1,
+                        phase.0 * rx_mat[i].1 + phase.1 * rx_mat[i].0,
+                    );
                     let d = C64(pa.0 - u3[i].0, pa.1 - u3[i].1);
                     frob_sq += d.0 * d.0 + d.1 * d.1;
                 }
@@ -1515,10 +1644,7 @@ mod tests {
     #[test]
     fn test_prep_zero_no_gates() {
         let mut mp = circuit_ir::MicroProgram::new(2);
-        mp.push(Op::Prep(circuit_ir::Prepare {
-            wires: make_wires(2),
-            dist: DistId::Zero,
-        }));
+        mp.push(Op::Prep(circuit_ir::Prepare { wires: make_wires(2), dist: DistId::Zero }));
         let result = decompose_to_standard(&mp).unwrap();
         // Should only have the Prep op, no extra gates
         assert_eq!(result.ops.len(), 1);
@@ -1544,7 +1670,11 @@ mod tests {
         let sv = apply_ops_to_sv(&sv, &result.ops, n as u8);
         let expected = 1.0 / (dim as f64).sqrt();
         for amp in &sv {
-            assert!((amp.0 - expected).abs() < 1e-10, "expected uniform amplitude {expected}, got {}", amp.0);
+            assert!(
+                (amp.0 - expected).abs() < 1e-10,
+                "expected uniform amplitude {expected}, got {}",
+                amp.0
+            );
             assert!(amp.1.abs() < 1e-10);
         }
     }
@@ -1552,10 +1682,7 @@ mod tests {
     #[test]
     fn test_prep_bell_produces_bell_state() {
         let mut mp = circuit_ir::MicroProgram::new(2);
-        mp.push(Op::Prep(circuit_ir::Prepare {
-            wires: make_wires(2),
-            dist: DistId::Bell,
-        }));
+        mp.push(Op::Prep(circuit_ir::Prepare { wires: make_wires(2), dist: DistId::Bell }));
         let result = decompose_to_standard(&mp).unwrap();
         // Prep + H + CX = 3 ops
         assert_eq!(result.ops.len(), 3);
@@ -1571,10 +1698,7 @@ mod tests {
     #[test]
     fn test_prep_ghz_3q() {
         let mut mp = circuit_ir::MicroProgram::new(3);
-        mp.push(Op::Prep(circuit_ir::Prepare {
-            wires: make_wires(3),
-            dist: DistId::Ghz,
-        }));
+        mp.push(Op::Prep(circuit_ir::Prepare { wires: make_wires(3), dist: DistId::Ghz }));
         let result = decompose_to_standard(&mp).unwrap();
         // Prep + H + 2 CX = 4 ops
         assert_eq!(result.ops.len(), 4);

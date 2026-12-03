@@ -5,14 +5,14 @@
 //! thread growth. It is intentionally not `Clone` because it owns
 //! `JoinHandle` values.
 
-use std::sync::Arc;
-use std::thread::{self, JoinHandle};
 use crate::context::ExecutionContext;
 use crate::executor::run_program;
 use crate::monitor::SpmdMonitor;
 use crate::thread_pool::{SharedMemory, ThreadBarrier};
 use cqam_core::error::CqamError;
 use cqam_core::quantum_backend::QuantumBackend;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
 
 /// Maximum fork nesting depth. Prevents exponential thread spawning.
 pub const DEFAULT_MAX_FORK_DEPTH: u8 = 4;

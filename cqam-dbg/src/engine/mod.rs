@@ -11,6 +11,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::ecall::{OutputCollector, OutputLine};
+use crate::engine::breakpoint::BreakpointTable;
+use crate::engine::snapshot::RegisterSnapshot;
+use crate::engine::watchpoint::WatchpointTable;
+use crate::simconfig::SimConfig;
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::QuantumBackend;
@@ -22,11 +27,6 @@ use cqam_vm::ecall::OutputCapture;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
 use cqam_vm::monitor::{BreakpointTest, Inspection, SpmdMonitor, WorkerState, WorkerStatus};
-use crate::ecall::{OutputCollector, OutputLine};
-use crate::engine::breakpoint::BreakpointTable;
-use crate::engine::snapshot::RegisterSnapshot;
-use crate::engine::watchpoint::WatchpointTable;
-use crate::simconfig::SimConfig;
 
 /// Result of a single step in the debugger engine.
 #[derive(Debug, Clone)]
@@ -239,10 +239,7 @@ impl BackendInfo {
 fn resolve_line_in(source_lines: &[usize], line: usize) -> Option<(usize, usize)> {
     // Source lines never decrease in program order (`name: instr` puts a
     // label and an instruction on one line; the label comes first).
-    source_lines
-        .iter()
-        .position(|&l| l >= line)
-        .map(|addr| (addr, source_lines[addr]))
+    source_lines.iter().position(|&l| l >= line).map(|addr| (addr, source_lines[addr]))
 }
 
 /// Build a fresh execution context for `program`, set up the way the
@@ -616,7 +613,9 @@ impl DebuggerEngine {
         Arc::new(move |ctx: &ExecutionContext| {
             let instr = ctx.program.get(ctx.pc)?;
             table.check(ctx.pc, instr).into_iter().find(|&id| {
-                table.get(id).is_some_and(|bp| bp.condition.as_ref().is_none_or(|c| c.evaluate(ctx)))
+                table
+                    .get(id)
+                    .is_some_and(|bp| bp.condition.as_ref().is_none_or(|c| c.evaluate(ctx)))
             })
         })
     }
@@ -730,7 +729,8 @@ impl DebuggerEngine {
                 None => counts.push((label, 1)),
             }
         }
-        let parts: Vec<String> = counts.iter().map(|(label, n)| format!("{} {}", n, label)).collect();
+        let parts: Vec<String> =
+            counts.iter().map(|(label, n)| format!("{} {}", n, label)).collect();
         Some(if parts.is_empty() {
             format!("HFORK x{}", threads)
         } else {
@@ -775,7 +775,9 @@ impl DebuggerEngine {
             // As HMERGE does first: threads waiting at the barrier can never
             // be released now; they fail instead of waiting forever.
             if let Some(barrier) = self.fork_mgr.get_barrier() {
-                barrier.break_with("thread 0 reached HMERGE, so the barrier can never complete".into());
+                barrier.break_with(
+                    "thread 0 reached HMERGE, so the barrier can never complete".into(),
+                );
             }
             let done = self.worker_statuses().iter().filter(|w| w.state.is_done()).count();
             return Some(format!(
@@ -806,9 +808,8 @@ impl DebuggerEngine {
     /// Select a noise profile (built-in name or `.toml` path), or none.
     pub fn set_noise(&mut self, spec: Option<&str>) -> Result<(), String> {
         let spec = spec.filter(|s| *s != "none");
-        self.noise_model = spec
-            .map(|s| build_noise_model(s).map_err(|e| e.to_string()))
-            .transpose()?;
+        self.noise_model =
+            spec.map(|s| build_noise_model(s).map_err(|e| e.to_string())).transpose()?;
         self.sim_config.noise_model = spec.map(str::to_string);
         Ok(())
     }
@@ -882,7 +883,11 @@ impl DebuggerEngine {
         if let Some(hit) = self.monitor().and_then(|m| m.take_hit()) {
             self.breakpoints.record_hit(hit.breakpoint);
             self.workers_run = false;
-            return stop(StopReason::WorkerBreakpoint { thread: hit.thread_id, pc: hit.pc, id: hit.breakpoint });
+            return stop(StopReason::WorkerBreakpoint {
+                thread: hit.thread_id,
+                pc: hit.pc,
+                id: hit.breakpoint,
+            });
         }
 
         // 1. Check PC bounds.
@@ -912,7 +917,11 @@ impl DebuggerEngine {
         // breakpoints again.
         if let Some(waiting) = self.thread0_would_wait(&instr) {
             self.resume_pc = Some(self.ctx.pc);
-            return StepResult { stopped_reason: None, instruction_executed: None, waiting: Some(waiting) };
+            return StepResult {
+                stopped_reason: None,
+                instruction_executed: None,
+                waiting: Some(waiting),
+            };
         }
 
         // 5. Snapshot registers for change detection.
@@ -973,14 +982,11 @@ impl DebuggerEngine {
 
     /// The first enabled breakpoint at the current PC whose condition holds.
     fn first_firing_breakpoint(&self, instr: &Instruction) -> Option<usize> {
-        self.breakpoints
-            .check(self.ctx.pc, instr)
-            .into_iter()
-            .find(|&id| {
-                self.breakpoints
-                    .get(id)
-                    .is_some_and(|bp| bp.condition.as_ref().is_none_or(|c| c.evaluate(&self.ctx)))
-            })
+        self.breakpoints.check(self.ctx.pc, instr).into_iter().find(|&id| {
+            self.breakpoints
+                .get(id)
+                .is_some_and(|bp| bp.condition.as_ref().is_none_or(|c| c.evaluate(&self.ctx)))
+        })
     }
 
     /// Dispatch the traps raised by the instruction at `pc` with the VM's
@@ -992,15 +998,14 @@ impl DebuggerEngine {
     fn dispatch_traps(&mut self, pc: usize) -> (Option<UnhandledTrap>, Option<UnhandledTrap>) {
         let policies = self.trap_policies;
         let mut deferred: Vec<(MaskableTrap, TrapPolicy)> = Vec::new();
-        let halted_by = isr::dispatch_pending_traps_with(&mut self.ctx, pc, |trap| {
-            match policies.get(trap) {
+        let halted_by =
+            isr::dispatch_pending_traps_with(&mut self.ctx, pc, |trap| match policies.get(trap) {
                 TrapPolicy::Halt => UnhandledAction::Halt,
                 policy => {
                     deferred.push((trap.clone(), policy));
                     UnhandledAction::Suppress
                 }
-            }
-        });
+            });
         let mut stopped_at = None;
         for (trap, policy) in deferred {
             let record = UnhandledTrap { trap, pc, thread_id: self.ctx.thread_id };
@@ -1092,9 +1097,8 @@ impl DebuggerEngine {
     pub fn rebind_breakpoints(&mut self) -> Vec<usize> {
         let source_lines = &self.source_lines;
         let labels: &HashMap<String, usize> = &self.ctx.labels;
-        let mut unresolved = self
-            .breakpoints
-            .rebind_lines(|line| resolve_line_in(source_lines, line));
+        let mut unresolved =
+            self.breakpoints.rebind_lines(|line| resolve_line_in(source_lines, line));
         unresolved.extend(self.breakpoints.rebind_labels(|name| labels.get(name).copied()));
         unresolved.sort_unstable();
         unresolved
@@ -1163,10 +1167,7 @@ mod tests {
 
     #[test]
     fn new_engine_initial_state() {
-        let engine = make_engine(vec![
-            Instruction::ILdi { dst: 0, imm: 42 },
-            Instruction::Halt,
-        ]);
+        let engine = make_engine(vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::Halt]);
         assert_eq!(engine.ctx.pc, 0, "PC should start at 0");
         assert_eq!(engine.cycle_count, 0, "cycle count should start at 0");
         assert_eq!(engine.ctx.program.len(), 2, "program length should match");
@@ -1200,10 +1201,8 @@ mod tests {
 
     #[test]
     fn step_ildi_sets_register_value() {
-        let mut engine = make_engine(vec![
-            Instruction::ILdi { dst: 3, imm: 99 },
-            Instruction::Halt,
-        ]);
+        let mut engine =
+            make_engine(vec![Instruction::ILdi { dst: 3, imm: 99 }, Instruction::Halt]);
         engine.step_one();
         assert_eq!(engine.ctx.iregs.regs[3], 99, "R3 should contain the loaded immediate");
     }
@@ -1221,7 +1220,10 @@ mod tests {
             matches!(result.stopped_reason, Some(StopReason::Halted)),
             "stepping a Halt instruction should produce StopReason::Halted"
         );
-        assert!(result.instruction_executed.is_some(), "should still report the executed instruction");
+        assert!(
+            result.instruction_executed.is_some(),
+            "should still report the executed instruction"
+        );
     }
 
     // ---------------------------------------------------------------
@@ -1230,9 +1232,7 @@ mod tests {
 
     #[test]
     fn end_of_program_when_pc_past_end() {
-        let mut engine = make_engine(vec![
-            Instruction::ILdi { dst: 0, imm: 1 },
-        ]);
+        let mut engine = make_engine(vec![Instruction::ILdi { dst: 0, imm: 1 }]);
         // First step executes ILdi, PC advances to 1 (past end).
         let r1 = engine.step_one();
         assert!(r1.stopped_reason.is_none(), "ILdi should succeed");
@@ -1290,18 +1290,12 @@ mod tests {
         // Step past PC 0 and into PC 1.
         engine.step_one();
         let r2 = engine.step_one();
-        assert!(
-            r2.stopped_reason.is_none(),
-            "disabled breakpoint should not fire"
-        );
+        assert!(r2.stopped_reason.is_none(), "disabled breakpoint should not fire");
     }
 
     #[test]
     fn breakpoint_hit_count_increments() {
-        let mut engine = make_engine(vec![
-            Instruction::ILdi { dst: 0, imm: 0 },
-            Instruction::Halt,
-        ]);
+        let mut engine = make_engine(vec![Instruction::ILdi { dst: 0, imm: 0 }, Instruction::Halt]);
 
         let bp_id = engine.breakpoints.add_address(0);
 
@@ -1323,7 +1317,9 @@ mod tests {
         let bp_id = engine.breakpoints.add_address(1);
 
         engine.step_one();
-        assert!(matches!(engine.step_one().stopped_reason, Some(StopReason::Breakpoint(id)) if id == bp_id));
+        assert!(
+            matches!(engine.step_one().stopped_reason, Some(StopReason::Breakpoint(id)) if id == bp_id)
+        );
         let r = engine.step_one();
         assert!(r.stopped_reason.is_none(), "resume must not re-hit the breakpoint");
         assert_eq!(engine.ctx.iregs.regs[1], 2);
@@ -1337,7 +1333,8 @@ mod tests {
         )
         .unwrap();
         let mut engine =
-            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default()).unwrap();
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default())
+                .unwrap();
         let body = engine.ctx.labels["loop"] + 1;
         let bp_id = engine.breakpoints.add_address(body);
 
@@ -1358,10 +1355,7 @@ mod tests {
     // instruction that actually executed.
     #[test]
     fn breakpoint_stop_keeps_change_highlights() {
-        let mut engine = make_engine(vec![
-            Instruction::ILdi { dst: 4, imm: 9 },
-            Instruction::Halt,
-        ]);
+        let mut engine = make_engine(vec![Instruction::ILdi { dst: 4, imm: 9 }, Instruction::Halt]);
         engine.breakpoints.add_address(1);
         engine.step_one();
         assert!(matches!(engine.step_one().stopped_reason, Some(StopReason::Breakpoint(_))));
@@ -1374,10 +1368,8 @@ mod tests {
 
     #[test]
     fn watchpoint_triggers_on_register_change() {
-        let mut engine = make_engine(vec![
-            Instruction::ILdi { dst: 0, imm: 42 },
-            Instruction::Halt,
-        ]);
+        let mut engine =
+            make_engine(vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::Halt]);
 
         let wp = watchpoint::Watchpoint::parse("R0").unwrap();
         engine.watchpoints.add(wp);
@@ -1480,7 +1472,8 @@ mod tests {
         )
         .unwrap();
         let mut engine =
-            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default()).unwrap();
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default())
+                .unwrap();
         let mut lines = Vec::new();
         while engine.step_one().stopped_reason.is_none() {
             lines.extend(engine.take_output());
@@ -1504,10 +1497,8 @@ mod tests {
 
     #[test]
     fn ecall_advances_pc_and_cycle() {
-        let mut engine = make_engine(vec![
-            Instruction::Ecall { proc_id: ProcId::PrintInt },
-            Instruction::Halt,
-        ]);
+        let mut engine =
+            make_engine(vec![Instruction::Ecall { proc_id: ProcId::PrintInt }, Instruction::Halt]);
 
         engine.step_one();
         assert_eq!(engine.ctx.pc, 1, "ECALL should advance PC");
@@ -1520,10 +1511,7 @@ mod tests {
 
     #[test]
     fn restart_preserves_breakpoints_and_watchpoints() {
-        let mut engine = make_engine(vec![
-            Instruction::ILdi { dst: 0, imm: 1 },
-            Instruction::Halt,
-        ]);
+        let mut engine = make_engine(vec![Instruction::ILdi { dst: 0, imm: 1 }, Instruction::Halt]);
 
         engine.breakpoints.add_address(1);
         let wp = watchpoint::Watchpoint::parse("R0").unwrap();
@@ -1535,10 +1523,7 @@ mod tests {
 
         // Restart.
         engine.restart(parsed(
-            vec![
-                Instruction::ILdi { dst: 0, imm: 99 },
-                Instruction::Halt,
-            ],
+            vec![Instruction::ILdi { dst: 0, imm: 99 }, Instruction::Halt],
             Vec::new(),
         ));
 
@@ -1713,7 +1698,8 @@ HALT
         let id = engine.breakpoints.add_label("target".into(), addr, None);
 
         // Two instructions inserted before the label move it.
-        let unresolved = engine.restart(cqam_core::parser::parse_program(&src("ILDI R1, 0\nILDI R2, 0\n")).unwrap());
+        let unresolved = engine
+            .restart(cqam_core::parser::parse_program(&src("ILDI R1, 0\nILDI R2, 0\n")).unwrap());
         assert!(unresolved.is_empty());
         assert!(engine.breakpoints.has_breakpoint_at(addr + 2).is_some());
 
@@ -1773,7 +1759,8 @@ HALT
 
     #[test]
     fn noise_profile_decoheres_state() {
-        let config = SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
+        let config =
+            SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
         let mut engine = bell_engine(config);
         let info = engine.backend_info();
         let noise = info.noise.as_ref().unwrap();
@@ -1797,7 +1784,8 @@ HALT
         assert_eq!(info.short_label(), "SV noise=neutral-atom/traj");
         run_to_halt(&mut engine);
         assert!(q0_is_pure(&engine));
-        let probs = |e: &DebuggerEngine| e.backend.diagonal_probabilities(e.ctx.qregs[0].unwrap()).unwrap();
+        let probs =
+            |e: &DebuggerEngine| e.backend.diagonal_probabilities(e.ctx.qregs[0].unwrap()).unwrap();
         let first = probs(&engine);
 
         engine.restart(cqam_core::parser::parse_program(BELL_SRC).unwrap());
@@ -1965,7 +1953,8 @@ HALT
 
         // 2 qubits as a density matrix is 256 bytes; a 0.0000001 GiB (107 B)
         // limit refuses it, as cqam-run would.
-        let mut engine = bell_engine(SimConfig { force_density_matrix: true, ..SimConfig::default() });
+        let mut engine =
+            bell_engine(SimConfig { force_density_matrix: true, ..SimConfig::default() });
         engine.set_density_matrix_limit_gib(1e-7);
         assert!(engine.density_matrix_warning().unwrap().contains("over the"));
         match run_until_stop(&mut engine) {
@@ -1983,7 +1972,8 @@ HALT
         let src = "ILDI R1, 2\nHFORK\nITID R0\nISUB R2, R0, R1\nIDIV R3, R1, R2\nHMERGE\nHALT\n";
         let prog = cqam_core::parser::parse_program(src).unwrap();
         let config = SimConfig { default_threads: Some(3), ..SimConfig::default() };
-        let mut engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap();
+        let mut engine =
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap();
         engine.step_one();
         engine.step_one();
         assert_eq!(engine.parallel_region(), Some(3));
@@ -2005,7 +1995,8 @@ HALT
         )
         .unwrap();
         let mut engine =
-            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default()).unwrap();
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default())
+                .unwrap();
         let mut lines = Vec::new();
         loop {
             let stop = engine.step_one().stopped_reason;

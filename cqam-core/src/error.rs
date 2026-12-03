@@ -168,17 +168,9 @@ impl fmt::Display for CqamError {
                 write!(f, "Unresolved label: {}", name)
             }
             CqamError::DuplicateLabel { name, first, second } => {
-                write!(
-                    f,
-                    "Duplicate label '{}': first at {}, second at {}",
-                    name, first, second
-                )
+                write!(f, "Duplicate label '{}': first at {}, second at {}", name, first, second)
             }
-            CqamError::AddressOverflow {
-                label,
-                address,
-                max_bits,
-            } => {
+            CqamError::AddressOverflow { label, address, max_bits } => {
                 write!(
                     f,
                     "Address overflow for '{}': address {} exceeds {}-bit limit",
@@ -186,11 +178,7 @@ impl fmt::Display for CqamError {
                 )
             }
             CqamError::OperandOverflow { field, value, max } => {
-                write!(
-                    f,
-                    "Operand overflow: {} = {} exceeds max {}",
-                    field, value, max
-                )
+                write!(f, "Operand overflow: {} = {} exceeds max {}", field, value, max)
             }
             CqamError::InvalidBinary(msg) => {
                 write!(f, "Invalid binary: {}", msg)
@@ -223,15 +211,14 @@ impl fmt::Display for CqamError {
                     "{}: a {}-qubit density matrix needs {:.1} GiB, over the {:.1} GiB limit \
                      (max_density_matrix_gib). Use the trajectory noise method, the \
                      statevector backend, fewer qubits, or raise the limit",
-                    instruction, qubits, gib(*bytes), gib(*limit)
+                    instruction,
+                    qubits,
+                    gib(*bytes),
+                    gib(*limit)
                 )
             }
             CqamError::CycleLimitExceeded { thread_id, pc, limit } => {
-                write!(
-                    f,
-                    "thread {} reached the cycle limit ({}) at PC {}",
-                    thread_id, limit, pc
-                )
+                write!(f, "thread {} reached the cycle limit ({}) at PC {}", thread_id, limit, pc)
             }
             CqamError::ForkError(msg) => {
                 write!(f, "Fork error: {}", msg)
@@ -243,10 +230,18 @@ impl fmt::Display for CqamError {
                 write!(f, "Invalid ECALL procedure ID: {}", id)
             }
             CqamError::SharedMemoryViolation { address, thread_id } => {
-                write!(f, "Shared memory violation at address {} from thread {}: writes to .shared only allowed inside HATMS/HATME", address, thread_id)
+                write!(
+                    f,
+                    "Shared memory violation at address {} from thread {}: writes to .shared only allowed inside HATMS/HATME",
+                    address, thread_id
+                )
             }
             CqamError::QuantumInAtomicSection { instruction } => {
-                write!(f, "Quantum operation {} not allowed inside HATMS/HATME atomic section", instruction)
+                write!(
+                    f,
+                    "Quantum operation {} not allowed inside HATMS/HATME atomic section",
+                    instruction
+                )
             }
             CqamError::ThreadSyncError { thread_id, detail } => {
                 write!(f, "Thread synchronization error (thread {}): {}", thread_id, detail)
@@ -264,7 +259,11 @@ impl fmt::Display for CqamError {
                 write!(f, "QPU device offline: {}", provider)
             }
             CqamError::QpuQubitAllocationFailed { required, available } => {
-                write!(f, "QPU qubit allocation failed: need {} qubits, only {} available", required, available)
+                write!(
+                    f,
+                    "QPU qubit allocation failed: need {} qubits, only {} available",
+                    required, available
+                )
             }
             CqamError::QpuUnsupportedOperation { operation, detail } => {
                 write!(f, "QPU unsupported operation {}: {}", operation, detail)
@@ -285,10 +284,8 @@ mod tests {
 
     #[test]
     fn test_qpu_submission_failed_display() {
-        let err = CqamError::QpuSubmissionFailed {
-            provider: "IBM".into(),
-            detail: "timeout".into(),
-        };
+        let err =
+            CqamError::QpuSubmissionFailed { provider: "IBM".into(), detail: "timeout".into() };
         let msg = format!("{}", err);
         assert!(msg.contains("IBM"));
         assert!(msg.contains("timeout"));

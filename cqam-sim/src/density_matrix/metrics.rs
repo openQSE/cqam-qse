@@ -3,7 +3,7 @@
 use super::DensityMatrix;
 use super::jacobi::jacobi_eigenvalues;
 use crate::complex::C64;
-use crate::constants::{PAR_THRESHOLD, EF_EPSILON, SF_EPSILON};
+use crate::constants::{EF_EPSILON, PAR_THRESHOLD, SF_EPSILON};
 use rayon::prelude::*;
 
 // =============================================================================
@@ -74,8 +74,8 @@ impl DensityMatrix {
                 // Insert a 0 at position `bit` in m_compact to get the full index
                 let low = m_compact & ((1 << bit) - 1);
                 let high = m_compact >> bit;
-                let idx0 = (high << (bit + 1)) | low;        // bit k = 0
-                let idx1 = idx0 | mask;                       // bit k = 1
+                let idx0 = (high << (bit + 1)) | low; // bit k = 0
+                let idx1 = idx0 | mask; // bit k = 1
 
                 // rho_k[0][0] += rho[idx0][idx0]
                 let v00 = self.data[idx0 * dim + idx0];
@@ -93,7 +93,8 @@ impl DensityMatrix {
             // purity = rho_k_00.re^2 + rho_k_11.re^2 + 2*|rho_k_01|^2
             // (imaginary parts of diagonal entries should be ~0 for valid DM,
             //  but we use only .re for robustness)
-            let purity = rho_k_00.0 * rho_k_00.0 + rho_k_11.0 * rho_k_11.0
+            let purity = rho_k_00.0 * rho_k_00.0
+                + rho_k_11.0 * rho_k_11.0
                 + 2.0 * (rho_k_01.0 * rho_k_01.0 + rho_k_01.1 * rho_k_01.1);
 
             if purity < 1.0 - EF_EPSILON {
@@ -119,16 +120,9 @@ impl DensityMatrix {
             return 0.0;
         }
         let probs = self.diagonal_probabilities();
-        let entropy: f64 = probs.iter()
-            .filter(|&&p| p > 0.0)
-            .map(|&p| -p * p.log2())
-            .sum();
+        let entropy: f64 = probs.iter().filter(|&&p| p > 0.0).map(|&p| -p * p.log2()).sum();
         let max_entropy = (dim as f64).log2();
-        if max_entropy > 0.0 {
-            entropy / max_entropy
-        } else {
-            0.0
-        }
+        if max_entropy > 0.0 { entropy / max_entropy } else { 0.0 }
     }
 
     /// Compute the eigenvalues of the density matrix via Jacobi iteration.
@@ -164,17 +158,10 @@ impl DensityMatrix {
                 if lam > 1e-15 { -lam * lam.ln() } else { 0.0 }
             })
         } else {
-            eigenvalues.iter()
-                .filter(|&&lam| lam > 1e-15)
-                .map(|&lam| -lam * lam.ln())
-                .sum()
+            eigenvalues.iter().filter(|&&lam| lam > 1e-15).map(|&lam| -lam * lam.ln()).sum()
         };
         let max_entropy = (dim as f64).ln();
-        if max_entropy > 0.0 {
-            raw_entropy / max_entropy
-        } else {
-            0.0
-        }
+        if max_entropy > 0.0 { raw_entropy / max_entropy } else { 0.0 }
     }
 
     /// Trace of the density matrix: sum of diagonal elements.
@@ -196,8 +183,12 @@ impl DensityMatrix {
     /// # Panics
     /// Panics if `num_qubits_a == 0` or `num_qubits_a >= self.num_qubits()`.
     pub fn partial_trace_b(&self, num_qubits_a: u8) -> DensityMatrix {
-        assert!(num_qubits_a > 0 && num_qubits_a < self.num_qubits,
-            "partition must be 1..{}, got {}", self.num_qubits, num_qubits_a);
+        assert!(
+            num_qubits_a > 0 && num_qubits_a < self.num_qubits,
+            "partition must be 1..{}, got {}",
+            self.num_qubits,
+            num_qubits_a
+        );
 
         let dim_a = 1usize << num_qubits_a;
         let dim_b = 1usize << (self.num_qubits - num_qubits_a);
@@ -206,17 +197,22 @@ impl DensityMatrix {
         // rho_A[i][j] = sum_k rho[i*dim_b + k][j*dim_b + k]
         let rho_a: Vec<C64> = if dim >= PAR_THRESHOLD {
             let data = &self.data;
-            (0..dim_a).into_par_iter().flat_map(|i| {
-                (0..dim_a).map(|j| {
-                    let mut sum = C64::ZERO;
-                    for k in 0..dim_b {
-                        let r = i * dim_b + k;
-                        let c = j * dim_b + k;
-                        sum += data[r * dim + c];
-                    }
-                    sum
-                }).collect::<Vec<_>>()
-            }).collect()
+            (0..dim_a)
+                .into_par_iter()
+                .flat_map(|i| {
+                    (0..dim_a)
+                        .map(|j| {
+                            let mut sum = C64::ZERO;
+                            for k in 0..dim_b {
+                                let r = i * dim_b + k;
+                                let c = j * dim_b + k;
+                                sum += data[r * dim + c];
+                            }
+                            sum
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect()
         } else {
             let mut rho_a = vec![C64::ZERO; dim_a * dim_a];
             for i in 0..dim_a {
@@ -233,10 +229,7 @@ impl DensityMatrix {
             rho_a
         };
 
-        DensityMatrix {
-            num_qubits: num_qubits_a,
-            data: rho_a,
-        }
+        DensityMatrix { num_qubits: num_qubits_a, data: rho_a }
     }
 
     /// Entanglement entropy: S(rho_A) for bipartite system A|B.
@@ -255,10 +248,8 @@ impl DensityMatrix {
         let rho_a = self.partial_trace_b(num_qubits_a);
         let eigenvalues = rho_a.eigenvalues();
 
-        let entropy: f64 = eigenvalues.iter()
-            .filter(|&&lam| lam > 1e-15)
-            .map(|&lam| -lam * lam.log2())
-            .sum();
+        let entropy: f64 =
+            eigenvalues.iter().filter(|&&lam| lam > 1e-15).map(|&lam| -lam * lam.log2()).sum();
 
         entropy
     }
@@ -279,7 +270,8 @@ impl DensityMatrix {
                 let rij = self.data[i * dim + j];
                 let rji = self.data[j * dim + i];
                 let conj_rji = rji.conj();
-                if (rij.0 - conj_rji.0).abs() > tolerance || (rij.1 - conj_rji.1).abs() > tolerance {
+                if (rij.0 - conj_rji.0).abs() > tolerance || (rij.1 - conj_rji.1).abs() > tolerance
+                {
                     return false;
                 }
             }

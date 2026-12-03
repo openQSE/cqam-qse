@@ -4,9 +4,9 @@
 //! always fire, and maskable interrupts that are gated by an enable flag.
 //! Handlers are registered as instruction-index addresses in the running program.
 
+use crate::context::ExecutionContext;
 use std::collections::HashMap;
 use std::fmt;
-use crate::context::ExecutionContext;
 
 // --- Trap type hierarchy -----------------------------------------------------
 
@@ -89,7 +89,10 @@ pub enum UnhandledAction {
 /// with the architectural default for traps that have no handler (halt).
 ///
 /// Returns the trap that halted the thread, if one did.
-pub fn dispatch_pending_traps(ctx: &mut ExecutionContext, instr_pc: usize) -> Option<UnhandledTrap> {
+pub fn dispatch_pending_traps(
+    ctx: &mut ExecutionContext,
+    instr_pc: usize,
+) -> Option<UnhandledTrap> {
     dispatch_pending_traps_with(ctx, instr_pc, |_| UnhandledAction::Halt)
 }
 
@@ -163,10 +166,7 @@ pub struct IsrTable {
 impl IsrTable {
     /// Create a new ISR table with no handlers registered.
     pub fn new() -> Self {
-        Self {
-            nmi_handlers: HashMap::new(),
-            maskable_handlers: HashMap::new(),
-        }
+        Self { nmi_handlers: HashMap::new(), maskable_handlers: HashMap::new() }
     }
 
     /// Register a handler for a trap type.

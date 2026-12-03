@@ -3,7 +3,7 @@
 use std::io::Cursor;
 
 use cqam_as::assembler::assemble_source;
-use cqam_as::binary::{read_cqb, write_cqb, read_cqb_file, write_cqb_file};
+use cqam_as::binary::{read_cqb, read_cqb_file, write_cqb, write_cqb_file};
 use cqam_as::disassembler::disassemble;
 
 // =============================================================================
@@ -146,9 +146,9 @@ fn test_read_unsupported_version() {
 fn test_read_truncated_code_section() {
     let mut buf = Vec::new();
     buf.extend_from_slice(b"CQAM");
-    buf.extend_from_slice(&1u16.to_le_bytes());   // version
-    buf.extend_from_slice(&0u16.to_le_bytes());   // entry_point
-    buf.extend_from_slice(&100u32.to_le_bytes());  // claims 100 words
+    buf.extend_from_slice(&1u16.to_le_bytes()); // version
+    buf.extend_from_slice(&0u16.to_le_bytes()); // entry_point
+    buf.extend_from_slice(&100u32.to_le_bytes()); // claims 100 words
     // but provides zero
     let result = read_cqb(&mut Cursor::new(&buf));
     assert!(result.is_err());
@@ -185,8 +185,8 @@ HALT
 
     // Verify header bytes directly
     assert_eq!(&buf[0..4], b"CQAM");
-    assert_eq!(u16::from_le_bytes([buf[4], buf[5]]), 2);       // version
-    assert_eq!(u16::from_le_bytes([buf[6], buf[7]]), 1);       // entry_point
+    assert_eq!(u16::from_le_bytes([buf[4], buf[5]]), 2); // version
+    assert_eq!(u16::from_le_bytes([buf[6], buf[7]]), 1); // entry_point
     assert_eq!(
         u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
         3 // 3 instruction words (LABEL + ILDI + HALT)

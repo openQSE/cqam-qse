@@ -15,11 +15,11 @@
 //! default_qubits     = 2
 //! ```
 
-use std::fs;
-use serde::Deserialize;
 use cqam_core::config::VmConfig;
 use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
+use serde::Deserialize;
+use std::fs;
 
 // =============================================================================
 // BackendChoice
@@ -215,9 +215,8 @@ impl SimConfig {
     /// [`CqamError::ConfigError`] if the TOML cannot be parsed.
     pub fn load(path: &str) -> Result<Self, CqamError> {
         let content = fs::read_to_string(path)?;
-        toml::from_str(&content).map_err(|e| CqamError::ConfigError(
-            format!("Failed to parse config TOML: {}", e)
-        ))
+        toml::from_str(&content)
+            .map_err(|e| CqamError::ConfigError(format!("Failed to parse config TOML: {}", e)))
     }
 
     /// The noise profile in effect, if any (`none` counts as no noise).
@@ -253,16 +252,17 @@ impl SimConfig {
     /// Returns None if noise is disabled.
     pub fn resolve_noise_method(&self, num_qubits: u8) -> Option<cqam_sim::noise::NoiseMethod> {
         use cqam_sim::noise::NoiseMethod;
-        if self.noise_model.is_none()
-            || self.noise_model.as_deref() == Some("none")
-        {
+        if self.noise_model.is_none() || self.noise_model.as_deref() == Some("none") {
             return None;
         }
         let auto = || NoiseMethod::auto_select(num_qubits, self.shots.is_some());
         match self.noise_method.as_deref() {
             Some(name) => NoiseMethod::parse(name).or_else(|| {
-                eprintln!("warning: unknown --noise-method '{}', auto-selecting. \
-                           Valid: density-matrix, trajectory", name);
+                eprintln!(
+                    "warning: unknown --noise-method '{}', auto-selecting. \
+                           Valid: density-matrix, trajectory",
+                    name
+                );
                 Some(auto())
             }),
             None => Some(auto()),

@@ -1,8 +1,8 @@
 //! QASM output structural validation: pure-Rust checks that generated
 //! OpenQASM 3.0 is well-formed (correct headers, declarations, and body).
 
-use cqam_core::parser::parse_program;
 use cqam_codegen::qasm::{EmitConfig, emit_qasm_program};
+use cqam_core::parser::parse_program;
 
 const ARITHMETIC_SOURCE: &str = "\
 ILDI R0, 10
@@ -36,22 +36,19 @@ fn emit_fragment(source: &str) -> String {
 #[test]
 fn test_qasm_header_present() {
     let output = emit_standalone(ARITHMETIC_SOURCE);
-    let first_line = output.lines()
-        .find(|l| !l.trim().is_empty())
-        .expect("Output should have non-empty lines");
+    let first_line =
+        output.lines().find(|l| !l.trim().is_empty()).expect("Output should have non-empty lines");
     assert!(
         first_line.trim().starts_with("OPENQASM 3.0"),
-        "First non-empty line should be OPENQASM header, got: {}", first_line
+        "First non-empty line should be OPENQASM header, got: {}",
+        first_line
     );
 }
 
 #[test]
 fn test_qasm_includes_stdgates() {
     let output = emit_standalone(ARITHMETIC_SOURCE);
-    assert!(
-        output.contains("stdgates.inc"),
-        "Output should include stdgates.inc"
-    );
+    assert!(output.contains("stdgates.inc"), "Output should include stdgates.inc");
 }
 
 #[test]
@@ -68,7 +65,8 @@ fn test_qasm_lines_properly_terminated() {
         let last = trimmed.chars().last().unwrap();
         assert!(
             last == ';' || last == '{' || last == '}',
-            "Non-comment line should end with ';', '{{', or '}}', got: '{}'", trimmed
+            "Non-comment line should end with ';', '{{', or '}}', got: '{}'",
+            trimmed
         );
     }
 }
@@ -102,9 +100,8 @@ fn test_qasm_declarations_valid_types() {
 fn test_qasm_no_raw_cqam_opcodes() {
     let output = emit_standalone(QUANTUM_SOURCE);
     let cqam_opcodes = [
-        "ILDI", "IADD", "ISUB", "IMUL", "IDIV", "IMOD",
-        "QPREP", "QKERNEL", "QOBSERVE", "HFORK", "HMERGE",
-        "JMPF", "HREDUCE", "RETI", "SETIV",
+        "ILDI", "IADD", "ISUB", "IMUL", "IDIV", "IMOD", "QPREP", "QKERNEL", "QOBSERVE", "HFORK",
+        "HMERGE", "JMPF", "HREDUCE", "RETI", "SETIV",
     ];
 
     for line in output.lines() {
@@ -118,7 +115,8 @@ fn test_qasm_no_raw_cqam_opcodes() {
                 let clean = word.trim_end_matches(|c: char| !c.is_alphanumeric());
                 assert_ne!(
                     clean, *opcode,
-                    "Raw CQAM opcode '{}' found on non-comment line: {}", opcode, trimmed
+                    "Raw CQAM opcode '{}' found on non-comment line: {}",
+                    opcode, trimmed
                 );
             }
         }
@@ -128,15 +126,9 @@ fn test_qasm_no_raw_cqam_opcodes() {
 #[test]
 fn test_qasm_fragment_mode_no_header() {
     let output = emit_fragment(ARITHMETIC_SOURCE);
-    assert!(
-        !output.contains("OPENQASM"),
-        "Fragment mode should not contain OPENQASM header"
-    );
+    assert!(!output.contains("OPENQASM"), "Fragment mode should not contain OPENQASM header");
     // Fragment should not have type declarations
-    assert!(
-        !output.contains("int[64]"),
-        "Fragment mode should not contain register declarations"
-    );
+    assert!(!output.contains("int[64]"), "Fragment mode should not contain register declarations");
 }
 
 // --- Additional QASM validation tests ---
@@ -164,7 +156,8 @@ fn test_qasm_hybrid_instructions_emitted_as_comments() {
                 let clean = word.trim_end_matches(|c: char| !c.is_alphanumeric());
                 assert_ne!(
                     clean, *opcode,
-                    "Raw CQAM opcode '{}' found on non-comment line: {}", opcode, trimmed
+                    "Raw CQAM opcode '{}' found on non-comment line: {}",
+                    opcode, trimmed
                 );
             }
         }
@@ -178,7 +171,9 @@ fn test_qasm_all_lines_are_valid_utf8_no_control_chars() {
         for ch in line.chars() {
             assert!(
                 !ch.is_control() || ch == '\t',
-                "Line {} contains unexpected control character: {:?}", i + 1, ch
+                "Line {} contains unexpected control character: {:?}",
+                i + 1,
+                ch
             );
         }
     }
@@ -188,14 +183,14 @@ fn test_qasm_all_lines_are_valid_utf8_no_control_chars() {
 fn test_qasm_no_duplicate_declarations() {
     // Each register should be declared at most once.
     let output = emit_standalone(ARITHMETIC_SOURCE);
-    let int_decls: Vec<&str> = output.lines()
-        .map(|l| l.trim())
-        .filter(|l| l.starts_with("int[64]"))
-        .collect();
+    let int_decls: Vec<&str> =
+        output.lines().map(|l| l.trim()).filter(|l| l.starts_with("int[64]")).collect();
     // Check for duplicates: each declaration line should be unique.
     let unique_count = int_decls.iter().collect::<std::collections::HashSet<_>>().len();
     assert_eq!(
-        int_decls.len(), unique_count,
-        "Found duplicate int[64] declarations: {:?}", int_decls
+        int_decls.len(),
+        unique_count,
+        "Found duplicate int[64] declarations: {:?}",
+        int_decls
     );
 }

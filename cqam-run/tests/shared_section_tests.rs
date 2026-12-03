@@ -40,11 +40,7 @@ total:
 #[test]
 fn shared_section_with_org_runs_threaded() {
     let parsed = parse_program(SOURCE).unwrap();
-    let config = SimConfig {
-        max_cycles: Some(10_000),
-        rng_seed: Some(42),
-        ..SimConfig::default()
-    };
+    let config = SimConfig { max_cycles: Some(10_000), rng_seed: Some(42), ..SimConfig::default() };
     let result = run_program_with_data(
         parsed.instructions,
         &config,

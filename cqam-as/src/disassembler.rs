@@ -195,7 +195,14 @@ fn format_instruction(instr: &Instruction) -> String {
             } else if *mode == ObserveMode::Prob {
                 format!("QOBSERVE H{}, Q{}, {}, R{}", dst_h, src_q, u8::from(*mode), ctx0)
             } else {
-                format!("QOBSERVE H{}, Q{}, {}, R{}, R{}", dst_h, src_q, u8::from(*mode), ctx0, ctx1)
+                format!(
+                    "QOBSERVE H{}, Q{}, {}, R{}, R{}",
+                    dst_h,
+                    src_q,
+                    u8::from(*mode),
+                    ctx0,
+                    ctx1
+                )
             }
         }
         Instruction::QLoad { dst_q, addr } => format!("QLOAD Q{}, {}", dst_q, addr),
@@ -232,7 +239,14 @@ fn format_instruction(instr: &Instruction) -> String {
             format!("QSWAP Q{}, Q{}, R{}, R{}", dst, src, qubit_a_reg, qubit_b_reg)
         }
         Instruction::QEncode { dst, src_base, count, file_sel } => {
-            format!("QENCODE Q{}, {}{}, {}, {}", dst, file_sel.name(), src_base, count, u8::from(*file_sel))
+            format!(
+                "QENCODE Q{}, {}{}, {}, {}",
+                dst,
+                file_sel.name(),
+                src_base,
+                count,
+                u8::from(*file_sel)
+            )
         }
 
         // Mixed-state, partial-trace, reset, and float math instructions
@@ -319,9 +333,8 @@ mod tests {
 
     #[test]
     fn test_format_qkernel() {
-        let instr = Instruction::QKernel {
-            dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4,
-        };
+        let instr =
+            Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
         assert_eq!(format_instruction(&instr), "QKERNEL QFFT, Q1, Q0, R3, R4");
     }
 

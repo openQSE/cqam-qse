@@ -18,7 +18,7 @@ use cqam_as::loader::load_program;
 use cqam_dbg::app::AppState;
 use cqam_dbg::engine::DebuggerEngine;
 use cqam_dbg::simconfig::SimConfig;
-use cqam_sim::noise::{NoiseMethod, BUILTIN_PROFILES};
+use cqam_sim::noise::{BUILTIN_PROFILES, NoiseMethod};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -31,7 +31,10 @@ fn print_help() {
     eprintln!("  --qubits <n>          Default qubits per quantum register (1-16)");
     eprintln!("  --max-cycles <n>      Maximum instruction cycles");
     eprintln!("  --density-matrix      Represent quantum registers as density matrices");
-    eprintln!("  --noise <model|path>  Noise profile ({}) or .toml file", BUILTIN_PROFILES.join(", "));
+    eprintln!(
+        "  --noise <model|path>  Noise profile ({}) or .toml file",
+        BUILTIN_PROFILES.join(", ")
+    );
     eprintln!("  --noise-method <m>    Noise method: density-matrix, trajectory (auto if omitted)");
     eprintln!("  --seed <n>            RNG seed for measurements and noise (random if omitted)");
     eprintln!("  --max-dm-gib <n>      Largest density matrix in GiB (default 8, 0 = unlimited)");
@@ -84,11 +87,7 @@ fn parse_args() -> Result<CliArgs, String> {
         match args[i].as_str() {
             "--config" => {
                 i += 1;
-                config_path = Some(
-                    args.get(i)
-                        .ok_or("--config requires a path")?
-                        .clone(),
-                );
+                config_path = Some(args.get(i).ok_or("--config requires a path")?.clone());
             }
             "--qubits" => {
                 i += 1;
@@ -114,7 +113,8 @@ fn parse_args() -> Result<CliArgs, String> {
             "--density-matrix" => density_matrix = true,
             "--noise" => {
                 i += 1;
-                noise = Some(args.get(i).ok_or("--noise requires a model name or .toml path")?.clone());
+                noise =
+                    Some(args.get(i).ok_or("--noise requires a model name or .toml path")?.clone());
             }
             "--noise-method" => {
                 i += 1;
@@ -164,9 +164,8 @@ fn parse_args() -> Result<CliArgs, String> {
         i += 1;
     }
 
-    let input = input.ok_or(
-        "Missing input file. Usage: cqam-dbg <file.cqam|file.cqb> [OPTIONS]",
-    )?;
+    let input =
+        input.ok_or("Missing input file. Usage: cqam-dbg <file.cqam|file.cqb> [OPTIONS]")?;
 
     Ok(CliArgs {
         input,
@@ -204,11 +203,7 @@ fn install_panic_hook() {
 /// Restore the terminal to its original state.
 fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> {
     disable_raw_mode()?;
-    execute!(
-        terminal.backend_mut(),
-        LeaveAlternateScreen,
-        DisableMouseCapture
-    )?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
     terminal.show_cursor()?;
     Ok(())
 }
@@ -290,7 +285,9 @@ fn main() {
     ));
     app.note_synthetic_lines();
     app.report_backend();
-    app.add_diagnostic("Type 'help' for commands. Press F10 or Space to step, F5 to continue.".to_string());
+    app.add_diagnostic(
+        "Type 'help' for commands. Press F10 or Space to step, F5 to continue.".to_string(),
+    );
 
     // Initialize terminal.
     install_panic_hook();

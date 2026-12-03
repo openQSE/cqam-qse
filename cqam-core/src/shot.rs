@@ -16,10 +16,7 @@ pub struct ShotHistogram {
 
 impl ShotHistogram {
     pub fn new(total_shots: u32) -> Self {
-        Self {
-            counts: BTreeMap::new(),
-            total_shots,
-        }
+        Self { counts: BTreeMap::new(), total_shots }
     }
 
     /// Record a single shot outcome.

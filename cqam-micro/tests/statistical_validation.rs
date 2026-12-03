@@ -59,11 +59,8 @@ fn make_circuit_backend(shot_budget: u32) -> CircuitBackend<MockQpuBackend> {
     );
     // Tight convergence so the Bayesian estimator uses the full shot budget
     // rather than converging early with a small fraction of the shots.
-    let convergence = ConvergenceCriterion {
-        confidence: 0.99,
-        max_relative_error: 0.02,
-        min_batch_size: 200,
-    };
+    let convergence =
+        ConvergenceCriterion { confidence: 0.99, max_relative_error: 0.02, min_batch_size: 200 };
     CircuitBackend::new(qpu, convergence, shot_budget)
 }
 
@@ -99,11 +96,7 @@ fn chi_squared_test(
     let n = total_shots as f64;
 
     // Collect all unique outcomes from both distributions
-    let mut all_outcomes: Vec<u32> = exact
-        .keys()
-        .chain(observed_probs.keys())
-        .copied()
-        .collect();
+    let mut all_outcomes: Vec<u32> = exact.keys().chain(observed_probs.keys()).copied().collect();
     all_outcomes.sort();
     all_outcomes.dedup();
 
@@ -147,10 +140,7 @@ fn chi_squared_test(
             .iter()
             .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
             .expect("exact distribution must be non-empty");
-        let observed_p = observed_probs
-            .get(&expected_outcome)
-            .copied()
-            .unwrap_or(0.0);
+        let observed_p = observed_probs.get(&expected_outcome).copied().unwrap_or(0.0);
         assert!(
             observed_p > 0.95,
             "{label}: expected outcome {expected_outcome} should dominate with p > 0.95; \
@@ -195,11 +185,7 @@ fn regularized_lower_gamma(a: f64, x: f64) -> f64 {
     if x == 0.0 {
         return 0.0;
     }
-    if x < a + 1.0 {
-        gamma_series(a, x)
-    } else {
-        1.0 - gamma_cf(a, x)
-    }
+    if x < a + 1.0 { gamma_series(a, x) } else { 1.0 - gamma_cf(a, x) }
 }
 
 /// Series expansion for P(a, x):
@@ -410,4 +396,3 @@ fn statistical_iqft_of_uniform() {
     let shots = cb.metrics().shots_used;
     chi_squared_test(&exact, &observed, shots, "iqft_of_uniform");
 }
-

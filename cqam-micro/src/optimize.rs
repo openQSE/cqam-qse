@@ -4,8 +4,8 @@
 //! merging, commutation through CX controls. Cancellation and merging are
 //! applied in fixed-point iteration until no further reductions.
 
+use cqam_core::native_ir::{ApplyGate1q, Circuit, NativeGate1, NativeGate2, Op};
 use std::f64::consts::PI;
-use cqam_core::native_ir::{Circuit, Op, NativeGate1, NativeGate2, ApplyGate1q};
 
 use crate::native_map::recalculate_depth;
 
@@ -120,7 +120,7 @@ fn pass_cancellation(circuit: &mut Circuit) {
                                 continue;
                             }
                             // Check no barrier between i and j
-                            let has_barrier = (i+1..j).any(|k| is_barrier(&ops[k]));
+                            let has_barrier = (i + 1..j).any(|k| is_barrier(&ops[k]));
                             if !has_barrier {
                                 if let Op::Gate1q(g2) = &ops[j] {
                                     if matches!(g2.gate, NativeGate1::X) && g2.qubit.0 == qubit {
@@ -137,15 +137,18 @@ fn pass_cancellation(circuit: &mut Circuit) {
                                 i += 1;
                                 continue;
                             }
-                            let has_barrier = (i+1..j).any(|k| is_barrier(&ops[k]));
+                            let has_barrier = (i + 1..j).any(|k| is_barrier(&ops[k]));
                             if !has_barrier {
                                 if let Op::Gate1q(g2) = &ops[j] {
                                     if matches!(g2.gate, NativeGate1::Sx) && g2.qubit.0 == qubit {
                                         // SX.SX -> X
-                                        to_replace.push((i, Op::Gate1q(ApplyGate1q {
-                                            qubit: g.qubit,
-                                            gate: NativeGate1::X,
-                                        })));
+                                        to_replace.push((
+                                            i,
+                                            Op::Gate1q(ApplyGate1q {
+                                                qubit: g.qubit,
+                                                gate: NativeGate1::X,
+                                            }),
+                                        ));
                                         to_remove.push(j);
                                     }
                                 }
@@ -163,7 +166,7 @@ fn pass_cancellation(circuit: &mut Circuit) {
                     if let Some(j) = find_next_cx(ops, i + 1, qa, qb) {
                         if !to_remove.contains(&j) {
                             // Check no gate on either qubit between i and j
-                            let blocked = (i+1..j).any(|k| {
+                            let blocked = (i + 1..j).any(|k| {
                                 gate_touches_qubit(&ops[k], qa) || gate_touches_qubit(&ops[k], qb)
                             });
                             if !blocked {
@@ -226,7 +229,7 @@ fn pass_merge_rz(circuit: &mut Circuit) {
                         i += 1;
                         continue;
                     }
-                    let has_barrier = (i+1..j).any(|k| is_barrier(&circuit.ops[k]));
+                    let has_barrier = (i + 1..j).any(|k| is_barrier(&circuit.ops[k]));
                     if !has_barrier {
                         if let Op::Gate1q(g2) = &circuit.ops[j] {
                             if let NativeGate1::Rz(angle_b) = g2.gate {
@@ -234,7 +237,9 @@ fn pass_merge_rz(circuit: &mut Circuit) {
                                     let merged = angle_a + angle_b;
                                     // Check if effectively zero
                                     let normalized = merged.rem_euclid(2.0 * PI);
-                                    if normalized.abs() < 1e-10 || (normalized - 2.0 * PI).abs() < 1e-10 {
+                                    if normalized.abs() < 1e-10
+                                        || (normalized - 2.0 * PI).abs() < 1e-10
+                                    {
                                         to_remove.push(i);
                                         to_remove.push(j);
                                     } else {
@@ -296,8 +301,9 @@ fn pass_commutation(circuit: &mut Circuit) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::native_ir::{Circuit, Op, NativeGate1, NativeGate2,
-        ApplyGate1q, ApplyGate2q, PhysicalQubit, Barrier};
+    use cqam_core::native_ir::{
+        ApplyGate1q, ApplyGate2q, Barrier, Circuit, NativeGate1, NativeGate2, Op, PhysicalQubit,
+    };
 
     fn reset_op(qubit: u32) -> Op {
         Op::Reset(cqam_core::native_ir::QubitReset { qubit: PhysicalQubit(qubit) })
@@ -328,24 +334,15 @@ mod tests {
     }
 
     fn rz_op(qubit: u32, angle: f64) -> Op {
-        Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(qubit),
-            gate: NativeGate1::Rz(angle),
-        })
+        Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(qubit), gate: NativeGate1::Rz(angle) })
     }
 
     fn x_op(qubit: u32) -> Op {
-        Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(qubit),
-            gate: NativeGate1::X,
-        })
+        Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(qubit), gate: NativeGate1::X })
     }
 
     fn sx_op(qubit: u32) -> Op {
-        Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(qubit),
-            gate: NativeGate1::Sx,
-        })
+        Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(qubit), gate: NativeGate1::Sx })
     }
 
     fn cx_op(ctrl: u32, tgt: u32) -> Op {
@@ -357,9 +354,7 @@ mod tests {
     }
 
     fn barrier_op(qubits: Vec<u32>) -> Op {
-        Op::Barrier(Barrier {
-            qubits: qubits.into_iter().map(PhysicalQubit).collect(),
-        })
+        Op::Barrier(Barrier { qubits: qubits.into_iter().map(PhysicalQubit).collect() })
     }
 
     #[test]
@@ -422,10 +417,16 @@ mod tests {
         let mut c = make_circuit(vec![rz_op(0, 1.0), cx_op(0, 1), rz_op(0, 2.0)]);
         optimize(&mut c);
         // After commutation, Rz(1.0) and Rz(2.0) are adjacent -> merge to Rz(3.0)
-        let rz_count = c.ops.iter().filter(|op| {
-            matches!(op, Op::Gate1q(g) if matches!(g.gate, NativeGate1::Rz(_)))
-        }).count();
-        assert!(rz_count <= 1, "Expected Rz gates to merge after commutation, got {} Rz gates", rz_count);
+        let rz_count = c
+            .ops
+            .iter()
+            .filter(|op| matches!(op, Op::Gate1q(g) if matches!(g.gate, NativeGate1::Rz(_))))
+            .count();
+        assert!(
+            rz_count <= 1,
+            "Expected Rz gates to merge after commutation, got {} Rz gates",
+            rz_count
+        );
     }
 
     #[test]
@@ -440,11 +441,7 @@ mod tests {
 
     #[test]
     fn test_barrier_blocks_cancellation() {
-        let mut c = make_circuit(vec![
-            x_op(0),
-            barrier_op(vec![0]),
-            x_op(0),
-        ]);
+        let mut c = make_circuit(vec![x_op(0), barrier_op(vec![0]), x_op(0)]);
         optimize(&mut c);
         // X.X should NOT cancel because barrier blocks
         assert!(c.ops.len() >= 3);
@@ -452,12 +449,7 @@ mod tests {
 
     #[test]
     fn test_depth_recalculation() {
-        let mut c = make_circuit(vec![
-            rz_op(0, 1.0),
-            sx_op(0),
-            cx_op(0, 1),
-            rz_op(1, 2.0),
-        ]);
+        let mut c = make_circuit(vec![rz_op(0, 1.0), sx_op(0), cx_op(0, 1), rz_op(1, 2.0)]);
         optimize(&mut c);
         assert!(c.depth > 0);
     }
@@ -465,11 +457,7 @@ mod tests {
     #[test]
     fn test_preserve_unitary() {
         // Simple circuit: X, Rz, CX -- should not be modified
-        let mut c = make_circuit(vec![
-            x_op(0),
-            rz_op(1, 1.5),
-            cx_op(0, 1),
-        ]);
+        let mut c = make_circuit(vec![x_op(0), rz_op(1, 1.5), cx_op(0, 1)]);
         optimize(&mut c);
         assert_eq!(c.ops.len(), 3);
     }

@@ -3,7 +3,7 @@
 
 use cqam_core::instruction::Instruction;
 use cqam_vm::context::ExecutionContext;
-use cqam_vm::isr::{IsrTable, NmiTrap, MaskableTrap, Trap, handle_trap};
+use cqam_vm::isr::{IsrTable, MaskableTrap, NmiTrap, Trap, handle_trap};
 
 #[test]
 fn test_nmi_halt_default_sets_trap_halt() {
@@ -52,11 +52,11 @@ fn test_maskable_arithmetic_with_interrupts_disabled() {
 #[test]
 fn test_nmi_with_registered_handler() {
     let program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },     // 0: main code
-        Instruction::Halt,                          // 1: main halt
-        Instruction::Label("HANDLER".into()),       // 2: handler entry
-        Instruction::ILdi { dst: 15, imm: 99 },    // 3: handler body
-        Instruction::Ret,                           // 4: return from handler
+        Instruction::ILdi { dst: 0, imm: 1 },   // 0: main code
+        Instruction::Halt,                      // 1: main halt
+        Instruction::Label("HANDLER".into()),   // 2: handler entry
+        Instruction::ILdi { dst: 15, imm: 99 }, // 3: handler body
+        Instruction::Ret,                       // 4: return from handler
     ];
 
     let mut ctx = ExecutionContext::new(program);
@@ -82,12 +82,7 @@ fn test_maskable_with_registered_handler() {
     let mut ctx = ExecutionContext::new(program);
     ctx.pc = 0;
 
-    handle_trap(
-        Trap::Maskable(MaskableTrap::Arithmetic),
-        &mut ctx,
-        Some(1),
-        true,
-    );
+    handle_trap(Trap::Maskable(MaskableTrap::Arithmetic), &mut ctx, Some(1), true);
 
     assert_eq!(ctx.pc, 1); // jumped to handler
     assert_eq!(ctx.call_stack.len(), 1);
@@ -106,12 +101,7 @@ fn test_isr_table_get_handler_returns_none_when_not_set() {
 fn test_quantum_error_with_interrupts_enabled() {
     let mut ctx = ExecutionContext::new(vec![]);
 
-    handle_trap(
-        Trap::Maskable(MaskableTrap::QuantumError),
-        &mut ctx,
-        None,
-        true,
-    );
+    handle_trap(Trap::Maskable(MaskableTrap::QuantumError), &mut ctx, None, true);
     assert!(ctx.psw.trap_halt);
 }
 
@@ -119,12 +109,7 @@ fn test_quantum_error_with_interrupts_enabled() {
 fn test_sync_failure_default_sets_halt() {
     let mut ctx = ExecutionContext::new(vec![]);
 
-    handle_trap(
-        Trap::Maskable(MaskableTrap::SyncFailure),
-        &mut ctx,
-        None,
-        true,
-    );
+    handle_trap(Trap::Maskable(MaskableTrap::SyncFailure), &mut ctx, None, true);
     assert!(ctx.psw.trap_halt);
 }
 
@@ -177,8 +162,8 @@ fn test_nmi_always_fires_regardless_of_interrupt_flag() {
 #[test]
 fn test_nmi_with_handler_fires_regardless_of_interrupt_flag() {
     let program = vec![
-        Instruction::Halt,                       // 0
-        Instruction::Label("HANDLER".into()),    // 1
+        Instruction::Halt,                    // 0
+        Instruction::Label("HANDLER".into()), // 1
     ];
     let mut ctx = ExecutionContext::new(program);
     ctx.pc = 0;

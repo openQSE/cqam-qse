@@ -263,10 +263,7 @@ impl IonQRestClient {
     ///
     /// `api_key` is your IonQ Cloud API key.
     /// `backend_name` is the device (e.g. `"simulator"`, `"qpu.forte-1"`).
-    pub fn new(
-        api_key: impl Into<String>,
-        backend_name: impl Into<String>,
-    ) -> Self {
+    pub fn new(api_key: impl Into<String>, backend_name: impl Into<String>) -> Self {
         Self::with_base_url(api_key, backend_name, IONQ_API_BASE)
     }
 
@@ -328,11 +325,7 @@ impl IonQRestClient {
         };
 
         let url = format!("{}/jobs", self.base_url);
-        let resp = self
-            .authed_post(&url)
-            .json(&payload)
-            .send()
-            .map_err(IonQError::HttpError)?;
+        let resp = self.authed_post(&url).json(&payload).send().map_err(IonQError::HttpError)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -368,8 +361,8 @@ impl IonQRestClient {
         const MAX_INTERVAL_SECS: f64 = 30.0;
         const BACKOFF_MULTIPLIER: f64 = 1.5;
 
-        let mut interval = initial_interval
-            .unwrap_or(Duration::from_millis(DEFAULT_POLL_INTERVAL_MS));
+        let mut interval =
+            initial_interval.unwrap_or(Duration::from_millis(DEFAULT_POLL_INTERVAL_MS));
         let deadline = timeout.unwrap_or(Duration::from_secs(self.poll_timeout_secs));
         let start = Instant::now();
 
@@ -383,9 +376,7 @@ impl IonQRestClient {
                         .failure
                         .as_ref()
                         .and_then(|f| f.message.clone())
-                        .or_else(|| {
-                            job.failure.as_ref().and_then(|f| f.code.clone())
-                        })
+                        .or_else(|| job.failure.as_ref().and_then(|f| f.code.clone()))
                         .unwrap_or_default();
                     return Err(IonQError::UnexpectedStatus {
                         job_id: job_id.to_string(),
@@ -413,10 +404,7 @@ impl IonQRestClient {
     /// Fetch the current state of a job.
     pub fn get_job(&self, job_id: &str) -> Result<JobResponse, IonQError> {
         let url = format!("{}/jobs/{}", self.base_url, job_id);
-        let resp = self
-            .authed_get(&url)
-            .send()
-            .map_err(IonQError::HttpError)?;
+        let resp = self.authed_get(&url).send().map_err(IonQError::HttpError)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -446,10 +434,7 @@ impl IonQRestClient {
     ) -> Result<(BTreeMap<u64, u32>, u32), IonQError> {
         let full_url = resolve_url(&self.base_url, url)?;
 
-        let resp = self
-            .authed_get(&full_url)
-            .send()
-            .map_err(IonQError::HttpError)?;
+        let resp = self.authed_get(&full_url).send().map_err(IonQError::HttpError)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -467,10 +452,7 @@ impl IonQRestClient {
     /// List all backends available to this API key.
     pub fn list_backends(&self) -> Result<Vec<BackendInfo>, IonQError> {
         let url = format!("{}/backends", self.base_url);
-        let resp = self
-            .authed_get(&url)
-            .send()
-            .map_err(IonQError::HttpError)?;
+        let resp = self.authed_get(&url).send().map_err(IonQError::HttpError)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -494,14 +476,8 @@ impl IonQRestClient {
         backend: &str,
         char_id: &str,
     ) -> Result<CharacterizationResponse, IonQError> {
-        let url = format!(
-            "{}/backends/{}/characterizations/{}",
-            self.base_url, backend, char_id
-        );
-        let resp = self
-            .authed_get(&url)
-            .send()
-            .map_err(IonQError::HttpError)?;
+        let url = format!("{}/backends/{}/characterizations/{}", self.base_url, backend, char_id);
+        let resp = self.authed_get(&url).send().map_err(IonQError::HttpError)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -548,9 +524,7 @@ fn resolve_url(base_url: &str, url: &str) -> Result<String, IonQError> {
     }
     if !url.starts_with('/') {
         return Err(IonQError::RestError {
-            detail: format!(
-                "probabilities URL must start with '/' (got {url:?})"
-            ),
+            detail: format!("probabilities URL must start with '/' (got {url:?})"),
         });
     }
     // Extract origin = scheme + "://" + host[:port] by finding the first path
@@ -758,23 +732,15 @@ mod tests {
 
     #[test]
     fn test_resolve_url_relative_path() {
-        let result = resolve_url(
-            "https://api.ionq.co/v0.4",
-            "/v0.4/jobs/abc-123/results/probabilities",
-        );
-        assert_eq!(
-            result.unwrap(),
-            "https://api.ionq.co/v0.4/jobs/abc-123/results/probabilities"
-        );
+        let result =
+            resolve_url("https://api.ionq.co/v0.4", "/v0.4/jobs/abc-123/results/probabilities");
+        assert_eq!(result.unwrap(), "https://api.ionq.co/v0.4/jobs/abc-123/results/probabilities");
     }
 
     #[test]
     fn test_resolve_url_absolute_https_rejected() {
         // Absolute HTTPS URLs must be rejected to prevent credential leakage.
-        let result = resolve_url(
-            "https://api.ionq.co/v0.4",
-            "https://other.host.com/path",
-        );
+        let result = resolve_url("https://api.ionq.co/v0.4", "https://other.host.com/path");
         assert!(result.is_err(), "absolute https URL must be rejected");
         let msg = result.unwrap_err().to_string();
         assert!(msg.contains("relative"), "error must explain the requirement: {msg}");
@@ -783,10 +749,7 @@ mod tests {
     #[test]
     fn test_resolve_url_absolute_http_rejected() {
         // Absolute HTTP URLs must also be rejected.
-        let result = resolve_url(
-            "https://api.ionq.co/v0.4",
-            "http://attacker.evil.com/steal",
-        );
+        let result = resolve_url("https://api.ionq.co/v0.4", "http://attacker.evil.com/steal");
         assert!(result.is_err(), "absolute http URL must be rejected");
     }
 
@@ -799,10 +762,7 @@ mod tests {
     #[test]
     fn test_resolve_url_query_string_preserved() {
         // Query string in a relative URL must be preserved verbatim.
-        let result = resolve_url(
-            "https://api.ionq.co/v0.4",
-            "/v0.4/jobs/abc/results?format=json",
-        );
+        let result = resolve_url("https://api.ionq.co/v0.4", "/v0.4/jobs/abc/results?format=json");
         assert_eq!(result.unwrap(), "https://api.ionq.co/v0.4/jobs/abc/results?format=json");
     }
 
@@ -823,10 +783,7 @@ mod tests {
     #[test]
     fn test_resolve_url_host_port_no_path() {
         // Mockito-style base URL with no path component.
-        let result = resolve_url(
-            "http://127.0.0.1:9090",
-            "/v0.4/jobs/abc/results/probabilities",
-        );
+        let result = resolve_url("http://127.0.0.1:9090", "/v0.4/jobs/abc/results/probabilities");
         assert_eq!(result.unwrap(), "http://127.0.0.1:9090/v0.4/jobs/abc/results/probabilities");
     }
 
@@ -851,10 +808,7 @@ mod tests {
         assert_eq!(json["backend"], "simulator");
         assert_eq!(json["shots"], 1024);
         assert_eq!(json["input"]["gateset"], "qis");
-        assert!(
-            !json.as_object().unwrap().contains_key("name"),
-            "None fields should be omitted"
-        );
+        assert!(!json.as_object().unwrap().contains_key("name"), "None fields should be omitted");
     }
 
     #[test]
@@ -1038,10 +992,7 @@ mod tests {
         assert_eq!(info.status.as_deref(), Some("available"));
         assert_eq!(info.qubits, Some(29));
         assert!(info.characterization_id.is_none(), "simulator has no characterization_id");
-        assert_eq!(
-            info.noise_models.as_ref().map(|v| v.len()),
-            Some(4)
-        );
+        assert_eq!(info.noise_models.as_ref().map(|v| v.len()), Some(4));
     }
 
     #[test]
@@ -1138,7 +1089,8 @@ mod tests {
 
     #[test]
     fn test_char_timing_field_aliases() {
-        let raw = r#"{"t1": 50.0, "t2": 0.5, "1q": 1.0e-4, "2q": 2.0e-4, "readout": 0, "reset": 0}"#;
+        let raw =
+            r#"{"t1": 50.0, "t2": 0.5, "1q": 1.0e-4, "2q": 2.0e-4, "readout": 0, "reset": 0}"#;
         let timing: CharTiming = serde_json::from_str(raw).unwrap();
         assert!((timing.t1.unwrap() - 50.0).abs() < 1e-9);
         assert!((timing.single_qubit.unwrap() - 1.0e-4).abs() < 1e-15);
@@ -1183,8 +1135,7 @@ mod tests {
 
     #[test]
     fn test_client_with_base_url() {
-        let client =
-            IonQRestClient::with_base_url("key", "qpu.forte-1", "http://localhost:9090");
+        let client = IonQRestClient::with_base_url("key", "qpu.forte-1", "http://localhost:9090");
         assert_eq!(client.base_url, "http://localhost:9090");
         assert_eq!(client.backend, "qpu.forte-1");
     }
@@ -1281,8 +1232,7 @@ mod tests {
 
             assert_eq!(char_resp.backend, "qpu.forte-1");
             assert_eq!(char_resp.qubits, 36);
-            let spam = char_resp
-                .fidelity.unwrap().spam.unwrap().median.unwrap();
+            let spam = char_resp.fidelity.unwrap().spam.unwrap().median.unwrap();
             assert!((spam - 0.9942).abs() < 1e-9);
             assert!((char_resp.timing.unwrap().t1.unwrap() - 100.0).abs() < 1e-9);
         }
@@ -1314,7 +1264,8 @@ mod tests {
                 .mock("GET", "/jobs/test-job-001")
                 .with_status(200)
                 .with_header("content-type", "application/json")
-                .with_body(r#"{
+                .with_body(
+                    r#"{
                     "id": "test-job-001",
                     "type": "ionq.circuit.v1",
                     "status": "completed",
@@ -1327,7 +1278,8 @@ mod tests {
                             "url": "/v0.4/jobs/test-job-001/results/probabilities"
                         }
                     }
-                }"#)
+                }"#,
+                )
                 .create();
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url());
@@ -1388,14 +1340,16 @@ mod tests {
                 .mock("GET", "/jobs/bell-job-42")
                 .with_status(200)
                 .with_header("content-type", "application/json")
-                .with_body(r#"{
+                .with_body(
+                    r#"{
                     "id": "bell-job-42",
                     "status": "completed",
                     "failure": null,
                     "results": {
                         "probabilities": {"url": "/v0.4/jobs/bell-job-42/results/probabilities"}
                     }
-                }"#)
+                }"#,
+                )
                 .expect(1)
                 .create();
 
@@ -1417,15 +1371,13 @@ mod tests {
             let job_id = client.submit_job(circuit_json, 1024).unwrap();
             assert_eq!(job_id, "bell-job-42");
 
-            let result = client
-                .poll_until_done(&job_id, Some(Duration::from_millis(1)), None)
-                .unwrap();
+            let result =
+                client.poll_until_done(&job_id, Some(Duration::from_millis(1)), None).unwrap();
             assert_eq!(result.status, "completed");
 
             let probs_url = result.results.unwrap().probabilities.unwrap();
-            let (counts, total) = client
-                .get_probabilities_with_shots(&probs_url.url, 1024)
-                .unwrap();
+            let (counts, total) =
+                client.get_probabilities_with_shots(&probs_url.url, 1024).unwrap();
 
             assert_eq!(total, 1024);
             assert_eq!(counts[&0], 512);
@@ -1439,14 +1391,16 @@ mod tests {
                 .mock("GET", "/jobs/bad-job")
                 .with_status(200)
                 .with_header("content-type", "application/json")
-                .with_body(r#"{
+                .with_body(
+                    r#"{
                     "id": "bad-job",
                     "status": "failed",
                     "failure": {
                         "code": "InvalidCircuit",
                         "message": "unsupported gate: foo"
                     }
-                }"#)
+                }"#,
+                )
                 .create();
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url())
@@ -1472,11 +1426,13 @@ mod tests {
                 .mock("GET", "/jobs/canceled-job")
                 .with_status(200)
                 .with_header("content-type", "application/json")
-                .with_body(r#"{
+                .with_body(
+                    r#"{
                     "id": "canceled-job",
                     "status": "canceled",
                     "failure": {"code": "UserCanceled", "message": "canceled by user"}
-                }"#)
+                }"#,
+                )
                 .create();
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url())
@@ -1597,10 +1553,7 @@ mod tests {
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url());
             let err = client
-                .get_probabilities_with_shots(
-                    "/v0.4/jobs/gone-job/results/probabilities",
-                    1024,
-                )
+                .get_probabilities_with_shots("/v0.4/jobs/gone-job/results/probabilities", 1024)
                 .unwrap_err();
 
             match err {
@@ -1634,9 +1587,8 @@ mod tests {
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url())
                 .with_poll_timeout(10);
-            let result = client
-                .poll_until_done("start-job", Some(Duration::from_millis(1)), None)
-                .unwrap();
+            let result =
+                client.poll_until_done("start-job", Some(Duration::from_millis(1)), None).unwrap();
             assert_eq!(result.status, "completed");
         }
 
@@ -1655,18 +1607,19 @@ mod tests {
                 .mock("GET", "/jobs/ready-job")
                 .with_status(200)
                 .with_header("content-type", "application/json")
-                .with_body(r#"{
+                .with_body(
+                    r#"{
                     "id": "ready-job",
                     "status": "completed",
                     "failure": null
-                }"#)
+                }"#,
+                )
                 .create();
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url())
                 .with_poll_timeout(10);
-            let result = client
-                .poll_until_done("ready-job", Some(Duration::from_millis(1)), None)
-                .unwrap();
+            let result =
+                client.poll_until_done("ready-job", Some(Duration::from_millis(1)), None).unwrap();
             assert_eq!(result.status, "completed");
         }
 
@@ -1706,14 +1659,12 @@ mod tests {
 
             let client = IonQRestClient::with_base_url("key", "simulator", server.url());
             let err = client
-                .get_probabilities_with_shots(
-                    "/v0.4/jobs/html-job/results/probabilities",
-                    1024,
-                )
+                .get_probabilities_with_shots("/v0.4/jobs/html-job/results/probabilities", 1024)
                 .unwrap_err();
             assert!(
                 matches!(err, IonQError::HttpError(_)),
-                "non-JSON response must produce HttpError, got {:?}", err
+                "non-JSON response must produce HttpError, got {:?}",
+                err
             );
         }
 
@@ -1778,9 +1729,7 @@ mod tests {
                 .create();
 
             let client = IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
-            let err = client
-                .get_characterization("qpu.forte-1", "bad-id")
-                .unwrap_err();
+            let err = client.get_characterization("qpu.forte-1", "bad-id").unwrap_err();
 
             match err {
                 IonQError::CalibrationError { detail } => assert!(detail.contains("403")),

@@ -19,16 +19,9 @@ use cqam_core::parser::{DataSection, ParsedProgram, PrivateSection, SharedSectio
 /// - `.cqb` — decoded from binary using the opcode decoder
 /// - anything else — parsed as text assembly
 pub fn load_program(path: &str) -> Result<ParsedProgram, CqamError> {
-    let ext = Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
+    let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("");
 
-    if ext == "cqb" {
-        load_binary(path)
-    } else {
-        load_text(path)
-    }
+    if ext == "cqb" { load_binary(path) } else { load_text(path) }
 }
 
 /// Load a `.cqam` text source file.
@@ -85,9 +78,7 @@ fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
             cells: image.shared_cells,
             labels: HashMap::new(), // labels are resolved at assembly time
         },
-        private_section: PrivateSection {
-            size: image.private_size,
-        },
+        private_section: PrivateSection { size: image.private_size },
     })
 }
 

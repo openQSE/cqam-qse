@@ -3,8 +3,8 @@
 //! Emits register declarations and kernel gate stub definitions for the
 //! OpenQASM 3.0 output.
 
-use super::types::{EmitMode, EmitConfig, UsedRegisters};
 use super::helpers::load_gate_template;
+use super::types::{EmitConfig, EmitMode, UsedRegisters};
 
 // ---------------------------------------------------------------------------
 // Declaration phase
@@ -52,7 +52,9 @@ pub fn emit_declarations(used: &UsedRegisters) -> String {
 
     // CMEM (no QASM 3.0 equivalent — emit as pragma comment)
     if used.uses_cmem {
-        lines.push("// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent".to_string());
+        lines.push(
+            "// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent".to_string(),
+        );
     }
 
     lines.join("\n")
@@ -70,10 +72,7 @@ pub fn emit_declarations(used: &UsedRegisters) -> String {
 ///
 /// Returns an empty string if no kernels are used, if the mode is Fragment,
 /// or if template expansion is enabled.
-pub fn emit_kernel_stubs(
-    used: &UsedRegisters,
-    config: &EmitConfig,
-) -> String {
+pub fn emit_kernel_stubs(used: &UsedRegisters, config: &EmitConfig) -> String {
     if used.kernel_ids.is_empty() || config.mode == EmitMode::Fragment || config.expand_templates {
         return String::new();
     }

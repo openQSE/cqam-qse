@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use cqam_core::error::CqamError;
 
 use super::{
-    NeutralAtomNoise, NoiseMethod, NoiseModel, PhotonicNoise, SpinQubitNoise,
-    SuperconductingNoise, TrappedIonNoise,
+    NeutralAtomNoise, NoiseMethod, NoiseModel, PhotonicNoise, SpinQubitNoise, SuperconductingNoise,
+    TrappedIonNoise,
 };
 
 /// Names of the built-in noise profiles (one per hardware modality).

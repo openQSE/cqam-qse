@@ -1,12 +1,12 @@
 //! Inverse Quantum Fourier Transform (IQFT) kernel.
 
-use std::f64::consts::PI;
-use cqam_core::error::CqamError;
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::statevector::Statevector;
 use crate::kernel::Kernel;
+use crate::statevector::Statevector;
+use cqam_core::error::CqamError;
 use rayon::prelude::*;
+use std::f64::consts::PI;
 
 use crate::constants::PAR_THRESHOLD;
 
@@ -17,6 +17,7 @@ use crate::constants::PAR_THRESHOLD;
 pub struct FourierInv;
 
 /// Build a controlled-phase 4x4 gate matrix for a given angle.
+#[rustfmt::skip]
 fn controlled_phase_gate(angle: f64) -> [C64; 16] {
     [
         C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
@@ -44,6 +45,7 @@ impl Kernel for FourierInv {
         for i in 0..n / 2 {
             let j = n - 1 - i;
             if i != j {
+                #[rustfmt::skip]
                 let swap: [C64; 16] = [
                     C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
                     C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
@@ -69,7 +71,9 @@ impl Kernel for FourierInv {
         Ok(result)
     }
 
-    fn supports_statevector(&self) -> bool { true }
+    fn supports_statevector(&self) -> bool {
+        true
+    }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
         // Factored inverse QFT: reverse of the QFT circuit.
@@ -82,7 +86,9 @@ impl Kernel for FourierInv {
         // Bit-reversal permutation on qubits (same as QFT)
         let mut swapped = vec![false; dim];
         for state in 0..dim {
-            if swapped[state] { continue; }
+            if swapped[state] {
+                continue;
+            }
             let mut reversed = 0usize;
             for bit in 0..n {
                 if state & (1 << bit) != 0 {

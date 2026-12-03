@@ -20,7 +20,9 @@ impl std::fmt::Display for DensityMatrix {
                     let entry = self.data[i * dim + j];
                     let re = entry.0;
                     let im = entry.1;
-                    if j > 0 { write!(f, ", ")?; }
+                    if j > 0 {
+                        write!(f, ", ")?;
+                    }
                     if im.abs() < 1e-10 {
                         write!(f, "{:7.4}", re)?;
                     } else {
@@ -35,12 +37,23 @@ impl std::fmt::Display for DensityMatrix {
             let probs = self.diagonal_probabilities();
             for (k, p) in probs.iter().enumerate() {
                 if *p > 1e-10 {
-                    writeln!(f, "    |{:0width$b}> : {:.6}", k, p, width = self.num_qubits as usize)?;
+                    writeln!(
+                        f,
+                        "    |{:0width$b}> : {:.6}",
+                        k,
+                        p,
+                        width = self.num_qubits as usize
+                    )?;
                 }
             }
         }
-        write!(f, "  Purity: {:.6}, Trace: ({:.6}, {:.6})",
-            self.purity(), self.trace().0, self.trace().1)
+        write!(
+            f,
+            "  Purity: {:.6}, Trace: ({:.6}, {:.6})",
+            self.purity(),
+            self.trace().0,
+            self.trace().1
+        )
     }
 }
 

@@ -5,7 +5,7 @@ use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
-use cqam_vm::isr::{dispatch_pending_traps, MaskableTrap, UnhandledTrap};
+use cqam_vm::isr::{MaskableTrap, UnhandledTrap, dispatch_pending_traps};
 
 fn context(src: &str, threads: u16) -> ExecutionContext {
     let parsed = parse_program(src).unwrap();
@@ -196,7 +196,10 @@ fn abort_reports_the_worker_error_behind_a_broken_barrier() {
     assert!(err.contains("HATMS"), "{}", err);
     let causes = fm.abort();
     assert!(
-        matches!(causes.as_slice(), [cqam_core::error::CqamError::CycleLimitExceeded { thread_id: 1, limit: 100, .. }]),
+        matches!(
+            causes.as_slice(),
+            [cqam_core::error::CqamError::CycleLimitExceeded { thread_id: 1, limit: 100, .. }]
+        ),
         "{:?}",
         causes
     );
@@ -229,7 +232,11 @@ fn reaching_hmerge_releases_threads_left_at_the_barrier() {
     let mut ctx = context(THREAD0_SKIPS_THE_BARRIER, 3);
     let mut fm = ForkManager::new();
     let err = run(&mut ctx, &mut fm).unwrap_err();
-    assert!(err.contains("HATMS: thread 0 reached HMERGE, so the barrier can never complete"), "{}", err);
+    assert!(
+        err.contains("HATMS: thread 0 reached HMERGE, so the barrier can never complete"),
+        "{}",
+        err
+    );
 }
 
 // The reverse: the workers merge at once, thread 0 then waits at HATMS.
@@ -272,39 +279,87 @@ struct PanickingBackend;
 type QOp = Result<(QRegHandle, QOpResult), CqamError>;
 
 impl QuantumBackend for PanickingBackend {
-    fn prep(&mut self, _: DistId, _: u8, _: bool) -> QOp { panic!("{}", BACKEND_BUG) }
-    fn prep_from_amplitudes(&mut self, _: &[C64]) -> QOp { unreachable!() }
-    fn prep_mixed(&mut self, _: &[(f64, &[C64])]) -> QOp { unreachable!() }
-    fn apply_kernel(&mut self, _: QRegHandle, _: KernelId, _: &KernelParams) -> QOp { unreachable!() }
-    fn apply_single_gate(&mut self, _: QRegHandle, _: u8, _: &[C64; 4]) -> QOp { unreachable!() }
-    fn apply_two_qubit_gate(&mut self, _: QRegHandle, _: u8, _: u8, _: &[C64; 16]) -> QOp { unreachable!() }
-    fn apply_custom_unitary(&mut self, _: QRegHandle, _: &[C64], _: usize) -> QOp { unreachable!() }
-    fn observe(&mut self, _: QRegHandle, _: ObserveMode, _: usize, _: usize) -> Result<ObserveResult, CqamError> {
+    fn prep(&mut self, _: DistId, _: u8, _: bool) -> QOp {
+        panic!("{}", BACKEND_BUG)
+    }
+    fn prep_from_amplitudes(&mut self, _: &[C64]) -> QOp {
         unreachable!()
     }
-    fn measure_qubit(&mut self, _: QRegHandle, _: u8) -> Result<(QRegHandle, MeasResult), CqamError> {
+    fn prep_mixed(&mut self, _: &[(f64, &[C64])]) -> QOp {
         unreachable!()
     }
-    fn tensor_product(&mut self, _: QRegHandle, _: QRegHandle) -> QOp { unreachable!() }
-    fn partial_trace(&mut self, _: QRegHandle, _: u8) -> QOp { unreachable!() }
-    fn reset_qubit(&mut self, _: QRegHandle, _: u8) -> QOp { unreachable!() }
-    fn clone_state(&mut self, _: QRegHandle) -> Result<QRegHandle, CqamError> { unreachable!() }
+    fn apply_kernel(&mut self, _: QRegHandle, _: KernelId, _: &KernelParams) -> QOp {
+        unreachable!()
+    }
+    fn apply_single_gate(&mut self, _: QRegHandle, _: u8, _: &[C64; 4]) -> QOp {
+        unreachable!()
+    }
+    fn apply_two_qubit_gate(&mut self, _: QRegHandle, _: u8, _: u8, _: &[C64; 16]) -> QOp {
+        unreachable!()
+    }
+    fn apply_custom_unitary(&mut self, _: QRegHandle, _: &[C64], _: usize) -> QOp {
+        unreachable!()
+    }
+    fn observe(
+        &mut self,
+        _: QRegHandle,
+        _: ObserveMode,
+        _: usize,
+        _: usize,
+    ) -> Result<ObserveResult, CqamError> {
+        unreachable!()
+    }
+    fn measure_qubit(
+        &mut self,
+        _: QRegHandle,
+        _: u8,
+    ) -> Result<(QRegHandle, MeasResult), CqamError> {
+        unreachable!()
+    }
+    fn tensor_product(&mut self, _: QRegHandle, _: QRegHandle) -> QOp {
+        unreachable!()
+    }
+    fn partial_trace(&mut self, _: QRegHandle, _: u8) -> QOp {
+        unreachable!()
+    }
+    fn reset_qubit(&mut self, _: QRegHandle, _: u8) -> QOp {
+        unreachable!()
+    }
+    fn clone_state(&mut self, _: QRegHandle) -> Result<QRegHandle, CqamError> {
+        unreachable!()
+    }
     fn release(&mut self, _: QRegHandle) {}
-    fn num_qubits(&self, _: QRegHandle) -> Result<u8, CqamError> { unreachable!() }
-    fn dimension(&self, _: QRegHandle) -> Result<usize, CqamError> { unreachable!() }
-    fn max_qubits(&self) -> u8 { 16 }
+    fn num_qubits(&self, _: QRegHandle) -> Result<u8, CqamError> {
+        unreachable!()
+    }
+    fn dimension(&self, _: QRegHandle) -> Result<usize, CqamError> {
+        unreachable!()
+    }
+    fn max_qubits(&self) -> u8 {
+        16
+    }
     fn set_rng_seed(&mut self, _: u64) {}
-    fn purity(&self, _: QRegHandle) -> Result<f64, CqamError> { unreachable!() }
-    fn is_pure(&self, _: QRegHandle) -> Result<bool, CqamError> { unreachable!() }
-    fn diagonal_probabilities(&self, _: QRegHandle) -> Result<Vec<f64>, CqamError> { unreachable!() }
-    fn get_element(&self, _: QRegHandle, _: usize, _: usize) -> Result<C64, CqamError> { unreachable!() }
-    fn amplitude(&self, _: QRegHandle, _: usize) -> Result<C64, CqamError> { unreachable!() }
+    fn purity(&self, _: QRegHandle) -> Result<f64, CqamError> {
+        unreachable!()
+    }
+    fn is_pure(&self, _: QRegHandle) -> Result<bool, CqamError> {
+        unreachable!()
+    }
+    fn diagonal_probabilities(&self, _: QRegHandle) -> Result<Vec<f64>, CqamError> {
+        unreachable!()
+    }
+    fn get_element(&self, _: QRegHandle, _: usize, _: usize) -> Result<C64, CqamError> {
+        unreachable!()
+    }
+    fn amplitude(&self, _: QRegHandle, _: usize) -> Result<C64, CqamError> {
+        unreachable!()
+    }
 }
 
 /// Run `f` on its own thread and fail, rather than hang the suite, if it has
 /// not finished within `secs` seconds.
 fn within_seconds<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
-    use std::sync::mpsc::{channel, RecvTimeoutError};
+    use std::sync::mpsc::{RecvTimeoutError, channel};
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let _ = tx.send(f());
@@ -325,7 +380,8 @@ fn run_panicking(src: &'static str) -> Result<(), String> {
         while ctx.pc < ctx.program.len() && !ctx.psw.trap_halt {
             let pc = ctx.pc;
             let instr = ctx.program[pc].clone();
-            execute_instruction(&mut ctx, &instr, &mut fm, &mut backend).map_err(|e| e.to_string())?;
+            execute_instruction(&mut ctx, &instr, &mut fm, &mut backend)
+                .map_err(|e| e.to_string())?;
             dispatch_pending_traps(&mut ctx, pc);
         }
         Ok(())

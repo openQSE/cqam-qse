@@ -46,9 +46,8 @@ fn grover_targets_above_u16_do_not_alias() {
     // 17 qubits: target 65539 is a valid state, and must not wrap to 3.
     let mut backend = SimulationBackend::new();
     let (h, _) = backend.prep(DistId::Uniform, 17, false).unwrap();
-    let (h, _) = backend
-        .apply_kernel(h, KernelId::GroverIter, &int_params(65539, 0, vec![]))
-        .unwrap();
+    let (h, _) =
+        backend.apply_kernel(h, KernelId::GroverIter, &int_params(65539, 0, vec![])).unwrap();
     let probs = backend.diagonal_probabilities(h).unwrap();
     assert!(probs[65539] > 5.0 * probs[3], "target 65539 was not amplified");
 
@@ -89,20 +88,43 @@ fn controlled_u(sub: KernelId, power: i64, target_qubits: i64, extra: &[i64]) ->
 #[test]
 fn controlled_u_short_sub_kernel_data_is_an_error() {
     // One target qubit: a diagonal needs 4 values, a permutation 2.
-    assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::DiagonalUnitary, 0, 1, &[0])));
-    assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::Permutation, 0, 2, &[0])));
-    assert!(apply(3, KernelId::ControlledU, &controlled_u(KernelId::Permutation, 0, 1, &[1, 0])).is_ok());
+    assert_type_mismatch(apply(
+        3,
+        KernelId::ControlledU,
+        &controlled_u(KernelId::DiagonalUnitary, 0, 1, &[0]),
+    ));
+    assert_type_mismatch(apply(
+        3,
+        KernelId::ControlledU,
+        &controlled_u(KernelId::Permutation, 0, 2, &[0]),
+    ));
+    assert!(
+        apply(3, KernelId::ControlledU, &controlled_u(KernelId::Permutation, 0, 1, &[1, 0]))
+            .is_ok()
+    );
 }
 
 #[test]
 fn controlled_u_out_of_range_fields_are_errors() {
     // Power outside 0..=63 (negative values used to wrap to huge u32s).
     for power in [-1, 64, 1 << 40] {
-        assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::Diffuse, power, 0, &[])));
+        assert_type_mismatch(apply(
+            3,
+            KernelId::ControlledU,
+            &controlled_u(KernelId::Diffuse, power, 0, &[]),
+        ));
     }
     // target_qubits past the register (1 << 200 overflowed).
-    assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::DiagonalUnitary, 0, 200, &[0])));
-    assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::Diffuse, 0, -1, &[])));
+    assert_type_mismatch(apply(
+        3,
+        KernelId::ControlledU,
+        &controlled_u(KernelId::DiagonalUnitary, 0, 200, &[0]),
+    ));
+    assert_type_mismatch(apply(
+        3,
+        KernelId::ControlledU,
+        &controlled_u(KernelId::Diffuse, 0, -1, &[]),
+    ));
     // A sub-kernel id that only matched after truncation to u8 (256 + 3).
     let mut params = controlled_u(KernelId::Diffuse, 0, 0, &[]);
     if let KernelParams::Int { cmem_data, .. } = &mut params {
@@ -136,7 +158,11 @@ fn non_unit_diagonal_entries_are_an_error() {
     let scaled = entries(&[(1.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.0, 0.0)]);
     assert_type_mismatch(apply(2, KernelId::DiagonalUnitary, &int_params(0, 4, scaled.clone())));
     // Also as a ControlledU sub-kernel on the two target qubits.
-    assert_type_mismatch(apply(3, KernelId::ControlledU, &controlled_u(KernelId::DiagonalUnitary, 0, 2, &scaled)));
+    assert_type_mismatch(apply(
+        3,
+        KernelId::ControlledU,
+        &controlled_u(KernelId::DiagonalUnitary, 0, 2, &scaled),
+    ));
     let unit = entries(&[(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)]);
     assert!(apply(2, KernelId::DiagonalUnitary, &int_params(0, 4, unit)).is_ok());
 }

@@ -71,9 +71,7 @@ impl QuantumRegister {
     /// For Statevector: computes psi[row] * conj(psi[col]) on the fly.
     pub fn get_element(&self, row: usize, col: usize) -> C64 {
         match self {
-            QuantumRegister::Pure(sv) => {
-                sv.amplitude(row) * sv.amplitude(col).conj()
-            }
+            QuantumRegister::Pure(sv) => sv.amplitude(row) * sv.amplitude(col).conj(),
             QuantumRegister::Mixed(dm) => dm.get(row, col),
         }
     }
@@ -364,7 +362,9 @@ mod tests {
             Ok(input.clone())
         }
 
-        fn supports_statevector(&self) -> bool { true }
+        fn supports_statevector(&self) -> bool {
+            true
+        }
 
         fn apply_sv(&self, _input: &Statevector) -> Result<Statevector, CqamError> {
             Err(CqamError::TypeMismatch {
@@ -383,19 +383,13 @@ mod tests {
         // Above the density-matrix qubit limit the old fallback panicked.
         let qr = QuantumRegister::new_zero_state(17, false);
         let wrong_size = DiagonalUnitary { diagonal: vec![C64::ONE; 2] };
-        assert!(matches!(
-            qr.apply_kernel(&wrong_size),
-            Err(CqamError::TypeMismatch { .. })
-        ));
+        assert!(matches!(qr.apply_kernel(&wrong_size), Err(CqamError::TypeMismatch { .. })));
     }
 
     #[test]
     fn apply_kernel_promotes_only_kernels_without_statevector_path() {
         let qr = QuantumRegister::new_zero_state(2, false);
-        assert!(matches!(
-            qr.apply_kernel(&DensityMatrixOnly),
-            Ok(QuantumRegister::Mixed(_))
-        ));
+        assert!(matches!(qr.apply_kernel(&DensityMatrixOnly), Ok(QuantumRegister::Mixed(_))));
 
         // Promotion past the density-matrix qubit limit is an error, not a panic.
         let qr = QuantumRegister::new_zero_state(17, false);

@@ -1,7 +1,7 @@
 //! Tests for `ProgramStateWord`: flag updates, `get_flag` numeric access,
 //! pending trap priority, and maskable trap clearing.
 
-use cqam_vm::psw::{ProgramStateWord, PendingTrap};
+use cqam_vm::psw::{PendingTrap, ProgramStateWord};
 
 #[test]
 fn test_arithmetic_flag_update() {
@@ -41,10 +41,7 @@ fn test_quantum_interrupt_triggered() {
     // Low purity (0.3) below threshold (0.5) should trigger alarm
     psw.update_from_qmeta(0.3, 0.5);
     assert!(psw.int_quantum_err);
-    assert_eq!(
-        psw.check_pending_traps(),
-        Some(PendingTrap::QuantumError)
-    );
+    assert_eq!(psw.check_pending_traps(), Some(PendingTrap::QuantumError));
 }
 
 #[test]
@@ -94,21 +91,21 @@ fn test_get_flag_by_id() {
     psw.forked = true;
     psw.merged = true;
 
-    assert!(psw.get_flag(0));   // ZF
-    assert!(!psw.get_flag(1));  // NF (not set)
-    assert!(!psw.get_flag(2));  // OF (not set)
-    assert!(!psw.get_flag(3));  // PF (not set)
-    assert!(psw.get_flag(4));   // QF
-    assert!(!psw.get_flag(5));  // SF (not set)
-    assert!(!psw.get_flag(6));  // EF (not set)
-    assert!(psw.get_flag(7));   // HF
-    assert!(psw.get_flag(8));   // DF
-    assert!(psw.get_flag(9));   // CF
-    assert!(psw.get_flag(10));  // FK (forked)
-    assert!(psw.get_flag(11));  // MG (merged)
+    assert!(psw.get_flag(0)); // ZF
+    assert!(!psw.get_flag(1)); // NF (not set)
+    assert!(!psw.get_flag(2)); // OF (not set)
+    assert!(!psw.get_flag(3)); // PF (not set)
+    assert!(psw.get_flag(4)); // QF
+    assert!(!psw.get_flag(5)); // SF (not set)
+    assert!(!psw.get_flag(6)); // EF (not set)
+    assert!(psw.get_flag(7)); // HF
+    assert!(psw.get_flag(8)); // DF
+    assert!(psw.get_flag(9)); // CF
+    assert!(psw.get_flag(10)); // FK (forked)
+    assert!(psw.get_flag(11)); // MG (merged)
 
     psw.inf = true;
-    assert!(psw.get_flag(12));  // IF (interference)
+    assert!(psw.get_flag(12)); // IF (interference)
 
     assert!(!psw.get_flag(255)); // out of range -> false
 }

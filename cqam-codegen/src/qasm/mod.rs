@@ -5,14 +5,14 @@
 //!   2. Declare -- emit one declaration per used register (standalone only)
 //!   3. Emit    -- translate each instruction to QASM body lines
 
-mod types;
-mod emit;
-mod scan;
 mod declare;
+mod emit;
 mod helpers;
+mod scan;
+mod types;
 
-pub use types::{EmitMode, EmitConfig, UsedRegisters, QasmFormat};
-pub use emit::emit_qasm_program;
-pub use scan::scan_registers;
 pub use declare::{emit_declarations, emit_kernel_stubs};
-pub use helpers::{load_template, load_gate_template};
+pub use emit::emit_qasm_program;
+pub use helpers::{load_gate_template, load_template};
+pub use scan::scan_registers;
+pub use types::{EmitConfig, EmitMode, QasmFormat, UsedRegisters};

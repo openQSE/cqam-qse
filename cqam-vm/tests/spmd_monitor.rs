@@ -1,7 +1,7 @@
 //! Debugger monitoring of HFORK workers: all-stop pausing, stepping one
 //! worker, breakpoints in workers, inspections, and cancellation.
 
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use cqam_core::parser::parse_program;
@@ -96,7 +96,8 @@ fn a_worker_breakpoint_pauses_the_region() {
         (ctx.pc == 4 && ctx.thread_id == 2).then_some(7)
     })));
     monitor.resume_all();
-    let status = monitor.wait_for(2, WAIT, |w| w.pc == 4 && w.state == WorkerState::Paused).unwrap();
+    let status =
+        monitor.wait_for(2, WAIT, |w| w.pc == 4 && w.state == WorkerState::Paused).unwrap();
     assert_eq!((status.state, status.pc), (WorkerState::Paused, 4));
     assert_eq!(monitor.take_hit(), Some(WorkerBreak { thread_id: 2, pc: 4, breakpoint: 7 }));
     assert!(monitor.is_paused(), "all-stop");
@@ -118,7 +119,10 @@ fn a_paused_worker_runs_inspections_on_its_own_backend() {
     assert!(monitor.inspect(
         1,
         Box::new(move |ctx, backend| {
-            let _ = tx.send((ctx.thread_id, backend.purity(cqam_core::quantum_backend::QRegHandle(0)).is_err()));
+            let _ = tx.send((
+                ctx.thread_id,
+                backend.purity(cqam_core::quantum_backend::QRegHandle(0)).is_err(),
+            ));
         })
     ));
     assert_eq!(rx.recv_timeout(WAIT).unwrap(), (1, true));

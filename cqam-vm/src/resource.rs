@@ -71,11 +71,7 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         | Instruction::ISub { .. }
         | Instruction::IMul { .. }
         | Instruction::IDiv { .. }
-        | Instruction::IMod { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        | Instruction::IMod { .. } => ResourceDelta { time: 1, space: 1, ..Default::default() },
 
         // Integer bitwise: 1 cycle, 1 register write
         Instruction::IAnd { .. }
@@ -86,176 +82,102 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         | Instruction::IDec { .. }
         | Instruction::IMov { .. }
         | Instruction::IShl { .. }
-        | Instruction::IShr { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        | Instruction::IShr { .. } => ResourceDelta { time: 1, space: 1, ..Default::default() },
 
         // Integer memory: 1 cycle, 1 memory access
-        Instruction::ILdi { .. }
-        | Instruction::ILdm { .. }
-        | Instruction::IStr { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::ILdi { .. } | Instruction::ILdm { .. } | Instruction::IStr { .. } => {
+            ResourceDelta { time: 1, space: 1, ..Default::default() }
+        }
 
         // Register-indirect memory: same cost as direct memory
         Instruction::ILdx { .. }
         | Instruction::IStrx { .. }
         | Instruction::FLdx { .. }
-        | Instruction::FStrx { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        | Instruction::FStrx { .. } => ResourceDelta { time: 1, space: 1, ..Default::default() },
 
         // Register-indirect complex memory: 2 cycles (two cells)
-        Instruction::ZLdx { .. }
-        | Instruction::ZStrx { .. } => ResourceDelta {
-            time: 2,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::ZLdx { .. } | Instruction::ZStrx { .. } => {
+            ResourceDelta { time: 2, space: 1, ..Default::default() }
+        }
 
         // Integer comparison: 1 cycle, 1 register write
-        Instruction::IEq { .. }
-        | Instruction::ILt { .. }
-        | Instruction::IGt { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::IEq { .. } | Instruction::ILt { .. } | Instruction::IGt { .. } => {
+            ResourceDelta { time: 1, space: 1, ..Default::default() }
+        }
 
         // Integer compare (flag-only): 1 cycle, no register write
-        Instruction::ICmp { .. }
-        | Instruction::ICmpI { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::ICmp { .. } | Instruction::ICmpI { .. } => {
+            ResourceDelta { time: 1, space: 0, ..Default::default() }
+        }
 
         // Float arithmetic: 1 cycle, 1 register write
         Instruction::FAdd { .. }
         | Instruction::FSub { .. }
         | Instruction::FMul { .. }
         | Instruction::FDiv { .. }
-        | Instruction::FMov { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        | Instruction::FMov { .. } => ResourceDelta { time: 1, space: 1, ..Default::default() },
 
         // Float memory
-        Instruction::FLdi { .. }
-        | Instruction::FLdm { .. }
-        | Instruction::FStr { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::FLdi { .. } | Instruction::FLdm { .. } | Instruction::FStr { .. } => {
+            ResourceDelta { time: 1, space: 1, ..Default::default() }
+        }
 
         // Float comparison
-        Instruction::FEq { .. }
-        | Instruction::FLt { .. }
-        | Instruction::FGt { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::FEq { .. } | Instruction::FLt { .. } | Instruction::FGt { .. } => {
+            ResourceDelta { time: 1, space: 1, ..Default::default() }
+        }
 
         // Complex register move: 1 cycle, 1 register write
-        Instruction::ZMov { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::ZMov { .. } => ResourceDelta { time: 1, space: 1, ..Default::default() },
 
         // Complex arithmetic: 2 cycles (two f64 operations)
-        Instruction::ZAdd { .. }
-        | Instruction::ZSub { .. } => ResourceDelta {
-            time: 2,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::ZAdd { .. } | Instruction::ZSub { .. } => {
+            ResourceDelta { time: 2, space: 1, ..Default::default() }
+        }
 
         // Complex multiply/divide: 4 cycles (four f64 operations)
-        Instruction::ZMul { .. }
-        | Instruction::ZDiv { .. } => ResourceDelta {
-            time: 4,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::ZMul { .. } | Instruction::ZDiv { .. } => {
+            ResourceDelta { time: 4, space: 1, ..Default::default() }
+        }
 
         // Complex memory: 2 cycles (two memory accesses)
-        Instruction::ZLdi { .. }
-        | Instruction::ZLdm { .. }
-        | Instruction::ZStr { .. } => ResourceDelta {
-            time: 2,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::ZLdi { .. } | Instruction::ZLdm { .. } | Instruction::ZStr { .. } => {
+            ResourceDelta { time: 2, space: 1, ..Default::default() }
+        }
 
         // Type conversion: 1 cycle
         Instruction::CvtIF { .. }
         | Instruction::CvtFI { .. }
         | Instruction::CvtFZ { .. }
-        | Instruction::CvtZF { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        | Instruction::CvtZF { .. } => ResourceDelta { time: 1, space: 0, ..Default::default() },
 
         // Thread configuration: 1 cycle
-        Instruction::ICCfg { .. }
-        | Instruction::ITid { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::ICCfg { .. } | Instruction::ITid { .. } => {
+            ResourceDelta { time: 1, space: 0, ..Default::default() }
+        }
 
         // Configuration query: 1 cycle (reads config, no memory access)
-        Instruction::IQCfg { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::IQCfg { .. } => ResourceDelta { time: 1, space: 0, ..Default::default() },
 
         // Environment call: 2 cycles (dispatch + I/O), no register writes
-        Instruction::Ecall { .. } => ResourceDelta {
-            time: 2,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::Ecall { .. } => ResourceDelta { time: 2, space: 0, ..Default::default() },
 
         // Control flow: 1 cycle, no register/memory effects
         Instruction::Jmp { .. }
         | Instruction::Jif { .. }
         | Instruction::Call { .. }
         | Instruction::Ret
-        | Instruction::Halt => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        | Instruction::Halt => ResourceDelta { time: 1, space: 0, ..Default::default() },
 
         // Quantum prep: 2 cycles, creates superposition
-        Instruction::QPrep { .. }
-        | Instruction::QPrepR { .. } => ResourceDelta {
-            time: 2,
-            space: 2,
-            superposition: 1.0,
-            ..Default::default()
-        },
+        Instruction::QPrep { .. } | Instruction::QPrepR { .. } => {
+            ResourceDelta { time: 2, space: 2, superposition: 1.0, ..Default::default() }
+        }
 
         // Quantum encode: 1 cycle, quantum operation
-        Instruction::QEncode { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            superposition: 1.0,
-            ..Default::default()
-        },
+        Instruction::QEncode { .. } => {
+            ResourceDelta { time: 1, space: 1, superposition: 1.0, ..Default::default() }
+        }
 
         // Quantum kernel: KernelId::Diffuse cycles, may create entanglement
         Instruction::QKernel { .. }
@@ -269,12 +191,9 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         },
 
         // Quantum observe: 1 cycle, collapses state
-        Instruction::QObserve { .. } => ResourceDelta {
-            time: 1,
-            space: 1,
-            interference: 0.3,
-            ..Default::default()
-        },
+        Instruction::QObserve { .. } => {
+            ResourceDelta { time: 1, space: 1, interference: 0.3, ..Default::default() }
+        }
 
         // Masked Hadamard: 2 cycles, creates/destroys superposition
         Instruction::QHadM { .. } => ResourceDelta {
@@ -376,22 +295,15 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         },
 
         // QPREPN: variable qubit count preparation
-        Instruction::QPrepN { .. } => ResourceDelta {
-            time: 2,
-            space: 2,
-            superposition: 1.0,
-            ..Default::default()
-        },
+        Instruction::QPrepN { .. } => {
+            ResourceDelta { time: 2, space: 2, superposition: 1.0, ..Default::default() }
+        }
 
         // Trig functions: 2 cycles (more expensive than basic float ops)
         Instruction::FSin { .. }
         | Instruction::FCos { .. }
         | Instruction::FAtan2 { .. }
-        | Instruction::FSqrt { .. } => ResourceDelta {
-            time: 2,
-            space: 1,
-            ..Default::default()
-        },
+        | Instruction::FSqrt { .. } => ResourceDelta { time: 2, space: 1, ..Default::default() },
 
         // Partial trace: 3 cycles
         Instruction::QPtrace { .. } => ResourceDelta {
@@ -412,54 +324,33 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         },
 
         // Quantum load/store: 3 cycles (teleportation), 1 Bell pair consumed
-        Instruction::QLoad { .. }
-        | Instruction::QStore { .. } => ResourceDelta {
-            time: 3,
-            space: 1,
-            entanglement: 1.0,
-            ..Default::default()
-        },
+        Instruction::QLoad { .. } | Instruction::QStore { .. } => {
+            ResourceDelta { time: 3, space: 1, entanglement: 1.0, ..Default::default() }
+        }
 
         // Atomic section barriers: 2 cycles (barrier synchronization)
-        Instruction::HAtmS
-        | Instruction::HAtmE => ResourceDelta {
-            time: 2,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::HAtmS | Instruction::HAtmE => {
+            ResourceDelta { time: 2, space: 0, ..Default::default() }
+        }
 
         // Hybrid fork/merge: 1 cycle
-        Instruction::HFork
-        | Instruction::HMerge => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::HFork | Instruction::HMerge => {
+            ResourceDelta { time: 1, space: 0, ..Default::default() }
+        }
 
         // Hybrid conditional exec: 1 cycle
         Instruction::JmpF { .. }
         | Instruction::JmpFN { .. }
         | Instruction::Jgt { .. }
-        | Instruction::Jle { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        | Instruction::Jle { .. } => ResourceDelta { time: 1, space: 0, ..Default::default() },
 
         // Hybrid reduce: 2 cycles
-        Instruction::HReduce { .. } => ResourceDelta {
-            time: 2,
-            space: 1,
-            ..Default::default()
-        },
+        Instruction::HReduce { .. } => ResourceDelta { time: 2, space: 1, ..Default::default() },
 
         // Interrupt handling: 1 cycle
-        Instruction::Reti
-        | Instruction::SetIV { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::Reti | Instruction::SetIV { .. } => {
+            ResourceDelta { time: 1, space: 0, ..Default::default() }
+        }
 
         // Product state preparation: O(n) U3 gates, 1 cycle per qubit (min 1)
         Instruction::QPreps { count, .. } => ResourceDelta {
@@ -478,14 +369,9 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         },
 
         // QXCH: pure handle swap, zero quantum cost
-        Instruction::QXch { .. } => ResourceDelta {
-            time: 1,
-            space: 0,
-            ..Default::default()
-        },
+        Instruction::QXch { .. } => ResourceDelta { time: 1, space: 0, ..Default::default() },
 
         // No-op / labels: zero cost
-        Instruction::Nop
-        | Instruction::Label(_) => ResourceDelta::default(),
+        Instruction::Nop | Instruction::Label(_) => ResourceDelta::default(),
     }
 }

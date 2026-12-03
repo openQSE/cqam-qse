@@ -1,12 +1,12 @@
 //! Grover diffusion operator and GroverIter kernel decomposers.
 
-use std::f64::consts::PI;
-use cqam_core::circuit_ir::{Op, QWire};
-use cqam_core::quantum_backend::KernelParams;
-use crate::error::MicroError;
-use super::helpers::{h, x, rz, cx, cz, t_gate, tdg};
 use super::controlled::toffoli;
 use super::diagonal::diagonal_to_gates;
+use super::helpers::{cx, cz, h, rz, t_gate, tdg, x};
+use crate::error::MicroError;
+use cqam_core::circuit_ir::{Op, QWire};
+use cqam_core::quantum_backend::KernelParams;
+use std::f64::consts::PI;
 
 // =============================================================================
 // Building blocks
@@ -46,13 +46,7 @@ fn rccx(c0: QWire, c1: QWire, target: QWire) -> Vec<Op> {
 /// Together with reset_gadget, this constitutes one RCCX:
 ///   action_gadget + reset_gadget = RCCX
 fn action_gadget(c0: QWire, c1: QWire, target: QWire) -> Vec<Op> {
-    vec![
-        h(target),
-        t_gate(target),
-        cx(c0, target),
-        tdg(target),
-        cx(c1, target),
-    ]
+    vec![h(target), t_gate(target), cx(c0, target), tdg(target), cx(c1, target)]
 }
 
 /// "Reset gadget" — the second half of RCCX (used by Iten dirty-ancilla algorithm).
@@ -60,13 +54,7 @@ fn action_gadget(c0: QWire, c1: QWire, target: QWire) -> Vec<Op> {
 /// reset_gadget(c0, c1, target):
 ///   CX(c1, target), T(target), CX(c0, target), Tdg(target), H(target)
 fn reset_gadget(c0: QWire, c1: QWire, target: QWire) -> Vec<Op> {
-    vec![
-        cx(c1, target),
-        t_gate(target),
-        cx(c0, target),
-        tdg(target),
-        h(target),
-    ]
+    vec![cx(c1, target), t_gate(target), cx(c0, target), tdg(target), h(target)]
 }
 
 /// MCX with dirty ancillae (Iten et al. 2016, Lemma 8 / Qiskit synth_mcx_n_dirty_i15).
@@ -121,7 +109,8 @@ fn mcx_dirty(controls: &[QWire], target: QWire, dirty: &[QWire]) -> Vec<Op> {
             debug_assert!(
                 dirty.len() >= m - 2,
                 "mcx_dirty: need {} dirty ancillae, got {}",
-                m - 2, dirty.len()
+                m - 2,
+                dirty.len()
             );
             let mut ops = Vec::new();
             for _pass in 0..2 {
@@ -168,8 +157,8 @@ fn mcx_with_clean_ancilla(controls: &[QWire], target: QWire, ancilla: QWire) -> 
     }
 
     let k = (m + 1) / 2; // k = ceil(m/2)
-    let first  = &controls[..k];   // first half controls
-    let second = &controls[k..];   // second half controls
+    let first = &controls[..k]; // first half controls
+    let second = &controls[k..]; // second half controls
 
     let mut ops = Vec::new();
 
@@ -181,9 +170,8 @@ fn mcx_with_clean_ancilla(controls: &[QWire], target: QWire, ancilla: QWire) -> 
     // After step 1, ancilla = AND(first) if first is all-1 (w/ dirty second).
     // With Iten's dirty ancilla algorithm, this correctly computes:
     //   target XOR AND(second, ancilla) = target XOR AND(second, AND(first)) = target XOR AND(all controls)
-    let second_plus_anc: Vec<QWire> = second.iter().copied()
-        .chain(std::iter::once(ancilla))
-        .collect();
+    let second_plus_anc: Vec<QWire> =
+        second.iter().copied().chain(std::iter::once(ancilla)).collect();
     ops.extend(mcx_dirty(&second_plus_anc, target, first));
 
     // Step 3: Uncompute ancilla (identical to step 1).
@@ -272,7 +260,11 @@ pub(super) fn decompose_mcz(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> 
 /// | 2        | Toffoli(c0, c1, target)               |
 /// | ≥ 3      | mcx_with_clean_ancilla (if ancilla)   |
 /// | ≥ 3      | fallback via decompose_mcz (no ancilla)|
-pub(super) fn decompose_multi_cx(controls: &[QWire], target: QWire, ancilla: Option<QWire>) -> Vec<Op> {
+pub(super) fn decompose_multi_cx(
+    controls: &[QWire],
+    target: QWire,
+    ancilla: Option<QWire>,
+) -> Vec<Op> {
     let n = controls.len();
     match n {
         0 => vec![x(target)],
@@ -286,9 +278,8 @@ pub(super) fn decompose_multi_cx(controls: &[QWire], target: QWire, ancilla: Opt
                 // decomposition (exponential but correct for small n).
                 // MCX = H(tgt) · MCZ(controls ++ [tgt]) · H(tgt)
                 // MCZ expressed as diagonal with phase pi on |1..1⟩.
-                let all_wires: Vec<QWire> = controls.iter().copied()
-                    .chain(std::iter::once(target))
-                    .collect();
+                let all_wires: Vec<QWire> =
+                    controls.iter().copied().chain(std::iter::once(target)).collect();
                 let m = all_wires.len();
                 let dim = 1usize << m;
                 let mut phases = vec![0.0f64; dim];
@@ -305,7 +296,11 @@ pub(super) fn decompose_multi_cx(controls: &[QWire], target: QWire, ancilla: Opt
 /// Decompose the Diffuse (Grover diffusion) kernel.
 ///
 /// D = H^n · X^n · MCZ · X^n · H^n
-pub fn decompose_diffuse(wires: &[QWire], _params: &KernelParams, ancilla: Option<QWire>) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_diffuse(
+    wires: &[QWire],
+    _params: &KernelParams,
+    ancilla: Option<QWire>,
+) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     if n == 0 {
         return Ok(vec![]);
@@ -348,7 +343,11 @@ pub fn decompose_diffuse(wires: &[QWire], _params: &KernelParams, ancilla: Optio
 // =============================================================================
 
 /// Decompose the GroverIter kernel: Oracle + Diffusion.
-pub fn decompose_grover(wires: &[QWire], params: &KernelParams, ancilla: Option<QWire>) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_grover(
+    wires: &[QWire],
+    params: &KernelParams,
+    ancilla: Option<QWire>,
+) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     if n < 1 {
         return Err(MicroError::DecompositionFailed {
@@ -428,20 +427,20 @@ pub fn decompose_grover(wires: &[QWire], params: &KernelParams, ancilla: Option<
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
     use super::*;
     use cqam_core::circuit_ir::QWire;
     use cqam_core::complex::C64;
-    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
 
     // -----------------------------------------------------------------------
     // Helper: count CX gates in a Vec<Op>
     // -----------------------------------------------------------------------
 
     fn count_cx(ops: &[Op]) -> usize {
-        use cqam_core::circuit_ir::{Gate2q, ApplyGate2q};
-        ops.iter().filter(|op| {
-            matches!(op, Op::Gate2q(ApplyGate2q { gate: Gate2q::Cx, .. }))
-        }).count()
+        use cqam_core::circuit_ir::{ApplyGate2q, Gate2q};
+        ops.iter()
+            .filter(|op| matches!(op, Op::Gate2q(ApplyGate2q { gate: Gate2q::Cx, .. })))
+            .count()
     }
 
     // -----------------------------------------------------------------------
@@ -467,14 +466,16 @@ mod tests {
         // Apply RCCX twice on 3 qubits; result should be identity.
         let c0 = QWire(0);
         let c1 = QWire(1);
-        let t  = QWire(2);
+        let t = QWire(2);
         let mut ops = rccx(c0, c1, t);
         ops.extend(rccx(c0, c1, t));
         let u = gate_sequence_unitary(&ops, 3);
         // Identity 8x8
         let dim = 8;
         let mut expected = vec![C64::ZERO; dim * dim];
-        for i in 0..dim { expected[i * dim + i] = C64::ONE; }
+        for i in 0..dim {
+            expected[i * dim + i] = C64::ONE;
+        }
         assert!(
             unitaries_equal_up_to_phase(&u, &expected, 1e-9),
             "RCCX applied twice should equal identity"
@@ -489,7 +490,7 @@ mod tests {
     fn test_rccx_computational_action() {
         let c0 = QWire(0);
         let c1 = QWire(1);
-        let t  = QWire(2);
+        let t = QWire(2);
         let ops = rccx(c0, c1, t);
         let u = gate_sequence_unitary(&ops, 3);
         let dim = 8;
@@ -518,10 +519,7 @@ mod tests {
         let ops = decompose_mcz(&wires, None);
         let u = gate_sequence_unitary(&ops, 2);
         let expected = mcz_matrix(2);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "MCZ(n=2) unitary mismatch"
-        );
+        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-9), "MCZ(n=2) unitary mismatch");
     }
 
     #[test]
@@ -530,10 +528,7 @@ mod tests {
         let ops = decompose_mcz(&wires, None);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = mcz_matrix(3);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "MCZ(n=3) unitary mismatch"
-        );
+        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-9), "MCZ(n=3) unitary mismatch");
     }
 
     // -----------------------------------------------------------------------
@@ -552,7 +547,7 @@ mod tests {
         // Ancilla = QWire(n) is qubit index n (LSB = bit 0 of state index).
         // ancilla=0 → even-indexed basis states (last bit = 0).
         let dim_full = 1usize << total_qubits;
-        let dim_n    = 1usize << n;
+        let dim_n = 1usize << n;
 
         let indices: Vec<usize> = (0..dim_full).filter(|i| i % 2 == 0).collect();
         assert_eq!(indices.len(), dim_n);
@@ -572,10 +567,14 @@ mod tests {
     }
 
     #[test]
-    fn test_mcz_n4() { mcz_ancilla_test(4); }
+    fn test_mcz_n4() {
+        mcz_ancilla_test(4);
+    }
 
     #[test]
-    fn test_mcz_n5() { mcz_ancilla_test(5); }
+    fn test_mcz_n5() {
+        mcz_ancilla_test(5);
+    }
 
     // -----------------------------------------------------------------------
     // MCX equivalence: n = 3, 4 controls with ancilla
@@ -586,7 +585,9 @@ mod tests {
         let total = n_controls + 1;
         let dim = 1usize << total;
         let mut m = vec![C64::ZERO; dim * dim];
-        for i in 0..dim { m[i * dim + i] = C64::ONE; }
+        for i in 0..dim {
+            m[i * dim + i] = C64::ONE;
+        }
         // |1..10⟩ = dim-2, |1..11⟩ = dim-1
         m[(dim - 2) * dim + (dim - 2)] = C64::ZERO;
         m[(dim - 1) * dim + (dim - 1)] = C64::ZERO;
@@ -597,7 +598,7 @@ mod tests {
 
     fn mcx_ancilla_test(n_controls: usize) {
         let controls: Vec<QWire> = (0..n_controls).map(|i| QWire(i as u32)).collect();
-        let target  = QWire(n_controls as u32);
+        let target = QWire(n_controls as u32);
         let ancilla = QWire((n_controls + 1) as u32);
         let ops = decompose_multi_cx(&controls, target, Some(ancilla));
         let total_qubits = n_controls + 2; // +1 target, +1 ancilla
@@ -605,7 +606,7 @@ mod tests {
 
         // Project out ancilla (last qubit, ancilla=|0⟩ → even indices)
         let dim_full = 1usize << total_qubits;
-        let dim_n    = 1usize << (n_controls + 1);
+        let dim_n = 1usize << (n_controls + 1);
         let indices: Vec<usize> = (0..dim_full).filter(|i| i % 2 == 0).collect();
         assert_eq!(indices.len(), dim_n);
 
@@ -624,10 +625,14 @@ mod tests {
     }
 
     #[test]
-    fn test_mcx_n3_controls() { mcx_ancilla_test(3); }
+    fn test_mcx_n3_controls() {
+        mcx_ancilla_test(3);
+    }
 
     #[test]
-    fn test_mcx_n4_controls() { mcx_ancilla_test(4); }
+    fn test_mcx_n4_controls() {
+        mcx_ancilla_test(4);
+    }
 
     // -----------------------------------------------------------------------
     // Gate count regression: MCZ(16) should produce far fewer CX than old
@@ -641,15 +646,8 @@ mod tests {
         let ops = decompose_mcz(&wires, Some(ancilla));
         let cx_count = count_cx(&ops);
         // Old diagonal: 917,508 CX. New V-chain: << 5000.
-        assert!(
-            cx_count < 5000,
-            "MCZ(16) should use < 5000 CX gates, got {cx_count}"
-        );
-        assert!(
-            ops.len() < 20_000,
-            "MCZ(16) should use < 20,000 total gates, got {}",
-            ops.len()
-        );
+        assert!(cx_count < 5000, "MCZ(16) should use < 5000 CX gates, got {cx_count}");
+        assert!(ops.len() < 20_000, "MCZ(16) should use < 20,000 total gates, got {}", ops.len());
     }
 
     // -----------------------------------------------------------------------
@@ -667,11 +665,7 @@ mod tests {
         let ancilla = QWire(4);
         let params = grover_params(0b1111);
         let ops = decompose_grover(&wires, &params, Some(ancilla)).unwrap();
-        assert!(
-            ops.len() < 50_000,
-            "Grover(n=4) produced too many gates: {}",
-            ops.len()
-        );
+        assert!(ops.len() < 50_000, "Grover(n=4) produced too many gates: {}", ops.len());
     }
 
     #[test]
@@ -680,11 +674,7 @@ mod tests {
         let ancilla = QWire(5);
         let params = grover_params(0b11111);
         let ops = decompose_grover(&wires, &params, Some(ancilla)).unwrap();
-        assert!(
-            ops.len() < 50_000,
-            "Grover(n=5) produced too many gates: {}",
-            ops.len()
-        );
+        assert!(ops.len() < 50_000, "Grover(n=5) produced too many gates: {}", ops.len());
     }
 
     #[test]

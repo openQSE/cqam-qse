@@ -1,7 +1,7 @@
 //! Error types for the cqam-micro compilation pipeline.
 
-use std::fmt;
 use cqam_core::error::CqamError;
+use std::fmt;
 
 /// Errors that can occur during micro-compilation (decomposition, routing,
 /// native mapping, optimization, or caching).
@@ -33,20 +33,23 @@ pub enum MicroError {
 impl fmt::Display for MicroError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MicroError::DecompositionFailed { kernel, detail } =>
-                write!(f, "decomposition of kernel {} failed: {}", kernel, detail),
-            MicroError::RoutingFailed { detail } =>
-                write!(f, "routing failed: {}", detail),
-            MicroError::UnsupportedGate { gate } =>
-                write!(f, "unsupported gate in target native set: {}", gate),
-            MicroError::TooManyQubits { required, available } =>
-                write!(f, "program uses {} qubits but the device has {}", required, available),
-            MicroError::InvalidWire { wire, num_wires } =>
-                write!(f, "wire {} out of range (num_wires={})", wire, num_wires),
-            MicroError::UnresolvedParam { context } =>
-                write!(f, "unresolved symbolic parameter in {}", context),
-            MicroError::CacheError { detail } =>
-                write!(f, "circuit cache error: {}", detail),
+            MicroError::DecompositionFailed { kernel, detail } => {
+                write!(f, "decomposition of kernel {} failed: {}", kernel, detail)
+            }
+            MicroError::RoutingFailed { detail } => write!(f, "routing failed: {}", detail),
+            MicroError::UnsupportedGate { gate } => {
+                write!(f, "unsupported gate in target native set: {}", gate)
+            }
+            MicroError::TooManyQubits { required, available } => {
+                write!(f, "program uses {} qubits but the device has {}", required, available)
+            }
+            MicroError::InvalidWire { wire, num_wires } => {
+                write!(f, "wire {} out of range (num_wires={})", wire, num_wires)
+            }
+            MicroError::UnresolvedParam { context } => {
+                write!(f, "unresolved symbolic parameter in {}", context)
+            }
+            MicroError::CacheError { detail } => write!(f, "circuit cache error: {}", detail),
         }
     }
 }
@@ -59,20 +62,15 @@ impl From<MicroError> for CqamError {
             return CqamError::QpuQubitAllocationFailed { required, available };
         }
         let operation = match &err {
-            MicroError::DecompositionFailed { kernel, .. } =>
-                format!("decompose/{}", kernel),
+            MicroError::DecompositionFailed { kernel, .. } => format!("decompose/{}", kernel),
             MicroError::RoutingFailed { .. } => "routing".to_string(),
-            MicroError::UnsupportedGate { gate } =>
-                format!("native_map/{}", gate),
+            MicroError::UnsupportedGate { gate } => format!("native_map/{}", gate),
             MicroError::TooManyQubits { .. } => "allocation".to_string(),
             MicroError::InvalidWire { .. } => "wire_validation".to_string(),
             MicroError::UnresolvedParam { .. } => "param_resolution".to_string(),
             MicroError::CacheError { .. } => "cache".to_string(),
         };
-        CqamError::QpuUnsupportedOperation {
-            operation,
-            detail: format!("{}", err),
-        }
+        CqamError::QpuUnsupportedOperation { operation, detail: format!("{}", err) }
     }
 }
 

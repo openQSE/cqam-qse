@@ -144,8 +144,8 @@ fn test_qpreps_plus_state_qubit0() {
     prep_zero_3q(&mut ctx, &mut backend);
 
     let h = std::f64::consts::FRAC_1_SQRT_2;
-    ctx.zregs.set(0, (h, 0.0)).unwrap();  // alpha for qubit 0
-    ctx.zregs.set(1, (h, 0.0)).unwrap();  // beta for qubit 0
+    ctx.zregs.set(0, (h, 0.0)).unwrap(); // alpha for qubit 0
+    ctx.zregs.set(1, (h, 0.0)).unwrap(); // beta for qubit 0
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();
@@ -217,8 +217,15 @@ fn test_qpreps_uninitialized_register() {
 // =============================================================================
 
 /// Helper: write a (alpha, beta) pair as 4 CMEM cells starting at addr.
-fn write_qstate_to_cmem(ctx: &mut ExecutionContext, base: u16, re_a: f64, im_a: f64, re_b: f64, im_b: f64) {
-    ctx.cmem.store(base,     re_a.to_bits() as i64);
+fn write_qstate_to_cmem(
+    ctx: &mut ExecutionContext,
+    base: u16,
+    re_a: f64,
+    im_a: f64,
+    re_b: f64,
+    im_b: f64,
+) {
+    ctx.cmem.store(base, re_a.to_bits() as i64);
     ctx.cmem.store(base + 1, im_a.to_bits() as i64);
     ctx.cmem.store(base + 2, re_b.to_bits() as i64);
     ctx.cmem.store(base + 3, im_b.to_bits() as i64);
