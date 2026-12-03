@@ -47,6 +47,10 @@ Note that integer arguments begin at `r2` (`r0` and `r1` are reserved for the ad
 length), float arguments begin at `f1` (`f0` is not consumed), and complex arguments begin
 at `z0`.
 
+The string must lie within CMEM: `r0` ≥ 0 and `r0 + r1` ≤ 65536. A negative length, or a
+string that would run past the end of CMEM, returns `CqamError::TypeMismatch` and
+terminates execution.
+
 ### Format Specifiers
 
 | Specifier | Source register  | Output                                           |

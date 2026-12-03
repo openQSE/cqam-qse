@@ -12,6 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::ProcId;
 
@@ -73,19 +74,21 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             EcallOutput { stream: OutputStream::Stderr, text }
         }
         ProcId::PrintHist => {
-            let h_index = ctx.iregs.get(0)? as u8;
+            let h_index = ctx.iregs.get(0)?;
             let mode = ctx.iregs.get(1)? as u32;
             let top_k = match ctx.iregs.get(2) {
                 Ok(v) if v > 0 => v as u32,
                 _ => 5,
             };
 
-            if h_index >= 8 {
+            // Checked before narrowing: 256 must not wrap to H0.
+            if !(0..8).contains(&h_index) {
                 return Err(CqamError::TypeMismatch {
                     instruction: "ECALL PRINT_HIST".to_string(),
                     detail: format!("H register index {} out of range 0-7", h_index),
                 });
             }
+            let h_index = h_index as u8;
 
             let value = ctx.hregs.get(h_index)?;
             let output = crate::histogram_fmt::format_histogram(
@@ -98,7 +101,9 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             stdout(format!("{}\n", output))
         }
         ProcId::PrintCmpx => {
-            let z_idx = ctx.iregs.get(0)? as u8;
+            // Out-of-range indices (negative or >= 256 included) must reach
+            // zregs.get's bounds error rather than wrap to a valid register.
+            let z_idx = u8::try_from(ctx.iregs.get(0)?).unwrap_or(u8::MAX);
             let (re, im) = ctx.zregs.get(z_idx)?;
             stdout(format_complex(re, im))
         }
@@ -107,11 +112,23 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
 
 /// `PRINT_STR`: R0 = CMEM base, R1 = length. The string may contain `%d`
 /// (R2, R3, ...), `%f` (F1, F2, ...), `%c` (Z0, Z1, ...) and `%%`.
+///
+/// The string must lie within CMEM: 0 <= R0 and R0 + R1 <= CMEM size.
 fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
-    let base = ctx.iregs.get(0)? as u16;
-    let len = ctx.iregs.get(1)? as usize;
-    let fmt: Vec<u8> = (0..len)
-        .map(|i| ctx.cmem.load(base.wrapping_add(i as u16)) as u8)
+    let base = ctx.iregs.get(0)?;
+    let len = ctx.iregs.get(1)?;
+    let cmem_size = CMEM_SIZE as i64;
+    if !(0..cmem_size).contains(&base) || !(0..=cmem_size - base).contains(&len) {
+        return Err(CqamError::TypeMismatch {
+            instruction: "ECALL PRINT_STR".to_string(),
+            detail: format!(
+                "string at {} of length {} does not fit in CMEM ({} cells)",
+                base, len, CMEM_SIZE
+            ),
+        });
+    }
+    let fmt: Vec<u8> = (base..base + len)
+        .map(|addr| ctx.cmem.load(addr as u16) as u8)
         .collect();
 
     let mut int_cursor = 2u8;

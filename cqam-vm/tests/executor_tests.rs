@@ -1947,3 +1947,30 @@ fn test_qxch_state_accessible_via_swapped_registers() {
     assert!((q1_prob_00_after - q0_prob_00_before).abs() < 1e-10,
         "Q1 after swap should have Q0's original state");
 }
+
+// ECALL arguments are range-checked before they are narrowed: a negative
+// PRINT_STR length used to become a huge allocation, and register indices
+// of 256 + k wrapped to k.
+#[test]
+fn test_ecall_arguments_out_of_range_are_errors() {
+    use cqam_core::instruction::ProcId;
+    let run = |proc_id: ProcId, r0: i64, r1: i64| {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut fm = ForkManager::new();
+        let mut backend = SimulationBackend::new();
+        ctx.iregs.set(0, r0).unwrap();
+        ctx.iregs.set(1, r1).unwrap();
+        execute_instruction(&mut ctx, &Instruction::Ecall { proc_id }, &mut fm, &mut backend)
+    };
+    // PRINT_STR: the string must lie within CMEM.
+    assert!(run(ProcId::PrintStr, 0, -1).is_err(), "negative length");
+    assert!(run(ProcId::PrintStr, -1, 1).is_err(), "negative base");
+    assert!(run(ProcId::PrintStr, 65530, 7).is_err(), "runs past the end of CMEM");
+    assert!(run(ProcId::PrintStr, 65530, 6).is_ok(), "ends exactly at the end of CMEM");
+    assert!(run(ProcId::PrintStr, 0, 0).is_ok(), "empty string");
+    // PRINT_HIST and PRINT_CMPX: 256 must not wrap to register 0.
+    assert!(run(ProcId::PrintHist, 256, 0).is_err());
+    assert!(run(ProcId::PrintHist, -1, 0).is_err());
+    assert!(run(ProcId::PrintCmpx, 256, 0).is_err());
+    assert!(run(ProcId::PrintCmpx, -1, 0).is_err());
+}
