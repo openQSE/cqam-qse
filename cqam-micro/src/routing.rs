@@ -26,12 +26,18 @@ pub fn route(
     _calibration: Option<&dyn CalibrationData>,
 ) -> Result<(circuit_ir::MicroProgram, RoutingResult), MicroError> {
     let n = program.num_wires as usize;
+    let device = connectivity.num_qubits as usize;
+    if n > device {
+        return Err(MicroError::RoutingFailed {
+            detail: format!(
+                "program uses {} qubits but the device has {}", n, device
+            ),
+        });
+    }
 
-    // Check if all-to-all (common case for simulators)
-    let is_all_to_all = is_fully_connected(connectivity, n);
-
-    if is_all_to_all || n <= 1 {
-        // No routing needed
+    // No routing needed when every pair of the program's qubits is coupled
+    // (the common case for simulators).
+    if n <= 1 || all_pairs_connected(connectivity, n) {
         let result = RoutingResult {
             virtual_to_physical: (0..n as u32).collect(),
             swaps_inserted: 0,
@@ -39,10 +45,14 @@ pub fn route(
         return Ok((program.clone(), result));
     }
 
-    // Initialize mappings
-    let mut v2p: Vec<u32> = (0..n as u32).collect();
-    let mut p2v: Vec<u32> = (0..n as u32).collect();
+    // Initialize mappings over every physical qubit of the device. Virtual
+    // qubits n.. are idle placeholders for physical qubits the program does
+    // not start on; SWAP paths may run through them.
+    let mut v2p: Vec<u32> = (0..device as u32).collect();
+    let mut p2v: Vec<u32> = (0..device as u32).collect();
     let mut swaps_inserted = 0u32;
+    // Highest physical qubit the routed program touches.
+    let mut max_physical = n as u32 - 1;
 
     let mut out = circuit_ir::MicroProgram::new(program.num_wires);
     out.wire_map = program.wire_map.clone();
@@ -83,6 +93,7 @@ pub fn route(
                         let v_to = p2v[p_to as usize];
 
                         // Emit SWAP using physical qubit wires
+                        max_physical = max_physical.max(p_from).max(p_to);
                         out.push(Op::Gate2q(ApplyGate2q {
                             wire_a: QWire(p_from),
                             wire_b: QWire(p_to),
@@ -176,23 +187,26 @@ pub fn route(
         }
     }
 
+    // Physical qubits beyond the program's wires may now be in use.
+    out.num_wires = max_physical + 1;
+
+    v2p.truncate(n);
     let result = RoutingResult {
         virtual_to_physical: v2p,
         swaps_inserted,
     };
+
     Ok((out, result))
 }
 
-/// Check if the connectivity graph is fully connected (all-to-all).
+/// Check whether every pair of the physical qubits 0..n is directly coupled.
 ///
-/// For n == 0 or n == 1 there are no edges required; always return true.
-/// Guarding here prevents a `usize` underflow when n == 0.
-fn is_fully_connected(connectivity: &ConnectivityGraph, n: usize) -> bool {
-    if n <= 1 {
-        return true;
-    }
-    let expected = n * (n - 1) / 2;
-    connectivity.num_edges() >= expected
+/// The program's virtual qubits start on physical qubits 0..n, so routing is
+/// a no-op exactly when that set is a clique of the device graph. (Counting
+/// all of the device's edges is not enough: a larger device can have more
+/// than n(n-1)/2 edges without coupling these qubits to each other.)
+fn all_pairs_connected(connectivity: &ConnectivityGraph, n: usize) -> bool {
+    (0..n as u32).all(|a| ((a + 1)..n as u32).all(|b| connectivity.are_connected(a, b)))
 }
 
 #[cfg(test)]
@@ -283,5 +297,57 @@ mod tests {
         let conn = ConnectivityGraph::linear(4);
         let (_, result) = route(&mp, &conn, None).unwrap();
         assert!(result.swaps_inserted >= 1);
+    }
+
+    /// Every two-qubit gate of `routed` acts on a coupled pair.
+    fn assert_all_2q_gates_coupled(routed: &MicroProgram, conn: &ConnectivityGraph) {
+        for op in &routed.ops {
+            if let Op::Gate2q(g) = op {
+                assert!(
+                    conn.are_connected(g.wire_a.0, g.wire_b.0),
+                    "gate on uncoupled qubits {} and {}", g.wire_a.0, g.wire_b.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_route_on_device_larger_than_program() {
+        // linear(10) has 9 edges, more than the 6 of a complete graph on
+        // 4 qubits, but qubits 0 and 3 are not coupled.
+        let mut mp = MicroProgram::new(4);
+        mp.push(Op::Gate2q(ApplyGate2q {
+            wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx,
+        }));
+        let conn = ConnectivityGraph::linear(10);
+        let (routed, result) = route(&mp, &conn, None).unwrap();
+        assert!(result.swaps_inserted >= 1);
+        assert_all_2q_gates_coupled(&routed, &conn);
+        assert_eq!(result.virtual_to_physical.len(), 4);
+    }
+
+    #[test]
+    fn test_route_through_qubit_outside_program() {
+        // Ring 0-4-2-3-1-0: the shortest path from 0 to 2 runs through
+        // physical qubit 4, which the 3-wire program does not start on.
+        let conn = ConnectivityGraph::from_edges(5, &[(0, 4), (4, 2), (2, 3), (3, 1), (1, 0)]);
+        let mut mp = MicroProgram::new(3);
+        mp.push(Op::Gate2q(ApplyGate2q {
+            wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx,
+        }));
+        let (routed, result) = route(&mp, &conn, None).unwrap();
+        assert!(result.swaps_inserted >= 1);
+        assert_all_2q_gates_coupled(&routed, &conn);
+        assert_eq!(routed.num_wires, 5, "routed program must cover physical qubit 4");
+    }
+
+    #[test]
+    fn test_route_program_wider_than_device_is_an_error() {
+        let mut mp = MicroProgram::new(4);
+        mp.push(Op::Gate2q(ApplyGate2q {
+            wire_a: QWire(0), wire_b: QWire(3), gate: Gate2q::Cx,
+        }));
+        let conn = ConnectivityGraph::linear(3);
+        assert!(matches!(route(&mp, &conn, None), Err(MicroError::RoutingFailed { .. })));
     }
 }
