@@ -125,9 +125,7 @@ impl SafeQkCircuit {
         let name = if raw.name.is_null() {
             String::new()
         } else {
-            unsafe { std::ffi::CStr::from_ptr(raw.name) }
-                .to_string_lossy()
-                .into_owned()
+            unsafe { std::ffi::CStr::from_ptr(raw.name) }.to_string_lossy().into_owned()
         };
 
         let qubits = if raw.qubits.is_null() || raw.num_qubits == 0 {
@@ -147,9 +145,8 @@ impl SafeQkCircuit {
         } else {
             // params is a *mut *mut QkParam — an array of opaque parameter
             // pointers.  Extract each concrete f64 via qk_param_as_real.
-            let param_ptrs = unsafe {
-                std::slice::from_raw_parts(raw.params, raw.num_params as usize)
-            };
+            let param_ptrs =
+                unsafe { std::slice::from_raw_parts(raw.params, raw.num_params as usize) };
             param_ptrs
                 .iter()
                 .map(|&p| unsafe { ffi::qk_param_as_real(p as *const ffi::QkParam) })
@@ -159,13 +156,7 @@ impl SafeQkCircuit {
         // Free C-allocated internals now that everything has been copied.
         unsafe { ffi::qk_circuit_instruction_clear(&mut raw) };
 
-        CircuitInstructionView {
-            name,
-            qubits,
-            clbits,
-            params,
-            kind,
-        }
+        CircuitInstructionView { name, qubits, clbits, params, kind }
     }
 
     /// Return all instructions as a `Vec` of safe, owned views.
@@ -173,9 +164,7 @@ impl SafeQkCircuit {
     /// Equivalent to calling `get_instruction(i)` for each `i` in
     /// `0..self.num_instructions()`.
     pub fn instructions(&self) -> Vec<CircuitInstructionView> {
-        (0..self.num_instructions())
-            .map(|i| self.get_instruction(i))
-            .collect()
+        (0..self.num_instructions()).map(|i| self.get_instruction(i)).collect()
     }
 }
 

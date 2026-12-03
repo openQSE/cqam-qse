@@ -21,7 +21,8 @@ const IBM_API_BASE: &str = "https://quantum.cloud.ibm.com";
 const IBM_IAM_TOKEN_URL: &str = "https://iam.cloud.ibm.com/identity/token";
 
 /// IBM Cloud resource controller endpoint (for CRN auto-discovery).
-const IBM_RESOURCE_CONTROLLER_URL: &str = "https://resource-controller.cloud.ibm.com/v2/resource_instances";
+const IBM_RESOURCE_CONTROLLER_URL: &str =
+    "https://resource-controller.cloud.ibm.com/v2/resource_instances";
 
 /// Job submission / listing path.
 ///   POST  /api/v1/jobs         -> submit
@@ -264,10 +265,7 @@ fn exchange_api_key_for_token(
     let resp = http
         .post(IBM_IAM_TOKEN_URL)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(format!(
-            "grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey={}",
-            api_key
-        ))
+        .body(format!("grant_type=urn:ibm:params:oauth:grant-type:apikey&apikey={}", api_key))
         .send()
         .map_err(IbmError::HttpError)?;
 
@@ -279,9 +277,9 @@ fn exchange_api_key_for_token(
         });
     }
 
-    let iam: IamTokenResponse = resp.json().map_err(|e| IbmError::RestError {
-        detail: format!("IAM token parse error: {}", e),
-    })?;
+    let iam: IamTokenResponse = resp
+        .json()
+        .map_err(|e| IbmError::RestError { detail: format!("IAM token parse error: {}", e) })?;
 
     Ok(iam.access_token)
 }
@@ -322,17 +320,13 @@ fn discover_quantum_crn(
         let status = resp.status();
         let body = resp.text().unwrap_or_default();
         return Err(IbmError::RestError {
-            detail: format!(
-                "CRN discovery HTTP {}: {}",
-                status,
-                &body[..body.len().min(200)]
-            ),
+            detail: format!("CRN discovery HTTP {}: {}", status, &body[..body.len().min(200)]),
         });
     }
 
-    let list: ResourceListResponse = resp.json().map_err(|e| IbmError::RestError {
-        detail: format!("CRN discovery parse error: {}", e),
-    })?;
+    let list: ResourceListResponse = resp
+        .json()
+        .map_err(|e| IbmError::RestError { detail: format!("CRN discovery parse error: {}", e) })?;
 
     list.resources
         .iter()
@@ -499,17 +493,13 @@ impl IbmRestClient {
             params: SamplerParams {
                 pubs: vec![(qasm_str.to_string(),)],
                 version: 2,
-                options: SamplerOptions {
-                    default_shots: shots,
-                },
+                options: SamplerOptions { default_shots: shots },
             },
         };
 
         let url = format!("{}{}", self.base_url, IBM_JOBS_PATH);
         let resp = self.request_with_retry(|| {
-            self.authed_post(&url)
-                .header("IBM-API-Version", "2026-02-15")
-                .json(&payload)
+            self.authed_post(&url).header("IBM-API-Version", "2026-02-15").json(&payload)
         })?;
 
         if !resp.status().is_success() {
@@ -541,8 +531,8 @@ impl IbmRestClient {
         const MAX_POLL_INTERVAL_SECS: f64 = 30.0;
         const POLL_BACKOFF_MULTIPLIER: f64 = 1.5;
 
-        let mut interval = initial_interval
-            .unwrap_or(Duration::from_millis(DEFAULT_POLL_INTERVAL_MS));
+        let mut interval =
+            initial_interval.unwrap_or(Duration::from_millis(DEFAULT_POLL_INTERVAL_MS));
         let deadline = timeout.unwrap_or(Duration::from_secs(self.poll_timeout_secs));
         let start = Instant::now();
 
@@ -572,8 +562,7 @@ impl IbmRestClient {
 
             // Exponential backoff capped at MAX_POLL_INTERVAL_SECS.
             interval = Duration::from_secs_f64(
-                (interval.as_secs_f64() * POLL_BACKOFF_MULTIPLIER)
-                    .min(MAX_POLL_INTERVAL_SECS),
+                (interval.as_secs_f64() * POLL_BACKOFF_MULTIPLIER).min(MAX_POLL_INTERVAL_SECS),
             );
         }
 
@@ -583,9 +572,7 @@ impl IbmRestClient {
     /// Fetch current status of a job.
     pub fn get_job_status(&self, job_id: &str) -> Result<JobStatusResponse, IbmError> {
         let url = format!("{}{}/{}", self.base_url, IBM_JOBS_PATH, job_id);
-        let resp = self.request_with_retry(|| {
-            self.authed_get(&url)
-        })?;
+        let resp = self.request_with_retry(|| self.authed_get(&url))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -601,9 +588,7 @@ impl IbmRestClient {
     /// Fetch the final result of a completed job.
     pub fn get_job_results(&self, job_id: &str) -> Result<JobResultResponse, IbmError> {
         let url = format!("{}{}/{}/results", self.base_url, IBM_JOBS_PATH, job_id);
-        let resp = self.request_with_retry(|| {
-            self.authed_get(&url)
-        })?;
+        let resp = self.request_with_retry(|| self.authed_get(&url))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -623,9 +608,7 @@ impl IbmRestClient {
     /// the argument to `get_backend_config`.
     pub fn list_backends(&self) -> Result<Vec<BackendInfo>, IbmError> {
         let url = format!("{}{}", self.base_url, IBM_BACKENDS_PATH);
-        let resp = self.request_with_retry(|| {
-            self.authed_get(&url)
-        })?;
+        let resp = self.request_with_retry(|| self.authed_get(&url))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -644,26 +627,15 @@ impl IbmRestClient {
     /// `"ibm_brisbane"`), not necessarily the same as `self.backend_name`.
     /// This allows querying configurations for devices other than the one
     /// the client was constructed for, which is useful for discovery workflows.
-    pub fn get_backend_config(
-        &self,
-        backend_name: &str,
-    ) -> Result<BackendConfig, IbmError> {
-        let url = format!(
-            "{}{}/{}/configuration",
-            self.base_url, IBM_BACKENDS_PATH, backend_name
-        );
-        let resp = self.request_with_retry(|| {
-            self.authed_get(&url)
-        })?;
+    pub fn get_backend_config(&self, backend_name: &str) -> Result<BackendConfig, IbmError> {
+        let url = format!("{}{}/{}/configuration", self.base_url, IBM_BACKENDS_PATH, backend_name);
+        let resp = self.request_with_retry(|| self.authed_get(&url))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().unwrap_or_default();
             return Err(IbmError::RestError {
-                detail: format!(
-                    "backend config for '{}' HTTP {}: {}",
-                    backend_name, status, body
-                ),
+                detail: format!("backend config for '{}' HTTP {}: {}", backend_name, status, body),
             });
         }
 
@@ -683,30 +655,19 @@ impl IbmRestClient {
         &self,
         backend_name: &str,
     ) -> Result<BackendProperties, IbmError> {
-        let url = format!(
-            "{}{}/{}/properties",
-            self.base_url, IBM_BACKENDS_PATH, backend_name
-        );
-        let resp = self.request_with_retry(|| {
-            self.authed_get(&url)
-        })?;
+        let url = format!("{}{}/{}/properties", self.base_url, IBM_BACKENDS_PATH, backend_name);
+        let resp = self.request_with_retry(|| self.authed_get(&url))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().unwrap_or_default();
             return Err(IbmError::CalibrationError {
-                detail: format!(
-                    "properties for '{}' HTTP {}: {}",
-                    backend_name, status, body
-                ),
+                detail: format!("properties for '{}' HTTP {}: {}", backend_name, status, body),
             });
         }
 
         resp.json().map_err(|e| IbmError::CalibrationError {
-            detail: format!(
-                "properties parse error for '{}': {}",
-                backend_name, e
-            ),
+            detail: format!("properties parse error for '{}': {}", backend_name, e),
         })
     }
 
@@ -855,15 +816,18 @@ mod tests {
                 data: PubData {
                     registers: {
                         let mut m = BTreeMap::new();
-                        m.insert("c".to_string(), RegisterData {
-                            samples: vec![
-                                "0x0".to_string(),
-                                "0x0".to_string(),
-                                "0x3".to_string(),
-                                "0x0".to_string(),
-                                "0x3".to_string(),
-                            ],
-                        });
+                        m.insert(
+                            "c".to_string(),
+                            RegisterData {
+                                samples: vec![
+                                    "0x0".to_string(),
+                                    "0x0".to_string(),
+                                    "0x3".to_string(),
+                                    "0x0".to_string(),
+                                    "0x3".to_string(),
+                                ],
+                            },
+                        );
                         m
                     },
                 },
@@ -1010,10 +974,7 @@ mod tests {
 
     #[test]
     fn test_zero_retries_single_attempt() {
-        let policy = RetryPolicy {
-            max_retries: 0,
-            ..RetryPolicy::default()
-        };
+        let policy = RetryPolicy { max_retries: 0, ..RetryPolicy::default() };
         // 0..=0 yields exactly one iteration
         let attempts: Vec<u32> = (0..=policy.max_retries).collect();
         assert_eq!(attempts, vec![0]);
@@ -1027,8 +988,8 @@ mod tests {
             max_backoff: Duration::from_secs(10),
             backoff_multiplier: 3.0,
         };
-        let client = IbmRestClient::with_access_token("tok", "dev")
-            .with_retry_policy(policy.clone());
+        let client =
+            IbmRestClient::with_access_token("tok", "dev").with_retry_policy(policy.clone());
         assert_eq!(client.retry_policy().max_retries, 2);
         assert_eq!(client.retry_policy().initial_backoff, Duration::from_millis(500));
     }
@@ -1042,9 +1003,7 @@ mod tests {
 
         let mut intervals = vec![interval.as_secs_f64()];
         for _ in 0..10 {
-            interval = Duration::from_secs_f64(
-                (interval.as_secs_f64() * mult).min(cap),
-            );
+            interval = Duration::from_secs_f64((interval.as_secs_f64() * mult).min(cap));
             intervals.push(interval.as_secs_f64());
         }
 
@@ -1219,30 +1178,19 @@ mod tests {
 
     #[test]
     fn test_backend_properties_deserialization() {
-        let props: BackendProperties =
-            serde_json::from_str(IBM_PROPERTIES_JSON).unwrap();
+        let props: BackendProperties = serde_json::from_str(IBM_PROPERTIES_JSON).unwrap();
         assert_eq!(props.qubits.len(), 3);
         assert_eq!(props.gates.len(), 5);
-        assert_eq!(
-            props.last_update_date.as_deref(),
-            Some("2026-03-19T12:00:00Z")
-        );
+        assert_eq!(props.last_update_date.as_deref(), Some("2026-03-19T12:00:00Z"));
 
         // Spot-check qubit 0 T1
-        let t1 = props.qubits[0]
-            .iter()
-            .find(|p| p.name == "T1")
-            .unwrap();
+        let t1 = props.qubits[0].iter().find(|p| p.name == "T1").unwrap();
         assert!((t1.value - 0.000123).abs() < 1e-12);
         assert_eq!(t1.unit.as_deref(), Some("s"));
 
         // Spot-check CX gate on [0,1]
-        let cx01 = props.gates.iter()
-            .find(|g| g.gate == "cx" && g.qubits == vec![0, 1])
-            .unwrap();
-        let err = cx01.parameters.iter()
-            .find(|p| p.name == "gate_error")
-            .unwrap();
+        let cx01 = props.gates.iter().find(|g| g.gate == "cx" && g.qubits == vec![0, 1]).unwrap();
+        let err = cx01.parameters.iter().find(|p| p.name == "gate_error").unwrap();
         assert!((err.value - 0.0078).abs() < 1e-12);
     }
 
@@ -1251,10 +1199,7 @@ mod tests {
         let base = "http://mock:9999";
         let name = "ibm_brisbane";
         let expected = "http://mock:9999/api/v1/backends/ibm_brisbane/properties";
-        let constructed = format!(
-            "{}{}/{}/properties",
-            base, IBM_BACKENDS_PATH, name
-        );
+        let constructed = format!("{}{}/{}/properties", base, IBM_BACKENDS_PATH, name);
         assert_eq!(constructed, expected);
     }
 }

@@ -8,10 +8,7 @@ use crate::ffi::QkExitCode;
 #[derive(Debug)]
 pub enum IbmError {
     /// A Qiskit C API call returned a non-zero exit code.
-    QiskitFfi {
-        function: &'static str,
-        code: QkExitCode,
-    },
+    QiskitFfi { function: &'static str, code: QkExitCode },
     /// The Qiskit C API returned a null pointer where an allocation was expected.
     NullPointer { context: &'static str },
     /// Circuit conversion failed (unsupported gate or IR structure).
@@ -33,24 +30,25 @@ pub enum IbmError {
 impl fmt::Display for IbmError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            IbmError::QiskitFfi { function, code } =>
-                write!(f, "Qiskit FFI error in {}: exit code {}", function, code),
-            IbmError::NullPointer { context } =>
-                write!(f, "Qiskit FFI returned null pointer: {}", context),
-            IbmError::ConversionError { detail } =>
-                write!(f, "Circuit conversion error: {}", detail),
-            IbmError::RestError { detail } =>
-                write!(f, "IBM Quantum REST error: {}", detail),
-            IbmError::HttpError(e) =>
-                write!(f, "HTTP error: {}", e),
-            IbmError::Timeout { job_id, elapsed_secs } =>
-                write!(f, "Job {} timed out after {}s", job_id, elapsed_secs),
-            IbmError::UnexpectedStatus { job_id, status } =>
-                write!(f, "Job {} has unexpected status: {}", job_id, status),
-            IbmError::CalibrationError { detail } =>
-                write!(f, "Calibration error: {}", detail),
-            IbmError::TranspileError { detail } =>
-                write!(f, "Transpilation failed: {}", detail),
+            IbmError::QiskitFfi { function, code } => {
+                write!(f, "Qiskit FFI error in {}: exit code {}", function, code)
+            }
+            IbmError::NullPointer { context } => {
+                write!(f, "Qiskit FFI returned null pointer: {}", context)
+            }
+            IbmError::ConversionError { detail } => {
+                write!(f, "Circuit conversion error: {}", detail)
+            }
+            IbmError::RestError { detail } => write!(f, "IBM Quantum REST error: {}", detail),
+            IbmError::HttpError(e) => write!(f, "HTTP error: {}", e),
+            IbmError::Timeout { job_id, elapsed_secs } => {
+                write!(f, "Job {} timed out after {}s", job_id, elapsed_secs)
+            }
+            IbmError::UnexpectedStatus { job_id, status } => {
+                write!(f, "Job {} has unexpected status: {}", job_id, status)
+            }
+            IbmError::CalibrationError { detail } => write!(f, "Calibration error: {}", detail),
+            IbmError::TranspileError { detail } => write!(f, "Transpilation failed: {}", detail),
         }
     }
 }
@@ -73,21 +71,20 @@ impl From<reqwest::Error> for IbmError {
 impl From<IbmError> for cqam_core::error::CqamError {
     fn from(e: IbmError) -> Self {
         match &e {
-            IbmError::RestError { detail } | IbmError::TranspileError { detail } =>
+            IbmError::RestError { detail } | IbmError::TranspileError { detail } => {
                 cqam_core::error::CqamError::QpuSubmissionFailed {
                     provider: "IBM".to_string(),
                     detail: detail.clone(),
-                },
-            IbmError::Timeout { job_id, .. } =>
-                cqam_core::error::CqamError::QpuSubmissionFailed {
-                    provider: "IBM".to_string(),
-                    detail: format!("timeout waiting for job {}", job_id),
-                },
-            _ =>
-                cqam_core::error::CqamError::QpuSubmissionFailed {
-                    provider: "IBM".to_string(),
-                    detail: e.to_string(),
-                },
+                }
+            }
+            IbmError::Timeout { job_id, .. } => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IBM".to_string(),
+                detail: format!("timeout waiting for job {}", job_id),
+            },
+            _ => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IBM".to_string(),
+                detail: e.to_string(),
+            },
         }
     }
 }

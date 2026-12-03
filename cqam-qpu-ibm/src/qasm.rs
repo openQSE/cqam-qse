@@ -76,10 +76,7 @@ fn emit_instruction(out: &mut String, inst: &CircuitInstructionView) -> Result<(
             Ok(())
         }
         other => Err(IbmError::ConversionError {
-            detail: format!(
-                "unsupported instruction kind {} (name: \"{}\")",
-                other, inst.name
-            ),
+            detail: format!("unsupported instruction kind {} (name: \"{}\")", other, inst.name),
         }),
     }
 }
@@ -187,10 +184,7 @@ mod tests {
         let circ = SafeQkCircuit::new(2, 0).unwrap();
         let qasm = circuit_to_qasm3(&circ).unwrap();
         assert!(qasm.contains("qreg q[2];"));
-        assert!(
-            !qasm.contains("\ncreg"),
-            "no creg declaration when clbits = 0: {qasm:?}"
-        );
+        assert!(!qasm.contains("\ncreg"), "no creg declaration when clbits = 0: {qasm:?}");
     }
 
     // -----------------------------------------------------------------------
@@ -203,12 +197,7 @@ mod tests {
         let q0 = [0u32];
         let q01 = [0u32, 1];
         unsafe {
-            ffi::qk_circuit_gate(
-                circ.as_mut_ptr(),
-                ffi::QK_GATE_SX,
-                q0.as_ptr(),
-                std::ptr::null(),
-            );
+            ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_SX, q0.as_ptr(), std::ptr::null());
             ffi::qk_circuit_gate(
                 circ.as_mut_ptr(),
                 ffi::QK_GATE_CX,
@@ -232,12 +221,7 @@ mod tests {
         let angle = std::f64::consts::FRAC_PI_2; // 1.5707963267948966
         let params = [angle];
         unsafe {
-            ffi::qk_circuit_gate(
-                circ.as_mut_ptr(),
-                ffi::QK_GATE_RZ,
-                q0.as_ptr(),
-                params.as_ptr(),
-            );
+            ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_RZ, q0.as_ptr(), params.as_ptr());
         }
         let qasm = circuit_to_qasm3(&circ).unwrap();
 
@@ -267,14 +251,8 @@ mod tests {
             ffi::qk_circuit_measure(circ.as_mut_ptr(), 1, 1);
         }
         let qasm = circuit_to_qasm3(&circ).unwrap();
-        assert!(
-            qasm.contains("measure q[0] -> c[0];\n"),
-            "missing measure q[0]: {qasm:?}"
-        );
-        assert!(
-            qasm.contains("measure q[1] -> c[1];\n"),
-            "missing measure q[1]: {qasm:?}"
-        );
+        assert!(qasm.contains("measure q[0] -> c[0];\n"), "missing measure q[0]: {qasm:?}");
+        assert!(qasm.contains("measure q[1] -> c[1];\n"), "missing measure q[1]: {qasm:?}");
     }
 
     // -----------------------------------------------------------------------
@@ -303,10 +281,7 @@ mod tests {
             ffi::qk_circuit_barrier(circ.as_mut_ptr(), qs.as_ptr(), 2);
         }
         let qasm = circuit_to_qasm3(&circ).unwrap();
-        assert!(
-            qasm.contains("barrier q[0], q[2];\n"),
-            "missing barrier: {qasm:?}"
-        );
+        assert!(qasm.contains("barrier q[0], q[2];\n"), "missing barrier: {qasm:?}");
     }
 
     // -----------------------------------------------------------------------
@@ -356,23 +331,12 @@ mod tests {
         // rz(1.0) has a trailing zero — the old bug would trim 'q[0' → 'q['
         let params = [1.0f64];
         unsafe {
-            ffi::qk_circuit_gate(
-                circ.as_mut_ptr(),
-                ffi::QK_GATE_RZ,
-                q0.as_ptr(),
-                params.as_ptr(),
-            );
+            ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_RZ, q0.as_ptr(), params.as_ptr());
         }
         let qasm = circuit_to_qasm3(&circ).unwrap();
         // q[0] must be intact — the old bug would produce q[]
-        assert!(
-            qasm.contains("q[0]"),
-            "q[0] was corrupted by float trimming: {qasm:?}"
-        );
-        assert!(
-            qasm.contains("rz(1.0) q[0];\n"),
-            "rz(1.0) line malformed: {qasm:?}"
-        );
+        assert!(qasm.contains("q[0]"), "q[0] was corrupted by float trimming: {qasm:?}");
+        assert!(qasm.contains("rz(1.0) q[0];\n"), "rz(1.0) line malformed: {qasm:?}");
     }
 
     // -----------------------------------------------------------------------
@@ -387,10 +351,7 @@ mod tests {
             ffi::qk_circuit_barrier(circ.as_mut_ptr(), qs.as_ptr(), 2);
         }
         let qasm = circuit_to_qasm3(&circ).unwrap();
-        assert!(
-            qasm.contains("barrier q[0], q[1];\n"),
-            "missing barrier: {qasm:?}"
-        );
+        assert!(qasm.contains("barrier q[0], q[1];\n"), "missing barrier: {qasm:?}");
         assert!(!qasm.contains("\nbit["), "barrier-only circuit has no clbits");
     }
 
@@ -407,12 +368,7 @@ mod tests {
         let q0 = [0u32];
         let q01 = [0u32, 1];
         unsafe {
-            ffi::qk_circuit_gate(
-                circ.as_mut_ptr(),
-                ffi::QK_GATE_H,
-                q0.as_ptr(),
-                std::ptr::null(),
-            );
+            ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_H, q0.as_ptr(), std::ptr::null());
             ffi::qk_circuit_gate(
                 circ.as_mut_ptr(),
                 ffi::QK_GATE_CX,
@@ -429,10 +385,7 @@ mod tests {
 
         // Structural validation
         assert!(qasm.starts_with("OPENQASM 2.0;"), "wrong header: {qasm:?}");
-        assert!(
-            qasm.contains("include \"qelib1.inc\";"),
-            "missing include: {qasm:?}"
-        );
+        assert!(qasm.contains("include \"qelib1.inc\";"), "missing include: {qasm:?}");
         assert!(qasm.contains("qreg q["), "missing qreg decl: {qasm:?}");
         assert!(qasm.contains("measure"), "missing measure: {qasm:?}");
 

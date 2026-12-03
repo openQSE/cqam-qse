@@ -90,7 +90,11 @@ impl IbmCalibrationData {
     }
 
     fn edge_key(a: u32, b: u32) -> (u32, u32) {
-        if a <= b { (a, b) } else { (b, a) }
+        if a <= b {
+            (a, b)
+        } else {
+            (b, a)
+        }
     }
 
     /// Parse IBM backend properties into calibration data.
@@ -184,25 +188,20 @@ impl IbmCalibrationData {
 
                     // -- Single-qubit gate length ----------------------------
                     ("sx" | "x", "gate_length") => {
-                        single_gate_time_s =
-                            to_seconds(param.value, &param.unit);
+                        single_gate_time_s = to_seconds(param.value, &param.unit);
                     }
 
                     // -- Two-qubit gate error --------------------------------
                     ("cx" | "ecr", "gate_error") => {
                         if gate_prop.qubits.len() == 2 {
-                            let key = Self::edge_key(
-                                gate_prop.qubits[0],
-                                gate_prop.qubits[1],
-                            );
+                            let key = Self::edge_key(gate_prop.qubits[0], gate_prop.qubits[1]);
                             two_gate_error.insert(key, param.value);
                         }
                     }
 
                     // -- Two-qubit gate length -------------------------------
                     ("cx" | "ecr", "gate_length") => {
-                        two_gate_time_s =
-                            to_seconds(param.value, &param.unit);
+                        two_gate_time_s = to_seconds(param.value, &param.unit);
                     }
 
                     _ => {}
@@ -232,10 +231,7 @@ impl CalibrationData for IbmCalibrationData {
     }
 
     fn single_gate_error(&self, qubit: u32) -> f64 {
-        self.single_gate_error
-            .get(qubit as usize)
-            .copied()
-            .unwrap_or(f64::NAN)
+        self.single_gate_error.get(qubit as usize).copied().unwrap_or(f64::NAN)
     }
 
     fn two_gate_error(&self, qubit_a: u32, qubit_b: u32) -> f64 {
@@ -244,10 +240,7 @@ impl CalibrationData for IbmCalibrationData {
     }
 
     fn readout_error(&self, qubit: u32) -> f64 {
-        self.readout_error
-            .get(qubit as usize)
-            .copied()
-            .unwrap_or(f64::NAN)
+        self.readout_error.get(qubit as usize).copied().unwrap_or(f64::NAN)
     }
 
     fn single_gate_time(&self) -> f64 {
@@ -320,14 +313,8 @@ mod tests {
     fn test_fidelity_decreases_with_ops() {
         let cal = IbmCalibrationData::synthetic(2);
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 0,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         let f = cal.estimate_circuit_fidelity(&c);
         assert!(f < 1.0);
         assert!(f > 0.0);
@@ -418,8 +405,7 @@ mod tests {
 
     #[test]
     fn test_from_ibm_properties_basic() {
-        let props: BackendProperties =
-            serde_json::from_str(IBM_PROPERTIES_JSON).unwrap();
+        let props: BackendProperties = serde_json::from_str(IBM_PROPERTIES_JSON).unwrap();
         let cal = IbmCalibrationData::from_ibm_properties(&props, 3).unwrap();
 
         // T1 values (in seconds)

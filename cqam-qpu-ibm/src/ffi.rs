@@ -189,11 +189,7 @@ pub struct QkTranspileOptions {
 
 impl Default for QkTranspileOptions {
     fn default() -> Self {
-        Self {
-            optimization_level: 1,
-            seed: -1,
-            approximation_degree: 1.0,
-        }
+        Self { optimization_level: 1, seed: -1, approximation_degree: 1.0 }
     }
 }
 
@@ -212,10 +208,7 @@ pub struct QkTranspileResult {
 
 impl Default for QkTranspileResult {
     fn default() -> Self {
-        Self {
-            circuit: std::ptr::null_mut(),
-            layout: std::ptr::null_mut(),
-        }
+        Self { circuit: std::ptr::null_mut(), layout: std::ptr::null_mut() }
     }
 }
 
@@ -239,11 +232,7 @@ extern "C" {
         params: *const c_double,
     ) -> QkExitCode;
 
-    pub fn qk_circuit_measure(
-        circuit: *mut QkCircuit,
-        qubit: u32,
-        clbit: u32,
-    ) -> QkExitCode;
+    pub fn qk_circuit_measure(circuit: *mut QkCircuit, qubit: u32, clbit: u32) -> QkExitCode;
 
     pub fn qk_circuit_reset(circuit: *mut QkCircuit, qubit: u32) -> QkExitCode;
 
@@ -315,10 +304,7 @@ extern "C" {
     pub fn qk_circuit_num_instructions(circuit: *const QkCircuit) -> usize;
 
     /// Return the operation kind of the instruction at `index`.
-    pub fn qk_circuit_instruction_kind(
-        circuit: *const QkCircuit,
-        index: usize,
-    ) -> QkOperationKind;
+    pub fn qk_circuit_instruction_kind(circuit: *const QkCircuit, index: usize) -> QkOperationKind;
 
     /// Populate `instruction` with the details of the instruction at `index`.
     ///

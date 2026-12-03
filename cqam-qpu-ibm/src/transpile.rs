@@ -66,8 +66,8 @@ pub fn build_device_target(
     basis_gates: &[String],
     edges: &[(u32, u32)],
 ) -> Result<SafeQkTarget, IbmError> {
-    let mut target = SafeQkTarget::new(num_qubits)
-        .ok_or(IbmError::NullPointer { context: "qk_target_new" })?;
+    let mut target =
+        SafeQkTarget::new(num_qubits).ok_or(IbmError::NullPointer { context: "qk_target_new" })?;
 
     // Classify gates: 1-qubit gates get per-qubit qargs, 2-qubit gates
     // get per-edge qargs from the coupling map.
@@ -121,8 +121,7 @@ pub fn build_device_target(
 
     // Always add Measure and Reset
     for new_fn in &[
-        ffi::qk_target_entry_new_measure
-            as unsafe extern "C" fn() -> *mut ffi::QkTargetEntry,
+        ffi::qk_target_entry_new_measure as unsafe extern "C" fn() -> *mut ffi::QkTargetEntry,
         ffi::qk_target_entry_new_reset,
     ] {
         let entry = unsafe { new_fn() };
@@ -180,16 +179,11 @@ pub fn build_ibm_target_with_calibration(
     edges: &[(u32, u32)],
     calibration: Option<&IbmCalibrationData>,
 ) -> Result<SafeQkTarget, IbmError> {
-    let mut target = SafeQkTarget::new(num_qubits)
-        .ok_or(IbmError::NullPointer { context: "qk_target_new" })?;
+    let mut target =
+        SafeQkTarget::new(num_qubits).ok_or(IbmError::NullPointer { context: "qk_target_new" })?;
 
     // ----- 1-qubit gates: SX, X, Rz, Id -----
-    for &gate in &[
-        ffi::QK_GATE_SX,
-        ffi::QK_GATE_X,
-        ffi::QK_GATE_RZ,
-        ffi::QK_GATE_I,
-    ] {
+    for &gate in &[ffi::QK_GATE_SX, ffi::QK_GATE_X, ffi::QK_GATE_RZ, ffi::QK_GATE_I] {
         let entry = unsafe { ffi::qk_target_entry_new(gate) };
         if entry.is_null() {
             return Err(IbmError::NullPointer { context: "qk_target_entry_new" });
@@ -201,20 +195,13 @@ pub fn build_ibm_target_with_calibration(
                 let duration = cal.single_gate_time();
                 let error = cal.single_gate_error(q);
                 let code = unsafe {
-                    ffi::qk_target_entry_add_property(
-                        entry,
-                        qargs.as_mut_ptr(),
-                        1,
-                        duration,
-                        error,
-                    )
+                    ffi::qk_target_entry_add_property(entry, qargs.as_mut_ptr(), 1, duration, error)
                 };
                 check_exit_code(code, "qk_target_entry_add_property(1q)")?;
             }
         }
 
-        let code =
-            unsafe { ffi::qk_target_add_instruction(target.as_mut_ptr(), entry) };
+        let code = unsafe { ffi::qk_target_add_instruction(target.as_mut_ptr(), entry) };
         check_exit_code(code, "qk_target_add_instruction")?;
     }
 
@@ -246,22 +233,18 @@ pub fn build_ibm_target_with_calibration(
             }
         }
 
-        let code =
-            unsafe { ffi::qk_target_add_instruction(target.as_mut_ptr(), entry) };
+        let code = unsafe { ffi::qk_target_add_instruction(target.as_mut_ptr(), entry) };
         check_exit_code(code, "qk_target_add_instruction(CX)")?;
     }
 
     // ----- Measure and Reset: per-qubit readout errors -----
     for new_fn in &[
-        ffi::qk_target_entry_new_measure
-            as unsafe extern "C" fn() -> *mut ffi::QkTargetEntry,
+        ffi::qk_target_entry_new_measure as unsafe extern "C" fn() -> *mut ffi::QkTargetEntry,
         ffi::qk_target_entry_new_reset,
     ] {
         let entry = unsafe { new_fn() };
         if entry.is_null() {
-            return Err(IbmError::NullPointer {
-                context: "qk_target_entry_new(meas/reset)",
-            });
+            return Err(IbmError::NullPointer { context: "qk_target_entry_new(meas/reset)" });
         }
 
         if let Some(cal) = calibration {
@@ -281,8 +264,7 @@ pub fn build_ibm_target_with_calibration(
             }
         }
 
-        let code =
-            unsafe { ffi::qk_target_add_instruction(target.as_mut_ptr(), entry) };
+        let code = unsafe { ffi::qk_target_add_instruction(target.as_mut_ptr(), entry) };
         check_exit_code(code, "qk_target_add_instruction(meas/reset)")?;
     }
 
@@ -337,9 +319,7 @@ pub fn transpile_for_ibm(
     if code != ffi::QK_EXIT_SUCCESS {
         // Collect the error message if one was set
         let detail = if !error_ptr.is_null() {
-            let msg = unsafe { std::ffi::CStr::from_ptr(error_ptr) }
-                .to_string_lossy()
-                .into_owned();
+            let msg = unsafe { std::ffi::CStr::from_ptr(error_ptr) }.to_string_lossy().into_owned();
             // Free the error string using qk_str_free (NOT libc free --
             // the Qiskit C API documents that its strings must be freed
             // with qk_str_free, not the system allocator's free).
@@ -363,10 +343,7 @@ pub fn transpile_for_ibm(
         None
     };
 
-    Ok(TranspileOutput {
-        circuit: transpiled_circuit,
-        layout,
-    })
+    Ok(TranspileOutput { circuit: transpiled_circuit, layout })
 }
 
 /// Transpile `circuit` using a calibration-aware target.
@@ -392,8 +369,7 @@ pub fn transpile_for_ibm_calibrated(
     optimization_level: u8,
     seed: Option<i64>,
 ) -> Result<TranspileOutput, IbmError> {
-    let target =
-        build_ibm_target_with_calibration(num_qubits, edges, Some(calibration))?;
+    let target = build_ibm_target_with_calibration(num_qubits, edges, Some(calibration))?;
 
     let options = QkTranspileOptions {
         optimization_level,
@@ -416,9 +392,7 @@ pub fn transpile_for_ibm_calibrated(
 
     if code != ffi::QK_EXIT_SUCCESS {
         let detail = if !error_ptr.is_null() {
-            let msg = unsafe { std::ffi::CStr::from_ptr(error_ptr) }
-                .to_string_lossy()
-                .into_owned();
+            let msg = unsafe { std::ffi::CStr::from_ptr(error_ptr) }.to_string_lossy().into_owned();
             unsafe { ffi::qk_str_free(error_ptr) };
             msg
         } else {
@@ -428,9 +402,7 @@ pub fn transpile_for_ibm_calibrated(
     }
 
     if result.circuit.is_null() {
-        return Err(IbmError::NullPointer {
-            context: "qk_transpile result.circuit",
-        });
+        return Err(IbmError::NullPointer { context: "qk_transpile result.circuit" });
     }
     let transpiled_circuit = unsafe { SafeQkCircuit::from_raw(result.circuit) };
 
@@ -440,10 +412,7 @@ pub fn transpile_for_ibm_calibrated(
         None
     };
 
-    Ok(TranspileOutput {
-        circuit: transpiled_circuit,
-        layout,
-    })
+    Ok(TranspileOutput { circuit: transpiled_circuit, layout })
 }
 
 /// Transpile a circuit using the device's actual basis gates.
@@ -481,9 +450,7 @@ pub fn transpile_for_device(
 
     if code != ffi::QK_EXIT_SUCCESS {
         let detail = if !error_ptr.is_null() {
-            let msg = unsafe { std::ffi::CStr::from_ptr(error_ptr) }
-                .to_string_lossy()
-                .into_owned();
+            let msg = unsafe { std::ffi::CStr::from_ptr(error_ptr) }.to_string_lossy().into_owned();
             unsafe { ffi::qk_str_free(error_ptr) };
             msg
         } else {
@@ -493,9 +460,7 @@ pub fn transpile_for_device(
     }
 
     if result.circuit.is_null() {
-        return Err(IbmError::NullPointer {
-            context: "qk_transpile result.circuit",
-        });
+        return Err(IbmError::NullPointer { context: "qk_transpile result.circuit" });
     }
     let transpiled_circuit = unsafe { SafeQkCircuit::from_raw(result.circuit) };
 
@@ -505,10 +470,7 @@ pub fn transpile_for_device(
         None
     };
 
-    Ok(TranspileOutput {
-        circuit: transpiled_circuit,
-        layout,
-    })
+    Ok(TranspileOutput { circuit: transpiled_circuit, layout })
 }
 
 // ---------------------------------------------------------------------------
@@ -538,18 +500,10 @@ mod tests {
     #[test]
     fn test_build_target_with_synthetic_calibration() {
         let cal = IbmCalibrationData::synthetic(5);
-        let edges: Vec<(u32, u32)> = vec![
-            (0, 1), (1, 0),
-            (1, 2), (2, 1),
-            (2, 3), (3, 2),
-            (3, 4), (4, 3),
-        ];
+        let edges: Vec<(u32, u32)> =
+            vec![(0, 1), (1, 0), (1, 2), (2, 1), (2, 3), (3, 2), (3, 4), (4, 3)];
         let target = build_ibm_target_with_calibration(5, &edges, Some(&cal));
-        assert!(
-            target.is_ok(),
-            "calibrated target build failed: {:?}",
-            target.err()
-        );
+        assert!(target.is_ok(), "calibrated target build failed: {:?}", target.err());
     }
 
     /// Verify that per-qubit properties for 1q gates do not crash with a
@@ -559,10 +513,24 @@ mod tests {
         let cal = IbmCalibrationData::synthetic(27);
         // Subset of heavy-hex 27-qubit edges (bidirectional)
         let edges: Vec<(u32, u32)> = vec![
-            (0, 1), (1, 0), (1, 2), (2, 1), (1, 4), (4, 1),
-            (2, 3), (3, 2), (3, 5), (5, 3),
-            (4, 7), (7, 4), (5, 8), (8, 5),
-            (6, 7), (7, 6), (7, 10), (10, 7),
+            (0, 1),
+            (1, 0),
+            (1, 2),
+            (2, 1),
+            (1, 4),
+            (4, 1),
+            (2, 3),
+            (3, 2),
+            (3, 5),
+            (5, 3),
+            (4, 7),
+            (7, 4),
+            (5, 8),
+            (8, 5),
+            (6, 7),
+            (7, 6),
+            (7, 10),
+            (10, 7),
         ];
         let target = build_ibm_target_with_calibration(27, &edges, Some(&cal));
         assert!(target.is_ok());

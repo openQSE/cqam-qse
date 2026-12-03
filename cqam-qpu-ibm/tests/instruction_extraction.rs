@@ -28,23 +28,13 @@ fn build_bell_circuit() -> SafeQkCircuit {
 
     let q0 = [0u32];
     let rc = unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_H,
-            q0.as_ptr(),
-            std::ptr::null(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_H, q0.as_ptr(), std::ptr::null())
     };
     assert_eq!(rc, ffi::QK_EXIT_SUCCESS, "H gate failed");
 
     let q01 = [0u32, 1];
     let rc = unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_CX,
-            q01.as_ptr(),
-            std::ptr::null(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_CX, q01.as_ptr(), std::ptr::null())
     };
     assert_eq!(rc, ffi::QK_EXIT_SUCCESS, "CX gate failed");
 
@@ -105,12 +95,7 @@ fn test_instruction_extraction_parameterized() {
     let params = [angle];
 
     let rc = unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_RZ,
-            q0.as_ptr(),
-            params.as_ptr(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_RZ, q0.as_ptr(), params.as_ptr())
     };
     assert_eq!(rc, ffi::QK_EXIT_SUCCESS, "Rz gate failed");
 
@@ -140,34 +125,20 @@ fn test_instructions_after_transpile() {
 
     let q0 = [0u32];
     let rc = unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_H,
-            q0.as_ptr(),
-            std::ptr::null(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_H, q0.as_ptr(), std::ptr::null())
     };
     assert_eq!(rc, ffi::QK_EXIT_SUCCESS);
 
     let q01 = [0u32, 1];
     let rc = unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_CX,
-            q01.as_ptr(),
-            std::ptr::null(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_CX, q01.as_ptr(), std::ptr::null())
     };
     assert_eq!(rc, ffi::QK_EXIT_SUCCESS);
 
-    let output = transpile_for_ibm(&circ, 2, 1, Some(42))
-        .expect("transpile_for_ibm failed");
+    let output = transpile_for_ibm(&circ, 2, 1, Some(42)).expect("transpile_for_ibm failed");
     let instructions = output.circuit.instructions();
 
-    assert!(
-        !instructions.is_empty(),
-        "transpiled circuit should have at least one instruction"
-    );
+    assert!(!instructions.is_empty(), "transpiled circuit should have at least one instruction");
 
     // IBM native gate set: SX, X, Rz, CX, and occasionally I (identity).
     // The transpiler should not emit any gates outside this basis.
@@ -200,22 +171,12 @@ fn test_instructions_bulk() {
 
     let q0 = [0u32];
     unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_H,
-            q0.as_ptr(),
-            std::ptr::null(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_H, q0.as_ptr(), std::ptr::null())
     };
 
     let q01 = [0u32, 1];
     unsafe {
-        ffi::qk_circuit_gate(
-            circ.as_mut_ptr(),
-            ffi::QK_GATE_CX,
-            q01.as_ptr(),
-            std::ptr::null(),
-        )
+        ffi::qk_circuit_gate(circ.as_mut_ptr(), ffi::QK_GATE_CX, q01.as_ptr(), std::ptr::null())
     };
 
     let all: Vec<CircuitInstructionView> = circ.instructions();
@@ -257,18 +218,10 @@ fn test_instruction_extraction_barrier_reset() {
     assert_eq!(circ.num_instructions(), 2);
 
     let inst0 = circ.get_instruction(0);
-    assert_eq!(
-        inst0.kind,
-        ffi::QK_OP_KIND_RESET,
-        "first instruction should be Reset"
-    );
+    assert_eq!(inst0.kind, ffi::QK_OP_KIND_RESET, "first instruction should be Reset");
     assert_eq!(inst0.qubits, vec![0u32]);
 
     let inst1 = circ.get_instruction(1);
-    assert_eq!(
-        inst1.kind,
-        ffi::QK_OP_KIND_BARRIER,
-        "second instruction should be Barrier"
-    );
+    assert_eq!(inst1.kind, ffi::QK_OP_KIND_BARRIER, "second instruction should be Barrier");
     assert_eq!(inst1.qubits, vec![0u32, 1]);
 }

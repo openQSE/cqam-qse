@@ -53,10 +53,7 @@ fn resolve_or_build() -> PathBuf {
     if let Ok(explicit) = std::env::var("QISKIT_C_DIR") {
         let p = PathBuf::from(&explicit);
         if !p.join("lib").exists() {
-            panic!(
-                "QISKIT_C_DIR={} is set but {}/lib does not exist",
-                explicit, explicit
-            );
+            panic!("QISKIT_C_DIR={} is set but {}/lib does not exist", explicit, explicit);
         }
         return p;
     }
@@ -79,10 +76,7 @@ fn resolve_or_build() -> PathBuf {
     clone_and_build(&prefix);
 
     if !dist_c.join("lib").exists() {
-        panic!(
-            "`make c` completed but {} is missing",
-            dist_c.join("lib").display()
-        );
+        panic!("`make c` completed but {} is missing", dist_c.join("lib").display());
     }
     dist_c
 }
@@ -110,9 +104,8 @@ fn clone_and_build(prefix: &Path) {
             prefix.display()
         );
 
-        let non_empty = std::fs::read_dir(prefix)
-            .map(|mut it| it.next().is_some())
-            .unwrap_or(false);
+        let non_empty =
+            std::fs::read_dir(prefix).map(|mut it| it.next().is_some()).unwrap_or(false);
         if non_empty {
             panic!(
                 "{} exists and is non-empty but has no .git directory. \
@@ -134,14 +127,8 @@ fn clone_and_build(prefix: &Path) {
         );
     }
 
-    eprintln!(
-        "cqam-qpu-ibm: building libqiskit via `make c` in {}",
-        prefix.display()
-    );
-    run(
-        Command::new("make").arg("c").current_dir(prefix),
-        "make c (qiskit)",
-    );
+    eprintln!("cqam-qpu-ibm: building libqiskit via `make c` in {}", prefix.display());
+    run(Command::new("make").arg("c").current_dir(prefix), "make c (qiskit)");
 }
 
 fn ensure_writable(prefix: &Path) {
@@ -172,20 +159,12 @@ fn run(cmd: &mut Command, label: &str) {
         )
     });
     if !status.success() {
-        panic!(
-            "{} failed: {} (exit {:?})",
-            label,
-            format_cmd(cmd),
-            status.code()
-        );
+        panic!("{} failed: {} (exit {:?})", label, format_cmd(cmd), status.code());
     }
 }
 
 fn format_cmd(cmd: &Command) -> String {
     let program = cmd.get_program().to_string_lossy().into_owned();
-    let args: Vec<String> = cmd
-        .get_args()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
+    let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     format!("{} {}", program, args.join(" "))
 }

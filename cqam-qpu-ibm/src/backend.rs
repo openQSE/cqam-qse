@@ -102,11 +102,8 @@ impl IbmQpuBackend {
 
         let config = rest.get_backend_config(&backend_name)?;
 
-        let edges: Vec<(u32, u32)> = config
-            .coupling_map
-            .iter()
-            .map(|pair| (pair[0], pair[1]))
-            .collect();
+        let edges: Vec<(u32, u32)> =
+            config.coupling_map.iter().map(|pair| (pair[0], pair[1])).collect();
         let connectivity = ConnectivityGraph::from_edges(config.num_qubits, &edges);
         let calibration = IbmCalibrationData::synthetic(config.num_qubits);
 
@@ -160,10 +157,7 @@ impl IbmQpuBackend {
     /// modified on error (the method is failure-atomic).
     pub fn refresh_calibration(&mut self) -> Result<(), IbmError> {
         let props = self.rest.get_backend_properties(&self.backend_name)?;
-        let new_cal = IbmCalibrationData::from_ibm_properties(
-            &props,
-            self.num_qubits,
-        )?;
+        let new_cal = IbmCalibrationData::from_ibm_properties(&props, self.num_qubits)?;
         self.calibration = new_cal;
         Ok(())
     }
@@ -251,14 +245,8 @@ impl QpuBackend for IbmQpuBackend {
                 break;
             }
 
-            let job_id = self
-                .rest
-                .submit_job(&qasm, batch_size)
-                .map_err(CqamError::from)?;
-            let result = self
-                .rest
-                .poll_until_done(&job_id, None, None)
-                .map_err(CqamError::from)?;
+            let job_id = self.rest.submit_job(&qasm, batch_size).map_err(CqamError::from)?;
+            let result = self.rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
 
             let (batch_counts, batch_shots) = result_to_counts(&result);
             total_shots += batch_shots;
@@ -293,10 +281,7 @@ impl QpuBackend for IbmQpuBackend {
     }
 
     fn poll_results(&self, job_id: &str) -> Result<Option<RawResults>, CqamError> {
-        let status = self
-            .rest
-            .get_job_status(job_id)
-            .map_err(CqamError::from)?;
+        let status = self.rest.get_job_status(job_id).map_err(CqamError::from)?;
 
         match status.state.status.to_uppercase().as_str() {
             "COMPLETED" | "DONE" => {}
@@ -312,20 +297,14 @@ impl QpuBackend for IbmQpuBackend {
             _ => return Ok(None),
         }
 
-        let result = self
-            .rest
-            .get_job_results(job_id)
-            .map_err(CqamError::from)?;
+        let result = self.rest.get_job_results(job_id).map_err(CqamError::from)?;
 
         let (counts, total_shots) = result_to_counts(&result);
 
         Ok(Some(RawResults {
             counts,
             total_shots,
-            metrics: QpuMetrics {
-                shots_used: total_shots,
-                ..QpuMetrics::default()
-            },
+            metrics: QpuMetrics { shots_used: total_shots, ..QpuMetrics::default() },
         }))
     }
 
@@ -346,7 +325,7 @@ mod tests {
     fn make_backend() -> IbmQpuBackend {
         // Use the test-only constructor that skips IAM token exchange.
         let rest = IbmRestClient::with_access_token("fake_token", "ibm_nairobi");
-        let edges = &[(0u32,1),(1,2),(2,3),(3,4),(4,5),(5,6)];
+        let edges = &[(0u32, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6)];
         let connectivity = ConnectivityGraph::from_edges(7, edges);
         let calibration = IbmCalibrationData::synthetic(7);
         IbmQpuBackend {
@@ -385,10 +364,7 @@ mod tests {
     fn test_compile_valid_circuit() {
         let b = make_backend();
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         // Should convert successfully (no actual hardware call)
         assert!(b.compile(&c).is_ok());
     }
@@ -453,13 +429,8 @@ mod tests {
     #[test]
     fn test_coupling_map_to_connectivity() {
         // Simulates what from_device does internally.
-        let coupling_map: Vec<[u32; 2]> = vec![
-            [0, 1], [1, 0], [1, 2], [2, 1], [2, 3], [3, 2],
-        ];
-        let edges: Vec<(u32, u32)> = coupling_map
-            .iter()
-            .map(|pair| (pair[0], pair[1]))
-            .collect();
+        let coupling_map: Vec<[u32; 2]> = vec![[0, 1], [1, 0], [1, 2], [2, 1], [2, 3], [3, 2]];
+        let edges: Vec<(u32, u32)> = coupling_map.iter().map(|pair| (pair[0], pair[1])).collect();
         let graph = ConnectivityGraph::from_edges(4, &edges);
 
         assert_eq!(graph.num_qubits, 4);

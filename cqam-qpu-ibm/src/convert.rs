@@ -36,18 +36,12 @@ pub fn native_to_qk(circuit: &cqam_core::native_ir::Circuit) -> Result<SafeQkCir
             }
             Op::Measure(obs) => {
                 let code = unsafe {
-                    ffi::qk_circuit_measure(
-                        qk_circ.as_mut_ptr(),
-                        obs.qubit.0,
-                        obs.clbit,
-                    )
+                    ffi::qk_circuit_measure(qk_circ.as_mut_ptr(), obs.qubit.0, obs.clbit)
                 };
                 check_exit_code(code, "qk_circuit_measure")?;
             }
             Op::Reset(r) => {
-                let code = unsafe {
-                    ffi::qk_circuit_reset(qk_circ.as_mut_ptr(), r.qubit.0)
-                };
+                let code = unsafe { ffi::qk_circuit_reset(qk_circ.as_mut_ptr(), r.qubit.0) };
                 check_exit_code(code, "qk_circuit_reset")?;
             }
             Op::Barrier(b) => {
@@ -71,11 +65,7 @@ pub fn native_to_qk(circuit: &cqam_core::native_ir::Circuit) -> Result<SafeQkCir
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn apply_gate1q(
-    circ: &mut SafeQkCircuit,
-    gate: &NativeGate1,
-    qubit: u32,
-) -> Result<(), IbmError> {
+fn apply_gate1q(circ: &mut SafeQkCircuit, gate: &NativeGate1, qubit: u32) -> Result<(), IbmError> {
     let qubits = [qubit];
     match gate {
         NativeGate1::Sx => {
@@ -161,23 +151,14 @@ mod tests {
 
     fn bell_circuit() -> Circuit {
         let mut c = Circuit::new(2);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Sx,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
         c.ops.push(Op::Gate2q(ApplyGate2q {
             qubit_a: PhysicalQubit(0),
             qubit_b: PhysicalQubit(1),
             gate: NativeGate2::Cx,
         }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(0),
-            clbit: 0,
-        }));
-        c.ops.push(Op::Measure(Observe {
-            qubit: PhysicalQubit(1),
-            clbit: 1,
-        }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
+        c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(1), clbit: 1 }));
         c
     }
 
@@ -210,10 +191,7 @@ mod tests {
     #[test]
     fn test_identity_gate_converts() {
         let mut c = Circuit::new(1);
-        c.ops.push(Op::Gate1q(ApplyGate1q {
-            qubit: PhysicalQubit(0),
-            gate: NativeGate1::Id,
-        }));
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Id }));
         assert!(native_to_qk(&c).is_ok());
     }
 }
