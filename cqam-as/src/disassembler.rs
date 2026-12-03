@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::Instruction;
 use cqam_core::opcode;
+use cqam_core::parser::RegFile;
 
 // =============================================================================
 // Public API
@@ -277,7 +278,9 @@ fn format_instruction(instr: &Instruction) -> String {
         Instruction::Jgt { target } => format!("JGT {}", target),
         Instruction::Jle { target } => format!("JLE {}", target),
         Instruction::HReduce { src, dst, func } => {
-            format!("HREDUCE {}, H{}, R{}", func.mnemonic(), src, dst)
+            // The result goes to R, F or Z depending on the function.
+            let file = RegFile::from(func.output_file()).prefix();
+            format!("HREDUCE {}, H{}, {}{}", func.mnemonic(), src, file, dst)
         }
 
         // Interrupt handling

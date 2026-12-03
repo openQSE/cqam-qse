@@ -173,6 +173,25 @@ fn test_roundtrip_hreduce() {
     assert_eq!(decoded, instr);
 }
 
+#[test]
+fn test_hreduce_disassembly_names_the_destination_file_and_reparses() {
+    // The parser checks the destination's register file, so the disassembly
+    // must write r, f or z as the function requires.
+    for (func, text) in [
+        (ReduceFn::Round, "HREDUCE ROUND, H2, R5"),
+        (ReduceFn::Argmax, "HREDUCE ARGMX, H2, R5"),
+        (ReduceFn::Mean, "HREDUCE MEANT, H2, F5"),
+        (ReduceFn::Expect, "HREDUCE EXPCT, H2, F5"),
+        (ReduceFn::ConjZ, "HREDUCE CONJZ, H2, Z5"),
+    ] {
+        let instr = Instruction::HReduce { src: 2, dst: 5, func };
+        let word = assemble_ok(vec![instr.clone()]).code[0];
+        let line = cqam_as::disassemble_one(word, None).unwrap();
+        assert_eq!(line, text);
+        assert_eq!(cqam_core::parser::parse_instruction(&line).unwrap(), instr);
+    }
+}
+
 // =============================================================================
 // Label resolution tests
 // =============================================================================

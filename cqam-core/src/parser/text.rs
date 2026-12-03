@@ -84,16 +84,16 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
 
     match opcode {
         // -- Integer arithmetic (3-register) ----------------------------------
-        "IADD" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IAdd { dst, lhs, rhs }, "IADD", line_num),
-        "ISUB" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::ISub { dst, lhs, rhs }, "ISUB", line_num),
-        "IMUL" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IMul { dst, lhs, rhs }, "IMUL", line_num),
-        "IDIV" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IDiv { dst, lhs, rhs }, "IDIV", line_num),
-        "IMOD" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IMod { dst, lhs, rhs }, "IMOD", line_num),
+        "IADD" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IAdd { dst, lhs, rhs }, "IADD", line_num),
+        "ISUB" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::ISub { dst, lhs, rhs }, "ISUB", line_num),
+        "IMUL" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IMul { dst, lhs, rhs }, "IMUL", line_num),
+        "IDIV" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IDiv { dst, lhs, rhs }, "IDIV", line_num),
+        "IMOD" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IMod { dst, lhs, rhs }, "IMOD", line_num),
 
         // -- Integer bitwise --------------------------------------------------
-        "IAND" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IAnd { dst, lhs, rhs }, "IAND", line_num),
-        "IOR"  => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IOr  { dst, lhs, rhs }, "IOR", line_num),
-        "IXOR" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IXor { dst, lhs, rhs }, "IXOR", line_num),
+        "IAND" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IAnd { dst, lhs, rhs }, "IAND", line_num),
+        "IOR"  => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IOr  { dst, lhs, rhs }, "IOR", line_num),
+        "IXOR" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IXor { dst, lhs, rhs }, "IXOR", line_num),
         "INOT" => {
             if ops.len() != 2 {
                 return Err(CqamError::ParseError {
@@ -101,34 +101,19 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("INOT requires 2 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("INOT: invalid destination register '{}'", ops[0]),
-            })?;
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("INOT: invalid source register '{}'", ops[1]),
-            })?;
+            let dst = reg(ops[0], RegFile::R, "INOT", line_num)?;
+            let src = reg(ops[1], RegFile::R, "INOT", line_num)?;
             Ok(Instruction::INot { dst, src })
         }
         "IINC" => {
             match ops.len() {
                 1 => {
-                    let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                        line: line_num,
-                        message: format!("IINC: invalid register '{}'", ops[0]),
-                    })?;
+                    let dst = reg(ops[0], RegFile::R, "IINC", line_num)?;
                     Ok(Instruction::IInc { dst, src: dst })
                 }
                 2 => {
-                    let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                        line: line_num,
-                        message: format!("IINC: invalid destination register '{}'", ops[0]),
-                    })?;
-                    let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                        line: line_num,
-                        message: format!("IINC: invalid source register '{}'", ops[1]),
-                    })?;
+                    let dst = reg(ops[0], RegFile::R, "IINC", line_num)?;
+                    let src = reg(ops[1], RegFile::R, "IINC", line_num)?;
                     Ok(Instruction::IInc { dst, src })
                 }
                 _ => Err(CqamError::ParseError {
@@ -140,21 +125,12 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
         "IDEC" => {
             match ops.len() {
                 1 => {
-                    let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                        line: line_num,
-                        message: format!("IDEC: invalid register '{}'", ops[0]),
-                    })?;
+                    let dst = reg(ops[0], RegFile::R, "IDEC", line_num)?;
                     Ok(Instruction::IDec { dst, src: dst })
                 }
                 2 => {
-                    let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                        line: line_num,
-                        message: format!("IDEC: invalid destination register '{}'", ops[0]),
-                    })?;
-                    let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                        line: line_num,
-                        message: format!("IDEC: invalid source register '{}'", ops[1]),
-                    })?;
+                    let dst = reg(ops[0], RegFile::R, "IDEC", line_num)?;
+                    let src = reg(ops[1], RegFile::R, "IDEC", line_num)?;
                     Ok(Instruction::IDec { dst, src })
                 }
                 _ => Err(CqamError::ParseError {
@@ -163,21 +139,21 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 }),
             }
         }
-        "IMOV" => parse_rr(&ops, |dst, src| Instruction::IMov { dst, src }, "IMOV", line_num),
-        "FMOV" => parse_rr(&ops, |dst, src| Instruction::FMov { dst, src }, "FMOV", line_num),
-        "ZMOV" => parse_rr(&ops, |dst, src| Instruction::ZMov { dst, src }, "ZMOV", line_num),
+        "IMOV" => parse_rr(&ops, [RegFile::R, RegFile::R], |dst, src| Instruction::IMov { dst, src }, "IMOV", line_num),
+        "FMOV" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FMov { dst, src }, "FMOV", line_num),
+        "ZMOV" => parse_rr(&ops, [RegFile::Z, RegFile::Z], |dst, src| Instruction::ZMov { dst, src }, "ZMOV", line_num),
         "ISHL" => parse_rr_u8(&ops, |dst, src, amt| Instruction::IShl { dst, src, amt }, "ISHL", line_num),
         "ISHR" => parse_rr_u8(&ops, |dst, src, amt| Instruction::IShr { dst, src, amt }, "ISHR", line_num),
 
         // -- Integer memory ---------------------------------------------------
-        "ILDI" => parse_reg_i16(&ops, |dst, imm| Instruction::ILdi { dst, imm }, "ILDI", line_num),
-        "ILDM" => parse_reg_u16(&ops, |dst, addr| Instruction::ILdm { dst, addr }, "ILDM", line_num),
-        "ISTR" => parse_reg_u16(&ops, |src, addr| Instruction::IStr { src, addr }, "ISTR", line_num),
+        "ILDI" => parse_reg_i16(&ops, RegFile::R, |dst, imm| Instruction::ILdi { dst, imm }, "ILDI", line_num),
+        "ILDM" => parse_reg_u16(&ops, RegFile::R, |dst, addr| Instruction::ILdm { dst, addr }, "ILDM", line_num),
+        "ISTR" => parse_reg_u16(&ops, RegFile::R, |src, addr| Instruction::IStr { src, addr }, "ISTR", line_num),
 
         // -- Integer comparison -----------------------------------------------
-        "IEQ" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IEq { dst, lhs, rhs }, "IEQ", line_num),
-        "ILT" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::ILt { dst, lhs, rhs }, "ILT", line_num),
-        "IGT" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::IGt { dst, lhs, rhs }, "IGT", line_num),
+        "IEQ" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IEq { dst, lhs, rhs }, "IEQ", line_num),
+        "ILT" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::ILt { dst, lhs, rhs }, "ILT", line_num),
+        "IGT" => parse_rrr(&ops, [RegFile::R, RegFile::R, RegFile::R], |dst, lhs, rhs| Instruction::IGt { dst, lhs, rhs }, "IGT", line_num),
         "ICMP" => {
             if ops.len() != 2 {
                 return Err(CqamError::ParseError {
@@ -185,14 +161,8 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("ICMP requires 2 operands, got {}", ops.len()),
                 });
             }
-            let lhs = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ICMP: invalid lhs register '{}'", ops[0]),
-            })?;
-            let rhs = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ICMP: invalid rhs register '{}'", ops[1]),
-            })?;
+            let lhs = reg(ops[0], RegFile::R, "ICMP", line_num)?;
+            let rhs = reg(ops[1], RegFile::R, "ICMP", line_num)?;
             Ok(Instruction::ICmp { lhs, rhs })
         }
         "ICMPI" => {
@@ -202,10 +172,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("ICMPI requires 2 operands, got {}", ops.len()),
                 });
             }
-            let src = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ICMPI: invalid register '{}'", ops[0]),
-            })?;
+            let src = reg(ops[0], RegFile::R, "ICMPI", line_num)?;
             let imm = parse_i16(ops[1]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("ICMPI: invalid immediate '{}'", ops[1]),
@@ -214,22 +181,22 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
         }
 
         // -- Float arithmetic ------------------------------------------------
-        "FADD" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FAdd { dst, lhs, rhs }, "FADD", line_num),
-        "FSUB" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FSub { dst, lhs, rhs }, "FSUB", line_num),
-        "FMUL" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FMul { dst, lhs, rhs }, "FMUL", line_num),
-        "FDIV" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FDiv { dst, lhs, rhs }, "FDIV", line_num),
-        "FLDI" => parse_reg_i16(&ops, |dst, imm| Instruction::FLdi { dst, imm }, "FLDI", line_num),
-        "FLDM" => parse_reg_u16(&ops, |dst, addr| Instruction::FLdm { dst, addr }, "FLDM", line_num),
-        "FSTR" => parse_reg_u16(&ops, |src, addr| Instruction::FStr { src, addr }, "FSTR", line_num),
-        "FEQ" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FEq { dst, lhs, rhs }, "FEQ", line_num),
-        "FLT" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FLt { dst, lhs, rhs }, "FLT", line_num),
-        "FGT" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FGt { dst, lhs, rhs }, "FGT", line_num),
+        "FADD" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FAdd { dst, lhs, rhs }, "FADD", line_num),
+        "FSUB" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FSub { dst, lhs, rhs }, "FSUB", line_num),
+        "FMUL" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FMul { dst, lhs, rhs }, "FMUL", line_num),
+        "FDIV" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FDiv { dst, lhs, rhs }, "FDIV", line_num),
+        "FLDI" => parse_reg_i16(&ops, RegFile::F, |dst, imm| Instruction::FLdi { dst, imm }, "FLDI", line_num),
+        "FLDM" => parse_reg_u16(&ops, RegFile::F, |dst, addr| Instruction::FLdm { dst, addr }, "FLDM", line_num),
+        "FSTR" => parse_reg_u16(&ops, RegFile::F, |src, addr| Instruction::FStr { src, addr }, "FSTR", line_num),
+        "FEQ" => parse_rrr(&ops, [RegFile::R, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FEq { dst, lhs, rhs }, "FEQ", line_num),
+        "FLT" => parse_rrr(&ops, [RegFile::R, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FLt { dst, lhs, rhs }, "FLT", line_num),
+        "FGT" => parse_rrr(&ops, [RegFile::R, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FGt { dst, lhs, rhs }, "FGT", line_num),
 
         // -- Complex arithmetic -----------------------------------------------
-        "ZADD" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::ZAdd { dst, lhs, rhs }, "ZADD", line_num),
-        "ZSUB" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::ZSub { dst, lhs, rhs }, "ZSUB", line_num),
-        "ZMUL" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::ZMul { dst, lhs, rhs }, "ZMUL", line_num),
-        "ZDIV" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::ZDiv { dst, lhs, rhs }, "ZDIV", line_num),
+        "ZADD" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZAdd { dst, lhs, rhs }, "ZADD", line_num),
+        "ZSUB" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZSub { dst, lhs, rhs }, "ZSUB", line_num),
+        "ZMUL" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZMul { dst, lhs, rhs }, "ZMUL", line_num),
+        "ZDIV" => parse_rrr(&ops, [RegFile::Z, RegFile::Z, RegFile::Z], |dst, lhs, rhs| Instruction::ZDiv { dst, lhs, rhs }, "ZDIV", line_num),
         "ZLDI" => {
             if ops.len() != 3 {
                 return Err(CqamError::ParseError {
@@ -237,10 +204,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("ZLDI requires 3 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ZLDI: invalid register '{}'", ops[0]),
-            })?;
+            let dst = reg(ops[0], RegFile::Z, "ZLDI", line_num)?;
             let imm_re = parse_i8(ops[1]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("ZLDI: invalid real immediate '{}'", ops[1]),
@@ -251,22 +215,22 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
             })?;
             Ok(Instruction::ZLdi { dst, imm_re, imm_im })
         }
-        "ZLDM" => parse_reg_u16(&ops, |dst, addr| Instruction::ZLdm { dst, addr }, "ZLDM", line_num),
-        "ZSTR" => parse_reg_u16(&ops, |src, addr| Instruction::ZStr { src, addr }, "ZSTR", line_num),
+        "ZLDM" => parse_reg_u16(&ops, RegFile::Z, |dst, addr| Instruction::ZLdm { dst, addr }, "ZLDM", line_num),
+        "ZSTR" => parse_reg_u16(&ops, RegFile::Z, |src, addr| Instruction::ZStr { src, addr }, "ZSTR", line_num),
 
         // -- Register-indirect memory -----------------------------------------
-        "ILDX"  => parse_rr(&ops, |dst, addr_reg| Instruction::ILdx { dst, addr_reg }, "ILDX", line_num),
-        "ISTRX" => parse_rr(&ops, |src, addr_reg| Instruction::IStrx { src, addr_reg }, "ISTRX", line_num),
-        "FLDX"  => parse_rr(&ops, |dst, addr_reg| Instruction::FLdx { dst, addr_reg }, "FLDX", line_num),
-        "FSTRX" => parse_rr(&ops, |src, addr_reg| Instruction::FStrx { src, addr_reg }, "FSTRX", line_num),
-        "ZLDX"  => parse_rr(&ops, |dst, addr_reg| Instruction::ZLdx { dst, addr_reg }, "ZLDX", line_num),
-        "ZSTRX" => parse_rr(&ops, |src, addr_reg| Instruction::ZStrx { src, addr_reg }, "ZSTRX", line_num),
+        "ILDX"  => parse_rr(&ops, [RegFile::R, RegFile::R], |dst, addr_reg| Instruction::ILdx { dst, addr_reg }, "ILDX", line_num),
+        "ISTRX" => parse_rr(&ops, [RegFile::R, RegFile::R], |src, addr_reg| Instruction::IStrx { src, addr_reg }, "ISTRX", line_num),
+        "FLDX"  => parse_rr(&ops, [RegFile::F, RegFile::R], |dst, addr_reg| Instruction::FLdx { dst, addr_reg }, "FLDX", line_num),
+        "FSTRX" => parse_rr(&ops, [RegFile::F, RegFile::R], |src, addr_reg| Instruction::FStrx { src, addr_reg }, "FSTRX", line_num),
+        "ZLDX"  => parse_rr(&ops, [RegFile::Z, RegFile::R], |dst, addr_reg| Instruction::ZLdx { dst, addr_reg }, "ZLDX", line_num),
+        "ZSTRX" => parse_rr(&ops, [RegFile::Z, RegFile::R], |src, addr_reg| Instruction::ZStrx { src, addr_reg }, "ZSTRX", line_num),
 
         // -- Type conversion --------------------------------------------------
-        "CVTIF" => parse_rr(&ops, |dst_f, src_i| Instruction::CvtIF { dst_f, src_i }, "CVTIF", line_num),
-        "CVTFI" => parse_rr(&ops, |dst_i, src_f| Instruction::CvtFI { dst_i, src_f }, "CVTFI", line_num),
-        "CVTFZ" => parse_rr(&ops, |dst_z, src_f| Instruction::CvtFZ { dst_z, src_f }, "CVTFZ", line_num),
-        "CVTZF" => parse_rr(&ops, |dst_f, src_z| Instruction::CvtZF { dst_f, src_z }, "CVTZF", line_num),
+        "CVTIF" => parse_rr(&ops, [RegFile::F, RegFile::R], |dst_f, src_i| Instruction::CvtIF { dst_f, src_i }, "CVTIF", line_num),
+        "CVTFI" => parse_rr(&ops, [RegFile::R, RegFile::F], |dst_i, src_f| Instruction::CvtFI { dst_i, src_f }, "CVTFI", line_num),
+        "CVTFZ" => parse_rr(&ops, [RegFile::Z, RegFile::F], |dst_z, src_f| Instruction::CvtFZ { dst_z, src_f }, "CVTFZ", line_num),
+        "CVTZF" => parse_rr(&ops, [RegFile::F, RegFile::Z], |dst_f, src_z| Instruction::CvtZF { dst_f, src_z }, "CVTZF", line_num),
 
         // -- Configuration query ----------------------------------------------
         "IQCFG" => {
@@ -276,10 +240,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("IQCFG requires 1 operand, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("IQCFG: invalid register '{}'", ops[0]),
-            })?;
+            let dst = reg(ops[0], RegFile::R, "IQCFG", line_num)?;
             Ok(Instruction::IQCfg { dst })
         }
         "ICCFG" => {
@@ -289,10 +250,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: "ICCFG requires 1 operand".to_string(),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ICCFG: invalid register '{}'", ops[0]),
-            })?;
+            let dst = reg(ops[0], RegFile::R, "ICCFG", line_num)?;
             Ok(Instruction::ICCfg { dst })
         }
         "ITID" => {
@@ -302,10 +260,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: "ITID requires 1 operand".to_string(),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ITID: invalid register '{}'", ops[0]),
-            })?;
+            let dst = reg(ops[0], RegFile::R, "ITID", line_num)?;
             Ok(Instruction::ITid { dst })
         }
 
@@ -353,10 +308,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("JIF requires 2 operands, got {}", ops.len()),
                 });
             }
-            let pred = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("JIF: invalid predicate register '{}'", ops[0]),
-            })?;
+            let pred = reg(ops[0], RegFile::R, "JIF", line_num)?;
             let target = ops[1].to_string();
             if target.is_empty() {
                 return Err(CqamError::ParseError {
@@ -409,10 +361,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QPREP requires 2 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREP: invalid register '{}'", ops[0]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QPREP", line_num)?;
             let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QPREP: invalid distribution ID '{}'", ops[1]),
@@ -427,22 +376,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 });
             }
             let kernel = parse_kernel_id(ops[0], "QKERNEL", line_num)?;
-            let dst = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNEL: invalid dst register '{}'", ops[1]),
-            })?;
-            let src = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNEL: invalid src register '{}'", ops[2]),
-            })?;
-            let ctx0 = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNEL: invalid ctx0 register '{}'", ops[3]),
-            })?;
-            let ctx1 = parse_reg(ops[4]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNEL: invalid ctx1 register '{}'", ops[4]),
-            })?;
+            let dst = reg(ops[1], RegFile::Q, "QKERNEL", line_num)?;
+            let src = reg(ops[2], RegFile::Q, "QKERNEL", line_num)?;
+            let ctx0 = reg(ops[3], RegFile::R, "QKERNEL", line_num)?;
+            let ctx1 = reg(ops[4], RegFile::R, "QKERNEL", line_num)?;
             Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1 })
         }
         "QKERNELF" => {
@@ -453,22 +390,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 });
             }
             let kernel = parse_kernel_id(ops[0], "QKERNELF", line_num)?;
-            let dst = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELF: invalid dst register '{}'", ops[1]),
-            })?;
-            let src = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELF: invalid src register '{}'", ops[2]),
-            })?;
-            let fctx0 = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELF: invalid fctx0 register '{}'", ops[3]),
-            })?;
-            let fctx1 = parse_reg(ops[4]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELF: invalid fctx1 register '{}'", ops[4]),
-            })?;
+            let dst = reg(ops[1], RegFile::Q, "QKERNELF", line_num)?;
+            let src = reg(ops[2], RegFile::Q, "QKERNELF", line_num)?;
+            let fctx0 = reg(ops[3], RegFile::F, "QKERNELF", line_num)?;
+            let fctx1 = reg(ops[4], RegFile::F, "QKERNELF", line_num)?;
             Ok(Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 })
         }
         "QKERNELZ" => {
@@ -479,22 +404,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 });
             }
             let kernel = parse_kernel_id(ops[0], "QKERNELZ", line_num)?;
-            let dst = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELZ: invalid dst register '{}'", ops[1]),
-            })?;
-            let src = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELZ: invalid src register '{}'", ops[2]),
-            })?;
-            let zctx0 = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELZ: invalid zctx0 register '{}'", ops[3]),
-            })?;
-            let zctx1 = parse_reg(ops[4]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QKERNELZ: invalid zctx1 register '{}'", ops[4]),
-            })?;
+            let dst = reg(ops[1], RegFile::Q, "QKERNELZ", line_num)?;
+            let src = reg(ops[2], RegFile::Q, "QKERNELZ", line_num)?;
+            let zctx0 = reg(ops[3], RegFile::Z, "QKERNELZ", line_num)?;
+            let zctx1 = reg(ops[4], RegFile::Z, "QKERNELZ", line_num)?;
             Ok(Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 })
         }
         "QOBSERVE" => parse_qobserve(&ops, "QOBSERVE", line_num),
@@ -505,10 +418,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QLOAD requires 2 operands, got {}", ops.len()),
                 });
             }
-            let dst_q = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QLOAD: invalid register '{}'", ops[0]),
-            })?;
+            let dst_q = reg(ops[0], RegFile::Q, "QLOAD", line_num)?;
             let addr = parse_u8(ops[1]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QLOAD: invalid address '{}'", ops[1]),
@@ -522,10 +432,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QSTORE requires 2 operands, got {}", ops.len()),
                 });
             }
-            let src_q = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QSTORE: invalid register '{}'", ops[0]),
-            })?;
+            let src_q = reg(ops[0], RegFile::Q, "QSTORE", line_num)?;
             let addr = parse_u8(ops[1]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QSTORE: invalid address '{}'", ops[1]),
@@ -540,14 +447,8 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QPREPR requires 2 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPR: invalid destination register '{}'", ops[0]),
-            })?;
-            let dist_reg = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPR: invalid dist_reg register '{}'", ops[1]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QPREPR", line_num)?;
+            let dist_reg = reg(ops[1], RegFile::R, "QPREPR", line_num)?;
             Ok(Instruction::QPrepR { dst, dist_reg })
         }
         "QHADM" => parse_qqr(
@@ -575,22 +476,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QCNOT requires 4 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCNOT: invalid dst register '{}'", ops[0]),
-            })?;
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCNOT: invalid src register '{}'", ops[1]),
-            })?;
-            let ctrl_qubit_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCNOT: invalid ctrl_qubit_reg '{}'", ops[2]),
-            })?;
-            let tgt_qubit_reg = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCNOT: invalid tgt_qubit_reg '{}'", ops[3]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QCNOT", line_num)?;
+            let src = reg(ops[1], RegFile::Q, "QCNOT", line_num)?;
+            let ctrl_qubit_reg = reg(ops[2], RegFile::R, "QCNOT", line_num)?;
+            let tgt_qubit_reg = reg(ops[3], RegFile::R, "QCNOT", line_num)?;
             Ok(Instruction::QCnot { dst, src, ctrl_qubit_reg, tgt_qubit_reg })
         }
         "QROT" => {
@@ -600,26 +489,14 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QROT requires 5 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QROT: invalid dst register '{}'", ops[0]),
-            })?;
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QROT: invalid src register '{}'", ops[1]),
-            })?;
-            let qubit_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QROT: invalid qubit_reg '{}'", ops[2]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QROT", line_num)?;
+            let src = reg(ops[1], RegFile::Q, "QROT", line_num)?;
+            let qubit_reg = reg(ops[2], RegFile::R, "QROT", line_num)?;
             let axis = parse_rot_axis(ops[3]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QROT: invalid axis '{}' (expected 0/X, 1/Y, 2/Z)", ops[3]),
             })?;
-            let angle_freg = parse_reg(ops[4]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QROT: invalid angle_freg '{}'", ops[4]),
-            })?;
+            let angle_freg = reg(ops[4], RegFile::F, "QROT", line_num)?;
             Ok(Instruction::QRot { dst, src, qubit_reg, axis, angle_freg })
         }
         "QMEAS" => {
@@ -629,22 +506,14 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QMEAS requires 3 operands, got {}", ops.len()),
                 });
             }
-            let dst_r = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QMEAS: invalid dst_r register '{}'", ops[0]),
-            })?;
-            let src_q = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QMEAS: invalid src_q register '{}'", ops[1]),
-            })?;
-            let qubit_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QMEAS: invalid qubit_reg '{}'", ops[2]),
-            })?;
+            let dst_r = reg(ops[0], RegFile::R, "QMEAS", line_num)?;
+            let src_q = reg(ops[1], RegFile::Q, "QMEAS", line_num)?;
+            let qubit_reg = reg(ops[2], RegFile::R, "QMEAS", line_num)?;
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
         }
-        "QTENSOR" => parse_qqr(
+        "QTENSOR" => parse_rrr(
             &ops,
+            [RegFile::Q, RegFile::Q, RegFile::Q],
             |dst, src0, src1| Instruction::QTensor { dst, src0, src1 },
             "QTENSOR",
             line_num,
@@ -656,22 +525,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QCUSTOM requires 4 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCUSTOM: invalid dst register '{}'", ops[0]),
-            })?;
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCUSTOM: invalid src register '{}'", ops[1]),
-            })?;
-            let base_addr_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCUSTOM: invalid base_addr_reg '{}'", ops[2]),
-            })?;
-            let dim_reg = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCUSTOM: invalid dim_reg '{}'", ops[3]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QCUSTOM", line_num)?;
+            let src = reg(ops[1], RegFile::Q, "QCUSTOM", line_num)?;
+            let base_addr_reg = reg(ops[2], RegFile::R, "QCUSTOM", line_num)?;
+            let dim_reg = reg(ops[3], RegFile::R, "QCUSTOM", line_num)?;
             Ok(Instruction::QCustom { dst, src, base_addr_reg, dim_reg })
         }
         "QCZ" => {
@@ -681,22 +538,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QCZ requires 4 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCZ: invalid dst register '{}'", ops[0]),
-            })?;
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCZ: invalid src register '{}'", ops[1]),
-            })?;
-            let ctrl_qubit_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCZ: invalid ctrl_qubit_reg '{}'", ops[2]),
-            })?;
-            let tgt_qubit_reg = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QCZ: invalid tgt_qubit_reg '{}'", ops[3]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QCZ", line_num)?;
+            let src = reg(ops[1], RegFile::Q, "QCZ", line_num)?;
+            let ctrl_qubit_reg = reg(ops[2], RegFile::R, "QCZ", line_num)?;
+            let tgt_qubit_reg = reg(ops[3], RegFile::R, "QCZ", line_num)?;
             Ok(Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg })
         }
         "QSWAP" => {
@@ -706,22 +551,10 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QSWAP requires 4 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QSWAP: invalid dst register '{}'", ops[0]),
-            })?;
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QSWAP: invalid src register '{}'", ops[1]),
-            })?;
-            let qubit_a_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QSWAP: invalid qubit_a_reg '{}'", ops[2]),
-            })?;
-            let qubit_b_reg = parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QSWAP: invalid qubit_b_reg '{}'", ops[3]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QSWAP", line_num)?;
+            let src = reg(ops[1], RegFile::Q, "QSWAP", line_num)?;
+            let qubit_a_reg = reg(ops[2], RegFile::R, "QSWAP", line_num)?;
+            let qubit_b_reg = reg(ops[3], RegFile::R, "QSWAP", line_num)?;
             Ok(Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg })
         }
         "QENCODE" => {
@@ -731,14 +564,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QENCODE requires 4 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QENCODE: invalid destination register '{}'", ops[0]),
-            })?;
-            let src_base = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QENCODE: invalid source base register '{}'", ops[1]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QENCODE", line_num)?;
             let count = parse_u8(ops[2]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QENCODE: invalid count '{}'", ops[2]),
@@ -756,6 +582,8 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     ),
                 })?
             };
+            // src_base names a register of the file that file_sel selects.
+            let src_base = reg(ops[1], RegFile::from(file_sel), "QENCODE", line_num)?;
             Ok(Instruction::QEncode { dst, src_base, count, file_sel })
         }
 
@@ -767,18 +595,9 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QMIXED requires 3 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QMIXED: invalid dst register '{}'", ops[0]),
-            })?;
-            let base_addr_reg = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QMIXED: invalid base_addr_reg '{}'", ops[1]),
-            })?;
-            let count_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QMIXED: invalid count_reg '{}'", ops[2]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QMIXED", line_num)?;
+            let base_addr_reg = reg(ops[1], RegFile::R, "QMIXED", line_num)?;
+            let count_reg = reg(ops[2], RegFile::R, "QMIXED", line_num)?;
             Ok(Instruction::QMixed { dst, base_addr_reg, count_reg })
         }
         "QPREPN" => {
@@ -788,24 +607,18 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QPREPN requires 3 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPN: invalid dst register '{}'", ops[0]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QPREPN", line_num)?;
             let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QPREPN: invalid distribution ID '{}'", ops[1]),
             })?;
-            let qubit_count_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPN: invalid qubit_count_reg '{}'", ops[2]),
-            })?;
+            let qubit_count_reg = reg(ops[2], RegFile::R, "QPREPN", line_num)?;
             Ok(Instruction::QPrepN { dst, dist, qubit_count_reg })
         }
-        "FSIN" => parse_rr(&ops, |dst, src| Instruction::FSin { dst, src }, "FSIN", line_num),
-        "FCOS" => parse_rr(&ops, |dst, src| Instruction::FCos { dst, src }, "FCOS", line_num),
-        "FATAN2" => parse_rrr(&ops, |dst, lhs, rhs| Instruction::FAtan2 { dst, lhs, rhs }, "FATAN2", line_num),
-        "FSQRT" => parse_rr(&ops, |dst, src| Instruction::FSqrt { dst, src }, "FSQRT", line_num),
+        "FSIN" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FSin { dst, src }, "FSIN", line_num),
+        "FCOS" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FCos { dst, src }, "FCOS", line_num),
+        "FATAN2" => parse_rrr(&ops, [RegFile::F, RegFile::F, RegFile::F], |dst, lhs, rhs| Instruction::FAtan2 { dst, lhs, rhs }, "FATAN2", line_num),
+        "FSQRT" => parse_rr(&ops, [RegFile::F, RegFile::F], |dst, src| Instruction::FSqrt { dst, src }, "FSQRT", line_num),
         "QPTRACE" => parse_qqr(
             &ops,
             |dst, src, num_qubits_a_reg| Instruction::QPtrace { dst, src, num_qubits_a_reg },
@@ -827,14 +640,8 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QPREPS requires 3 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPS: invalid destination register '{}'", ops[0]),
-            })?;
-            let z_start = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPS: invalid Z start register '{}'", ops[1]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QPREPS", line_num)?;
+            let z_start = reg(ops[1], RegFile::Z, "QPREPS", line_num)?;
             let count = parse_u8(ops[2]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QPREPS: invalid count '{}'", ops[2]),
@@ -861,18 +668,9 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QPREPSM requires 3 operands, got {}", ops.len()),
                 });
             }
-            let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPSM: invalid destination register '{}'", ops[0]),
-            })?;
-            let r_base = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPSM: invalid base register '{}'", ops[1]),
-            })?;
-            let r_count = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPSM: invalid count register '{}'", ops[2]),
-            })?;
+            let dst = reg(ops[0], RegFile::Q, "QPREPSM", line_num)?;
+            let r_base = reg(ops[1], RegFile::R, "QPREPSM", line_num)?;
+            let r_count = reg(ops[2], RegFile::R, "QPREPSM", line_num)?;
             Ok(Instruction::QPrepsm { dst, r_base, r_count })
         }
 
@@ -883,14 +681,8 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("QXCH requires 2 operands, got {}", ops.len()),
                 });
             }
-            let qa = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QXCH: invalid register '{}'", ops[0]),
-            })?;
-            let qb = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QXCH: invalid register '{}'", ops[1]),
-            })?;
+            let qa = reg(ops[0], RegFile::Q, "QXCH", line_num)?;
+            let qb = reg(ops[1], RegFile::Q, "QXCH", line_num)?;
             if qa == qb {
                 eprintln!("warning: QXCH Q{}, Q{}: self-swap is a NOP", qa, qb);
                 return Ok(Instruction::Nop);
@@ -1142,14 +934,9 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("HREDUCE: invalid function ID {}", raw),
                 })?
             };
-            let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("HREDUCE: invalid src register '{}'", ops[1]),
-            })?;
-            let dst = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("HREDUCE: invalid dst register '{}'", ops[2]),
-            })?;
+            let src = reg(ops[1], RegFile::H, "HREDUCE", line_num)?;
+            // The result goes to R, F or Z depending on the function.
+            let dst = reg(ops[2], RegFile::from(func.output_file()), "HREDUCE", line_num)?;
             Ok(Instruction::HReduce { src, dst, func })
         }
 

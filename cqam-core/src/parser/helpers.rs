@@ -5,7 +5,7 @@
 
 use super::types::ParseResult;
 use crate::error::CqamError;
-use crate::instruction::Instruction;
+use crate::instruction::{FileSel, Instruction, ReduceOutput};
 
 // =============================================================================
 // Internal helpers
@@ -82,6 +82,9 @@ pub(crate) fn strip_prefix_ignore_case<'a>(line: &'a str, prefix: &str) -> Optio
 /// Parse a register name with any recognized prefix (R, F, Z, Q, H, in
 /// either case) and return the numeric index.
 ///
+/// This does not check which register file the name belongs to; the
+/// instruction parser uses [`parse_reg_of`], which does.
+///
 /// Examples:
 /// - `parse_reg("R3")` -> `Some(3)`
 /// - `parse_reg("F15")` -> `Some(15)`
@@ -112,6 +115,104 @@ pub fn parse_reg(token: &str) -> Option<u8> {
         }
         _ => None,
     }
+}
+
+/// A register file, as an operand names it: `r0`-`r15`, `f0`-`f15`,
+/// `z0`-`z15`, `q0`-`q7` or `h0`-`h7`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RegFile {
+    /// Integer registers.
+    R,
+    /// Float registers.
+    F,
+    /// Complex registers.
+    Z,
+    /// Quantum registers.
+    Q,
+    /// Hybrid registers.
+    H,
+}
+
+impl RegFile {
+    /// The register-name prefix (uppercase).
+    pub fn prefix(self) -> char {
+        match self {
+            RegFile::R => 'R',
+            RegFile::F => 'F',
+            RegFile::Z => 'Z',
+            RegFile::Q => 'Q',
+            RegFile::H => 'H',
+        }
+    }
+
+    /// Number of registers in the file.
+    pub fn size(self) -> u8 {
+        match self {
+            RegFile::R | RegFile::F | RegFile::Z => 16,
+            RegFile::Q | RegFile::H => 8,
+        }
+    }
+
+    /// What an operand of this file looks like, for error messages.
+    fn describe(self) -> &'static str {
+        match self {
+            RegFile::R => "an integer register r0-r15",
+            RegFile::F => "a float register f0-f15",
+            RegFile::Z => "a complex register z0-z15",
+            RegFile::Q => "a quantum register q0-q7",
+            RegFile::H => "a hybrid register h0-h7",
+        }
+    }
+}
+
+impl From<FileSel> for RegFile {
+    fn from(sel: FileSel) -> Self {
+        match sel {
+            FileSel::RFile => RegFile::R,
+            FileSel::FFile => RegFile::F,
+            FileSel::ZFile => RegFile::Z,
+        }
+    }
+}
+
+impl From<ReduceOutput> for RegFile {
+    fn from(out: ReduceOutput) -> Self {
+        match out {
+            ReduceOutput::IntReg => RegFile::R,
+            ReduceOutput::FloatReg => RegFile::F,
+            ReduceOutput::ComplexReg => RegFile::Z,
+        }
+    }
+}
+
+/// Parse a register of `file`: its prefix (either case) and an index in range.
+///
+/// Examples:
+/// - `parse_reg_of("f3", RegFile::F)` -> `Some(3)`
+/// - `parse_reg_of("R3", RegFile::R)` -> `Some(3)`
+/// - `parse_reg_of("r3", RegFile::F)` -> `None` (another file)
+/// - `parse_reg_of("q8", RegFile::Q)` -> `None` (out of range)
+pub fn parse_reg_of(token: &str, file: RegFile) -> Option<u8> {
+    let token = token.trim();
+    let first = *token.as_bytes().first()?;
+    if first.to_ascii_uppercase() != file.prefix() as u8 {
+        return None;
+    }
+    let digits = &token[1..];
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let idx: u8 = digits.parse().ok()?;
+    (idx < file.size()).then_some(idx)
+}
+
+/// Operand `token` of instruction `name` as a register of `file`. The error
+/// gives the line and the register file the operand needs.
+pub(crate) fn reg(token: &str, file: RegFile, name: &str, line_num: usize) -> Result<u8, CqamError> {
+    parse_reg_of(token, file).ok_or_else(|| CqamError::ParseError {
+        line: line_num,
+        message: format!("{}: invalid register '{}' (expected {})", name, token, file.describe()),
+    })
 }
 
 /// Parse a bare integer token as u8.
@@ -173,8 +274,9 @@ pub(crate) fn parse_u16(token: &str) -> Option<u16> {
     }
 }
 
-/// Helper: parse a 3-register instruction (RRR-type).
-pub(crate) fn parse_rrr<F>(ops: &[&str], build: F, name: &str, line_num: usize) -> ParseResult
+/// Helper: parse a 3-register instruction (RRR-type) whose operands belong
+/// to `files`.
+pub(crate) fn parse_rrr<F>(ops: &[&str], files: [RegFile; 3], build: F, name: &str, line_num: usize) -> ParseResult
 where
     F: FnOnce(u8, u8, u8) -> Instruction,
 {
@@ -184,23 +286,15 @@ where
             message: format!("{} requires 3 operands, got {}", name, ops.len()),
         });
     }
-    let a = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[0]),
-    })?;
-    let b = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[1]),
-    })?;
-    let c = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[2]),
-    })?;
+    let a = reg(ops[0], files[0], name, line_num)?;
+    let b = reg(ops[1], files[1], name, line_num)?;
+    let c = reg(ops[2], files[2], name, line_num)?;
     Ok(build(a, b, c))
 }
 
-/// Helper: parse a 2-register instruction (RR-type).
-pub(crate) fn parse_rr<F>(ops: &[&str], build: F, name: &str, line_num: usize) -> ParseResult
+/// Helper: parse a 2-register instruction (RR-type) whose operands belong
+/// to `files`.
+pub(crate) fn parse_rr<F>(ops: &[&str], files: [RegFile; 2], build: F, name: &str, line_num: usize) -> ParseResult
 where
     F: FnOnce(u8, u8) -> Instruction,
 {
@@ -210,18 +304,12 @@ where
             message: format!("{} requires 2 operands, got {}", name, ops.len()),
         });
     }
-    let a = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[0]),
-    })?;
-    let b = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[1]),
-    })?;
+    let a = reg(ops[0], files[0], name, line_num)?;
+    let b = reg(ops[1], files[1], name, line_num)?;
     Ok(build(a, b))
 }
 
-/// Helper: parse reg, reg, u8 instruction (e.g. ISHL, ISHR).
+/// Helper: parse R-reg, R-reg, u8 instruction (e.g. ISHL, ISHR).
 pub(crate) fn parse_rr_u8<F>(ops: &[&str], build: F, name: &str, line_num: usize) -> ParseResult
 where
     F: FnOnce(u8, u8, u8) -> Instruction,
@@ -232,14 +320,8 @@ where
             message: format!("{} requires 3 operands, got {}", name, ops.len()),
         });
     }
-    let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[0]),
-    })?;
-    let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[1]),
-    })?;
+    let dst = reg(ops[0], RegFile::R, name, line_num)?;
+    let src = reg(ops[1], RegFile::R, name, line_num)?;
     let val = parse_u8(ops[2]).ok_or_else(|| CqamError::ParseError {
         line: line_num,
         message: format!("{}: invalid value '{}'", name, ops[2]),
@@ -252,29 +334,11 @@ pub(crate) fn parse_qqr<F>(ops: &[&str], build: F, name: &str, line_num: usize) 
 where
     F: FnOnce(u8, u8, u8) -> Instruction,
 {
-    if ops.len() != 3 {
-        return Err(CqamError::ParseError {
-            line: line_num,
-            message: format!("{} requires 3 operands, got {}", name, ops.len()),
-        });
-    }
-    let dst = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid Q-register '{}'", name, ops[0]),
-    })?;
-    let src = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid Q-register '{}'", name, ops[1]),
-    })?;
-    let mask_reg = parse_reg(ops[2]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid R-register '{}'", name, ops[2]),
-    })?;
-    Ok(build(dst, src, mask_reg))
+    parse_rrr(ops, [RegFile::Q, RegFile::Q, RegFile::R], build, name, line_num)
 }
 
-/// Helper: parse reg, i16 instruction (e.g. ILDI, FLDI).
-pub(crate) fn parse_reg_i16<F>(ops: &[&str], build: F, name: &str, line_num: usize) -> ParseResult
+/// Helper: parse reg, i16 instruction (e.g. ILDI, FLDI), the register in `file`.
+pub(crate) fn parse_reg_i16<F>(ops: &[&str], file: RegFile, build: F, name: &str, line_num: usize) -> ParseResult
 where
     F: FnOnce(u8, i16) -> Instruction,
 {
@@ -284,15 +348,12 @@ where
             message: format!("{} requires 2 operands, got {}", name, ops.len()),
         });
     }
-    let reg = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[0]),
-    })?;
+    let idx = reg(ops[0], file, name, line_num)?;
     let imm = parse_i16(ops[1]).ok_or_else(|| CqamError::ParseError {
         line: line_num,
         message: format!("{}: invalid immediate '{}'", name, ops[1]),
     })?;
-    Ok(build(reg, imm))
+    Ok(build(idx, imm))
 }
 
 /// Parse a rotation axis token: numeric (0-2) or named (X, Y, Z, any case).
@@ -335,14 +396,8 @@ pub(crate) fn parse_qobserve(ops: &[&str], name: &str, line_num: usize) -> Parse
             message: format!("{} requires 2-5 operands, got {}", name, ops.len()),
         });
     }
-    let dst_h = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid destination register '{}'", name, ops[0]),
-    })?;
-    let src_q = parse_reg(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid source register '{}'", name, ops[1]),
-    })?;
+    let dst_h = reg(ops[0], RegFile::H, name, line_num)?;
+    let src_q = reg(ops[1], RegFile::Q, name, line_num)?;
     let mode = if ops.len() >= 3 {
         parse_observe_mode(ops[2]).ok_or_else(|| CqamError::ParseError {
             line: line_num,
@@ -351,27 +406,13 @@ pub(crate) fn parse_qobserve(ops: &[&str], name: &str, line_num: usize) -> Parse
     } else {
         crate::instruction::ObserveMode::Dist
     };
-    let ctx0 = if ops.len() >= 4 {
-        parse_reg(ops[3]).ok_or_else(|| CqamError::ParseError {
-            line: line_num,
-            message: format!("{}: invalid ctx0 register '{}'", name, ops[3]),
-        })?
-    } else {
-        0
-    };
-    let ctx1 = if ops.len() >= 5 {
-        parse_reg(ops[4]).ok_or_else(|| CqamError::ParseError {
-            line: line_num,
-            message: format!("{}: invalid ctx1 register '{}'", name, ops[4]),
-        })?
-    } else {
-        0
-    };
+    let ctx0 = if ops.len() >= 4 { reg(ops[3], RegFile::R, name, line_num)? } else { 0 };
+    let ctx1 = if ops.len() >= 5 { reg(ops[4], RegFile::R, name, line_num)? } else { 0 };
     Ok(Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 })
 }
 
-/// Helper: parse reg, u16 instruction (e.g. ILDM, ISTR).
-pub(crate) fn parse_reg_u16<F>(ops: &[&str], build: F, name: &str, line_num: usize) -> ParseResult
+/// Helper: parse reg, u16 instruction (e.g. ILDM, ISTR), the register in `file`.
+pub(crate) fn parse_reg_u16<F>(ops: &[&str], file: RegFile, build: F, name: &str, line_num: usize) -> ParseResult
 where
     F: FnOnce(u8, u16) -> Instruction,
 {
@@ -381,13 +422,10 @@ where
             message: format!("{} requires 2 operands, got {}", name, ops.len()),
         });
     }
-    let reg = parse_reg(ops[0]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid register '{}'", name, ops[0]),
-    })?;
+    let idx = reg(ops[0], file, name, line_num)?;
     let addr = parse_u16(ops[1]).ok_or_else(|| CqamError::ParseError {
         line: line_num,
         message: format!("{}: invalid address '{}'", name, ops[1]),
     })?;
-    Ok(build(reg, addr))
+    Ok(build(idx, addr))
 }
