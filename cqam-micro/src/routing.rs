@@ -163,6 +163,9 @@ pub fn route(
                     dist: pr.dist,
                 }));
             }
+            Op::GlobalPhase(phi) => {
+                out.push(Op::GlobalPhase(*phi));
+            }
             Op::Kernel(_) => {
                 return Err(MicroError::RoutingFailed {
                     detail: "Kernel ops must be decomposed before routing".to_string(),

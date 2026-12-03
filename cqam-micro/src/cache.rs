@@ -198,6 +198,7 @@ fn hash_op<H: Hasher>(op: &Op, h: &mut H) {
         Op::Barrier(b) => b.wires.hash(h),
         Op::MeasQubit { wire } => wire.hash(h),
         Op::Reset(r) => r.wire.hash(h),
+        Op::GlobalPhase(phi) => phi.to_bits().hash(h),
         Op::PrepProduct(pp) => {
             pp.wires.hash(h);
             pp.amplitudes.len().hash(h);

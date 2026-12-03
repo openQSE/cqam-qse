@@ -13,14 +13,28 @@ use super::decompose_kernel;
 // Kernel: Rotate
 // =============================================================================
 
-/// Decompose the Rotate kernel: Rz(theta * 2^{n-1-j}) on each qubit j.
+/// Decompose the Rotate kernel diag(e^{i*theta*k}): Rz(theta * 2^{n-1-j}) on
+/// each qubit j.
 pub fn decompose_rotate(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op>, MicroError> {
     let theta = extract_float_param0(params, "Rotate")?;
+    Ok(binary_phase_ramp(wires, theta))
+}
+
+/// diag(e^{i*theta*k}) over the wires (wires[0] = MSB), exactly.
+///
+/// The phase of basis state k is theta * sum_j 2^{n-1-j} k_j, one phase gate
+/// P(theta * 2^{n-1-j}) per qubit. Each is emitted as Rz, which is P times
+/// e^{-i*angle/2}; the GlobalPhase restores the sum of those factors,
+/// theta * (2^n - 1) / 2.
+fn binary_phase_ramp(wires: &[QWire], theta: f64) -> Vec<Op> {
     let n = wires.len();
-    let ops = wires.iter().enumerate()
+    let mut ops: Vec<Op> = wires.iter().enumerate()
         .map(|(j, &w)| rz(w, theta * (1u64 << (n - 1 - j)) as f64))
         .collect();
-    Ok(ops)
+    if n > 0 {
+        ops.push(Op::GlobalPhase(theta * ((1u64 << n) - 1) as f64 / 2.0));
+    }
+    ops
 }
 
 // =============================================================================
@@ -30,12 +44,7 @@ pub fn decompose_rotate(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op
 /// Decompose the PhaseShift kernel: same as Rotate with theta = |amplitude|.
 pub fn decompose_phase_shift(wires: &[QWire], params: &KernelParams) -> Result<Vec<Op>, MicroError> {
     let amplitude = extract_complex_param0(params, "PhaseShift")?;
-    let theta = amplitude.norm();
-    let n = wires.len();
-    let ops = wires.iter().enumerate()
-        .map(|(j, &w)| rz(w, theta * (1u64 << (n - 1 - j)) as f64))
-        .collect();
-    Ok(ops)
+    Ok(binary_phase_ramp(wires, amplitude.norm()))
 }
 
 // =============================================================================
@@ -116,42 +125,14 @@ pub fn decompose_controlled_u(wires: &[QWire], params: &KernelParams) -> Result<
 
     match sub_kernel_id {
         KernelId::Rotate => {
-            // Controlled-Rotate: each qubit j gets controlled-Rz(theta * 2^{t-1-j})
-            let theta = sub_param * scale;
-            let t_n = actual_target_wires.len();
-            let mut ops = Vec::new();
-            for (j, &tgt_wire) in actual_target_wires.iter().enumerate() {
-                let angle = theta * (1u64 << (t_n - 1 - j)) as f64;
-                // Controlled-Rz(angle) decomposition:
-                // Rz(angle/2, target), CX(ctrl, target), Rz(-angle/2, target), CX(ctrl, target)
-                // Plus Rz(angle/2, control) for exact phase.
-                ops.push(rz(tgt_wire, angle / 2.0));
-                ops.push(cx(ctrl_wire, tgt_wire));
-                ops.push(rz(tgt_wire, -angle / 2.0));
-                ops.push(cx(ctrl_wire, tgt_wire));
-                ops.push(rz(ctrl_wire, angle / 2.0));
-            }
-            Ok(ops)
+            // Controlled-Rotate: a controlled phase CP(theta * 2^{t-1-j}) per target j.
+            Ok(controlled_phase_ramp(ctrl_wire, actual_target_wires, sub_param * scale))
         }
         KernelId::PhaseShift => {
-            // Same as controlled-Rotate but theta = |amplitude|
-            // param1 encodes the real part, but for PhaseShift we need the norm.
-            // Since the VM passes param_re as the real part via f64::to_bits,
-            // and param_im isn't available through this encoding, use |param_re|
-            // as approximation for the norm. This matches the common case where
-            // the imaginary part is 0.
-            let theta = sub_param.abs() * scale;
-            let t_n = actual_target_wires.len();
-            let mut ops = Vec::new();
-            for (j, &tgt_wire) in actual_target_wires.iter().enumerate() {
-                let angle = theta * (1u64 << (t_n - 1 - j)) as f64;
-                ops.push(rz(tgt_wire, angle / 2.0));
-                ops.push(cx(ctrl_wire, tgt_wire));
-                ops.push(rz(tgt_wire, -angle / 2.0));
-                ops.push(cx(ctrl_wire, tgt_wire));
-                ops.push(rz(ctrl_wire, angle / 2.0));
-            }
-            Ok(ops)
+            // Same as controlled-Rotate with theta = |z|, z = param_re + i*param_im.
+            let sub_param_im = f64::from_bits(cmem_data[3] as u64);
+            let theta = sub_param.hypot(sub_param_im) * scale;
+            Ok(controlled_phase_ramp(ctrl_wire, actual_target_wires, theta))
         }
         other_kernel => {
             // Generic path: decompose the sub-kernel to standard gates,
@@ -174,6 +155,27 @@ pub fn decompose_controlled_u(wires: &[QWire], params: &KernelParams) -> Result<
             add_control(ctrl_wire, &powered_ops)
         }
     }
+}
+
+/// Controlled diag(e^{i*theta*k}) over the target wires: CP(theta * 2^{t-1-j})
+/// from the control to target j.
+///
+/// Each CP is Rz(a/2) on the target, CX, Rz(-a/2) on the target, CX and
+/// Rz(a/2) on the control, which equals e^{-i*a/4} CP(a); the GlobalPhase
+/// makes the sequence exact.
+fn controlled_phase_ramp(ctrl_wire: QWire, targets: &[QWire], theta: f64) -> Vec<Op> {
+    let t_n = targets.len();
+    let mut ops = Vec::new();
+    for (j, &tgt_wire) in targets.iter().enumerate() {
+        let angle = theta * (1u64 << (t_n - 1 - j)) as f64;
+        ops.push(rz(tgt_wire, angle / 2.0));
+        ops.push(cx(ctrl_wire, tgt_wire));
+        ops.push(rz(tgt_wire, -angle / 2.0));
+        ops.push(cx(ctrl_wire, tgt_wire));
+        ops.push(rz(ctrl_wire, angle / 2.0));
+        ops.push(Op::GlobalPhase(angle / 4.0));
+    }
+    ops
 }
 
 // =============================================================================

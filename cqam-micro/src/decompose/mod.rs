@@ -421,6 +421,10 @@ mod tests {
                     let mat = gate2q_matrix(&g.gate);
                     apply_2q_gate(&mut state, g.wire_a.0 as usize, g.wire_b.0 as usize, n as usize, &mat);
                 }
+                Op::GlobalPhase(phi) => {
+                    let f = C64::exp_i(*phi);
+                    state.iter_mut().for_each(|a| *a = f * *a);
+                }
                 _ => {} // Prep, Measure, etc. don't affect unitary
             }
         }

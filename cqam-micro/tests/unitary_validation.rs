@@ -4,7 +4,9 @@
 //!   1. Extracts the reference unitary by probing the cqam-sim kernel with basis states.
 //!   2. Decomposes the kernel op via `decompose_to_standard`.
 //!   3. Extracts the decomposed unitary from the resulting gate sequence.
-//!   4. Compares the two unitaries up to global phase (Frobenius norm < 1e-10).
+//!   4. Compares the two unitaries exactly, phase included (Frobenius norm of
+//!      the difference < 1e-10): decompositions record their global phase as
+//!      `Op::GlobalPhase`, which matters once the sequence is controlled.
 
 use std::f64::consts::PI;
 
@@ -195,6 +197,10 @@ fn apply_ops_to_sv(amps: &[C64], ops: &[Op], n: u8) -> Vec<C64> {
                 let mat = gate2q_matrix(&g.gate);
                 apply_2q_gate(&mut state, g.wire_a.0 as usize, g.wire_b.0 as usize, n as usize, &mat);
             }
+            Op::GlobalPhase(phi) => {
+                let f = C64::exp_i(*phi);
+                state.iter_mut().for_each(|a| *a = f * *a);
+            }
             _ => {}
         }
     }
@@ -249,34 +255,10 @@ fn kernel_unitary(kernel: &dyn SimKernel, n: u8) -> Vec<C64> {
     unitary
 }
 
-/// Compare two unitaries allowing global phase difference.
-/// Returns true if ||phase * A - B||_F < tol for some unit-modulus phase.
-fn unitaries_equal_up_to_phase(a: &[C64], b: &[C64], tol: f64) -> bool {
+/// Compare two unitaries exactly, global phase included: ||A - B||_F < tol.
+fn unitaries_equal_exact(a: &[C64], b: &[C64], tol: f64) -> bool {
     assert_eq!(a.len(), b.len());
-    let mut phase = C64::ONE;
-    let mut found = false;
-    for i in 0..a.len() {
-        if a[i].norm() > 1e-12 && b[i].norm() > 1e-12 {
-            let a_conj = a[i].conj();
-            let num = C64(
-                b[i].0 * a_conj.0 - b[i].1 * a_conj.1,
-                b[i].0 * a_conj.1 + b[i].1 * a_conj.0,
-            );
-            let denom = a[i].norm_sq();
-            phase = C64(num.0 / denom, num.1 / denom);
-            found = true;
-            break;
-        }
-    }
-    if !found {
-        return true;
-    }
-    let mut frob_sq = 0.0;
-    for i in 0..a.len() {
-        let pa = phase * a[i];
-        let diff = C64(pa.0 - b[i].0, pa.1 - b[i].1);
-        frob_sq += diff.norm_sq();
-    }
+    let frob_sq: f64 = a.iter().zip(b).map(|(x, y)| (*x - *y).norm_sq()).sum();
     frob_sq.sqrt() < tol
 }
 
@@ -377,7 +359,7 @@ macro_rules! validate_kernel {
             let decomp_u = decomposed_unitary(&decomposed, n);
 
             assert!(
-                unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+                unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
                 "{:?} {}-qubit unitary mismatch (Frobenius norm exceeded tolerance)",
                 kernel_id, n
             );
@@ -506,7 +488,7 @@ fn diffuse_4q() {
         .expect("Diffuse decomposition failed for n=4");
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-8),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-8),
         "Diffuse 4-qubit unitary mismatch"
     );
 }
@@ -538,7 +520,7 @@ fn grover_4q() {
         .expect("GroverIter decomposition failed for n=4");
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-8),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-8),
         "GroverIter 4-qubit unitary mismatch"
     );
 }
@@ -636,7 +618,7 @@ fn diagonal_2q() {
         .unwrap_or_else(|e| panic!("DiagonalUnitary decomposition failed for n={}: {:?}", n, e));
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
         "DiagonalUnitary {}-qubit unitary mismatch", n
     );
 }
@@ -652,7 +634,7 @@ fn diagonal_3q() {
         .unwrap_or_else(|e| panic!("DiagonalUnitary decomposition failed for n={}: {:?}", n, e));
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
         "DiagonalUnitary {}-qubit unitary mismatch", n
     );
 }
@@ -668,7 +650,7 @@ fn diagonal_4q() {
         .unwrap_or_else(|e| panic!("DiagonalUnitary decomposition failed for n={}: {:?}", n, e));
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
         "DiagonalUnitary {}-qubit unitary mismatch", n
     );
 }
@@ -688,7 +670,7 @@ fn permutation_2q() {
         .unwrap_or_else(|e| panic!("Permutation decomposition failed for n={}: {:?}", n, e));
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
         "Permutation {}-qubit unitary mismatch", n
     );
 }
@@ -704,7 +686,7 @@ fn permutation_3q() {
         .unwrap_or_else(|e| panic!("Permutation decomposition failed for n={}: {:?}", n, e));
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
         "Permutation {}-qubit unitary mismatch", n
     );
 }
@@ -721,7 +703,109 @@ fn permutation_4q() {
         .unwrap_or_else(|e| panic!("Permutation decomposition failed for n={}: {:?}", n, e));
     let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
-        unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
         "Permutation {}-qubit unitary mismatch", n
     );
 }
+
+// =============================================================================
+// ControlledU through the generic path: decompose the sub-kernel, then control
+// every gate. The decomposition must match the simulator's ControlledU exactly;
+// any global phase of the sub-kernel's gate sequence would show up here as a
+// relative phase on the control qubit.
+// =============================================================================
+
+/// ControlledU params with control qubit 0 and all other qubits as targets:
+/// cmem_data = [sub_kernel_id, power, re_bits, im_bits, target_qubits, extra...].
+fn cu_params(sub: KernelId, power: i64, re: f64, im: f64, extra: &[i64]) -> KernelParams {
+    let mut cmem_data = vec![
+        u8::from(sub) as i64, power, re.to_bits() as i64, im.to_bits() as i64, 0,
+    ];
+    cmem_data.extend_from_slice(extra);
+    KernelParams::Int { param0: 0, param1: 0, cmem_data }
+}
+
+fn cu_sim(sub: KernelId, power: u32, re: f64, im: f64,
+          sub_kernel_override: Option<Box<dyn SimKernel>>) -> ControlledU {
+    ControlledU {
+        control_qubit: 0,
+        sub_kernel_id: sub,
+        power,
+        param_re: re,
+        param_im: im,
+        target_qubits: 0,
+        sub_kernel_override,
+    }
+}
+
+fn assert_controlled_matches(n: usize, params: KernelParams, sim: ControlledU) {
+    let ref_u = kernel_unitary(&sim, n as u8);
+    let program = make_kernel_program(n, KernelId::ControlledU, params);
+    let decomposed = decompose_to_standard(&program)
+        .unwrap_or_else(|e| panic!("ControlledU decomposition failed for n={}: {:?}", n, e));
+    let decomp_u = decomposed_unitary(&decomposed, n);
+    assert!(
+        unitaries_equal_exact(&decomp_u, &ref_u, 1e-10),
+        "ControlledU({:?}) {}-qubit unitary mismatch", sim.sub_kernel_id, n
+    );
+}
+
+#[test]
+fn controlled_diffuse_3q() {
+    assert_controlled_matches(3, cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None));
+}
+
+#[test]
+fn controlled_diffuse_4q() {
+    assert_controlled_matches(4, cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None));
+}
+
+#[test]
+fn controlled_grover_3q() {
+    // The simulator reads the Grover target from param_re.
+    assert_controlled_matches(3, cu_params(KernelId::GroverIter, 0, 1.0, 0.0, &[]),
+        cu_sim(KernelId::GroverIter, 0, 1.0, 0.0, None));
+}
+
+#[test]
+fn controlled_fourier_3q() {
+    assert_controlled_matches(3, cu_params(KernelId::Fourier, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Fourier, 0, 0.0, 0.0, None));
+}
+
+#[test]
+fn controlled_fourier_inv_3q() {
+    assert_controlled_matches(3, cu_params(KernelId::FourierInv, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::FourierInv, 0, 0.0, 0.0, None));
+}
+
+#[test]
+fn controlled_entangle_3q() {
+    assert_controlled_matches(3, cu_params(KernelId::Entangle, 0, 0.0, 0.0, &[]),
+        cu_sim(KernelId::Entangle, 0, 0.0, 0.0, None));
+}
+
+#[test]
+fn controlled_permutation_3q() {
+    let table = vec![1usize, 2, 3, 0];
+    let extra: Vec<i64> = table.iter().map(|&v| v as i64).collect();
+    assert_controlled_matches(3, cu_params(KernelId::Permutation, 0, 0.0, 0.0, &extra),
+        cu_sim(KernelId::Permutation, 0, 0.0, 0.0,
+            Some(Box::new(Permutation::new(table).unwrap()))));
+}
+
+#[test]
+fn controlled_phase_shift_complex_param_3q() {
+    // theta = |z| = 0.5 for z = 0.3 + 0.4i: the imaginary part counts.
+    assert_controlled_matches(3, cu_params(KernelId::PhaseShift, 0, 0.3, 0.4, &[]),
+        cu_sim(KernelId::PhaseShift, 0, 0.3, 0.4, None));
+}
+
+// n=5 Diffuse and GroverIter build their MCZ with the clean-ancilla MCX.
+validate_kernel!(diffuse_5q, KernelId::Diffuse, Diffuse, default_int_params!(), 5);
+validate_kernel!(grover_5q, KernelId::GroverIter,
+    GroverIter::single(0),
+    KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+    5);

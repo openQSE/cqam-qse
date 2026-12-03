@@ -3,6 +3,12 @@
 //! Transforms a sequence of standard circuit IR ops into their controlled
 //! versions by adding a control qubit. Each gate G becomes C(G) -- the gate
 //! is applied only when the control qubit is |1>.
+//!
+//! Every C(G) is exact, phase included: a gate's global phase becomes a
+//! relative phase once the gate is controlled, so "equal up to global phase"
+//! is not good enough here. Likewise the input sequence must equal the
+//! intended unitary exactly; decomposers record any deviation as
+//! `Op::GlobalPhase`, which becomes a phase gate on the control.
 
 use std::f64::consts::PI;
 use cqam_core::circuit_ir::{
@@ -35,6 +41,11 @@ pub fn add_control(ctrl: QWire, ops: &[Op]) -> Result<Vec<Op>, MicroError> {
             }
             Op::Gate2q(g) => {
                 result.extend(controlled_gate2q(ctrl, g.wire_a, g.wire_b, &g.gate)?);
+            }
+            Op::GlobalPhase(phi) => {
+                // C(e^{i*phi} I) = P(phi) on the control = e^{i*phi/2} Rz(phi).
+                result.push(rz(ctrl, *phi));
+                result.push(Op::GlobalPhase(phi / 2.0));
             }
             Op::Barrier(b) => {
                 // Barriers pass through -- include ctrl in the barrier wire set.
@@ -117,17 +128,11 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
             Op::Gate1q(ApplyGate1q { wire: tgt, gate: Gate1q::S }),
         ]),
 
-        // CS (controlled-S = controlled-Rz(pi/2))
-        Gate1q::S => Ok(controlled_rz_sequence(ctrl, tgt, PI / 2.0)),
-
-        // CSdg (controlled-Sdg = controlled-Rz(-pi/2))
-        Gate1q::Sdg => Ok(controlled_rz_sequence(ctrl, tgt, -PI / 2.0)),
-
-        // CT (controlled-T = controlled-Rz(pi/4))
-        Gate1q::T => Ok(controlled_rz_sequence(ctrl, tgt, PI / 4.0)),
-
-        // CTdg (controlled-Tdg = controlled-Rz(-pi/4))
-        Gate1q::Tdg => Ok(controlled_rz_sequence(ctrl, tgt, -PI / 4.0)),
+        // S, Sdg, T, Tdg are phase gates P(theta) = e^{i*theta/2} Rz(theta).
+        Gate1q::S => Ok(controlled_phase_sequence(ctrl, tgt, PI / 2.0)),
+        Gate1q::Sdg => Ok(controlled_phase_sequence(ctrl, tgt, -PI / 2.0)),
+        Gate1q::T => Ok(controlled_phase_sequence(ctrl, tgt, PI / 4.0)),
+        Gate1q::Tdg => Ok(controlled_phase_sequence(ctrl, tgt, -PI / 4.0)),
 
         // CRz (controlled-Rz(theta))
         //   Rz(theta/2, t) . CX(c,t) . Rz(-theta/2, t) . CX(c,t) . Rz(theta/2, c)
@@ -233,8 +238,7 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
 ///
 /// Derivation: when ctrl=|0>, the two CX cancel and the Rz pair cancels, giving I.
 /// When ctrl=|1>, the CX gates flip the target qubit twice and the Rz phases combine
-/// to produce Rz(theta) on the target. The result is the CRz unitary (up to global
-/// phase) without any phase correction on the control qubit.
+/// to produce Rz(theta) on the target. The result is exactly CRz(theta).
 fn controlled_rz_sequence(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
     vec![
         rz(tgt, theta / 2.0),
@@ -242,6 +246,17 @@ fn controlled_rz_sequence(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
         rz(tgt, -theta / 2.0),
         cx(ctrl, tgt),
     ]
+}
+
+/// Exact controlled phase gate CP(theta), where P(theta) = diag(1, e^{i*theta}).
+///
+/// P(theta) = e^{i*theta/2} Rz(theta), so CP(theta) = CRz(theta) followed by
+/// P(theta/2) on the control, and P(theta/2) = e^{i*theta/4} Rz(theta/2).
+fn controlled_phase_sequence(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
+    let mut ops = controlled_rz_sequence(ctrl, tgt, theta);
+    ops.push(rz(ctrl, theta / 2.0));
+    ops.push(Op::GlobalPhase(theta / 4.0));
+    ops
 }
 
 // =============================================================================
@@ -599,10 +614,69 @@ mod tests {
                 bottom_right[i * sub + j] = ctrl_u[(i + sub) * big + (j + sub)];
             }
         }
-        assert!(
-            unitaries_equal_up_to_phase(&bottom_right, &ref_u, 1e-10),
-            "ctrl=1 block should equal H(a).CX(a,b) unitary"
-        );
+        // Exactly, not up to phase: a phase on this block alone would be a
+        // relative phase between the ctrl=0 and ctrl=1 subspaces.
+        for (i, (got, want)) in bottom_right.iter().zip(&ref_u).enumerate() {
+            assert!(
+                (*got - *want).norm() < 1e-10,
+                "ctrl=1 block entry {i}: got {got:?}, expected {want:?}"
+            );
+        }
+    }
+
+    /// Unitary of add_control(ctrl=0, [gate on wire 1]) must equal
+    /// diag-block(I, G) exactly, where G is the gate's 2x2 matrix.
+    fn assert_controlled_gate_exact(gate: Gate1q) {
+        let g = super::super::tests::gate1q_matrix(&gate);
+        let ops = vec![Op::Gate1q(ApplyGate1q { wire: QWire(1), gate })];
+        let controlled = add_control(QWire(0), &ops).unwrap();
+        let u = gate_sequence_unitary(&controlled, 2);
+        let mut expected = vec![C64::ZERO; 16];
+        expected[0] = C64::ONE;
+        expected[5] = C64::ONE;
+        expected[2 * 4 + 2] = g[0];
+        expected[2 * 4 + 3] = g[1];
+        expected[3 * 4 + 2] = g[2];
+        expected[3 * 4 + 3] = g[3];
+        for (i, (got, want)) in u.iter().zip(&expected).enumerate() {
+            assert!((*got - *want).norm() < 1e-10, "entry {i}: got {got:?}, expected {want:?}");
+        }
+    }
+
+    #[test]
+    fn test_controlled_phase_gates_are_exact() {
+        for gate in [Gate1q::S, Gate1q::Sdg, Gate1q::T, Gate1q::Tdg] {
+            assert_controlled_gate_exact(gate);
+        }
+    }
+
+    #[test]
+    fn test_controlled_standard_gates_are_exact() {
+        use cqam_core::circuit_ir::Param;
+        for gate in [
+            Gate1q::H, Gate1q::X, Gate1q::Y, Gate1q::Z,
+            Gate1q::Rx(Param::Resolved(0.7)),
+            Gate1q::Ry(Param::Resolved(-1.3)),
+            Gate1q::Rz(Param::Resolved(2.1)),
+        ] {
+            assert_controlled_gate_exact(gate);
+        }
+    }
+
+    #[test]
+    fn test_controlled_global_phase_is_phase_on_control() {
+        let phi = 0.9;
+        let controlled = add_control(QWire(0), &[Op::GlobalPhase(phi)]).unwrap();
+        // On 2 wires (the second idle): diag(1, 1, e^{i*phi}, e^{i*phi}).
+        let u = gate_sequence_unitary(&controlled, 2);
+        let p = C64::exp_i(phi);
+        let diag = [C64::ONE, C64::ONE, p, p];
+        for r in 0..4 {
+            for c in 0..4 {
+                let want = if r == c { diag[r] } else { C64::ZERO };
+                assert!((u[r * 4 + c] - want).norm() < 1e-10, "entry ({r},{c})");
+            }
+        }
     }
 
     // -------------------------------------------------------------------------

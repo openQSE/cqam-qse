@@ -216,8 +216,8 @@ pub(super) fn decompose_mcz(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> 
     match n {
         0 => vec![],
         1 => {
-            // Z gate on single qubit = phase flip on |1⟩
-            vec![rz(wires[0], PI)]
+            // Z gate on single qubit = phase flip on |1⟩; Z = e^{i*pi/2} Rz(pi)
+            vec![rz(wires[0], PI), Op::GlobalPhase(PI / 2.0)]
         }
         2 => {
             // CZ gate
@@ -327,6 +327,10 @@ pub fn decompose_diffuse(wires: &[QWire], _params: &KernelParams, ancilla: Optio
     for &w in wires {
         ops.push(h(w));
     }
+
+    // Steps 1-5 give H X MCZ X H = I - 2|s><s|, the negative of the
+    // kernel's inversion about the mean 2|s><s| - I.
+    ops.push(Op::GlobalPhase(PI));
 
     Ok(ops)
 }

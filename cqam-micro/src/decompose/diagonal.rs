@@ -48,13 +48,11 @@ pub fn decompose_diagonal_unitary(wires: &[QWire], params: &KernelParams) -> Res
 /// Convert a phase vector into an Rz+CNOT gate sequence implementing
 /// the diagonal unitary diag(e^{i*phases[0]}, ..., e^{i*phases[2^n-1]}).
 ///
-/// Uses the Walsh-Hadamard synthesis. This is exact up to a global phase.
+/// Uses the Walsh-Hadamard synthesis; the mean phase is emitted as a
+/// GlobalPhase, so the sequence is exact.
 ///
 /// Convention: wires[0] is the MSB qubit. phases[k] is indexed where
 /// the MSB of k corresponds to wires[0] and LSB to wires[n-1].
-///
-/// The implementation may introduce an overall global phase (uniform
-/// phase on all basis states), which is physically unobservable.
 pub(super) fn diagonal_to_gates(wires: &[QWire], phases: &[f64]) -> Vec<Op> {
     let n = wires.len();
     if n == 0 || phases.is_empty() {
@@ -83,7 +81,10 @@ pub(super) fn diagonal_to_gates(wires: &[QWire], phases: &[f64]) -> Vec<Op> {
     //   p=1 → phase e^{+i*(-alpha)} = e^{-i*alpha} = exp(i*alpha*(-1)^1). ✓
     // So Rz(-2*alpha) correctly implements exp(i*alpha*(-1)^{parity}).
     let alpha = wht_coefficients(phases);
-    direct_parity_synthesis(wires, &alpha)
+    let mut ops = direct_parity_synthesis(wires, &alpha);
+    // alpha[0] is the mean phase, common to every basis state.
+    ops.push(Op::GlobalPhase(alpha[0]));
+    ops
 }
 
 /// Compute Walsh-Hadamard coefficients.

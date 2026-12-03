@@ -48,6 +48,9 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
             circuit_ir::Op::Prep(_) => {
                 // Physical reset assumed by hardware -- ignored
             }
+            circuit_ir::Op::GlobalPhase(_) => {
+                // A global phase of the whole circuit is unobservable.
+            }
             circuit_ir::Op::Measure(o) => {
                 for (i, w) in o.wires.iter().enumerate() {
                     circuit.ops.push(native_ir::Op::Measure(native_ir::Observe {

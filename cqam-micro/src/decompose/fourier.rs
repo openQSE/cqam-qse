@@ -8,7 +8,8 @@ use super::helpers::{h, swap, cx, rz};
 
 /// Decompose the controlled-phase gate CP(theta) into 5 standard gates:
 /// Rz(t/2) on target, CX(ctrl, tgt), Rz(-t/2) on target,
-/// CX(ctrl, tgt), Rz(t/2) on control.
+/// CX(ctrl, tgt), Rz(t/2) on control. These equal e^{-i*t/4} CP(theta),
+/// so a GlobalPhase(t/4) makes the sequence exact.
 fn controlled_phase(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
     vec![
         rz(tgt, theta / 2.0),
@@ -16,6 +17,7 @@ fn controlled_phase(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
         rz(tgt, -theta / 2.0),
         cx(ctrl, tgt),
         rz(ctrl, theta / 2.0),
+        Op::GlobalPhase(theta / 4.0),
     ]
 }
 

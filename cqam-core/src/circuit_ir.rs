@@ -185,6 +185,12 @@ pub enum Op {
     MeasQubit { wire: QWire },
     Reset(Reset),
     PrepProduct(PrepProduct),
+    /// Multiply the state by e^{i*phi}.
+    ///
+    /// Unobservable on its own, but decompositions emit it so that their gate
+    /// sequences equal the kernel's unitary exactly: once the sequence is
+    /// controlled by another qubit, a global phase becomes a relative phase.
+    GlobalPhase(f64),
 }
 
 // =============================================================================
@@ -283,6 +289,9 @@ fn structural_hash_op<H: Hasher>(op: &Op, state: &mut H) {
         }
         Op::Reset(r) => {
             r.wire.hash(state);
+        }
+        Op::GlobalPhase(_) => {
+            // The phase value is parameter-like: normalized away.
         }
         Op::PrepProduct(pp) => {
             pp.wires.hash(state);
