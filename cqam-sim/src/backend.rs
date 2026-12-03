@@ -36,6 +36,43 @@ use crate::quantum_register::QuantumRegister;
 use crate::constants::{MAX_SV_QUBITS, MAX_QUBITS};
 use crate::noise::{NoiseModel, NoiseMethod, channels};
 
+/// An integer kernel argument as an index in `0..limit`, or an error. Checks
+/// the full value, so that out-of-range values cannot alias valid ones
+/// through a narrowing cast.
+fn kernel_index(instruction: &str, what: &str, value: i64, limit: usize) -> Result<usize, CqamError> {
+    match usize::try_from(value) {
+        Ok(v) if v < limit => Ok(v),
+        _ => Err(CqamError::TypeMismatch {
+            instruction: instruction.to_string(),
+            detail: format!("{} {} out of range 0..{}", what, value, limit),
+        }),
+    }
+}
+
+/// A float kernel argument as an index in `0..limit` (truncated toward
+/// zero, as before), or an error for negative, NaN or too large values.
+fn kernel_index_f64(instruction: &str, what: &str, value: f64, limit: usize) -> Result<usize, CqamError> {
+    if value >= 0.0 && value < limit as f64 {
+        Ok(value as usize)
+    } else {
+        Err(CqamError::TypeMismatch {
+            instruction: instruction.to_string(),
+            detail: format!("{} {} out of range 0..{}", what, value, limit),
+        })
+    }
+}
+
+/// Fail unless `data` holds at least `needed` values.
+fn require_cmem_data(instruction: &str, data: &[i64], needed: usize) -> Result<(), CqamError> {
+    if data.len() < needed {
+        return Err(CqamError::TypeMismatch {
+            instruction: instruction.to_string(),
+            detail: format!("needs {} CMEM values, got {}", needed, data.len()),
+        });
+    }
+    Ok(())
+}
+
 /// Concrete QuantumBackend implementation using the cqam-sim simulation engine.
 ///
 /// Stores quantum states in a HashMap keyed by monotonically increasing handle IDs.
@@ -263,24 +300,36 @@ impl SimulationBackend {
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
             KernelId::GroverIter => {
-                let target = param0 as u16;
+                const INSTR: &str = "QKERNEL/GROVER_ITER";
+                let dim = qr.dimension();
                 let multi_addr = param1;
 
                 if multi_addr == 0 {
+                    let target = kernel_index(INSTR, "target", param0, dim)?;
                     Ok(Box::new(GroverIter::single(target)))
                 } else {
                     // Multi-target mode: cmem_data contains [count, t0, t1, ...]
                     if cmem_data.is_empty() {
                         return Err(CqamError::TypeMismatch {
-                            instruction: "QKERNEL/GROVER_ITER".to_string(),
+                            instruction: INSTR.to_string(),
                             detail: "multi-target mode requires cmem_data".to_string(),
                         });
                     }
-                    let count = cmem_data[0] as usize;
-                    let targets: Vec<u16> = cmem_data[1..=count]
+                    let count = cmem_data[0];
+                    let supplied = cmem_data.len() - 1;
+                    if count < 1 || count as u64 > supplied as u64 {
+                        return Err(CqamError::TypeMismatch {
+                            instruction: INSTR.to_string(),
+                            detail: format!(
+                                "target count {} out of range 1..={} (targets supplied)",
+                                count, supplied
+                            ),
+                        });
+                    }
+                    let targets = cmem_data[1..=count as usize]
                         .iter()
-                        .map(|&t| t as u16)
-                        .collect();
+                        .map(|&t| kernel_index(INSTR, "target", t, dim))
+                        .collect::<Result<Vec<usize>, CqamError>>()?;
                     Ok(Box::new(GroverIter::multi(targets)))
                 }
             }
@@ -295,12 +344,34 @@ impl SimulationBackend {
                         detail: "cmem_data too short for ControlledU".to_string(),
                     });
                 }
-                let control_qubit = param0 as u8;
-                let sub_kernel_id = KernelId::try_from(cmem_data[0] as u8)?;
+                const INSTR: &str = "QKERNEL/CONTROLLED_U";
+                let n = qr.num_qubits();
+                // Out-of-range values must not wrap into valid ones in the
+                // narrowing casts below. The kernel checks the control qubit
+                // against the register.
+                let control_qubit = u8::try_from(param0).map_err(|_| {
+                    CqamError::AddressOutOfRange { instruction: INSTR.to_string(), address: param0 }
+                })?;
+                let sub_kernel_id = KernelId::try_from(
+                    u8::try_from(cmem_data[0]).map_err(|_| CqamError::TypeMismatch {
+                        instruction: INSTR.to_string(),
+                        detail: format!("sub-kernel id {} is not a kernel", cmem_data[0]),
+                    })?,
+                )?;
+                if !(0..=ControlledU::MAX_POWER as i64).contains(&cmem_data[1]) {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: INSTR.to_string(),
+                        detail: format!(
+                            "power {} out of range 0..={}",
+                            cmem_data[1], ControlledU::MAX_POWER
+                        ),
+                    });
+                }
                 let power = cmem_data[1] as u32;
                 let param_re = f64::from_bits(cmem_data[2] as u64);
                 let param_im = f64::from_bits(cmem_data[3] as u64);
-                let target_qubits = cmem_data[4] as u8;
+                let target_qubits =
+                    kernel_index(INSTR, "target_qubits", cmem_data[4], n as usize)? as u8;
 
                 // Check for sub-kernel data for CMEM-dependent kernels
                 let sub_kernel_override: Option<Box<dyn Kernel>> =
@@ -315,6 +386,7 @@ impl SimulationBackend {
                                     target_qubits
                                 };
                                 let sub_dim = 1usize << t;
+                                require_cmem_data(INSTR, extra, 2 * sub_dim)?;
                                 let mut diagonal = Vec::with_capacity(sub_dim);
                                 for k in 0..sub_dim {
                                     let re = f64::from_bits(extra[2 * k] as u64);
@@ -330,6 +402,7 @@ impl SimulationBackend {
                                     target_qubits
                                 };
                                 let sub_dim = 1usize << t;
+                                require_cmem_data(INSTR, extra, sub_dim)?;
                                 let table: Vec<usize> = extra[..sub_dim]
                                     .iter()
                                     .map(|&v| v as usize)
@@ -366,6 +439,7 @@ impl SimulationBackend {
                         ),
                     });
                 }
+                require_cmem_data("QKERNEL/DIAGONAL_UNITARY", cmem_data, 2 * dim)?;
                 let mut diagonal = Vec::with_capacity(dim);
                 for k in 0..dim {
                     let re = f64::from_bits(cmem_data[2 * k] as u64);
@@ -385,6 +459,7 @@ impl SimulationBackend {
                         ),
                     });
                 }
+                require_cmem_data("QKERNEL/PERMUTATION", cmem_data, dim)?;
                 let table: Vec<usize> = cmem_data[..dim]
                     .iter()
                     .map(|&v| v as usize)
@@ -409,7 +484,7 @@ impl SimulationBackend {
         kernel: KernelId,
         fparam0: f64,
         fparam1: f64,
-        _qr: &QuantumRegister,
+        qr: &QuantumRegister,
     ) -> Result<Box<dyn Kernel>, CqamError> {
         match kernel {
             KernelId::Init => Ok(Box::new(Init)),
@@ -417,7 +492,7 @@ impl SimulationBackend {
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
             KernelId::GroverIter => {
-                let target = fparam0 as u16;
+                let target = kernel_index_f64("QKERNELF/GROVER_ITER", "target", fparam0, qr.dimension())?;
                 Ok(Box::new(GroverIter::single(target)))
             }
             KernelId::Rotate => Ok(Box::new(Rotate { theta: fparam0 })),
@@ -448,7 +523,7 @@ impl SimulationBackend {
         kernel: KernelId,
         zparam0: C64,
         zparam1: C64,
-        _qr: &QuantumRegister,
+        qr: &QuantumRegister,
     ) -> Result<Box<dyn Kernel>, CqamError> {
         match kernel {
             KernelId::Init => Ok(Box::new(Init)),
@@ -456,7 +531,7 @@ impl SimulationBackend {
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
             KernelId::GroverIter => {
-                let target = zparam0.0 as u16;
+                let target = kernel_index_f64("QKERNELZ/GROVER_ITER", "target", zparam0.0, qr.dimension())?;
                 Ok(Box::new(GroverIter::single(target)))
             }
             KernelId::Rotate => Ok(Box::new(Rotate { theta: zparam0.0 })),

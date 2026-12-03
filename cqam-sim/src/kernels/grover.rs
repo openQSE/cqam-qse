@@ -22,26 +22,26 @@ pub struct GroverIter {
     /// All marked basis states, precomputed as a set for O(1) lookup.
     target_set: std::collections::HashSet<usize>,
     /// All marked basis states as a vec (for external access).
-    targets: Vec<u16>,
+    targets: Vec<usize>,
 }
 
 impl GroverIter {
     /// Single-target constructor (backward compatible).
-    pub fn single(target: u16) -> Self {
+    pub fn single(target: usize) -> Self {
         let targets = vec![target];
-        let target_set = targets.iter().map(|&t| t as usize).collect();
+        let target_set = targets.iter().copied().collect();
         GroverIter { target_set, targets }
     }
 
     /// Multi-target constructor.
-    pub fn multi(targets: Vec<u16>) -> Self {
+    pub fn multi(targets: Vec<usize>) -> Self {
         assert!(!targets.is_empty(), "multi-target Grover requires at least one target");
-        let target_set = targets.iter().map(|&t| t as usize).collect();
+        let target_set = targets.iter().copied().collect();
         GroverIter { target_set, targets }
     }
 
     /// Return all target states.
-    pub fn all_targets(&self) -> &[u16] {
+    pub fn all_targets(&self) -> &[usize] {
         &self.targets
     }
 }
@@ -53,7 +53,7 @@ impl Kernel for GroverIter {
 
         // Validate targets against dimension
         for &t in &self.targets {
-            if (t as usize) >= dim {
+            if t >= dim {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QKERNEL/GROVER".to_string(),
                     detail: format!(
@@ -88,7 +88,7 @@ impl Kernel for GroverIter {
 
         // Validate targets
         for &t in &self.targets {
-            if (t as usize) >= dim {
+            if t >= dim {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QKERNEL/GROVER".to_string(),
                     detail: format!("Grover target {} exceeds dimension {}", t, dim),

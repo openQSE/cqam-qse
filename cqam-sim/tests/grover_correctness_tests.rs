@@ -8,7 +8,7 @@ use cqam_sim::kernels::grover::GroverIter;
 /// Apply Grover iterations and return the probability of the target state.
 fn grover_probability(num_qubits: u8, target: u16, iterations: usize) -> f64 {
     let mut rho = DensityMatrix::new_uniform(num_qubits);
-    let kernel = GroverIter::single(target);
+    let kernel = GroverIter::single(target as usize);
     for _ in 0..iterations {
         rho = kernel.apply(&rho).unwrap();
     }

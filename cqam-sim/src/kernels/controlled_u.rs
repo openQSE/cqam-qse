@@ -5,9 +5,10 @@
 //! qubits (bottom `target_qubits` of the register, excluding the control);
 //! when |0>, the state is unchanged.
 //!
-//! Supports power application: U^{2^k}. For ROTATE and PHASE_SHIFT kernels,
-//! the power is folded into the parameter (theta * 2^k) in O(1). For other
-//! kernels, the sub-kernel is applied 2^k times in a loop.
+//! Supports power application: U^{2^k} for k in 0..=63. For ROTATE and
+//! PHASE_SHIFT kernels, the power is folded into the parameter
+//! (theta * 2^k) in O(1). For other kernels, the sub-kernel is applied
+//! 2^k times or its target unitary is squared k times, whichever is cheaper.
 //!
 //! When `target_qubits = 0`, the sub-kernel acts on ALL (n-1) non-control
 //! qubits (original behavior). When `target_qubits > 0`, only the bottom t
@@ -48,6 +49,9 @@ pub struct ControlledU {
 }
 
 impl ControlledU {
+    /// Largest supported `power` (U^{2^63}); 2^power must fit in a u64.
+    pub const MAX_POWER: u32 = 63;
+
     /// Build the sub-kernel from scalar parameters, with power-folded params
     /// where possible. For CMEM-dependent kernels (DIAGONAL_UNITARY,
     /// PERMUTATION), `sub_kernel_override` must be set instead.
@@ -58,7 +62,16 @@ impl ControlledU {
             KernelId::Entangle => Ok(Box::new(Entangle)),
             KernelId::Fourier => Ok(Box::new(Fourier)),
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
-            KernelId::GroverIter => Ok(Box::new(GroverIter::single(self.param_re as u16))),
+            KernelId::GroverIter => {
+                // A negative or NaN target must not truncate to state 0.
+                if !(self.param_re >= 0.0) {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "QKERNEL/CONTROLLED_U".to_string(),
+                        detail: format!("Grover target {} is negative", self.param_re),
+                    });
+                }
+                Ok(Box::new(GroverIter::single(self.param_re as usize)))
+            }
             KernelId::Rotate => Ok(Box::new(Rotate { theta: self.param_re * scale })),
             KernelId::PhaseShift => Ok(Box::new(PhaseShift {
                 amplitude: C64(self.param_re * scale, self.param_im * scale),
@@ -78,6 +91,16 @@ impl ControlledU {
     /// with basis states. Uses `sub_kernel_override` if set, otherwise builds
     /// the sub-kernel from scalar parameters.
     fn build_target_unitary(&self, target_dim: usize) -> Result<Vec<C64>, CqamError> {
+        if self.power > Self::MAX_POWER {
+            return Err(CqamError::TypeMismatch {
+                instruction: "QKERNEL/CONTROLLED_U".to_string(),
+                detail: format!(
+                    "power {} out of range 0..={}",
+                    self.power, Self::MAX_POWER
+                ),
+            });
+        }
+
         // Resolve the sub-kernel: prefer override, fall back to building from params.
         let owned_kernel = if self.sub_kernel_override.is_none() {
             Some(self.build_sub_kernel_owned()?)
@@ -89,21 +112,34 @@ impl ControlledU {
             None => owned_kernel.as_ref().unwrap().as_ref(),
         };
 
-        let need_loop = !self.is_power_foldable() && self.power > 0;
-        let loop_count = if need_loop { 1u64 << self.power } else { 1 };
+        // U^{2^power} (the power is already in the parameter for foldable
+        // kernels). Applying the sub-kernel 2^power times to each column costs
+        // about 2^power * d^2 * log2(d); squaring the d x d matrix power times
+        // costs up to power * d^3. Take the cheaper: repetition for small
+        // powers on large targets, squaring otherwise.
+        let doublings = if self.is_power_foldable() { 0 } else { self.power };
+        let log_d = target_dim.max(2).ilog2() as u128;
+        let repeat = doublings > 0
+            && (1u128 << doublings) * log_d <= doublings as u128 * target_dim as u128;
+        let applications: u64 = if repeat { 1 << doublings } else { 1 };
 
         let mut target_u = vec![C64::ZERO; target_dim * target_dim];
         for col in 0..target_dim {
             let mut basis = vec![C64::ZERO; target_dim];
             basis[col] = C64::ONE;
-            let sv = Statevector::from_amplitudes(basis)?;
-            let mut result_sv = sv;
-            for _ in 0..loop_count {
+            let mut result_sv = Statevector::from_amplitudes(basis)?;
+            for _ in 0..applications {
                 result_sv = sub_ref.apply_sv(&result_sv)?;
             }
             let result_amps = result_sv.amplitudes();
             for row in 0..target_dim {
                 target_u[row * target_dim + col] = result_amps[row];
+            }
+        }
+
+        if !repeat {
+            for _ in 0..doublings {
+                target_u = square_matrix(&target_u, target_dim);
             }
         }
         Ok(target_u)
@@ -122,6 +158,24 @@ impl ControlledU {
             self.target_qubits
         }
     }
+}
+
+/// The product M * M of a dim x dim row-major matrix. Zero entries are
+/// skipped, so permutation and diagonal matrices square in O(dim^2).
+fn square_matrix(m: &[C64], dim: usize) -> Vec<C64> {
+    let mut out = vec![C64::ZERO; dim * dim];
+    for i in 0..dim {
+        for k in 0..dim {
+            let a = m[i * dim + k];
+            if a == C64::ZERO {
+                continue;
+            }
+            for j in 0..dim {
+                out[i * dim + j] += a * m[k * dim + j];
+            }
+        }
+    }
+    out
 }
 
 /// Remove bit at position `bit_pos` from index `k`, collapsing to (n-1)-bit index.
@@ -472,5 +526,103 @@ mod tests {
             assert!((sv_probs[i] - dm_probs[i]).abs() < 1e-9,
                 "Mismatch at {}: sv={}, dm={}", i, sv_probs[i], dm_probs[i]);
         }
+    }
+
+    fn controlled(sub_kernel_id: KernelId, power: u32, param_re: f64) -> ControlledU {
+        ControlledU {
+            control_qubit: 0,
+            sub_kernel_id,
+            power,
+            param_re,
+            param_im: 0.0,
+            target_qubits: 0,
+            sub_kernel_override: None,
+        }
+    }
+
+    #[test]
+    fn test_power_matches_repeated_application() {
+        // Control |1> on qubit 0, a superposition on the 3 target qubits.
+        let target_amps: Vec<C64> = (0..8).map(|k| C64(1.0 + k as f64, 0.5 * k as f64)).collect();
+        let mut amps = vec![C64::ZERO; 8];
+        amps.extend_from_slice(&target_amps);
+        let sv = Statevector::from_amplitudes(amps).unwrap();
+        let mut expected = Statevector::from_amplitudes(target_amps).unwrap();
+        let grover = GroverIter::single(2);
+
+        for power in 0..=4u32 {
+            let reps = if power == 0 { 1 } else { 1 << (power - 1) };
+            for _ in 0..reps {
+                expected = grover.apply_sv(&expected).unwrap();
+            }
+            // expected now holds G^(2^power) applied to the target state.
+            let result = controlled(KernelId::GroverIter, power, 2.0).apply_sv(&sv).unwrap();
+            for k in 0..8 {
+                assert!(result.amplitude(k).norm_sq() < 1e-20, "control |0> branch changed");
+                let diff = result.amplitude(8 + k) - expected.amplitude(k);
+                assert!(diff.norm_sq() < 1e-20, "power {}: amplitude {} differs", power, k);
+            }
+        }
+    }
+
+    #[test]
+    fn test_small_powers_on_wide_targets_match_squaring() {
+        // 7 targets (d = 128): powers 1..=7 take the repetition path
+        // (2^p * 7 <= p * 128), power 8 squares. Both must give G^(2^p).
+        let n = 8usize;
+        let half = 1usize << (n - 1);
+        let target_amps: Vec<C64> = (0..half).map(|k| C64(1.0 + (k % 5) as f64, 0.25 * (k % 3) as f64)).collect();
+        let mut amps = vec![C64::ZERO; half];
+        amps.extend_from_slice(&target_amps);
+        let sv = Statevector::from_amplitudes(amps).unwrap();
+        let grover = GroverIter::single(5);
+        let mut expected = Statevector::from_amplitudes(target_amps).unwrap();
+        let mut applied = 0u64;
+        for power in [1u32, 2, 3, 8] {
+            while applied < (1u64 << power) {
+                expected = grover.apply_sv(&expected).unwrap();
+                applied += 1;
+            }
+            let result = controlled(KernelId::GroverIter, power, 5.0).apply_sv(&sv).unwrap();
+            for k in 0..half {
+                let diff = result.amplitude(half + k) - expected.amplitude(k);
+                assert!(diff.norm_sq() < 1e-18, "power {}: amplitude {} differs", power, k);
+            }
+        }
+    }
+
+    #[test]
+    fn test_power_63_is_fast_and_exact() {
+        // Diffuse is a reflection (D^2 = I), so D^(2^63) = I. Control |1>,
+        // the targets in |011>, which D does change.
+        let mut amps = vec![C64::ZERO; 16];
+        amps[8 + 3] = C64::ONE;
+        let sv = Statevector::from_amplitudes(amps).unwrap();
+
+        let once = controlled(KernelId::Diffuse, 0, 0.0).apply_sv(&sv).unwrap();
+        assert!(once.amplitude(8 + 3).norm_sq() < 0.9);
+
+        // 2^63 applications of the sub-kernel used to be looped.
+        let start = std::time::Instant::now();
+        let result = controlled(KernelId::Diffuse, 63, 0.0).apply_sv(&sv).unwrap();
+        assert!((result.amplitude(8 + 3) - C64::ONE).norm_sq() < 1e-18);
+        let dm = sv.to_density_matrix();
+        let result = controlled(KernelId::Diffuse, 63, 0.0).apply(&dm).unwrap();
+        assert!((result.get(8 + 3, 8 + 3).0 - 1.0).abs() < 1e-9);
+        assert!(start.elapsed().as_secs() < 10, "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn test_power_above_63_is_an_error() {
+        let sv = Statevector::new_zero_state(2);
+        for power in [64, u32::MAX] {
+            for sub in [KernelId::Fourier, KernelId::Rotate] {
+                assert!(matches!(
+                    controlled(sub, power, 1.0).apply_sv(&sv),
+                    Err(CqamError::TypeMismatch { .. })
+                ));
+            }
+        }
+        assert!(controlled(KernelId::GroverIter, 0, -1.0).apply_sv(&sv).is_err());
     }
 }
