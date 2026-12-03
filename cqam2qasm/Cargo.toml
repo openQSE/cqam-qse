@@ -2,6 +2,7 @@
 name = "cqam2qasm"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors = ["Santiago Nunez-Corrales"]
 description = "CLI tool for converting CQAM assembly files into OpenQASM 3.0"
 license = "MIT"
