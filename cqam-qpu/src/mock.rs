@@ -636,11 +636,11 @@ mod tests {
     }
 
     fn measure_op(q: u32, clbit: u32) -> Op {
-        Op::Measure(cqam_core::native_ir::Observe { qubit: PhysicalQubit(q), clbit })
+        Op::Measure(native_ir::Observe { qubit: PhysicalQubit(q), clbit })
     }
 
     fn reset_op(q: u32) -> Op {
-        Op::Reset(cqam_core::native_ir::QubitReset { qubit: PhysicalQubit(q) })
+        Op::Reset(native_ir::QubitReset { qubit: PhysicalQubit(q) })
     }
 
     fn circuit_of(n: u32, ops: Vec<Op>) -> Circuit {

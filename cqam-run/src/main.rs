@@ -126,12 +126,12 @@ fn parse_args() -> Result<CliArgs, String> {
 
     if args.len() < 2 || args.contains(&"--help".to_string()) {
         print_help();
-        std::process::exit(0);
+        process::exit(0);
     }
 
     if args.contains(&"--version".to_string()) {
         eprintln!("cqam-run {}", VERSION);
-        std::process::exit(0);
+        process::exit(0);
     }
 
     let mut input: Option<String> = None;

@@ -495,7 +495,7 @@ mod tests {
         c.ops.push(Op::Gate2q(ApplyGate2q {
             qubit_a: PhysicalQubit(0),
             qubit_b: PhysicalQubit(1),
-            gate: cqam_core::native_ir::NativeGate2::Cx,
+            gate: NativeGate2::Cx,
         }));
         c.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         assert_eq!(cal.estimate_circuit_fidelity(&c), 1.0);

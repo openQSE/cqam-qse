@@ -441,7 +441,7 @@ mod tests {
     fn test_controlled_rz() {
         let ctrl = QWire(0);
         let tgt = QWire(1);
-        let theta = std::f64::consts::PI / 2.0;
+        let theta = PI / 2.0;
         let ops = vec![rz(tgt, theta)];
         let controlled = add_control(ctrl, &ops).unwrap();
         let u = gate_sequence_unitary(&controlled, 2);

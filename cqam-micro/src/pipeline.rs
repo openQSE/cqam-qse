@@ -165,7 +165,7 @@ mod tests {
             16,
         );
         let circuit = pipeline.synthesize(&mp, None).unwrap();
-        assert!(!circuit.ops.iter().any(|op| matches!(op, cqam_core::native_ir::Op::Reset(_))));
+        assert!(!circuit.ops.iter().any(|op| matches!(op, native_ir::Op::Reset(_))));
         assert!(!circuit.ops.is_empty());
     }
 

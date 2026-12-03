@@ -17,3 +17,6 @@ rayon.workspace = true
 
 [dev-dependencies]
 cqam-qpu = { workspace = true, features = ["mock"] }
+
+[lints]
+workspace = true

@@ -14,3 +14,6 @@ cqam-codegen.workspace = true
 [[bin]]
 name = "cqam2qasm"
 path = "src/main.rs"
+
+[lints]
+workspace = true

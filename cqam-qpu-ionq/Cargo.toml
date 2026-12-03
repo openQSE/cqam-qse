@@ -20,3 +20,6 @@ mockito.workspace = true
 [lib]
 name = "cqam_qpu_ionq"
 path = "src/lib.rs"
+
+[lints]
+workspace = true

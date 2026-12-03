@@ -27,3 +27,6 @@ log.workspace = true
 env_logger.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
+
+[lints]
+workspace = true

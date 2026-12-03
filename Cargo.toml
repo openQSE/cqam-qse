@@ -52,6 +52,18 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] 
 toml = "1"
 tracing = "0.1"
 
+# Every crate opts in with `[lints] workspace = true`. CI runs clippy with
+# `-D warnings`, so these warnings fail the build there. Levels stay at
+# "warn" so cqam-qpu-ibm, which CI cannot build, cannot be broken by them.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
 # The test suite is dominated by state-vector and density-matrix loops:
 # opt-level 1 runs it in ~7 s instead of ~60 s, for ~20 s more on a clean
 # build. `cargo build` and the binaries keep the default dev profile.

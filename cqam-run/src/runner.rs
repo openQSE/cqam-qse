@@ -923,7 +923,7 @@ mod tests {
                 }),
                 ..SimConfig::default()
             };
-            let program = vec![cqam_core::instruction::Instruction::Halt];
+            let program = vec![Instruction::Halt];
             let result = run_program_with_config(program, &config);
             assert!(result.is_err(), "expected error for ibm provider without feature");
             let msg = match result {
@@ -995,7 +995,7 @@ mod tests {
                 }),
                 ..SimConfig::default()
             };
-            let program = vec![cqam_core::instruction::Instruction::Halt];
+            let program = vec![Instruction::Halt];
             let result = run_program_with_config(program, &config);
             assert!(result.is_err(), "expected error for ionq provider without feature");
             let msg = match result {

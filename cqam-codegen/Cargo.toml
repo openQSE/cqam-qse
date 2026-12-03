@@ -7,3 +7,6 @@ license.workspace = true
 
 [dependencies]
 cqam-core.workspace = true
+
+[lints]
+workspace = true

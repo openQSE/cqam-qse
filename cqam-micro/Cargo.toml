@@ -12,3 +12,6 @@ cqam-qpu.workspace = true
 [dev-dependencies]
 cqam-sim.workspace = true
 cqam-qpu = { workspace = true, features = ["mock"] }
+
+[lints]
+workspace = true

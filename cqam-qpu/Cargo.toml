@@ -12,3 +12,6 @@ mock = ["rand", "rand_chacha"]
 cqam-core.workspace = true
 rand = { workspace = true, optional = true }
 rand_chacha = { workspace = true, optional = true }
+
+[lints]
+workspace = true

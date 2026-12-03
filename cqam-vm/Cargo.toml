@@ -13,3 +13,6 @@ rayon.workspace = true
 
 [dev-dependencies]
 cqam-sim.workspace = true
+
+[lints]
+workspace = true

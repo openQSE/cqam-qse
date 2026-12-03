@@ -479,8 +479,7 @@ mod tests {
         // circuit with only those ops produces an empty gate list and must also fail.
         let b = make_backend();
         let mut c = Circuit::new(1);
-        c.ops
-            .push(Op::Measure(cqam_core::native_ir::Observe { qubit: PhysicalQubit(0), clbit: 0 }));
+        c.ops.push(Op::Measure(native_ir::Observe { qubit: PhysicalQubit(0), clbit: 0 }));
         assert!(b.compile(&c).is_err(), "measure-only circuit must be rejected (empty gate list)");
     }
 
@@ -491,7 +490,7 @@ mod tests {
             target: "simulator".to_string(),
             num_qubits: 29,
             connectivity: ConnectivityGraph::all_to_all(29),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "simulator", server_url),
+            rest: IonQRestClient::with_base_url("key", "simulator", server_url),
             calibration: IonQCalibrationData::synthetic(29),
         }
     }
@@ -649,7 +648,7 @@ mod tests {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
+            rest: IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
             calibration: IonQCalibrationData::synthetic(36), // T1 = 1000.0
         };
 
@@ -862,7 +861,7 @@ mod tests {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
+            rest: IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
             calibration: IonQCalibrationData::synthetic(36),
         };
 
@@ -896,7 +895,7 @@ mod tests {
             )
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "simulator", server.url());
+        let rest = IonQRestClient::with_base_url("key", "simulator", server.url());
         let backends = rest.list_backends().unwrap();
         let info = backends.iter().find(|b| b.backend == "simulator").unwrap();
 
@@ -970,7 +969,7 @@ mod tests {
             .with_body(r#"{"error": "Service Unavailable"}"#)
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "simulator", server.url());
+        let rest = IonQRestClient::with_base_url("key", "simulator", server.url());
         let err = IonQQpuBackend::from_device_with_rest("simulator".to_string(), rest).unwrap_err();
         // list_backends HTTP error → CalibrationError or RestError
         let msg = format!("{err}");
@@ -989,7 +988,7 @@ mod tests {
             .with_body("[]")
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "simulator", server.url());
+        let rest = IonQRestClient::with_base_url("key", "simulator", server.url());
         let err = IonQQpuBackend::from_device_with_rest("simulator".to_string(), rest).unwrap_err();
         match err {
             IonQError::RestError { detail } => {
@@ -1021,7 +1020,7 @@ mod tests {
             )
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
         let backend = IonQQpuBackend::from_device_with_rest("qpu.forte-1".to_string(), rest)
             .expect("unavailable backend must still be constructible");
         assert_eq!(backend.max_qubits(), 36);
@@ -1040,7 +1039,7 @@ mod tests {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
+            rest: IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
             calibration: IonQCalibrationData::synthetic(36),
         };
 
@@ -1178,7 +1177,7 @@ mod tests {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
+            rest: IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
             calibration: IonQCalibrationData::synthetic(36),
         };
 
@@ -1221,7 +1220,7 @@ mod tests {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
+            rest: IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
             calibration: IonQCalibrationData::synthetic(36),
         };
 
@@ -1258,7 +1257,7 @@ mod tests {
             .with_body(r#"{"id": "minimal-char", "backend": "qpu.forte-1", "qubits": 36}"#)
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
         let backend = IonQQpuBackend::from_device_with_rest("qpu.forte-1".to_string(), rest)
             .expect("from_device_with_rest must succeed with minimal characterization data");
 
@@ -1280,7 +1279,7 @@ mod tests {
             .with_body(r#"[{"backend": "simulator", "status": "available"}]"#)
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "simulator", server.url());
+        let rest = IonQRestClient::with_base_url("key", "simulator", server.url());
         let backend = IonQQpuBackend::from_device_with_rest("simulator".to_string(), rest).unwrap();
         assert_eq!(backend.max_qubits(), 29, "preset must supply qubit count when API omits it");
     }
@@ -1296,8 +1295,7 @@ mod tests {
             .with_body(r#"[{"backend": "qpu.future-device", "status": "available"}]"#)
             .create();
 
-        let rest =
-            crate::rest::IonQRestClient::with_base_url("key", "qpu.future-device", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.future-device", server.url());
         let backend =
             IonQQpuBackend::from_device_with_rest("qpu.future-device".to_string(), rest).unwrap();
         assert_eq!(backend.max_qubits(), 36, "ultimate fallback must be 36");
@@ -1524,7 +1522,7 @@ mod tests {
             )
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
         let backend = IonQQpuBackend::from_device_with_rest("qpu.forte-1".to_string(), rest)
             .expect("from_device_with_rest should succeed");
 
@@ -1549,7 +1547,7 @@ mod tests {
             .with_body(r#"[{"backend": "simulator", "qubits": 29}]"#)
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.missing", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.missing", server.url());
         let err =
             IonQQpuBackend::from_device_with_rest("qpu.missing".to_string(), rest).unwrap_err();
 
@@ -1589,7 +1587,7 @@ mod tests {
             .with_body(r#"{"error": "internal server error"}"#)
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
         let backend = IonQQpuBackend::from_device_with_rest("qpu.forte-1".to_string(), rest)
             .expect("from_device_with_rest must succeed even when characterization fails");
 
@@ -1620,7 +1618,7 @@ mod tests {
             target: "simulator".to_string(),
             num_qubits: 29,
             connectivity: ConnectivityGraph::all_to_all(29),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "simulator", server.url()),
+            rest: IonQRestClient::with_base_url("key", "simulator", server.url()),
             calibration: IonQCalibrationData::synthetic(29),
         };
 
@@ -1750,7 +1748,7 @@ mod tests {
             .with_body("this is not json at all")
             .create();
 
-        let rest = crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
+        let rest = IonQRestClient::with_base_url("key", "qpu.forte-1", server.url());
         let backend = IonQQpuBackend::from_device_with_rest("qpu.forte-1".to_string(), rest)
             .expect("JSON parse failure in characterization must fall back to synthetic");
 
@@ -1804,7 +1802,7 @@ mod tests {
             target: "qpu.forte-1".to_string(),
             num_qubits: 36,
             connectivity: ConnectivityGraph::all_to_all(36),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
+            rest: IonQRestClient::with_base_url("key", "qpu.forte-1", server.url()),
             calibration: IonQCalibrationData::synthetic(36),
         };
 
@@ -1976,7 +1974,7 @@ mod tests {
             target: "simulator".to_string(),
             num_qubits: 2,
             connectivity: ConnectivityGraph::all_to_all(2),
-            rest: crate::rest::IonQRestClient::with_base_url("key", "simulator", server.url()),
+            rest: IonQRestClient::with_base_url("key", "simulator", server.url()),
             calibration: IonQCalibrationData::synthetic(2),
         };
 
@@ -2116,7 +2114,7 @@ mod tests {
         // synthetic values through the trait object to catch any regression in
         // the dynamic dispatch path or in the synthetic() constructor.
         let b = IonQQpuBackend::new_with_qubits("key", "qpu.forte-1", 36);
-        let cal: Box<dyn cqam_qpu::traits::CalibrationData> = b.calibration().unwrap();
+        let cal: Box<dyn CalibrationData> = b.calibration().unwrap();
 
         assert!((cal.t1(0) - 1000.0).abs() < 1e-12, "T1: got {}", cal.t1(0));
         assert!((cal.t2(0) - 1.0).abs() < 1e-12, "T2: got {}", cal.t2(0));

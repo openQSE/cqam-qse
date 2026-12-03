@@ -256,9 +256,7 @@ fn ghz_stepping_with_breakpoints() {
         .ctx
         .program
         .iter()
-        .position(|i| {
-            matches!(i, cqam_core::instruction::Instruction::QPrep { dst: 0, dist: DistId::Ghz })
-        })
+        .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
         .expect("Should find QPREP Q0, GHZS in GHZ program");
 
     // Set a breakpoint right after QPREP (to inspect the freshly prepared GHZ state).
@@ -385,9 +383,7 @@ fn test_df_sticky_across_kernels() {
         .ctx
         .program
         .iter()
-        .position(|i| {
-            matches!(i, cqam_core::instruction::Instruction::QPrep { dst: 0, dist: DistId::Ghz })
-        })
+        .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
         .expect("Should find QPREP Q0, GHZS in GHZ program");
 
     // Set a breakpoint right after QPREP (to inspect flags post-preparation).

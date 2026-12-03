@@ -56,7 +56,7 @@ pub fn decode_with_debug(
         op::RETI => Ok(Instruction::Reti),
         op::ECALL => {
             let raw = extract_reg4(word, 20);
-            let proc_id = crate::instruction::ProcId::try_from(raw)?;
+            let proc_id = ProcId::try_from(raw)?;
             Ok(Instruction::Ecall { proc_id })
         }
 
@@ -266,13 +266,13 @@ pub fn decode_with_debug(
         }
         op::JMPF => {
             let raw = extract_reg4(word, 20);
-            let flag = crate::instruction::FlagId::try_from(raw)?;
+            let flag = FlagId::try_from(raw)?;
             let addr = extract_u16(word);
             Ok(Instruction::JmpF { flag, target: format!("@{}", addr) })
         }
         op::JMPFN => {
             let raw = extract_reg4(word, 20);
-            let flag = crate::instruction::FlagId::try_from(raw)?;
+            let flag = FlagId::try_from(raw)?;
             let addr = extract_u16(word);
             Ok(Instruction::JmpFN { flag, target: format!("@{}", addr) })
         }
@@ -297,7 +297,7 @@ pub fn decode_with_debug(
         }
         op::SETIV => {
             let raw = extract_reg4(word, 20);
-            let trap_id = crate::instruction::TrapId::try_from(raw)?;
+            let trap_id = TrapId::try_from(raw)?;
             let addr = extract_u16(word);
             Ok(Instruction::SetIV { trap_id, target: format!("@{}", addr) })
         }
@@ -306,7 +306,7 @@ pub fn decode_with_debug(
         op::QPREP => {
             let dst = extract_reg3(word, 21);
             let raw_dist = extract_reg3(word, 18);
-            let dist = crate::instruction::DistId::try_from(raw_dist)?;
+            let dist = DistId::try_from(raw_dist)?;
             Ok(Instruction::QPrep { dst, dist })
         }
 
@@ -315,7 +315,7 @@ pub fn decode_with_debug(
             let dst = extract_reg3(word, 21);
             let src = extract_reg3(word, 18);
             let raw_kernel = extract_u5(word, 13);
-            let kernel = crate::instruction::KernelId::try_from(raw_kernel)?;
+            let kernel = KernelId::try_from(raw_kernel)?;
             let ctx0 = extract_reg4(word, 9);
             let ctx1 = extract_reg4(word, 5);
             Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1 })
@@ -326,7 +326,7 @@ pub fn decode_with_debug(
             let dst = extract_reg3(word, 21);
             let src = extract_reg3(word, 18);
             let raw_kernel = extract_u5(word, 13);
-            let kernel = crate::instruction::KernelId::try_from(raw_kernel)?;
+            let kernel = KernelId::try_from(raw_kernel)?;
             let fctx0 = extract_reg4(word, 9);
             let fctx1 = extract_reg4(word, 5);
             Ok(Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 })
@@ -337,7 +337,7 @@ pub fn decode_with_debug(
             let dst = extract_reg3(word, 21);
             let src = extract_reg3(word, 18);
             let raw_kernel = extract_u5(word, 13);
-            let kernel = crate::instruction::KernelId::try_from(raw_kernel)?;
+            let kernel = KernelId::try_from(raw_kernel)?;
             let zctx0 = extract_reg4(word, 9);
             let zctx1 = extract_reg4(word, 5);
             Ok(Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 })
@@ -363,7 +363,7 @@ pub fn decode_with_debug(
             let src_base = extract_reg4(word, 16);
             let count = extract_reg4(word, 12);
             let raw_file_sel = extract_u2(word, 10);
-            let file_sel = crate::instruction::FileSel::try_from(raw_file_sel)?;
+            let file_sel = FileSel::try_from(raw_file_sel)?;
             Ok(Instruction::QEncode { dst, src_base, count, file_sel })
         }
 
@@ -402,7 +402,7 @@ pub fn decode_with_debug(
             let src = extract_reg3(word, 18);
             let qubit_reg = extract_reg4(word, 14);
             let raw_axis = ((word >> 12) & 0x3) as u8;
-            let axis = crate::instruction::RotAxis::try_from(raw_axis)?;
+            let axis = RotAxis::try_from(raw_axis)?;
             let angle_freg = extract_reg4(word, 8);
             Ok(Instruction::QRot { dst, src, qubit_reg, axis, angle_freg })
         }
@@ -460,7 +460,7 @@ pub fn decode_with_debug(
         op::QPREPN => {
             let dst = extract_reg3(word, 21);
             let raw_dist = extract_reg3(word, 18);
-            let dist = crate::instruction::DistId::try_from(raw_dist)?;
+            let dist = DistId::try_from(raw_dist)?;
             let qubit_count_reg = extract_reg4(word, 14);
             Ok(Instruction::QPrepN { dst, dist, qubit_count_reg })
         }
@@ -520,7 +520,7 @@ pub fn decode_with_debug(
             let dst_h = extract_reg3(word, 21);
             let src_q = extract_reg3(word, 18);
             let raw_mode = extract_u2(word, 16);
-            let mode = crate::instruction::ObserveMode::try_from(raw_mode)?;
+            let mode = ObserveMode::try_from(raw_mode)?;
             let ctx0 = extract_reg4(word, 12);
             let ctx1 = extract_reg4(word, 8);
             Ok(Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 })
@@ -544,7 +544,7 @@ pub fn decode_with_debug(
             let src = extract_reg4(word, 20);
             let dst = extract_reg4(word, 16);
             let raw_func = extract_u5(word, 11);
-            let func = crate::instruction::ReduceFn::try_from(raw_func)?;
+            let func = ReduceFn::try_from(raw_func)?;
             Ok(Instruction::HReduce { src, dst, func })
         }
 

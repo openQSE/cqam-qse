@@ -198,7 +198,7 @@ fn abort_reports_the_worker_error_behind_a_broken_barrier() {
     assert!(
         matches!(
             causes.as_slice(),
-            [cqam_core::error::CqamError::CycleLimitExceeded { thread_id: 1, limit: 100, .. }]
+            [CqamError::CycleLimitExceeded { thread_id: 1, limit: 100, .. }]
         ),
         "{:?}",
         causes

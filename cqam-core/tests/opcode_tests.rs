@@ -1658,8 +1658,7 @@ fn mnemonic_p2_opcodes() {
 #[test]
 fn roundtrip_hreduce_expect() {
     let labels = HashMap::new();
-    let instr =
-        Instruction::HReduce { src: 3, dst: 5, func: cqam_core::instruction::ReduceFn::Expect };
+    let instr = Instruction::HReduce { src: 3, dst: 5, func: ReduceFn::Expect };
     let word = encode(&instr, &labels).unwrap();
     let decoded = decode(word).unwrap();
     assert_eq!(decoded, instr);

@@ -185,9 +185,9 @@ pub fn decompose_to_standard(
                     out.push(Op::Gate1q(ApplyGate1q {
                         wire: *wire,
                         gate: Gate1q::U3(
-                            circuit_ir::Param::Resolved(theta),
-                            circuit_ir::Param::Resolved(phi),
-                            circuit_ir::Param::Resolved(lambda),
+                            Param::Resolved(theta),
+                            Param::Resolved(phi),
+                            Param::Resolved(lambda),
                         ),
                     }));
                 }
@@ -1403,10 +1403,9 @@ mod tests {
         for i in 0..16 {
             let d = decomp_u[i * 16 + i];
             let phase_i = d.1.atan2(d.0);
-            let diff = (phase_i - phase_0).abs() % (2.0 * std::f64::consts::PI);
-            let diff =
-                if diff > std::f64::consts::PI { 2.0 * std::f64::consts::PI - diff } else { diff };
-            let expected_diff = if i == 15 { std::f64::consts::PI } else { 0.0 };
+            let diff = (phase_i - phase_0).abs() % (2.0 * PI);
+            let diff = if diff > PI { 2.0 * PI - diff } else { diff };
+            let expected_diff = if i == 15 { PI } else { 0.0 };
             println!(
                 "  [{},{}]: phase={:.4} diff_from_0={:.4} expected={:.4}",
                 i, i, phase_i, diff, expected_diff
