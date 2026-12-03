@@ -1383,7 +1383,7 @@ mod tests {
     fn test_forked_copies_draw_different_samples() {
         let mut parent = make_backend();
         parent.set_rng_seed(7);
-        let mut draws = |thread_id: u16| -> Vec<i64> {
+        let draws = |thread_id: u16| -> Vec<i64> {
             let mut cb = parent.clone();
             cb.fork_rng(thread_id);
             (0..16)
