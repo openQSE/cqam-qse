@@ -3,3 +3,6 @@
 
 # workspace: the non-vendor crates are formatted with rustfmt
 5dd8abda1524309f59c337ff6bf344cd71b6e03a
+
+# cqam-qpu-ibm: formatted with rustfmt like the rest of the workspace
+8eed54434bdb8005e78de922a9f40f626dcf6827
