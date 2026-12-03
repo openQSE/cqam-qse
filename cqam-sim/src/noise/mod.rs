@@ -4,6 +4,7 @@
 //! sampling, and five modality-specific noise profiles.
 
 pub mod channels;
+pub mod profile;
 pub mod trajectory;
 pub mod superconducting;
 pub mod trapped_ion;
@@ -20,6 +21,7 @@ pub use trapped_ion::TrappedIonNoise;
 pub use neutral_atom::NeutralAtomNoise;
 pub use photonic::PhotonicNoise;
 pub use spin::SpinQubitNoise;
+pub use profile::{build_noise_model, BUILTIN_PROFILES};
 
 /// Noise simulation method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

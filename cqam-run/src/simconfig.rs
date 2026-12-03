@@ -203,27 +203,14 @@ impl SimConfig {
         {
             return None;
         }
+        let auto = || NoiseMethod::auto_select(num_qubits, self.shots.is_some());
         match self.noise_method.as_deref() {
-            Some("density-matrix") => Some(NoiseMethod::DensityMatrix),
-            Some("trajectory") => Some(NoiseMethod::Trajectory),
-            Some(other) => {
+            Some(name) => NoiseMethod::parse(name).or_else(|| {
                 eprintln!("warning: unknown --noise-method '{}', auto-selecting. \
-                           Valid: density-matrix, trajectory", other);
-                self.auto_select_noise_method(num_qubits)
-            }
-            None => self.auto_select_noise_method(num_qubits),
-        }
-    }
-
-    /// Auto-select noise method based on qubit count and shots mode.
-    fn auto_select_noise_method(&self, num_qubits: u8) -> Option<cqam_sim::noise::NoiseMethod> {
-        use cqam_sim::noise::NoiseMethod;
-        // Trajectory for large qubit counts to avoid O(4^n) density matrix memory.
-        // 16 qubits density matrix = 2^32 entries * 16 bytes ≈ 64 GB.
-        if num_qubits > 12 || (self.shots.is_some() && num_qubits > 10) {
-            Some(NoiseMethod::Trajectory)
-        } else {
-            Some(NoiseMethod::DensityMatrix)
+                           Valid: density-matrix, trajectory", name);
+                Some(auto())
+            }),
+            None => Some(auto()),
         }
     }
 
@@ -260,76 +247,7 @@ impl SimConfig {
     }
 }
 
-/// TOML envelope used to extract the `modality` field before full deserialization.
-#[derive(serde::Deserialize)]
-struct NoiseTomlEnvelope {
-    modality: String,
-}
-
 /// Construct a noise model from a model name string or a `.toml` file path.
 ///
-/// If `name` ends with `.toml`, the file is read, its `modality` field selects
-/// the noise struct, and all remaining fields are deserialized (missing fields
-/// fall back to `Default::default()`).  Otherwise the argument is treated as a
-/// built-in modality name and the default parameters are used.
-pub fn build_noise_model(
-    name: &str,
-) -> Result<std::sync::Arc<dyn cqam_sim::noise::NoiseModel>, CqamError> {
-    use cqam_sim::noise::*;
-    use std::sync::Arc;
-
-    if name.ends_with(".toml") {
-        let content = fs::read_to_string(name).map_err(|e| {
-            CqamError::ConfigError(format!("Cannot read noise TOML '{}': {}", name, e))
-        })?;
-        let envelope: NoiseTomlEnvelope = toml::from_str(&content).map_err(|e| {
-            CqamError::ConfigError(format!("Failed to parse noise TOML '{}': {}", name, e))
-        })?;
-        match envelope.modality.as_str() {
-            "superconducting" => {
-                let model: SuperconductingNoise = toml::from_str(&content).map_err(|e| {
-                    CqamError::ConfigError(format!("Failed to parse superconducting noise config: {}", e))
-                })?;
-                Ok(Arc::new(model))
-            }
-            "trapped-ion" => {
-                let model: TrappedIonNoise = toml::from_str(&content).map_err(|e| {
-                    CqamError::ConfigError(format!("Failed to parse trapped-ion noise config: {}", e))
-                })?;
-                Ok(Arc::new(model))
-            }
-            "neutral-atom" => {
-                let model: NeutralAtomNoise = toml::from_str(&content).map_err(|e| {
-                    CqamError::ConfigError(format!("Failed to parse neutral-atom noise config: {}", e))
-                })?;
-                Ok(Arc::new(model))
-            }
-            "photonic" => {
-                let model: PhotonicNoise = toml::from_str(&content).map_err(|e| {
-                    CqamError::ConfigError(format!("Failed to parse photonic noise config: {}", e))
-                })?;
-                Ok(Arc::new(model))
-            }
-            "spin" => {
-                let model: SpinQubitNoise = toml::from_str(&content).map_err(|e| {
-                    CqamError::ConfigError(format!("Failed to parse spin noise config: {}", e))
-                })?;
-                Ok(Arc::new(model))
-            }
-            other => Err(CqamError::ConfigError(
-                format!("unknown modality '{}' in noise TOML '{}'. Valid: superconducting, \
-                         trapped-ion, neutral-atom, photonic, spin", other, name))),
-        }
-    } else {
-        match name {
-            "superconducting" => Ok(Arc::new(SuperconductingNoise::default())),
-            "trapped-ion"     => Ok(Arc::new(TrappedIonNoise::default())),
-            "neutral-atom"    => Ok(Arc::new(NeutralAtomNoise::default())),
-            "photonic"        => Ok(Arc::new(PhotonicNoise::default())),
-            "spin"            => Ok(Arc::new(SpinQubitNoise::default())),
-            other => Err(CqamError::ConfigError(
-                format!("unknown noise model: '{}'. Valid: superconducting, \
-                         trapped-ion, neutral-atom, photonic, spin", other))),
-        }
-    }
-}
+/// Shared with the debugger; see [`cqam_sim::noise::profile::build_noise_model`].
+pub use cqam_sim::noise::profile::build_noise_model;

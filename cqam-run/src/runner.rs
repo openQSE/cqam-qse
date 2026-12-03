@@ -90,7 +90,7 @@ fn run_program_with_config_metadata_and_data(
     match config.backend_choice() {
         BackendChoice::Simulation => {
             let mut backend = SimulationBackend::new();
-            configure_sim_backend(&mut backend, config)?;
+            configure_sim_backend(&mut backend, config, metadata)?;
             run_sim_with_backend(program, config, metadata, data, shared, private, backend)
         }
         BackendChoice::Qpu { ref provider, ref device, shot_budget, confidence } => {
@@ -237,12 +237,14 @@ fn run_sim_with_backend(
 fn configure_sim_backend(
     backend: &mut SimulationBackend,
     config: &SimConfig,
+    metadata: &ProgramMetadata,
 ) -> Result<(), CqamError> {
     backend.set_force_density_matrix(config.force_density_matrix);
     if let Some(ref noise_name) = config.noise_model {
         if noise_name != "none" {
             let noise = crate::simconfig::build_noise_model(noise_name)?;
-            let num_qubits = config.default_qubits.unwrap_or(2);
+            // The register size QPREP will use: CLI > `#! qubits` pragma > default.
+            let num_qubits = config.to_vm_config(metadata).default_qubits;
             let method = config.resolve_noise_method(num_qubits)
                 .unwrap_or(cqam_sim::noise::NoiseMethod::DensityMatrix);
             backend.set_noise_model(Some(noise), method);
@@ -785,6 +787,22 @@ mod tests {
     // IBM_QUANTUM_TOKEN must hold this lock to avoid racing with each other
     // when the test runner uses multiple threads.
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    // The automatic noise method must follow the `#! qubits` pragma: a
+    // 16-qubit program needs trajectories (a 16-qubit density matrix is 64 GiB).
+    #[test]
+    fn auto_noise_method_uses_pragma_qubits() {
+        let config = SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
+        let big = ProgramMetadata { qubits: Some(16), ..ProgramMetadata::default() };
+        let mut backend = SimulationBackend::new();
+        configure_sim_backend(&mut backend, &config, &big).unwrap();
+        assert!(!backend.force_density_matrix(), "16 qubits: trajectory method");
+
+        let small = ProgramMetadata { qubits: Some(3), ..ProgramMetadata::default() };
+        let mut backend = SimulationBackend::new();
+        configure_sim_backend(&mut backend, &config, &small).unwrap();
+        assert!(backend.force_density_matrix(), "3 qubits: density-matrix method");
+    }
 
     #[test]
     fn test_resolve_ibm_token_from_env() {
