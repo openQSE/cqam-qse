@@ -34,8 +34,9 @@ pub fn amplitude_damping(gamma: f64) -> Vec<[C64; 4]> {
 ///   K0 = [[1, 0], [0, sqrt(1 - lambda)]]
 ///   K1 = [[0, 0], [0, sqrt(lambda)]]
 ///
-/// lambda = 1 - exp(-t / T_phi)
-/// where 1/T_phi = 1/T2 - 1/(2*T1)
+/// The coherence rho_01 is multiplied by sqrt(1 - lambda). For a pure
+/// dephasing time T_phi defined by 1/T2 = 1/(2*T1) + 1/T_phi, the
+/// coherence decays as exp(-t / T_phi), so lambda = 1 - exp(-2t / T_phi).
 pub fn phase_damping(lambda: f64) -> Vec<[C64; 4]> {
     assert!((0.0..=1.0).contains(&lambda),
             "lambda must be in [0, 1], got {}", lambda);
@@ -122,11 +123,23 @@ pub fn depolarizing_two_qubit(p: f64) -> Vec<[C64; 16]> {
 
 /// Kraus operators for thermal relaxation (combined T1 + T2).
 ///
-/// Models the physical process of a qubit coupled to a thermal bath
-/// at finite temperature. Combines generalized amplitude damping (GAD)
-/// with additional pure dephasing when T2 < 2*T1.
+/// Models a qubit coupled to a thermal bath at finite temperature: a
+/// generalized amplitude damping (GAD) channel with
+/// gamma = 1 - exp(-time / T1) towards the equilibrium excited-state
+/// population `p_exc`, followed by pure dephasing. The dephasing rate comes
+/// from 1/T2 = 1/(2*T1) + 1/T_phi, so that the off-diagonal elements of rho
+/// decay by exactly exp(-time / T2) and the populations relax as
 ///
-/// If T2 > 2*T1, T2 is clamped to 2*T1 (physical constraint).
+///   rho_11(t) = rho_11 * exp(-t/T1) + p_exc * (1 - exp(-t/T1)).
+///
+/// The returned set is the product {D_j G_i} of the GAD operators G_i and
+/// the phase damping operators D_j (see [`phase_damping`], with
+/// lambda = 1 - exp(-2 * time / T_phi)), which is complete
+/// (sum_k K_k^dag K_k = I). Operators that are identically zero (e.g. the
+/// excited-state branch when `p_exc == 0`) are omitted.
+///
+/// If T2 > 2*T1 (unphysical), T2 is clamped to 2*T1, i.e. no pure dephasing
+/// is added beyond what T1 decay implies.
 pub fn thermal_relaxation(
     t1: f64,
     t2: f64,
@@ -152,26 +165,38 @@ pub fn thermal_relaxation(
     let sp1 = p_exc.sqrt();
 
     // GAD Kraus operators:
-    // K0 = sqrt(p0) * [[1, 0], [0, sqrt(1-gamma)]]
-    // K1 = sqrt(p0) * [[0, sqrt(gamma)], [0, 0]]
-    // K2 = sqrt(p_exc) * [[sqrt(1-gamma), 0], [0, 1]]
-    // K3 = sqrt(p_exc) * [[0, 0], [sqrt(gamma), 0]]
-    let mut kraus_ops = vec![
+    // G0 = sqrt(p0) * [[1, 0], [0, sqrt(1-gamma)]]
+    // G1 = sqrt(p0) * [[0, sqrt(gamma)], [0, 0]]
+    // G2 = sqrt(p_exc) * [[sqrt(1-gamma), 0], [0, 1]]
+    // G3 = sqrt(p_exc) * [[0, 0], [sqrt(gamma), 0]]
+    // GAD alone multiplies the coherence rho_01 by sqrt(1-gamma) = exp(-t/(2 T1)).
+    let gad = [
         [C64(sp0, 0.0), C64::ZERO, C64::ZERO, C64(sp0 * sg, 0.0)],
         [C64::ZERO, C64(sqg0, 0.0), C64::ZERO, C64::ZERO],
         [C64(sp1 * sg, 0.0), C64::ZERO, C64::ZERO, C64(sp1, 0.0)],
         [C64::ZERO, C64::ZERO, C64(sqg1, 0.0), C64::ZERO],
     ];
 
-    // Additional pure dephasing if T2 < 2*T1
-    if t2_clamped < 2.0 * t1 {
-        let t_phi = 1.0 / (1.0 / t2_clamped - 1.0 / (2.0 * t1));
-        let lambda = 1.0 - (-time / t_phi).exp();
-        let phase_factor = (1.0 - lambda).sqrt();
-        for k in &mut kraus_ops {
-            // Off-diagonal elements of K get multiplied by phase_factor
-            k[1] = k[1].scale(phase_factor); // K[0][1]
-            k[2] = k[2].scale(phase_factor); // K[1][0]
+    // Pure dephasing: the remaining coherence factor is
+    // exp(-t/T2) / exp(-t/(2 T1)) = exp(-t/T_phi), and phase damping
+    // multiplies rho_01 by sqrt(1 - lambda), so lambda = 1 - exp(-2t/T_phi).
+    let inv_t_phi = (1.0 / t2_clamped - 1.0 / (2.0 * t1)).max(0.0);
+    let lambda = 1.0 - (-2.0 * time * inv_t_phi).exp();
+    let dephasing = phase_damping(lambda);
+
+    let mut kraus_ops = Vec::with_capacity(gad.len() * dephasing.len());
+    for d in &dephasing {
+        for g in &gad {
+            // K = D * G (apply G first, then D).
+            let k = [
+                d[0] * g[0] + d[1] * g[2],
+                d[0] * g[1] + d[1] * g[3],
+                d[2] * g[0] + d[3] * g[2],
+                d[2] * g[1] + d[3] * g[3],
+            ];
+            if k.iter().any(|z| z.norm_sq() != 0.0) {
+                kraus_ops.push(k);
+            }
         }
     }
 
@@ -284,10 +309,63 @@ mod tests {
 
     #[test]
     fn thermal_relaxation_completeness() {
-        // The GAD + dephasing approximation has O(lambda*gamma) error,
-        // so we use a slightly relaxed tolerance for composed channels.
         let ops = thermal_relaxation(300e-6, 200e-6, 35e-9, 0.01);
-        verify_completeness_1q_tol(&ops, 1e-7);
+        verify_completeness_1q_tol(&ops, 1e-12);
+    }
+
+    /// Apply a single-qubit channel to a 2x2 density matrix (row-major).
+    fn apply_channel_1q(ops: &[[C64; 4]], rho: [C64; 4]) -> [C64; 4] {
+        let mut out = [C64::ZERO; 4];
+        for k in ops {
+            for i in 0..2 {
+                for j in 0..2 {
+                    let mut acc = C64::ZERO;
+                    for a in 0..2 {
+                        for b in 0..2 {
+                            acc += k[i * 2 + a] * rho[a * 2 + b] * k[j * 2 + b].conj();
+                        }
+                    }
+                    out[i * 2 + j] += acc;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn thermal_relaxation_is_complete_and_decays_at_t1_t2() {
+        let (t1, t2) = (100e-6, 50e-6);
+        for &(time, p_exc) in &[(50e-6, 0.0), (50e-6, 0.05), (35e-9, 0.01), (1e-3, 0.0)] {
+            let ops = thermal_relaxation(t1, t2, time, p_exc);
+            verify_completeness_1q_tol(&ops, 1e-12);
+
+            // |1><1| relaxes towards the thermal population.
+            let one = [C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE];
+            let rho = apply_channel_1q(&ops, one);
+            let e1 = (-time / t1).exp();
+            let expected_11 = e1 + p_exc * (1.0 - e1);
+            assert!((rho[3].0 - expected_11).abs() < 1e-12,
+                    "rho11 = {}, expected {}", rho[3].0, expected_11);
+            assert!((rho[0].0 + rho[3].0 - 1.0).abs() < 1e-12, "trace not preserved");
+
+            // |+><+| loses coherence as exp(-t/T2).
+            let plus = [C64(0.5, 0.0); 4];
+            let rho = apply_channel_1q(&ops, plus);
+            let expected_01 = 0.5 * (-time / t2).exp();
+            assert!((rho[1].0 - expected_01).abs() < 1e-12 && rho[1].1.abs() < 1e-12,
+                    "rho01 = {:?}, expected {}", rho[1], expected_01);
+        }
+    }
+
+    #[test]
+    fn thermal_relaxation_clamps_t2_to_twice_t1() {
+        // T2 > 2*T1 is unphysical: the coherence decays as exp(-t/(2 T1)).
+        let (t1, time) = (100e-6, 50e-6);
+        let ops = thermal_relaxation(t1, 500e-6, time, 0.0);
+        verify_completeness_1q_tol(&ops, 1e-12);
+        let rho = apply_channel_1q(&ops, [C64(0.5, 0.0); 4]);
+        let expected_01 = 0.5 * (-time / (2.0 * t1)).exp();
+        assert!((rho[1].0 - expected_01).abs() < 1e-12, "rho01 = {:?}", rho[1]);
     }
 
     #[test]

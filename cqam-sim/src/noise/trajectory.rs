@@ -52,9 +52,12 @@ pub fn apply_kraus_to_statevector_single(
     }
 
     // Step 2: Sample one operator according to probabilities.
+    // If rounding leaves r beyond the accumulated total, fall back to the
+    // last operator that can occur, never to one with zero probability
+    // (which would annihilate the state).
     let r: f64 = rng.r#gen();
     let mut cumulative = 0.0;
-    let mut selected = probs.len() - 1;
+    let mut selected = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
     for (k, &p) in probs.iter().enumerate() {
         cumulative += p;
         if r < cumulative {
@@ -142,9 +145,12 @@ pub fn apply_kraus_to_statevector_two(
     }
 
     // Step 2: Sample.
+    // If rounding leaves r beyond the accumulated total, fall back to the
+    // last operator that can occur, never to one with zero probability
+    // (which would annihilate the state).
     let r: f64 = rng.r#gen();
     let mut cumulative = 0.0;
-    let mut selected = probs.len() - 1;
+    let mut selected = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
     for (k, &p) in probs.iter().enumerate() {
         cumulative += p;
         if r < cumulative {
@@ -229,6 +235,25 @@ mod tests {
 
         let norm: f64 = amps.iter().map(|a| a.norm_sq()).sum();
         assert!((norm - 1.0).abs() < 1e-10, "norm = {}", norm);
+    }
+
+    #[test]
+    fn fallback_never_selects_zero_probability_operator() {
+        // An operator set whose probabilities sum to less than 1 (as rounding
+        // can leave a complete set): a draw beyond the total must not pick
+        // the trailing operator that annihilates the state.
+        let s = 0.5_f64.sqrt();
+        let half_identity = [C64(s, 0.0), C64::ZERO, C64::ZERO, C64(s, 0.0)];
+        let zero = [C64::ZERO; 4];
+        for seed in 0..32 {
+            let mut amps = vec![C64::ONE, C64::ZERO];
+            let mut rng = ChaCha8Rng::seed_from_u64(seed);
+            apply_kraus_to_statevector_single(
+                &mut amps, 1, 0, &[half_identity, zero], &mut rng,
+            );
+            let norm: f64 = amps.iter().map(|a| a.norm_sq()).sum();
+            assert!((norm - 1.0).abs() < 1e-12, "seed {}: norm = {}", seed, norm);
+        }
     }
 
     #[test]
