@@ -27,7 +27,14 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     };
 
     // Line numbers are listing positions when the program has no source.
-    let title = if app.engine.synthetic_lines { " CODE (listing lines) " } else { " CODE " };
+    let mut title =
+        if app.engine.synthetic_lines { " CODE (listing lines) " } else { " CODE " }.to_string();
+    if let Some(cursor) = app.code_cursor {
+        title = format!(
+            "{}— cursor {:04X}: F9 breakpoint, F4 run to, Esc back to PC ",
+            title, cursor
+        );
+    }
     let block = Block::default()
         .title(Span::styled(title, theme::style_title()))
         .borders(Borders::ALL)
@@ -44,8 +51,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         return;
     }
 
-    // Auto-scroll to keep PC visible with 5 lines look-ahead.
-    let scroll = compute_scroll(app.code_scroll, pc, visible_height, program.len());
+    // Auto-scroll to keep the cursor (or the PC) visible, 5 lines look-ahead.
+    let scroll = compute_scroll(app.code_scroll, app.code_target(), visible_height, program.len());
 
     // Width of the line-number column (lines increase, so the last is widest).
     let line_width = app
@@ -93,6 +100,7 @@ fn compute_scroll(current_scroll: usize, pc: usize, visible_height: usize, total
 fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> ListItem<'static> {
     let instr = &app.engine.ctx.program[idx];
     let is_current_pc = idx == pc;
+    let is_cursor = app.code_cursor == Some(idx);
     let bp = app.engine.breakpoints.has_breakpoint_at(idx);
 
     // Breakpoint marker.
@@ -114,7 +122,9 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> 
         .source_lines
         .get(idx)
         .map_or_else(String::new, |l| l.to_string());
+    let cursor_marker = if is_cursor { "\u{25B6}" } else { " " };
     let mut spans = vec![
+        Span::styled(cursor_marker, theme::style_cursor()),
         Span::styled(format!("{} ", bp_marker), bp_style),
         Span::styled(format!("{:>w$} ", line_no, w = line_width), theme::style_dimmed()),
     ];
@@ -134,6 +144,8 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> 
     // Build the line with spans.
     let line_style = if is_current_pc {
         theme::style_current_pc()
+    } else if is_cursor {
+        theme::style_cursor()
     } else if bp.is_some() {
         theme::style_breakpoint_line()
     } else {

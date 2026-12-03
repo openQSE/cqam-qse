@@ -55,6 +55,10 @@ pub struct TopKResult {
     pub entries: Vec<TopKEntry>,
     /// Number of basis states below the threshold (not shown).
     pub suppressed_count: usize,
+    /// For a pure state stored as a density matrix: the basis state whose
+    /// amplitude was taken as real and positive to recover the others
+    /// (a state vector is only defined up to a global phase).
+    pub phase_reference: Option<usize>,
 }
 
 // =============================================================================
@@ -93,6 +97,15 @@ pub fn extract_top_k(backend: &dyn QuantumBackend, handle: QRegHandle, topk: usi
 
     let suppressed_count = dimension - total_above;
 
+    // A density matrix holding a pure state, rho = |psi><psi|, still has
+    // amplitudes: column r of rho is psi * conj(psi_r), so with r the most
+    // probable basis state, psi_k = rho[k][r] / sqrt(rho[r][r]) up to a
+    // global phase. Mixed states have no amplitudes.
+    let phase_reference = (!is_pure && purity > 1.0 - 1e-9)
+        .then(|| entries.first().map(|&(r, _)| r))
+        .flatten();
+    let ref_norm = phase_reference.map(|r| probs[r].sqrt());
+
     let entries: Vec<TopKEntry> = entries
         .into_iter()
         .map(|(k, p)| {
@@ -101,9 +114,12 @@ pub fn extract_top_k(backend: &dyn QuantumBackend, handle: QRegHandle, topk: usi
                 let amp = backend.amplitude(handle, k).unwrap_or(C64(p.sqrt(), 0.0));
                 let ph = amp.1.atan2(amp.0);
                 (amp, Some(ph))
+            } else if let (Some(r), Some(norm)) = (phase_reference, ref_norm) {
+                let C64(re, im) = backend.get_element(handle, k, r).unwrap_or(C64::ZERO);
+                let amp = C64(re / norm, im / norm);
+                (amp, Some(amp.1.atan2(amp.0)))
             } else {
-                // For Mixed states, amplitude is not directly available.
-                // Show sqrt(p) + 0i as a placeholder; phase is not meaningful.
+                // Mixed state: no amplitude. sqrt(p) + 0i is a placeholder.
                 (C64(p.sqrt(), 0.0), None)
             };
 
@@ -123,6 +139,7 @@ pub fn extract_top_k(backend: &dyn QuantumBackend, handle: QRegHandle, topk: usi
         purity,
         entries,
         suppressed_count,
+        phase_reference,
     }
 }
 

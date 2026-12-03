@@ -12,14 +12,14 @@ use std::sync::Arc;
 
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
-use cqam_core::quantum_backend::QuantumBackend;
+use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::noise::profile::{build_noise_model, density_matrix_bytes};
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::ecall::OutputCapture;
 use cqam_vm::fork::ForkManager;
-use cqam_vm::isr::{self, MaskableTrap, Trap};
+use cqam_vm::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
 use crate::ecall::{OutputCollector, OutputLine};
 use crate::engine::breakpoint::BreakpointTable;
 use crate::engine::snapshot::RegisterSnapshot;
@@ -36,7 +36,7 @@ pub struct StepResult {
 }
 
 /// Reason execution paused.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum StopReason {
     /// A breakpoint fired. Contains the breakpoint ID.
     Breakpoint(usize),
@@ -44,9 +44,12 @@ pub enum StopReason {
     Watchpoint(Vec<String>),
     /// The program halted (HALT, RET from the top level).
     Halted,
-    /// A maskable trap with no ISR handler halted the program. Contains the
-    /// trap's name, e.g. "QuantumError".
-    TrapHalt(&'static str),
+    /// A maskable trap with no ISR handler halted the program, as it does in
+    /// cqam-run.
+    TrapHalt(UnhandledTrap),
+    /// Paused where an unhandled trap would halt the program (trap policy
+    /// `stop`). Resuming halts, unless the policy is changed to `ignore`.
+    TrapStop(UnhandledTrap),
     /// An error occurred.
     Error(String),
     /// PC went out of bounds.
@@ -57,6 +60,99 @@ pub enum StopReason {
 
 /// A density matrix at least this large (per register) draws a warning.
 const DENSITY_MATRIX_WARN_BYTES: u64 = 1 << 30;
+
+/// What the debugger does when thread 0 raises a trap that has no handler.
+/// In cqam-run such a trap always halts the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrapPolicy {
+    /// Pause where the program would halt. Resuming halts, as cqam-run
+    /// does, unless the policy has meanwhile been changed to `Ignore`.
+    Stop,
+    /// Halt at once, as cqam-run does.
+    Halt,
+    /// Run on as if the trap were masked. The run then differs from cqam-run.
+    Ignore,
+}
+
+impl TrapPolicy {
+    pub fn name(&self) -> &'static str {
+        match self {
+            TrapPolicy::Stop => "stop",
+            TrapPolicy::Halt => "halt",
+            TrapPolicy::Ignore => "ignore",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "stop" | "pause" => Some(TrapPolicy::Stop),
+            "halt" => Some(TrapPolicy::Halt),
+            "ignore" | "continue" => Some(TrapPolicy::Ignore),
+            _ => None,
+        }
+    }
+}
+
+/// One [`TrapPolicy`] per maskable trap. Default: `Stop` for all.
+#[derive(Debug, Clone, Copy)]
+pub struct TrapPolicies([TrapPolicy; 3]);
+
+impl Default for TrapPolicies {
+    fn default() -> Self {
+        TrapPolicies([TrapPolicy::Stop; 3])
+    }
+}
+
+impl TrapPolicies {
+    fn index(trap: &MaskableTrap) -> usize {
+        MaskableTrap::ALL.iter().position(|t| t == trap).unwrap_or(0)
+    }
+
+    pub fn get(&self, trap: &MaskableTrap) -> TrapPolicy {
+        self.0[Self::index(trap)]
+    }
+
+    pub fn set(&mut self, trap: &MaskableTrap, policy: TrapPolicy) {
+        self.0[Self::index(trap)] = policy;
+    }
+}
+
+/// Ways the current run departs from what cqam-run would do with the same
+/// settings. Empty unless the user opted in; cleared on restart.
+#[derive(Debug, Clone, Default)]
+pub struct Divergence {
+    /// Unhandled traps the program was allowed to run past, with counts.
+    pub ignored_traps: Vec<(UnhandledTrap, u32)>,
+    /// `fidelity_threshold` changed mid-run: (from, to, at cycle).
+    pub threshold_changes: Vec<(f64, f64, usize)>,
+}
+
+impl Divergence {
+    pub fn is_empty(&self) -> bool {
+        self.ignored_traps.is_empty() && self.threshold_changes.is_empty()
+    }
+
+    fn record_ignored(&mut self, trap: UnhandledTrap) {
+        match self.ignored_traps.iter_mut().find(|(t, _)| *t == trap) {
+            Some((_, count)) => *count += 1,
+            None => self.ignored_traps.push((trap, 1)),
+        }
+    }
+
+    /// One line per departure, for `info traps` and the end-of-run summary.
+    pub fn describe(&self) -> Vec<String> {
+        let ignored = self.ignored_traps.iter().map(|(t, n)| {
+            format!(
+                "ignored unhandled {} trap at PC 0x{:04X} ({}x); cqam-run halts there",
+                t.trap, t.pc, n
+            )
+        });
+        let thresholds = self.threshold_changes.iter().map(|(from, to, cycle)| {
+            format!("fidelity_threshold changed from {} to {} at cycle {}", from, to, cycle)
+        });
+        ignored.chain(thresholds).collect()
+    }
+}
 
 /// The quantum simulator configuration in effect, for display.
 #[derive(Debug, Clone)]
@@ -71,6 +167,10 @@ pub struct BackendInfo {
     pub noise: Option<NoiseInfo>,
     /// RNG seed for measurements and noise trajectories.
     pub seed: u64,
+    /// Purity below which QuantumError is raised (0 = off).
+    pub fidelity_threshold: f64,
+    /// Largest density matrix the simulator will allocate, in bytes.
+    pub density_matrix_limit: Option<u64>,
 }
 
 /// The active noise profile and how it is simulated.
@@ -148,29 +248,8 @@ fn init_context(
     capture: OutputCapture,
 ) -> ExecutionContext {
     let mut ctx = ExecutionContext::new(program);
-
-    // Pre-load .data section into CMEM.
-    if let Some(ds) = data {
-        if !ds.cells.is_empty() {
-            ctx.cmem.load_data(&ds.cells);
-        }
-    }
-
-    // Pre-load .shared section into CMEM at its base address.
-    if let Some(sh) = shared {
-        if !sh.cells.is_empty() {
-            for (i, &val) in sh.cells.iter().enumerate() {
-                ctx.cmem.store((sh.base as usize + i) as u16, val);
-            }
-            // VM convention: (base, size).
-            ctx.shared_region = Some((sh.base, sh.cells.len() as u16));
-        }
-    }
-
-    let vm_config = sim_config.to_vm_config(metadata);
-    ctx.thread_count = vm_config.default_threads;
-    ctx.bell_pair_budget = vm_config.bell_pair_budget;
-    ctx.config = vm_config;
+    ctx.load_sections(data, shared.unwrap_or(&SharedSection::default()));
+    ctx.apply_config(sim_config.to_vm_config(metadata));
     ctx.output_capture = Some(capture);
     ctx
 }
@@ -205,8 +284,13 @@ pub struct DebuggerEngine {
     pub cycle_count: usize,
     /// Maximum allowed cycles.
     pub max_cycles: usize,
-    /// Whether ISR dispatch is enabled.
-    pub enable_interrupts: bool,
+    /// What to do when thread 0 raises a trap that has no handler.
+    pub trap_policies: TrapPolicies,
+    /// How this run departs from cqam-run (empty unless opted in).
+    pub divergence: Divergence,
+    /// Increases whenever the machine state may have changed (a step,
+    /// a restart): views cache derived data against it.
+    pub state_version: u64,
     /// Program output captured from ECALLs.
     pub output: OutputCollector,
     /// Path to the loaded program file.
@@ -233,6 +317,10 @@ pub struct DebuggerEngine {
     /// PC of the breakpoint execution last stopped at: resuming executes
     /// that instruction instead of reporting the breakpoint again.
     resume_pc: Option<usize>,
+    /// Traps execution paused at (policy `Stop`), delivered on resume.
+    pending_traps: Vec<UnhandledTrap>,
+    /// How many of `ctx.unhandled_traps` have been reported.
+    traps_reported: usize,
 }
 
 impl DebuggerEngine {
@@ -304,8 +392,7 @@ impl DebuggerEngine {
 
         let output = OutputCollector::new();
         let ctx = init_context(program, &sim_config, metadata, data, shared, output.capture());
-        let max_cycles = sim_config.max_cycles.unwrap_or(100_000);
-        let enable_interrupts = sim_config.enable_interrupts.unwrap_or(true);
+        let max_cycles = sim_config.max_cycles_or_default();
         let prev_snapshot = RegisterSnapshot::capture(&ctx);
 
         let mut engine = Self {
@@ -317,7 +404,9 @@ impl DebuggerEngine {
             prev_snapshot,
             cycle_count: 0,
             max_cycles,
-            enable_interrupts,
+            trap_policies: TrapPolicies::default(),
+            divergence: Divergence::default(),
+            state_version: 0,
             output,
             program_path,
             sim_config,
@@ -328,6 +417,8 @@ impl DebuggerEngine {
             noise_method,
             seed,
             resume_pc: None,
+            pending_traps: Vec::new(),
+            traps_reported: 0,
         };
         engine.backend = engine.init_backend();
         engine.set_source_lines(Vec::new());
@@ -338,6 +429,7 @@ impl DebuggerEngine {
     fn init_backend(&self) -> SimulationBackend {
         let mut backend = SimulationBackend::new();
         backend.set_force_density_matrix(self.sim_config.force_density_matrix);
+        backend.set_density_matrix_limit(self.sim_config.density_matrix_limit());
         if let Some(model) = &self.noise_model {
             backend.set_noise_model(Some(model.clone()), self.effective_noise_method());
         }
@@ -373,21 +465,98 @@ impl DebuggerEngine {
             qubits: self.ctx.config.default_qubits,
             noise,
             seed: self.seed,
+            fidelity_threshold: self.ctx.config.min_purity,
+            density_matrix_limit: self.sim_config.density_matrix_limit(),
         }
     }
 
-    /// A warning if density matrices for this program would be very large.
+    /// A warning if density matrices for this program would be very large,
+    /// or over the limit (QPREP then fails, as it does in cqam-run).
     pub fn density_matrix_warning(&self) -> Option<String> {
         let info = self.backend_info();
+        if !info.density_matrix {
+            return None;
+        }
         let bytes = density_matrix_bytes(info.qubits);
-        (info.density_matrix && bytes >= DENSITY_MATRIX_WARN_BYTES).then(|| {
-            format!(
+        match info.density_matrix_limit {
+            Some(limit) if bytes > limit => Some(format!(
+                "Warning: a {}-qubit density matrix needs {}, over the {} limit: QPREP will \
+                 fail. Use 'set backend sv', 'set noise-method trajectory', or 'set dm-limit'",
+                info.qubits,
+                format_bytes(bytes),
+                format_bytes(limit)
+            )),
+            _ if bytes >= DENSITY_MATRIX_WARN_BYTES => Some(format!(
                 "Warning: a {}-qubit density matrix needs {} per register; \
                  consider 'set backend sv' or 'set noise-method trajectory'",
                 info.qubits,
                 format_bytes(bytes)
+            )),
+            _ => None,
+        }
+    }
+
+    /// A note when fidelity_threshold cannot take effect: under the
+    /// trajectory method every trajectory is a pure state, so QuantumError
+    /// is never raised (in cqam-run too).
+    pub fn fidelity_check_note(&self) -> Option<String> {
+        let info = self.backend_info();
+        let trajectory = info.noise.as_ref().is_some_and(|n| n.method == NoiseMethod::Trajectory);
+        (trajectory && info.fidelity_threshold > 0.0).then(|| {
+            format!(
+                "Note: fidelity_threshold ({}) is not checked under the trajectory method: each \
+                 trajectory is a pure state, so QuantumError cannot fire",
+                info.fidelity_threshold
             )
         })
+    }
+
+    /// Thread count while thread 0 is inside an HFORK..HMERGE region with
+    /// worker threads running; `None` otherwise.
+    pub fn parallel_region(&self) -> Option<u16> {
+        (self.ctx.psw.forked && self.ctx.thread_count > 1).then_some(self.ctx.thread_count)
+    }
+
+    /// The register HFORK parked in the shared Q file for Q`idx` (it returns
+    /// to thread 0 at HMERGE).
+    pub fn shared_qreg(&self, idx: u8) -> Option<QRegHandle> {
+        self.fork_mgr.shared_qreg(idx)
+    }
+
+    /// Unhandled traps that halted worker threads, reported once each (they
+    /// reach thread 0 at HMERGE). Thread 0's own arrive as stop reasons.
+    pub fn take_worker_traps(&mut self) -> Vec<UnhandledTrap> {
+        let new = self.ctx.unhandled_traps[self.traps_reported..]
+            .iter()
+            .filter(|t| t.thread_id != 0)
+            .cloned()
+            .collect();
+        self.traps_reported = self.ctx.unhandled_traps.len();
+        new
+    }
+
+    /// Set `fidelity_threshold` (0 disables the check). It applies at once
+    /// and after restarts; changing it mid-run is recorded as a divergence.
+    pub fn set_fidelity_threshold(&mut self, threshold: f64) {
+        let old = self.ctx.config.min_purity;
+        self.sim_config.fidelity_threshold = Some(threshold);
+        self.ctx.config.min_purity = threshold;
+        if self.cycle_count > 0 && old != threshold {
+            self.divergence.threshold_changes.push((old, threshold, self.cycle_count));
+        }
+    }
+
+    /// Set the cycle limit; raising it lets a run stopped at the limit go on.
+    pub fn set_max_cycles(&mut self, max_cycles: usize) {
+        self.max_cycles = max_cycles;
+        self.sim_config.max_cycles = Some(max_cycles);
+    }
+
+    /// Set the density-matrix memory limit in GiB (0 = unlimited). Applies
+    /// to registers created from now on.
+    pub fn set_density_matrix_limit_gib(&mut self, gib: f64) {
+        self.sim_config.max_density_matrix_gib = Some(gib);
+        self.backend.set_density_matrix_limit(self.sim_config.density_matrix_limit());
     }
 
     // -----------------------------------------------------------------
@@ -466,6 +635,11 @@ impl DebuggerEngine {
     pub fn step_one(&mut self) -> StepResult {
         let stop = |reason| StepResult { stopped_reason: Some(reason), instruction_executed: None };
 
+        // 0. Resuming from a trap stop: the trap now takes effect.
+        if let Some(trap) = self.deliver_pending_traps() {
+            return stop(StopReason::TrapHalt(trap));
+        }
+
         // 1. Check PC bounds.
         if self.ctx.pc >= self.ctx.program.len() {
             return stop(StopReason::EndOfProgram);
@@ -492,6 +666,8 @@ impl DebuggerEngine {
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
 
         // 6. Execute (ECALL output is captured by the VM, see `take_output`).
+        let pc = self.ctx.pc;
+        self.state_version += 1;
         if let Err(e) = cqam_vm::executor::execute_instruction(
             &mut self.ctx,
             &instr,
@@ -506,13 +682,20 @@ impl DebuggerEngine {
 
         self.cycle_count += 1;
 
-        // 7. Dispatch pending traps (mirrors cqam-run runner logic).
-        let halting_trap = self.dispatch_pending_traps();
+        // 7. Dispatch pending traps: the VM's own dispatch (as in cqam-run),
+        //    with the trap policies deciding about traps with no handler.
+        let (halted_by, stopped_at) = self.dispatch_traps(pc);
+        let executed = |reason| StepResult { stopped_reason: Some(reason), instruction_executed: Some(instr.clone()) };
 
         // 8. Check for halt.
+        if let Some(trap) = halted_by {
+            return executed(StopReason::TrapHalt(trap));
+        }
         if self.ctx.psw.trap_halt {
-            let reason = halting_trap.map_or(StopReason::Halted, StopReason::TrapHalt);
-            return StepResult { stopped_reason: Some(reason), instruction_executed: Some(instr) };
+            return executed(StopReason::Halted);
+        }
+        if let Some(trap) = stopped_at {
+            return executed(StopReason::TrapStop(trap));
         }
 
         // 9. Check watchpoints.
@@ -535,30 +718,56 @@ impl DebuggerEngine {
             })
     }
 
-    /// Dispatch pending maskable traps through the ISR table, in the same
-    /// order as the cqam-run runner. Returns the name of the trap that
-    /// halted the program (no handler installed), if one did.
-    fn dispatch_pending_traps(&mut self) -> Option<&'static str> {
-        let psw = &mut self.ctx.psw;
-        let pending = [
-            (std::mem::take(&mut psw.trap_arith), MaskableTrap::Arithmetic, "Arithmetic"),
-            (std::mem::take(&mut psw.int_quantum_err), MaskableTrap::QuantumError, "QuantumError"),
-            (std::mem::take(&mut psw.int_sync_fail), MaskableTrap::SyncFailure, "SyncFailure"),
-        ];
-        let mut halted_by = None;
-        for (was_pending, trap, name) in pending {
-            if !was_pending {
-                continue;
+    /// Dispatch the traps raised by the instruction at `pc` with the VM's
+    /// own dispatch. Traps with handlers jump to them as usual; for traps
+    /// without one, the trap policy chooses between halting (`Halt`, as
+    /// cqam-run), pausing first (`Stop`) and running on (`Ignore`).
+    ///
+    /// Returns (trap that halted, trap execution should pause at).
+    fn dispatch_traps(&mut self, pc: usize) -> (Option<UnhandledTrap>, Option<UnhandledTrap>) {
+        let policies = self.trap_policies;
+        let mut deferred: Vec<(MaskableTrap, TrapPolicy)> = Vec::new();
+        let halted_by = isr::dispatch_pending_traps_with(&mut self.ctx, pc, |trap| {
+            match policies.get(trap) {
+                TrapPolicy::Halt => UnhandledAction::Halt,
+                policy => {
+                    deferred.push((trap.clone(), policy));
+                    UnhandledAction::Suppress
+                }
             }
-            let trap = Trap::Maskable(trap);
-            let handler = self.ctx.isr_table.get_handler(&trap);
-            let was_halted = self.ctx.psw.trap_halt;
-            isr::handle_trap(trap, &mut self.ctx, handler, self.enable_interrupts);
-            if !was_halted && self.ctx.psw.trap_halt {
-                halted_by.get_or_insert(name);
+        });
+        let mut stopped_at = None;
+        for (trap, policy) in deferred {
+            let record = UnhandledTrap { trap, pc, thread_id: self.ctx.thread_id };
+            if policy == TrapPolicy::Ignore {
+                self.divergence.record_ignored(record);
+            } else if halted_by.is_none() {
+                stopped_at.get_or_insert(record.clone());
+                self.pending_traps.push(record);
+            }
+        }
+        (halted_by, stopped_at)
+    }
+
+    /// Apply the traps execution paused at: halt as cqam-run does, unless
+    /// the trap's policy is now `Ignore`. Returns the trap that halted.
+    fn deliver_pending_traps(&mut self) -> Option<UnhandledTrap> {
+        let mut halted_by = None;
+        for trap in std::mem::take(&mut self.pending_traps) {
+            if self.trap_policies.get(&trap.trap) == TrapPolicy::Ignore {
+                self.divergence.record_ignored(trap);
+            } else {
+                self.ctx.psw.trap_halt = true;
+                self.ctx.unhandled_traps.push(trap.clone());
+                halted_by.get_or_insert(trap);
             }
         }
         halted_by
+    }
+
+    /// The trap execution is paused at, if any (see [`TrapPolicy::Stop`]).
+    pub fn pending_trap(&self) -> Option<&UnhandledTrap> {
+        self.pending_traps.first()
     }
 
     /// Reset the VM to initial state with a freshly reloaded program,
@@ -583,11 +792,18 @@ impl DebuggerEngine {
             self.output.capture(),
         );
         self.metadata = parsed.metadata;
+        // Cancels and joins workers of a parallel region left unfinished.
+        self.fork_mgr.cancel();
         self.fork_mgr = ForkManager::new();
         self.backend = self.init_backend();
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
         self.cycle_count = 0;
         self.resume_pc = None;
+        self.pending_traps.clear();
+        self.traps_reported = 0;
+        self.divergence = Divergence::default();
+        self.state_version += 1;
+        self.max_cycles = self.sim_config.max_cycles_or_default();
         self.set_source_lines(parsed.source_lines);
         // Breakpoints and watchpoints are preserved across restarts.
         self.rebind_breakpoints()
@@ -1348,24 +1564,148 @@ HALT
         assert!(bell_engine(SimConfig::default()).density_matrix_warning().is_none());
     }
 
-    // With noise, purity drops below the default fidelity threshold (0.95)
-    // and the unhandled QuantumError trap halts the program: the stop
-    // reason must say so rather than look like a normal HALT.
-    #[test]
-    fn unhandled_quantum_error_trap_is_reported() {
-        let config = SimConfig {
+    fn noisy_bell() -> DebuggerEngine {
+        bell_engine(SimConfig {
             noise_model: Some("superconducting".into()),
-            fidelity_threshold: Some(0.999),
+            noise_method: Some("density-matrix".into()),
             ..SimConfig::default()
-        };
-        let mut engine = bell_engine(config);
-        let reason = loop {
+        })
+    }
+
+    fn run_until_stop(engine: &mut DebuggerEngine) -> StopReason {
+        loop {
             if let Some(reason) = engine.step_one().stopped_reason {
-                break reason;
+                return reason;
             }
-        };
-        assert!(matches!(reason, StopReason::TrapHalt("QuantumError")), "{:?}", reason);
-        assert!(!matches!(engine.ctx.program[engine.ctx.pc], Instruction::Halt));
+        }
+    }
+
+    const QCNOT_TRAP: UnhandledTrap =
+        UnhandledTrap { trap: MaskableTrap::QuantumError, pc: 3, thread_id: 0 };
+
+    // With noise, purity drops below the default fidelity threshold (0.95)
+    // at the QCNOT. The default policy pauses there; resuming halts exactly
+    // where cqam-run halts, and the run matches cqam-run.
+    #[test]
+    fn unhandled_trap_pauses_then_halts_like_cqam_run() {
+        let mut engine = noisy_bell();
+        assert_eq!(engine.ctx.config.min_purity, 0.95, "cqam-run's default threshold");
+        assert_eq!(run_until_stop(&mut engine), StopReason::TrapStop(QCNOT_TRAP));
+        assert_eq!(engine.pending_trap(), Some(&QCNOT_TRAP));
+        assert!(!engine.ctx.psw.trap_halt);
+
+        assert_eq!(run_until_stop(&mut engine), StopReason::TrapHalt(QCNOT_TRAP));
+        assert!(engine.ctx.psw.trap_halt);
+        assert_eq!(engine.ctx.pc, 4, "halted after the QCNOT, before HALT");
+        assert_eq!(engine.ctx.unhandled_traps, vec![QCNOT_TRAP]);
+        assert!(engine.divergence.is_empty());
+        assert!(engine.take_worker_traps().is_empty(), "thread 0's trap is a stop reason");
+    }
+
+    #[test]
+    fn halt_policy_halts_at_once() {
+        let mut engine = noisy_bell();
+        engine.trap_policies.set(&MaskableTrap::QuantumError, TrapPolicy::Halt);
+        assert_eq!(run_until_stop(&mut engine), StopReason::TrapHalt(QCNOT_TRAP));
+        assert!(engine.divergence.is_empty());
+    }
+
+    // `ignore`, chosen up front or while paused at the trap, runs past it and
+    // records the departure from cqam-run; restart clears it.
+    #[test]
+    fn ignored_traps_run_on_and_are_recorded_as_divergence() {
+        let mut engine = noisy_bell();
+        engine.trap_policies.set(&MaskableTrap::QuantumError, TrapPolicy::Ignore);
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
+        assert!(engine.ctx.unhandled_traps.is_empty());
+        assert_eq!(engine.divergence.ignored_traps, vec![(QCNOT_TRAP, 1)]);
+        assert!(engine.divergence.describe()[0].contains("cqam-run halts there"));
+
+        let mut engine = noisy_bell();
+        assert!(matches!(run_until_stop(&mut engine), StopReason::TrapStop(_)));
+        engine.trap_policies.set(&MaskableTrap::QuantumError, TrapPolicy::Ignore);
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
+        assert_eq!(engine.divergence.ignored_traps.len(), 1);
+
+        let parsed = cqam_core::parser::parse_program(BELL_SRC).unwrap();
+        engine.restart(parsed);
+        assert!(engine.divergence.is_empty());
+        assert!(engine.pending_trap().is_none());
+    }
+
+    // Lowering the threshold before running matches cqam-run run with that
+    // threshold; changing it mid-run is a divergence.
+    #[test]
+    fn fidelity_threshold_changes() {
+        let mut engine = noisy_bell();
+        engine.set_fidelity_threshold(0.0);
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
+        assert!(engine.divergence.is_empty());
+
+        let mut engine = noisy_bell();
+        engine.step_one();
+        engine.set_fidelity_threshold(0.0);
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
+        assert_eq!(engine.divergence.threshold_changes, vec![(0.95, 0.0, 1)]);
+        // The setting survives a restart, which matches cqam-run again.
+        let parsed = cqam_core::parser::parse_program(BELL_SRC).unwrap();
+        engine.restart(parsed);
+        assert_eq!(engine.ctx.config.min_purity, 0.0);
+        assert!(engine.divergence.is_empty());
+    }
+
+    #[test]
+    fn trajectory_method_notes_that_the_check_cannot_fire() {
+        let mut engine = bell_engine(SimConfig {
+            noise_model: Some("superconducting".into()),
+            noise_method: Some("trajectory".into()),
+            ..SimConfig::default()
+        });
+        assert!(engine.fidelity_check_note().unwrap().contains("trajectory"));
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
+        assert!(noisy_bell().fidelity_check_note().is_none());
+    }
+
+    #[test]
+    fn cycle_limit_and_density_matrix_limit() {
+        let mut engine = bell_engine(SimConfig::default());
+        assert_eq!(engine.max_cycles, crate::simconfig::DEFAULT_MAX_CYCLES);
+        engine.set_max_cycles(2);
+        assert_eq!(run_until_stop(&mut engine), StopReason::MaxCycles);
+        engine.set_max_cycles(100);
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted, "raising the limit resumes");
+
+        // 2 qubits as a density matrix is 256 bytes; a 0.0000001 GiB (107 B)
+        // limit refuses it, as cqam-run would.
+        let mut engine = bell_engine(SimConfig { force_density_matrix: true, ..SimConfig::default() });
+        engine.set_density_matrix_limit_gib(1e-7);
+        assert!(engine.density_matrix_warning().unwrap().contains("over the"));
+        match run_until_stop(&mut engine) {
+            StopReason::Error(e) => assert!(e.contains("2-qubit density matrix"), "{}", e),
+            other => panic!("expected the limit to refuse QPREP, got {:?}", other),
+        }
+        engine.set_density_matrix_limit_gib(0.0);
+        assert_eq!(engine.backend_info().density_matrix_limit, None);
+    }
+
+    // A worker thread's unhandled trap halts that worker (as in cqam-run)
+    // and is reported once, after HMERGE.
+    #[test]
+    fn worker_traps_are_reported_after_hmerge() {
+        let src = "ILDI R1, 2\nHFORK\nITID R0\nISUB R2, R0, R1\nIDIV R3, R1, R2\nHMERGE\nHALT\n";
+        let prog = cqam_core::parser::parse_program(src).unwrap();
+        let config = SimConfig { default_threads: Some(3), ..SimConfig::default() };
+        let mut engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap();
+        engine.step_one();
+        engine.step_one();
+        assert_eq!(engine.parallel_region(), Some(3));
+        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
+        assert_eq!(engine.parallel_region(), None);
+        assert_eq!(
+            engine.take_worker_traps(),
+            vec![UnhandledTrap { trap: MaskableTrap::Arithmetic, pc: 4, thread_id: 2 }]
+        );
+        assert!(engine.take_worker_traps().is_empty(), "reported once");
     }
 
     // HFORK workers print through the same capture as thread 0, so their

@@ -80,10 +80,20 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
     };
 
     // Build status bar content.
-    let status_line = format!(
+    let mut status_line = format!(
         "  {}  PC={:04X}  Q=Q{}  BP={}  WP={}  cycle={}  {}",
         state_display, pc, qreg, bp_count, wp_count, cycle, backend
     );
+    if let Some(threads) = app.engine.parallel_region() {
+        status_line.push_str(&format!("  HFORK x{}", threads));
+    }
+    if let Some(trap) = app.engine.pending_trap() {
+        status_line.push_str(&format!("  TRAP {}", trap.trap));
+    }
+    // This run no longer matches what cqam-run would do (opted in).
+    if !app.engine.divergence.is_empty() {
+        status_line.push_str("  \u{2260}cqam-run");
+    }
 
     // Pad to fill the full width.
     let padded = format!("{:<width$}", status_line, width = area.width as usize);

@@ -7,9 +7,8 @@ use ratatui::widgets::{Block, Borders, List, ListItem};
 
 use crate::app::{AppState, PaneFocus};
 use crate::format::quantum::{
-    coherence_summary, extract_top_k, format_amplitude, format_basis_ket, format_coherence,
-    format_filter_summary, format_phase, format_quantum_header, format_suppressed,
-    is_physically_pure, render_bar,
+    format_amplitude, format_basis_ket, format_coherence, format_filter_summary, format_phase,
+    format_quantum_header, format_suppressed, is_physically_pure, render_bar,
 };
 use crate::ui::theme;
 
@@ -42,21 +41,40 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     }
 
     let qreg_idx = app.display.selected_qreg;
-    let qreg = &app.engine.ctx.qregs[qreg_idx as usize];
-
     let mut lines: Vec<ListItem> = Vec::new();
+    let note = |text: String| ListItem::new(Line::from(Span::styled(text, theme::style_dimmed())));
+
+    // Between HFORK and HMERGE thread 0's Q file is empty: registers
+    // prepared before the fork are parked in the shared Q file.
+    let region = app.engine.parallel_region();
+    let qreg = match (app.engine.ctx.qregs[qreg_idx as usize], region) {
+        (Some(handle), _) => Some(handle),
+        (None, Some(threads)) => {
+            let parked = app.engine.shared_qreg(qreg_idx);
+            lines.push(note(match parked {
+                Some(_) => format!(
+                    "Parallel region ({} threads): Q{} is held in the shared Q file until HMERGE",
+                    threads, qreg_idx
+                ),
+                None => format!(
+                    "Parallel region ({} threads): Q{} is not allocated in thread 0",
+                    threads, qreg_idx
+                ),
+            }));
+            parked
+        }
+        (None, None) => None,
+    };
 
     match qreg {
         None => {
             // No quantum register allocated.
-            lines.push(ListItem::new(Line::from(Span::styled(
-                format!("Q{}: not allocated", qreg_idx),
-                theme::style_dimmed(),
-            ))));
+            lines.push(note(format!("Q{}: not allocated", qreg_idx)));
         }
         Some(handle) => {
-            // Extract top-K results via the backend.
-            let result = extract_top_k(&app.engine.backend, *handle, app.display.topk, app.display.threshold);
+            // Top-K results, computed once per machine state.
+            let view = app.quantum_view(handle);
+            let result = view.result;
 
             // Header line: "Q0: Pure, 3 qubits, dim=8, purity=1.000"
             let header_text = format_quantum_header(&result, qreg_idx);
@@ -98,7 +116,8 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
             for entry in &result.entries {
                 let basis = format_basis_ket(entry.basis_index, result.num_qubits);
                 let prob_str = format!("{:.4}", entry.probability);
-                let amp_str = if result.is_pure {
+                // Mixed states have no amplitudes.
+                let amp_str = if entry.phase.is_some() {
                     format_amplitude(entry.amplitude)
                 } else {
                     "--".to_string()
@@ -135,24 +154,31 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
                 ))));
             }
 
-            // Coherence summary for mixed states.
-            if !result.is_pure {
-                if let Some(coherence) = coherence_summary(&app.engine.backend, *handle) {
-                    lines.push(ListItem::new(Line::from("")));
-                    let coherence_text = format_coherence(&coherence);
-                    lines.push(ListItem::new(Line::from(Span::styled(
-                        coherence_text,
-                        theme::style_quantum_type(false),
-                    ))));
-                }
+            if let Some(r) = result.phase_reference {
+                lines.push(note(format!(
+                    "Pure state as a density matrix: amplitudes up to a global phase ({} real)",
+                    format_basis_ket(r, result.num_qubits)
+                )));
+            } else if !is_physically_pure(&result) {
+                lines.push(note("Mixed state: amplitudes and phases are undefined".to_string()));
+            }
+
+            // Coherence summary for density matrices.
+            if let Some(coherence) = view.coherence {
+                lines.push(ListItem::new(Line::from("")));
+                let coherence_text = format_coherence(&coherence);
+                lines.push(ListItem::new(Line::from(Span::styled(
+                    coherence_text,
+                    theme::style_quantum_type(is_physically_pure(&result)),
+                ))));
             }
         }
     }
 
-    // Apply scroll offset.
-    let scroll = app
-        .quantum_scroll
-        .min(lines.len().saturating_sub(visible_height));
+    // Apply scroll offset; remember the limit so scrolling stops there.
+    let max_scroll = lines.len().saturating_sub(visible_height);
+    app.quantum_scroll_max.set(max_scroll);
+    let scroll = app.quantum_scroll.min(max_scroll);
     let visible_items: Vec<ListItem> = lines
         .into_iter()
         .skip(scroll)

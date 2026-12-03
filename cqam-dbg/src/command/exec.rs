@@ -6,18 +6,17 @@
 use super::{
     Command, DeleteTarget, FocusTarget, InfoSubcommand, PrintTarget, RunTarget, UnwatchTarget,
 };
-use crate::app::{AppState, ExecState, PaneFocus};
+use crate::app::{AppState, ExecState, PaneFocus, RunGoal};
 use crate::engine::breakpoint::InstrClass;
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
-use crate::engine::{format_bytes, BackendInfo};
-use crate::format::quantum::{
-    coherence_summary, extract_top_k, format_basis_ket, format_coherence, format_quantum_header,
-};
+use crate::engine::{format_bytes, BackendInfo, TrapPolicy};
+use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
 use cqam_core::instruction::Instruction;
 use cqam_sim::noise::profile::{density_matrix_bytes, BUILTIN_PROFILES};
 use cqam_sim::noise::NoiseMethod;
+use cqam_vm::isr::MaskableTrap;
 
 /// Execute a parsed command, mutating the application state.
 ///
@@ -122,6 +121,61 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             app.engine.set_seed(seed);
             apply_backend_change(app)
         }
+        Command::SetFidelityThreshold(threshold) => {
+            let mid_run = app.engine.cycle_count > 0
+                && app.engine.ctx.config.min_purity != *threshold;
+            app.engine.set_fidelity_threshold(*threshold);
+            app.add_diagnostic(format!(
+                "fidelity_threshold set to {}{}",
+                threshold,
+                if *threshold == 0.0 { " (QuantumError check off)" } else { "" }
+            ));
+            if mid_run {
+                app.add_error(
+                    "Changed mid-run: this run now differs from cqam-run; restart to run with \
+                     the new threshold from the start"
+                        .into(),
+                );
+            }
+            if let Some(note) = app.engine.fidelity_check_note() {
+                app.add_diagnostic(note);
+            }
+            Ok(())
+        }
+        Command::SetMaxCycles(n) => {
+            app.engine.set_max_cycles(*n);
+            app.add_diagnostic(format!("max-cycles set to {}", n));
+            Ok(())
+        }
+        Command::SetDmLimit(gib) => {
+            app.engine.set_density_matrix_limit_gib(*gib);
+            let limit = app.engine.backend_info().density_matrix_limit;
+            app.add_diagnostic(format!(
+                "Density-matrix limit: {}",
+                limit.map_or("none".to_string(), format_bytes)
+            ));
+            if let Some(warning) = app.engine.density_matrix_warning() {
+                app.add_error(warning);
+            }
+            Ok(())
+        }
+        Command::Trap(traps, policy) => {
+            for trap in traps {
+                app.engine.trap_policies.set(trap, *policy);
+            }
+            let names: Vec<&str> = traps.iter().map(|t| t.name()).collect();
+            app.add_diagnostic(format!("Unhandled {}: {}", names.join(", "), describe_policy(*policy)));
+            if let Some(pending) = app.engine.pending_trap().cloned()
+                && traps.contains(&pending.trap)
+            {
+                app.add_diagnostic(format!(
+                    "Paused at the {} trap: resuming will {}",
+                    pending.trap,
+                    if *policy == TrapPolicy::Ignore { "run past it" } else { "halt" }
+                ));
+            }
+            Ok(())
+        }
         Command::Focus(target) => {
             app.focus = match target {
                 FocusTarget::Code => PaneFocus::Code,
@@ -157,21 +211,26 @@ fn apply_backend_change(app: &mut AppState) -> Result<(), String> {
         .map_err(|e| format!("{}; the new backend applies at the next restart", e))
 }
 
+/// What a trap policy does, for messages.
+fn describe_policy(policy: TrapPolicy) -> &'static str {
+    match policy {
+        TrapPolicy::Stop => "stop (pause where cqam-run halts; resuming halts)",
+        TrapPolicy::Halt => "halt (as cqam-run)",
+        TrapPolicy::Ignore => "ignore (run past it; the run then differs from cqam-run)",
+    }
+}
+
+/// Step over a CALL: run until the call returns (interruptible).
 fn exec_next(app: &mut AppState) {
-    let current_depth = app.engine.ctx.call_stack.len();
     let is_call = matches!(
         app.engine.ctx.program.get(app.engine.ctx.pc),
         Some(Instruction::Call { .. })
     );
-
-    if app.step_and_report() || !is_call {
-        return;
-    }
-    // Stepped into the call: run until it returns.
-    while app.engine.ctx.call_stack.len() > current_depth {
-        if app.step_and_report() {
-            return;
-        }
+    if is_call {
+        let depth = app.engine.ctx.call_stack.len();
+        app.start_run(RunGoal::CallDepth { depth, finish: false });
+    } else {
+        app.do_step();
     }
 }
 
@@ -197,18 +256,10 @@ fn exec_run_to(app: &mut AppState, target: &RunTarget) -> Result<(), String> {
     }
 
     // Run until execution reaches the target, which may lie behind the PC
-    // (e.g. the top of a loop). Always execute at least one instruction, so
-    // `run to` the current PC means "until it comes round again".
-    loop {
-        if app.step_and_report() {
-            return Ok(());
-        }
-        if app.engine.ctx.pc == target_pc {
-            app.add_diagnostic(format!("Reached target PC 0x{:04X}", target_pc));
-            app.execution_state = ExecState::Stopped;
-            return Ok(());
-        }
-    }
+    // (e.g. the top of a loop). At least one instruction runs, so `run to`
+    // the current PC means "until it comes round again".
+    app.start_run(RunGoal::Pc(target_pc));
+    Ok(())
 }
 
 fn exec_finish(app: &mut AppState) -> Result<(), String> {
@@ -221,13 +272,7 @@ fn exec_finish(app: &mut AppState) -> Result<(), String> {
         return Err("Not inside a call frame. Use 'continue' instead.".into());
     }
 
-    while app.engine.ctx.call_stack.len() >= current_depth {
-        if app.step_and_report() {
-            return Ok(());
-        }
-    }
-    app.add_diagnostic(format!("Returned from call, PC=0x{:04X}", app.engine.ctx.pc));
-    app.execution_state = ExecState::Stopped;
+    app.start_run(RunGoal::CallDepth { depth: current_depth - 1, finish: true });
     Ok(())
 }
 
@@ -462,6 +507,14 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
             for line in backend_report(&app.engine.backend_info()) {
                 app.add_diagnostic(line);
             }
+            if let Some(note) = app.engine.fidelity_check_note() {
+                app.add_diagnostic(note);
+            }
+        }
+        InfoSubcommand::Traps => {
+            for line in traps_report(app) {
+                app.add_diagnostic(line);
+            }
         }
         InfoSubcommand::Psw => {
             let psw_line = {
@@ -552,17 +605,29 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
 /// Describe a quantum register: representation, purity, and the most
 /// probable basis states (same filter as the QUANTUM pane).
 fn quantum_report(app: &AppState, qi: usize) -> Vec<String> {
-    let Some(handle) = app.engine.ctx.qregs[qi] else {
-        let note = if app.engine.ctx.psw.forked {
-            " (inside HFORK..HMERGE the Q file is shared by the threads)"
-        } else {
-            ""
-        };
-        return vec![format!("Q{}: not allocated{}", qi, note)];
+    let mut lines = Vec::new();
+    let handle = match (app.engine.ctx.qregs[qi], app.engine.parallel_region()) {
+        (Some(handle), _) => handle,
+        (None, Some(threads)) => match app.engine.shared_qreg(qi as u8) {
+            Some(handle) => {
+                lines.push(format!(
+                    "Q{}: held in the shared Q file until HMERGE ({} threads running)",
+                    qi, threads
+                ));
+                handle
+            }
+            None => {
+                return vec![format!(
+                    "Q{}: not allocated in thread 0 ({} threads between HFORK and HMERGE)",
+                    qi, threads
+                )];
+            }
+        },
+        (None, None) => return vec![format!("Q{}: not allocated", qi)],
     };
-    let backend = &app.engine.backend;
-    let result = extract_top_k(backend, handle, app.display.topk, app.display.threshold);
-    let mut lines = vec![format_quantum_header(&result, qi as u8)];
+    let view = app.quantum_view(handle);
+    let result = view.result;
+    lines.push(format_quantum_header(&result, qi as u8));
     for entry in &result.entries {
         lines.push(format!(
             "  {}  p={:.4}",
@@ -576,9 +641,47 @@ fn quantum_report(app: &AppState, qi: usize) -> Vec<String> {
             result.suppressed_count, app.display.threshold
         ));
     }
-    if let Some(coherence) = coherence_summary(backend, handle) {
+    if let Some(coherence) = view.coherence {
         lines.push(format!("  {}", format_coherence(&coherence)));
     }
+    lines
+}
+
+/// Lines for `info traps` (and `trap` without arguments).
+fn traps_report(app: &AppState) -> Vec<String> {
+    let engine = &app.engine;
+    let mut lines = vec![format!(
+        "Traps with no handler (SETIV) halt the program in cqam-run (exit status {}). \
+         Here, for thread 0:",
+        cqam_run::report::EXIT_UNHANDLED_TRAP
+    )];
+    for trap in MaskableTrap::ALL {
+        lines.push(format!("  {:<13} {}", trap.name(), describe_policy(engine.trap_policies.get(&trap))));
+    }
+    lines.push("Worker threads always halt on them, as in cqam-run.".into());
+    if !engine.ctx.config.enable_interrupts {
+        lines.push("Interrupts are disabled (enable_interrupts = false): traps are discarded.".into());
+    }
+    let threshold = engine.ctx.config.min_purity;
+    lines.push(format!(
+        "fidelity_threshold: {}{}",
+        threshold,
+        if threshold == 0.0 { " (QuantumError check off)" } else { "" }
+    ));
+    if let Some(pending) = engine.pending_trap() {
+        lines.push(format!(
+            "Paused at an unhandled {} trap raised at PC 0x{:04X}",
+            pending.trap, pending.pc
+        ));
+    }
+    if engine.divergence.is_empty() {
+        lines.push("This run matches cqam-run with the same settings.".into());
+    } else {
+        lines.push("This run differs from cqam-run:".into());
+        lines.extend(engine.divergence.describe().into_iter().map(|l| format!("  - {}", l)));
+    }
+    lines.push("Change with: trap quantum|arith|sync|all stop|halt|ignore, \
+                set fidelity-threshold X".into());
     lines
 }
 
@@ -642,6 +745,15 @@ fn backend_report(info: &BackendInfo) -> Vec<String> {
             }
         }
     }
+    lines.push(format!(
+        "fidelity_threshold: {}{}",
+        info.fidelity_threshold,
+        if info.fidelity_threshold == 0.0 { " (QuantumError check off)" } else { "" }
+    ));
+    lines.push(format!(
+        "Density-matrix limit: {}",
+        info.density_matrix_limit.map_or("none".to_string(), format_bytes)
+    ));
     lines.push(format!("Seed: {} (restarts replay the same outcomes)", info.seed));
     lines.push(format!("Noise profiles: {}, or a .toml file", BUILTIN_PROFILES.join(", ")));
     lines.push(
@@ -768,15 +880,21 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  set noise P|none  Noise profile or .toml file (see info backend)",
                 "  set noise-method M  auto, density-matrix, or trajectory",
                 "  set seed N|random RNG seed for measurements and noise",
+                "  set fidelity-threshold X  Purity below which QuantumError fires (0 = off)",
+                "  set max-cycles N  Cycle limit (raise it to go on after hitting it)",
+                "  set dm-limit GiB  Largest density matrix allowed (0 = unlimited)",
+                "  trap [KIND POLICY] Unhandled traps: stop (default), halt, or ignore",
                 "  focus PANE        Focus a pane (code/state/quantum/output)",
                 "  load FILE         Load a new program",
                 "  restart           Restart program",
                 "  quit              Exit debugger",
                 "  help [CMD]        Show help",
                 "",
-                "Backend changes restart the program.",
+                "Backend changes restart the program. Defaults match cqam-run; settings",
+                "that make a run differ from it (trap ... ignore) are flagged.",
                 "",
-                "Keys: F5/c=continue F10/Space=step F9=breakpoint at PC Tab=focus",
+                "Keys: F5=continue F10/Space=step F9=breakpoint at cursor/PC",
+                "      F4=run to cursor Tab=focus (in CODE, Up/Down move the cursor, Esc=PC)",
                 "      Ctrl+R=restart Ctrl+C=quit (or interrupt while running)",
                 "Commands are case-insensitive. Unambiguous prefixes accepted.",
             ];
@@ -798,13 +916,22 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "watch" => "watch REG  Watch register (R0-R15, F0-F15, Z0-Z15).",
                 "unwatch" => "unwatch REG  Remove watchpoint.\nunwatch all  Remove all.",
                 "print" | "p" => "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p",
-                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend",
+                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps",
+                "trap" => "trap  Show what happens to traps with no handler (SETIV).\n\
+                          trap quantum|arith|sync|all stop|halt|ignore\n\
+                          stop: pause where cqam-run halts; resuming halts (default).\n\
+                          halt: halt at once, as cqam-run.\n\
+                          ignore: run past it; the run then differs from cqam-run\n\
+                          (flagged in the status bar and summarized at the end).",
                 "set" => "set threshold FLOAT|topk N|qreg QN\n\
                           set backend sv|dm  Statevector or density-matrix registers.\n\
                           set noise PROFILE|FILE.toml|none  Noise profile.\n\
                           set noise-method auto|density-matrix|trajectory\n\
                           set seed N|random  RNG seed (kept across restarts).\n\
-                          Backend settings restart the program.",
+                          Backend settings restart the program.\n\
+                          set fidelity-threshold X  QuantumError threshold (0 = off).\n\
+                          set max-cycles N  Cycle limit.\n\
+                          set dm-limit GiB  Largest density matrix (0 = unlimited).",
                 "backend" | "noise" => "info backend  Show representation, noise, and seed.\n\
                           set backend sv|dm, set noise P|none, set noise-method M, set seed N|random",
                 "focus" => "focus code|state|quantum|output",

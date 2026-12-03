@@ -49,6 +49,16 @@ pub enum Command {
     /// `None` picks a new random seed.
     SetSeed(Option<u64>),
 
+    // Execution semantics
+    /// Purity below which QuantumError is raised (0 = off). Applies at once.
+    SetFidelityThreshold(f64),
+    /// Cycle limit.
+    SetMaxCycles(usize),
+    /// Density-matrix memory limit in GiB (0 = unlimited).
+    SetDmLimit(f64),
+    /// What to do with unhandled traps of these kinds (thread 0).
+    Trap(Vec<cqam_vm::isr::MaskableTrap>, crate::engine::TrapPolicy),
+
     // Program control
     Load(String),
     Restart,
@@ -101,6 +111,7 @@ pub enum InfoSubcommand {
     Labels,
     Program,
     Backend,
+    Traps,
 }
 
 /// Target for `focus`.

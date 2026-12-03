@@ -34,11 +34,14 @@ fn print_help() {
     eprintln!("  --noise <model|path>  Noise profile ({}) or .toml file", BUILTIN_PROFILES.join(", "));
     eprintln!("  --noise-method <m>    Noise method: density-matrix, trajectory (auto if omitted)");
     eprintln!("  --seed <n>            RNG seed for measurements and noise (random if omitted)");
+    eprintln!("  --max-dm-gib <n>      Largest density matrix in GiB (default 8, 0 = unlimited)");
     eprintln!("  --version             Show version");
     eprintln!("  --help                Show this help message");
     eprintln!();
+    eprintln!("Settings and defaults are cqam-run's, and --config reads the same file.");
     eprintln!("Backend settings can also be changed in the debugger: 'set backend',");
     eprintln!("'set noise', 'set noise-method', 'set seed'; 'info backend' shows them.");
+    eprintln!("Unhandled traps pause where cqam-run halts; see 'help trap'.");
 }
 
 struct CliArgs {
@@ -50,6 +53,7 @@ struct CliArgs {
     noise: Option<String>,
     noise_method: Option<String>,
     seed: Option<u64>,
+    max_dm_gib: Option<f64>,
 }
 
 fn parse_args() -> Result<CliArgs, String> {
@@ -73,6 +77,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut noise: Option<String> = None;
     let mut noise_method: Option<String> = None;
     let mut seed: Option<u64> = None;
+    let mut max_dm_gib: Option<f64> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -133,6 +138,19 @@ fn parse_args() -> Result<CliArgs, String> {
                     .map_err(|_| "--seed must be a non-negative integer")?;
                 seed = Some(n);
             }
+            "--max-dm-gib" => {
+                i += 1;
+                let usage = "--max-dm-gib must be a number of GiB (0 = unlimited)";
+                let gib: f64 = args
+                    .get(i)
+                    .ok_or("--max-dm-gib requires a size in GiB")?
+                    .parse()
+                    .map_err(|_| usage)?;
+                if !gib.is_finite() || gib < 0.0 {
+                    return Err(usage.to_string());
+                }
+                max_dm_gib = Some(gib);
+            }
             arg if arg.starts_with('-') => {
                 return Err(format!("Unknown option: {}", arg));
             }
@@ -159,6 +177,7 @@ fn parse_args() -> Result<CliArgs, String> {
         noise,
         noise_method,
         seed,
+        max_dm_gib,
     })
 }
 
@@ -234,6 +253,9 @@ fn main() {
     }
     if let Some(seed) = cli.seed {
         config.rng_seed = Some(seed);
+    }
+    if let Some(gib) = cli.max_dm_gib {
+        config.max_density_matrix_gib = Some(gib);
     }
     if config.noise_method.is_some() && config.noise_profile().is_none() {
         eprintln!("warning: --noise-method has no effect without --noise <model>");

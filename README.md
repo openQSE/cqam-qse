@@ -456,11 +456,17 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 |--------|-------------|
 | `--config <path>` | TOML config (same keys as `cqam-run`; unused keys such as `shots` are ignored) |
 | `--qubits <n>` | Default qubits per quantum register (overrides `#! qubits`) |
-| `--max-cycles <n>` | Cycle limit |
+| `--max-cycles <n>` | Cycle limit (default 1000, as in `cqam-run`) |
 | `--density-matrix` | Represent quantum registers as density matrices |
 | `--noise <model\|path>` | Built-in noise profile or `.toml` file (see Noise Models) |
 | `--noise-method <m>` | `density-matrix` or `trajectory`; auto-selected from the register size if omitted |
 | `--seed <n>` | RNG seed for measurements and noise trajectories (random if omitted) |
+| `--max-dm-gib <n>` | Largest density matrix in GiB (default 8; 0 = unlimited) |
+
+The debugger uses `cqam-run`'s configuration and defaults, so by default a
+session behaves as `cqam-run` does with the same settings. Settings that make
+a run depart from that are opt-in, shown in the status bar (`≠cqam-run`), and
+summarized when the program ends.
 
 The backend can also be changed inside the debugger. Each change restarts the
 program, keeping breakpoints and watchpoints:
@@ -474,10 +480,37 @@ info backend                               # representation, noise, method, seed
 ```
 
 The seed is kept across restarts, so a session replays the same measurement
-outcomes and noise trajectories. With noise enabled, a register's purity can
-fall below `fidelity_threshold` (default 0.95) and raise a `QuantumError` trap;
-without an ISR installed via `SETIV` this halts the program, in `cqam-run` and
-in the debugger alike. The debugger reports which trap halted it.
+outcomes and noise trajectories.
+
+Traps with no handler (see Traps and the fidelity check) pause execution where
+`cqam-run` would halt, with the trap, its PC and a hint in the OUTPUT pane and
+`TRAP` in the status bar. Resuming halts, as `cqam-run` does. To run past a
+trap instead, for example to see what the rest of a noisy program does:
+
+```
+trap                                       # show the trap settings (also: info traps)
+trap quantum ignore                        # run past QuantumError; the run now differs from cqam-run
+trap all halt                              # halt at once, without pausing first
+trap arith stop                            # the default: pause, then halt on resume
+set fidelity-threshold 0.8                 # applies at once and after restarts; 0 = off
+```
+
+Choosing `ignore`, or changing `fidelity-threshold` mid-run, is recorded:
+the status bar shows `≠cqam-run` and the end of the run lists each departure.
+Changing the threshold before running, or restarting after changing it, matches
+`cqam-run` run with that threshold. Worker threads always halt on unhandled
+traps; the debugger reports them after HMERGE.
+
+Other limits can be raised for a session: `set max-cycles N` (a run stopped at
+the limit can then go on) and `set dm-limit GiB` (0 = unlimited).
+
+Long runs (`continue`, `step N`, `next`, `finish`, `run to`) keep the interface
+responsive: panes scroll, commands can be typed, and Ctrl+C interrupts. Tab to
+the CODE pane to move a cursor with the arrow keys; F9 toggles a breakpoint at
+the cursor, F4 runs to it, and Esc returns to the PC. Between HFORK and HMERGE,
+the status bar shows `HFORK xN`, and the QUANTUM pane explains that thread 0's
+Q file is held in the shared Q file until HMERGE. Worker threads run freely
+and are not stepped; each draws its own random numbers.
 
 ### cqam-as: Assemble or disassemble
 

@@ -6,7 +6,9 @@
 use super::{
     Command, DeleteTarget, FocusTarget, InfoSubcommand, PrintTarget, RunTarget, UnwatchTarget,
 };
+use crate::engine::TrapPolicy;
 use cqam_sim::noise::NoiseMethod;
+use cqam_vm::isr::MaskableTrap;
 
 /// All known top-level command names for prefix matching.
 const COMMAND_NAMES: &[(&str, &[&str])] = &[
@@ -24,6 +26,7 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
     ("print", &["p"]),
     ("info", &[]),
     ("set", &[]),
+    ("trap", &[]),
     ("focus", &[]),
     ("load", &[]),
     ("restart", &[]),
@@ -117,6 +120,7 @@ fn dispatch_command(name: &str, args: &[&str], _full_input: &str) -> Result<Comm
         "print" => parse_print(args),
         "info" => parse_info(args),
         "set" => parse_set(args),
+        "trap" => parse_trap(args),
         "focus" => parse_focus(args),
         "load" => parse_load(args),
         "restart" => Ok(Command::Restart),
@@ -321,7 +325,7 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
 fn parse_info(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err(
-            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend"
+            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps"
                 .to_string(),
         );
     }
@@ -341,6 +345,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "program",
         "backend",
         "noise",
+        "traps",
     ];
 
     // `info b` stays `info breakpoints`, as in gdb.
@@ -380,6 +385,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "labels" => Ok(Command::Info(InfoSubcommand::Labels)),
         "program" => Ok(Command::Info(InfoSubcommand::Program)),
         "backend" | "noise" => Ok(Command::Info(InfoSubcommand::Backend)),
+        "traps" => Ok(Command::Info(InfoSubcommand::Traps)),
         _ => Err(format!("Unknown info subcommand: '{}'", sub)),
     }
 }
@@ -497,12 +503,72 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
                 .map(|n| Command::SetSeed(Some(n)))
                 .map_err(|_| format!("Invalid seed '{}'. {}", arg, usage))
         }
+        "fidelity-threshold" | "fidelity_threshold" | "fidelity" => {
+            let usage = "Usage: set fidelity-threshold FLOAT (0 turns the QuantumError check off)";
+            let val: f64 = args
+                .get(1)
+                .ok_or_else(|| usage.to_string())?
+                .parse()
+                .map_err(|_| usage.to_string())?;
+            if !(0.0..=1.0).contains(&val) {
+                return Err("fidelity-threshold must be between 0.0 and 1.0".to_string());
+            }
+            Ok(Command::SetFidelityThreshold(val))
+        }
+        "max-cycles" | "max_cycles" | "maxcycles" => {
+            let usage = "Usage: set max-cycles N";
+            let val: usize = args
+                .get(1)
+                .ok_or_else(|| usage.to_string())?
+                .parse()
+                .map_err(|_| usage.to_string())?;
+            if val == 0 {
+                return Err("max-cycles must be at least 1".to_string());
+            }
+            Ok(Command::SetMaxCycles(val))
+        }
+        "dm-limit" | "dm_limit" | "max-dm-gib" => {
+            let usage = "Usage: set dm-limit GiB (largest density matrix; 0 = unlimited)";
+            let val: f64 = args
+                .get(1)
+                .ok_or_else(|| usage.to_string())?
+                .parse()
+                .map_err(|_| usage.to_string())?;
+            if !val.is_finite() || val < 0.0 {
+                return Err(usage.to_string());
+            }
+            Ok(Command::SetDmLimit(val))
+        }
         _ => Err(format!("Unknown set option: '{}'. {}", sub, SET_USAGE)),
     }
 }
 
 const SET_USAGE: &str = "Usage: set threshold FLOAT | topk N | qreg QN | backend sv|dm | \
-                         noise PROFILE|none | noise-method auto|dm|trajectory | seed N|random";
+                         noise PROFILE|none | noise-method auto|dm|trajectory | seed N|random | \
+                         fidelity-threshold FLOAT | max-cycles N | dm-limit GiB";
+
+const TRAP_USAGE: &str = "Usage: trap [quantum|arith|sync|all stop|halt|ignore] \
+                          (no arguments: show the trap settings)";
+
+/// `trap` alone shows the trap settings; `trap KIND POLICY` sets them.
+fn parse_trap(args: &[&str]) -> Result<Command, String> {
+    match args {
+        [] => Ok(Command::Info(InfoSubcommand::Traps)),
+        [kind, policy] => {
+            let traps = match kind.to_ascii_lowercase().as_str() {
+                "quantum" | "quantumerror" | "qerr" | "q" => vec![MaskableTrap::QuantumError],
+                "arith" | "arithmetic" | "a" => vec![MaskableTrap::Arithmetic],
+                "sync" | "syncfailure" => vec![MaskableTrap::SyncFailure],
+                "all" | "*" => MaskableTrap::ALL.to_vec(),
+                _ => return Err(format!("Unknown trap '{}'. {}", kind, TRAP_USAGE)),
+            };
+            let policy = TrapPolicy::parse(policy)
+                .ok_or_else(|| format!("Unknown trap policy '{}'. {}", policy, TRAP_USAGE))?;
+            Ok(Command::Trap(traps, policy))
+        }
+        _ => Err(TRAP_USAGE.to_string()),
+    }
+}
 
 fn parse_focus(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {

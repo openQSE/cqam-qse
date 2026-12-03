@@ -60,9 +60,9 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
                 "Unexpected watchpoint trigger: {:?}",
                 regs
             ),
-            Some(StopReason::TrapHalt(trap)) => panic!(
+            Some(StopReason::TrapHalt(trap) | StopReason::TrapStop(trap)) => panic!(
                 "Unhandled {} trap at PC 0x{:04X}",
-                trap, engine.ctx.pc
+                trap.trap, trap.pc
             ),
         }
     }

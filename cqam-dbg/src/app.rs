@@ -1,5 +1,6 @@
 //! Application state and top-level event loop for the debugger TUI.
 
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::time::Duration;
 
@@ -12,6 +13,10 @@ use crate::command::exec::execute_command;
 use crate::ecall::{OutputLine, OutputSource};
 use crate::engine::DebuggerEngine;
 use crate::engine::StopReason;
+use crate::format::quantum::{coherence_summary, extract_top_k, CoherenceSummary, TopKResult};
+use cqam_core::quantum_backend::QRegHandle;
+use cqam_run::report::unhandled_trap_hint;
+use cqam_vm::isr::UnhandledTrap;
 
 /// Which pane currently has visual focus (for scrolling).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +35,32 @@ pub enum ExecState {
     Running,
     Halted,
     Error(String),
+}
+
+/// Where a run started by `continue`, `step N`, `next`, `finish` or
+/// `run to` ends, unless a breakpoint, watchpoint, trap or halt stops it
+/// first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunGoal {
+    /// No goal: run until something stops it (`continue`).
+    Unbounded,
+    /// After this many more instructions (`step N`).
+    Steps(usize),
+    /// When the PC reaches this address (`run to`, F4). At least one
+    /// instruction runs first.
+    Pc(usize),
+    /// When the call stack is back to `depth` frames: `next` over a CALL
+    /// (the current depth) or `finish` (one less).
+    CallDepth { depth: usize, finish: bool },
+}
+
+/// The QUANTUM pane's data for one register, computed once per machine
+/// state: reading a large density matrix on every redraw is expensive.
+#[derive(Debug, Clone)]
+pub struct QuantumView {
+    key: (u64, u64, usize, u64),
+    pub result: TopKResult,
+    pub coherence: Option<CoherenceSummary>,
 }
 
 /// Display settings for the QUANTUM pane.
@@ -84,6 +115,16 @@ pub struct AppState {
     pub should_quit: bool,
     /// Number of instructions to execute per batch in Running mode.
     pub run_batch_size: usize,
+    /// Goal of the current run (meaningful while Running).
+    pub run_goal: RunGoal,
+    /// CODE pane cursor, moved with the arrow keys while CODE has focus.
+    /// `None` follows the PC. F9 and F4 act on it.
+    pub code_cursor: Option<usize>,
+    /// Largest useful STATE / QUANTUM scroll offsets, as of the last draw.
+    pub state_scroll_max: Cell<usize>,
+    pub quantum_scroll_max: Cell<usize>,
+    /// Cached QUANTUM pane data (see [`QuantumView`]).
+    quantum_view: RefCell<Option<QuantumView>>,
 }
 
 impl AppState {
@@ -104,6 +145,36 @@ impl AppState {
             execution_state: ExecState::Stopped,
             should_quit: false,
             run_batch_size: 100,
+            run_goal: RunGoal::Unbounded,
+            code_cursor: None,
+            state_scroll_max: Cell::new(0),
+            quantum_scroll_max: Cell::new(0),
+            quantum_view: RefCell::new(None),
+        }
+    }
+
+    /// The QUANTUM pane's data for `handle`, recomputed only when the
+    /// machine state or the display settings changed.
+    pub fn quantum_view(&self, handle: QRegHandle) -> QuantumView {
+        let key = (
+            self.engine.state_version,
+            handle.0,
+            self.display.topk,
+            self.display.threshold.to_bits(),
+        );
+        let mut cache = self.quantum_view.borrow_mut();
+        match cache.as_ref() {
+            Some(view) if view.key == key => view.clone(),
+            _ => {
+                let backend = &self.engine.backend;
+                let view = QuantumView {
+                    key,
+                    result: extract_top_k(backend, handle, self.display.topk, self.display.threshold),
+                    coherence: coherence_summary(backend, handle),
+                };
+                *cache = Some(view.clone());
+                view
+            }
         }
     }
 
@@ -171,9 +242,14 @@ impl AppState {
     /// Scroll the currently focused pane up by `n` lines.
     pub fn scroll_up(&mut self, n: usize) {
         match self.focus {
-            PaneFocus::Code => self.code_scroll = self.code_scroll.saturating_sub(n),
-            PaneFocus::State => self.state_scroll = self.state_scroll.saturating_sub(n),
-            PaneFocus::Quantum => self.quantum_scroll = self.quantum_scroll.saturating_sub(n),
+            PaneFocus::Code => self.move_code_cursor(-(n as isize)),
+            PaneFocus::State => {
+                self.state_scroll = self.state_scroll.min(self.state_scroll_max.get()).saturating_sub(n)
+            }
+            PaneFocus::Quantum => {
+                self.quantum_scroll =
+                    self.quantum_scroll.min(self.quantum_scroll_max.get()).saturating_sub(n)
+            }
             PaneFocus::Output => {
                 let max = self.output_buffer.len().saturating_sub(1);
                 self.output_scroll = (self.output_scroll + n).min(max);
@@ -196,12 +272,13 @@ impl AppState {
     /// Scroll the currently focused pane down by `n` lines.
     pub fn scroll_down(&mut self, n: usize) {
         match self.focus {
-            PaneFocus::Code => {
-                let max = self.engine.ctx.program.len().saturating_sub(1);
-                self.code_scroll = (self.code_scroll + n).min(max);
+            PaneFocus::Code => self.move_code_cursor(n as isize),
+            PaneFocus::State => {
+                self.state_scroll = (self.state_scroll + n).min(self.state_scroll_max.get())
             }
-            PaneFocus::State => self.state_scroll += n,
-            PaneFocus::Quantum => self.quantum_scroll += n,
+            PaneFocus::Quantum => {
+                self.quantum_scroll = (self.quantum_scroll + n).min(self.quantum_scroll_max.get())
+            }
             PaneFocus::Output => self.output_scroll = self.output_scroll.saturating_sub(n),
             PaneFocus::Cmd => {
                 // Navigate command history downward.
@@ -218,10 +295,22 @@ impl AppState {
         }
     }
 
+    /// Move the CODE cursor by `delta` lines, starting from the PC.
+    fn move_code_cursor(&mut self, delta: isize) {
+        let last = self.engine.ctx.program.len().saturating_sub(1);
+        let from = self.code_cursor.unwrap_or(self.engine.ctx.pc).min(last);
+        self.code_cursor = Some(from.saturating_add_signed(delta).min(last));
+    }
+
+    /// Where F9 and F4 act: the CODE cursor, or the PC.
+    pub fn code_target(&self) -> usize {
+        self.code_cursor.unwrap_or(self.engine.ctx.pc)
+    }
+
     /// Scroll the focused pane to its start (Home).
     fn scroll_home(&mut self) {
         match self.focus {
-            PaneFocus::Code => self.code_scroll = 0,
+            PaneFocus::Code => self.code_cursor = Some(0),
             PaneFocus::State => self.state_scroll = 0,
             PaneFocus::Quantum => self.quantum_scroll = 0,
             PaneFocus::Output => self.output_scroll = self.output_buffer.len(),
@@ -233,10 +322,12 @@ impl AppState {
     fn scroll_end(&mut self) {
         match self.focus {
             PaneFocus::Code => {
-                self.code_scroll = self.engine.ctx.program.len().saturating_sub(1);
+                self.code_cursor = Some(self.engine.ctx.program.len().saturating_sub(1));
             }
+            PaneFocus::State => self.state_scroll = self.state_scroll_max.get(),
+            PaneFocus::Quantum => self.quantum_scroll = self.quantum_scroll_max.get(),
             PaneFocus::Output => self.output_scroll = 0,
-            _ => {}
+            PaneFocus::Cmd => {}
         }
     }
 
@@ -246,6 +337,7 @@ impl AppState {
     pub fn step_and_report(&mut self) -> bool {
         let result = self.engine.step_one();
         self.drain_ecall_output();
+        self.report_worker_traps();
         match result.stopped_reason {
             Some(reason) => {
                 self.handle_stop_reason(reason);
@@ -257,21 +349,101 @@ impl AppState {
 
     /// Execute a single step and handle the result.
     pub fn do_step(&mut self) {
+        self.code_cursor = None;
         self.step_and_report();
     }
 
     /// Execute N steps, stopping early on breakpoint/halt/error.
     pub fn do_step_n(&mut self, n: usize) {
-        for _ in 0..n {
-            if self.step_and_report() {
-                return;
+        match n {
+            0 => {}
+            1 => self.do_step(),
+            n => self.start_run(RunGoal::Steps(n)),
+        }
+    }
+
+    /// Run until something stops execution (continue).
+    pub fn do_continue(&mut self) {
+        self.start_run(RunGoal::Unbounded);
+    }
+
+    /// Start running toward `goal`. The first batch runs at once, so short
+    /// runs finish before this returns; longer ones go on in the event loop,
+    /// which keeps the UI responsive and lets Ctrl+C interrupt them.
+    pub fn start_run(&mut self, goal: RunGoal) {
+        self.code_cursor = None;
+        self.run_goal = goal;
+        self.execution_state = ExecState::Running;
+        self.run_batch();
+    }
+
+    /// Stop the current run (Ctrl+C while running).
+    pub fn interrupt(&mut self) {
+        if matches!(self.execution_state, ExecState::Running) {
+            self.execution_state = ExecState::Stopped;
+            self.add_diagnostic(format!("** Interrupted at PC 0x{:04X} **", self.engine.ctx.pc));
+        }
+    }
+
+    /// Run until the current run stops (for scripted use and tests; the
+    /// event loop does this a batch at a time).
+    pub fn finish_run(&mut self) {
+        while matches!(self.execution_state, ExecState::Running) {
+            self.run_batch();
+        }
+    }
+
+    /// After one more instruction: has the run reached its goal? Reports
+    /// the goals worth announcing.
+    fn goal_reached(&mut self) -> bool {
+        let pc = self.engine.ctx.pc;
+        match &mut self.run_goal {
+            RunGoal::Unbounded => false,
+            RunGoal::Steps(remaining) => {
+                *remaining = remaining.saturating_sub(1);
+                *remaining == 0
+            }
+            RunGoal::Pc(target) => {
+                let reached = pc == *target;
+                if reached {
+                    self.add_diagnostic(format!("Reached target PC 0x{:04X}", pc));
+                }
+                reached
+            }
+            RunGoal::CallDepth { depth, finish } => {
+                let finish = *finish;
+                let reached = self.engine.ctx.call_stack.len() <= *depth;
+                if reached && finish {
+                    self.add_diagnostic(format!("Returned from call, PC=0x{:04X}", pc));
+                }
+                reached
             }
         }
     }
 
-    /// Enter "Running" mode (continue execution).
-    pub fn do_continue(&mut self) {
-        self.execution_state = ExecState::Running;
+    /// Report unhandled traps that halted worker threads (they arrive at
+    /// HMERGE). Worker threads always halt on them, as in cqam-run.
+    fn report_worker_traps(&mut self) {
+        for trap in self.engine.take_worker_traps() {
+            self.add_error(format!("** Thread {} halted: {} **", trap.thread_id, describe_trap(&trap)));
+            self.add_trap_hint(&trap);
+        }
+    }
+
+    fn add_trap_hint(&mut self, trap: &UnhandledTrap) {
+        let hint = unhandled_trap_hint(&trap.trap, self.engine.ctx.config.min_purity);
+        self.add_diagnostic(format!("   {}", hint));
+    }
+
+    /// When the program ends, say how this run differed from cqam-run.
+    fn report_divergence(&mut self) {
+        if self.engine.divergence.is_empty() {
+            return;
+        }
+        self.add_error("This run differs from cqam-run with the same settings:".to_string());
+        for line in self.engine.divergence.describe() {
+            self.add_error(format!("  - {}", line));
+        }
     }
 
     /// Handle a stop reason from the engine.
@@ -295,23 +467,30 @@ impl AppState {
             StopReason::Halted => {
                 self.add_diagnostic("** Program halted **".to_string());
                 self.execution_state = ExecState::Halted;
+                self.report_divergence();
             }
             StopReason::TrapHalt(trap) => {
                 self.add_error(format!(
-                    "** Program halted by unhandled {} trap at PC 0x{:04X} **",
-                    trap, self.engine.ctx.pc
+                    "** Program halted: {} (cqam-run exits with status {}) **",
+                    describe_trap(&trap),
+                    cqam_run::report::EXIT_UNHANDLED_TRAP
                 ));
-                let hint = if trap == "QuantumError" {
-                    format!(
-                        "   A register's purity fell below fidelity_threshold ({}). Install a \
-                         handler with SETIV, or lower fidelity_threshold in --config.",
-                        self.engine.ctx.config.min_purity
-                    )
-                } else {
-                    "   Install a handler with SETIV to recover from it.".to_string()
-                };
-                self.add_diagnostic(hint);
+                self.add_trap_hint(&trap);
                 self.execution_state = ExecState::Halted;
+                self.report_divergence();
+            }
+            StopReason::TrapStop(trap) => {
+                self.add_error(format!(
+                    "** Paused: {}; cqam-run halts here **",
+                    describe_trap(&trap)
+                ));
+                self.add_trap_hint(&trap);
+                self.add_diagnostic(format!(
+                    "   Resuming halts, as cqam-run does. To run past it instead: \
+                     'trap {} ignore' (the run then differs from cqam-run)",
+                    trap_keyword(&trap)
+                ));
+                self.execution_state = ExecState::Stopped;
             }
             StopReason::Error(msg) => {
                 self.add_error(format!("** Runtime error: {} **", msg));
@@ -320,21 +499,27 @@ impl AppState {
             StopReason::EndOfProgram => {
                 self.add_diagnostic("** Reached end of program **".to_string());
                 self.execution_state = ExecState::Halted;
+                self.report_divergence();
             }
             StopReason::MaxCycles => {
                 self.add_diagnostic(format!(
-                    "** Max cycle limit ({}) reached **",
+                    "** Max cycle limit ({}) reached; cqam-run stops here. \
+                     'set max-cycles N' raises it to go on **",
                     self.engine.max_cycles
                 ));
-                self.execution_state = ExecState::Halted;
+                self.execution_state = ExecState::Stopped;
             }
         }
     }
 
-    /// Execute a batch of instructions in Running mode.
+    /// Execute a batch of instructions toward the run's goal.
     fn run_batch(&mut self) {
         for _ in 0..self.run_batch_size {
             if self.step_and_report() {
+                return;
+            }
+            if self.goal_reached() {
+                self.execution_state = ExecState::Stopped;
                 return;
             }
         }
@@ -356,7 +541,9 @@ impl AppState {
     }
 
     /// Parse and execute one command line, reporting errors in the OUTPUT
-    /// pane.
+    /// pane. A run (`continue`, `step N`, ...) executes its first batch here;
+    /// if it is still `Running` afterwards, the event loop (or
+    /// [`AppState::finish_run`]) carries it on.
     pub fn run_command(&mut self, input: &str) {
         let result = parse_command(input).and_then(|cmd| execute_command(&cmd, self));
         if let Err(e) = result {
@@ -364,9 +551,9 @@ impl AppState {
         }
     }
 
-    /// Toggle a breakpoint at the current PC.
-    fn toggle_breakpoint_at_pc(&mut self) {
-        let pc = self.engine.ctx.pc;
+    /// Toggle a breakpoint at the CODE cursor (or the PC).
+    fn toggle_breakpoint_at_cursor(&mut self) {
+        let pc = self.code_target();
         if let Some(bp) = self.engine.breakpoints.has_breakpoint_at(pc) {
             let id = bp.id;
             self.engine.breakpoints.remove(id);
@@ -399,22 +586,22 @@ impl AppState {
             }
 
             if matches!(self.execution_state, ExecState::Running) {
-                // Ctrl+C interrupts; anything else typed while running is ignored.
+                // Keys still work while running: Ctrl+C interrupts, and
+                // typing, scrolling and F9 behave as usual.
                 if event::poll(Duration::from_millis(1))?
                     && let Event::Key(key) = event::read()?
                     && key.kind == KeyEventKind::Press
-                    && key.code == KeyCode::Char('c')
-                    && key.modifiers.contains(KeyModifiers::CONTROL)
                 {
-                    self.execution_state = ExecState::Stopped;
-                    self.add_diagnostic(format!(
-                        "** Interrupted at PC 0x{:04X} **",
-                        self.engine.ctx.pc
-                    ));
-                    dirty = true;
-                    continue;
+                    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                        self.interrupt();
+                        dirty = true;
+                        continue;
+                    }
+                    self.handle_key(key);
                 }
-                self.run_batch();
+                if matches!(self.execution_state, ExecState::Running) {
+                    self.run_batch();
+                }
                 dirty = true;
             } else if event::poll(Duration::from_millis(50))? {
                 match event::read()? {
@@ -430,20 +617,28 @@ impl AppState {
         }
     }
 
-    /// Handle a key press while the program is not running.
+    /// Handle a key press. While a run is in progress, execution keys and
+    /// commands wait (Ctrl+C interrupts); typing, scrolling and F9 work.
     pub fn handle_key(&mut self, key: KeyEvent) {
         if self.handle_global_key(&key) {
             return;
         }
 
         let can_run = matches!(self.execution_state, ExecState::Stopped);
+        let running = matches!(self.execution_state, ExecState::Running);
         let line_empty = self.command_line.is_empty();
 
         match key.code {
             // Execution shortcuts (only while no command is being typed).
             KeyCode::F(5) if can_run && line_empty => self.do_continue(),
             KeyCode::F(10) | KeyCode::F(11) if can_run && line_empty => self.do_step(),
-            KeyCode::F(9) if line_empty => self.toggle_breakpoint_at_pc(),
+            KeyCode::F(9) if line_empty => self.toggle_breakpoint_at_cursor(),
+            KeyCode::F(4) if can_run && line_empty => match self.code_cursor {
+                Some(target) => self.start_run(RunGoal::Pc(target)),
+                None => self.add_diagnostic(
+                    "F4 runs to the CODE cursor: Tab to CODE and move it with Up/Down".into(),
+                ),
+            },
             KeyCode::Char(' ') if line_empty => {
                 if can_run {
                     self.do_step();
@@ -462,6 +657,10 @@ impl AppState {
             KeyCode::PageDown => self.scroll_down(10),
             KeyCode::Home => self.scroll_home(),
             KeyCode::End => self.scroll_end(),
+            // Esc in CODE first returns the cursor to the PC.
+            KeyCode::Esc if self.focus == PaneFocus::Code && self.code_cursor.is_some() => {
+                self.code_cursor = None
+            }
             KeyCode::Esc => self.focus_cmd(),
 
             // Command input: typing from any pane goes to the command line.
@@ -472,6 +671,9 @@ impl AppState {
             KeyCode::Backspace => {
                 self.command_line.pop();
             }
+            KeyCode::Enter if running && !line_empty => self.add_diagnostic(
+                "Running: press Ctrl+C to interrupt, then press Enter to run the command".into(),
+            ),
             KeyCode::Enter => self.submit_command(),
 
             _ => {}
@@ -511,6 +713,7 @@ impl AppState {
         let unresolved = self.engine.restart(parsed);
         self.execution_state = ExecState::Stopped;
         self.code_scroll = 0;
+        self.code_cursor = None;
         self.add_diagnostic("** Program restarted **".to_string());
         self.report_unresolved_breakpoints(&unresolved);
         self.report_density_matrix_warning();
@@ -538,6 +741,9 @@ impl AppState {
         if let Some(warning) = self.engine.density_matrix_warning() {
             self.add_error(warning);
         }
+        if let Some(note) = self.engine.fidelity_check_note() {
+            self.add_diagnostic(note);
+        }
     }
 
     /// Report line and label breakpoints that were disabled after a reload
@@ -549,6 +755,20 @@ impl AppState {
                 id
             ));
         }
+    }
+}
+
+/// e.g. "unhandled QuantumError trap at PC 0x0003".
+fn describe_trap(trap: &UnhandledTrap) -> String {
+    format!("unhandled {} trap at PC 0x{:04X}", trap.trap, trap.pc)
+}
+
+/// The `trap` command's keyword for a trap.
+pub fn trap_keyword(trap: &UnhandledTrap) -> &'static str {
+    match trap.trap {
+        cqam_vm::isr::MaskableTrap::Arithmetic => "arith",
+        cqam_vm::isr::MaskableTrap::QuantumError => "quantum",
+        cqam_vm::isr::MaskableTrap::SyncFailure => "sync",
     }
 }
 

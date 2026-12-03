@@ -73,8 +73,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     // Resources.
     build_resource_lines(app, &mut lines);
 
-    // Apply scroll offset.
-    let scroll = app.state_scroll.min(lines.len().saturating_sub(visible_height));
+    // Apply scroll offset; remember the limit so scrolling stops there.
+    let max_scroll = lines.len().saturating_sub(visible_height);
+    app.state_scroll_max.set(max_scroll);
+    let scroll = app.state_scroll.min(max_scroll);
     let end = (scroll + visible_height).min(lines.len());
     let visible_items: Vec<ListItem> = lines.into_iter().skip(scroll).take(end - scroll).collect();
 
@@ -168,8 +170,14 @@ fn build_qreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
         let mut spans = vec![Span::styled("Q-file  ", theme::style_dimmed())];
         let end = (chunk_start + 4).min(8);
         for i in chunk_start..end {
-            let summary = format_qreg_summary(&ctx.qregs[i]);
-            let style = if ctx.qregs[i].is_none() {
+            // Inside HFORK..HMERGE, registers from before the fork are held
+            // in the shared Q file until HMERGE.
+            let parked = ctx.qregs[i].is_none()
+                && app.engine.parallel_region().is_some()
+                && app.engine.shared_qreg(i as u8).is_some();
+            let summary =
+                if parked { "shared".to_string() } else { format_qreg_summary(&ctx.qregs[i]) };
+            let style = if ctx.qregs[i].is_none() && !parked {
                 theme::style_reg_empty()
             } else {
                 theme::style_reg_unchanged()

@@ -329,6 +329,11 @@ pub fn style_quantum_type(is_pure: bool) -> Style {
 }
 
 /// Program output written to stderr (e.g. DUMP_REGS).
+/// CODE pane cursor line (moved with the arrow keys).
+pub fn style_cursor() -> Style {
+    Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+}
+
 pub fn style_stderr() -> Style {
     Style::default().fg(FG_CONDITIONAL_BP)
 }
