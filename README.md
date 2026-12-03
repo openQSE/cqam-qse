@@ -207,20 +207,25 @@ The CQAM toolchain is implemented as a Rust workspace of these crates:
 
 ## Build and Test
 
-Requires Rust 2024 edition (rustc 1.85+).
+Requires Rust 1.88 or newer (edition 2024).
+
+`cqam-qpu-ibm` links the Qiskit C library: the first build of that crate
+clones Qiskit into `~/.local/qiskit` and builds it (needs `git`, `make` and
+`python3`; see `cqam-qpu-ibm/build.rs`). To work without it, exclude it:
 
 ```bash
-# Compile all crates
-cargo build --workspace
+# Compile all crates except the IBM client
+cargo build --workspace --exclude cqam-qpu-ibm
 
-# Run the full test suite
-cargo test --workspace
+# Run the test suite
+cargo test --workspace --exclude cqam-qpu-ibm
 
-# Static analysis
-cargo clippy --workspace
+# Static analysis, as CI runs it
+cargo clippy --workspace --exclude cqam-qpu-ibm --all-targets -- -D warnings
+cargo fmt --check
 
 # Generate and view API documentation
-cargo doc --workspace --no-deps --open
+cargo doc --workspace --exclude cqam-qpu-ibm --no-deps --open
 ```
 
 ## Usage
