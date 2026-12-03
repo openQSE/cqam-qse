@@ -329,12 +329,15 @@ method from the register size: `density-matrix` up to 12 qubits (10 with
 `--shots`) for deterministic accuracy, `trajectory` above that to keep memory
 tractable.
 
-Adaptive circuits (a measurement followed by more gates, as in error
-correction or teleportation) cannot be resampled from one final state: each
-shot replays the quantum section from where it started. Every shot draws its
-own measurement outcomes and noise from a seed derived from `rng_seed`, the
-section and the shot number, so shots are independent of each other and a
-seeded run is reproducible.
+A quantum section (from the instruction that prepares a register to the
+`qobserve` that ends it) is resampled from its final distribution only when
+one run of it determines that distribution. A section that draws random
+outcomes cannot be: one with a `qmeas`, a `qreset` or a `qobserve ... sample`
+in it, and every section under the trajectory noise method. Each shot replays
+such a section from where it started. Every shot draws its own measurement
+outcomes and noise from a seed derived from `rng_seed`, the section and the
+shot number, so shots are independent of each other and a seeded run is
+reproducible.
 
 ### Parallel regions
 

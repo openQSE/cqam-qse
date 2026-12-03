@@ -58,6 +58,126 @@ fn replays_after_a_mid_circuit_measurement_sample_independently() {
     }
 }
 
+fn histogram(result: &RunResult, h: u8) -> std::collections::BTreeMap<u32, u32> {
+    match result.ctx().hregs.get(h) {
+        Ok(HybridValue::Hist(hist)) => hist.counts.clone(),
+        other => panic!("H{} is not a histogram: {:?}", h, other),
+    }
+}
+
+/// Each of `outcomes` holds about half of the shots, and nothing else occurs.
+fn assert_even_split(result: &RunResult, n: u32, outcomes: [u32; 2], what: &str) {
+    let counts = histogram(result, 0);
+    assert_eq!(counts.keys().copied().collect::<Vec<_>>(), outcomes, "{}: {:?}", what, counts);
+    for (&outcome, &count) in &counts {
+        let p = count as f64 / n as f64;
+        assert!((0.45..0.55).contains(&p), "{}: P({}) = {}", what, outcome, p);
+    }
+}
+
+// A Bell pair, qubit 0 measured, then observed with no gate in between. The
+// section used to be resampled from the first shot's collapsed state, so
+// every shot gave the first shot's outcome.
+const BELL_MEASURED_THEN_OBSERVED: &str = "#! qubits 2
+ildi r1, 1
+ildi r6, 1
+qprep q0, zero
+qhadm q0, q0, r1
+qcnot q0, q0, r0, r6
+qmeas r2, q0, r0
+qobserve h0, q0
+halt
+";
+
+#[test]
+fn a_measurement_then_observation_is_drawn_every_shot() {
+    for seed in [1, 7, 42] {
+        let result = run(BELL_MEASURED_THEN_OBSERVED, &shots(2000, seed));
+        assert_even_split(&result, 2000, [0, 3], &format!("seed {}", seed));
+    }
+}
+
+// qreset measures the qubit: on a Bell pair it leaves |00> or |10>.
+const BELL_RESET_THEN_OBSERVED: &str = "#! qubits 2
+ildi r1, 1
+ildi r6, 1
+qprep q0, zero
+qhadm q0, q0, r1
+qcnot q0, q0, r0, r6
+qreset q0, q0, r0
+qobserve h0, q0
+halt
+";
+
+#[test]
+fn a_reset_is_drawn_every_shot() {
+    for seed in [1, 7, 42] {
+        let result = run(BELL_RESET_THEN_OBSERVED, &shots(2000, seed));
+        let counts = histogram(&result, 0);
+        assert_eq!(counts.len(), 2, "seed {}: {:?}", seed, counts);
+        assert!(counts.contains_key(&0), "seed {}: {:?}", seed, counts);
+        for (&outcome, &count) in &counts {
+            let p = count as f64 / 2000.0;
+            assert!((0.45..0.55).contains(&p), "seed {}: P({}) = {}", seed, outcome, p);
+        }
+    }
+}
+
+// A sampled observation is one draw: it used to be copied into every shot.
+const SAMPLED_SUPERPOSITION: &str = "#! qubits 1
+ildi r1, 1
+qprep q0, zero
+qhadm q0, q0, r1
+qobserve h0, q0, sample
+halt
+";
+
+#[test]
+fn a_sampled_observation_is_drawn_every_shot() {
+    for seed in [1, 7, 42] {
+        let result = run(SAMPLED_SUPERPOSITION, &shots(2000, seed));
+        assert_even_split(&result, 2000, [0, 1], &format!("seed {}", seed));
+    }
+}
+
+// Two Hadamards per iteration: noiseless, the register stays |00>.
+const NOISY_IDENTITY: &str = "#! qubits 2
+ildi r3, 3
+ildi r4, 100
+qprep q0, zero
+loop:
+qhadm q0, q0, r3
+qhadm q0, q0, r3
+idec r4, r4
+jif r4, loop
+qobserve h0, q0
+halt
+";
+
+#[test]
+fn trajectory_noise_draws_a_trajectory_every_shot() {
+    // Each shot is its own trajectory, so the shots sample the same mixed
+    // state the density-matrix method computes. Every shot used to resample
+    // the first shot's trajectory.
+    let n = 2000;
+    let p00 = |method: &str| {
+        let config = SimConfig {
+            noise_model: Some("superconducting".into()),
+            noise_method: Some(method.into()),
+            fidelity_threshold: Some(0.0),
+            max_cycles: Some(100_000),
+            ..shots(n, 1)
+        };
+        let result = run(NOISY_IDENTITY, &config);
+        *histogram(&result, 0).get(&0).unwrap_or(&0) as f64 / n as f64
+    };
+    let exact = p00("density-matrix");
+    let sampled = p00("trajectory");
+    assert!(exact < 0.95, "the noise must be visible: P(00) = {}", exact);
+    // Resampling one trajectory gave 0.977 against 0.885 here.
+    assert!((sampled - exact).abs() < 0.04, "trajectory P(00) = {}, density matrix {}", sampled, exact);
+}
+
 // Shots whose mid-circuit outcome is 0 divide by zero.
 const SOME_SHOTS_DIVIDE_BY_ZERO: &str = "#! qubits 1
 ILDI R1, 1

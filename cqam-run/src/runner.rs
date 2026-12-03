@@ -14,7 +14,7 @@
 //! independently.
 
 use cqam_core::error::CqamError;
-use cqam_core::instruction::Instruction;
+use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::parser::{DataSection, ProgramMetadata, SharedSection, PrivateSection};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::HybridValue;
@@ -93,8 +93,9 @@ fn run_program_with_config_metadata_and_data(
     match config.backend_choice() {
         BackendChoice::Simulation => {
             let mut backend = SimulationBackend::new();
-            configure_sim_backend(&mut backend, config, metadata)?;
-            run_sim_with_backend(program, config, metadata, data, shared, private, backend)
+            let noise_method = configure_sim_backend(&mut backend, config, metadata)?;
+            let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
+            run_sim_with_backend(program, config, metadata, data, shared, private, backend, trajectory_noise)
         }
         BackendChoice::Qpu { ref provider, ref device, shot_budget, confidence } => {
             match provider.as_str() {
@@ -180,7 +181,9 @@ fn run_program_with_config_metadata_and_data(
 /// Shots mode is simulation-specific: it replays quantum sections using the
 /// exact state-vector distributions. QPU backends handle shots internally
 /// via their own shot-sampling mechanism, so this wrapper is only used for
-/// the `Simulation` backend choice.
+/// the `Simulation` backend choice. `trajectory_noise` says whether the
+/// backend draws noise trajectories, which makes every quantum section random.
+#[allow(clippy::too_many_arguments)]
 fn run_sim_with_backend(
     program: Vec<Instruction>,
     config: &SimConfig,
@@ -189,6 +192,7 @@ fn run_sim_with_backend(
     shared: &SharedSection,
     private: &PrivateSection,
     mut backend: SimulationBackend,
+    trajectory_noise: bool,
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
         let mut ctx = ExecutionContext::new(program);
@@ -204,8 +208,9 @@ fn run_sim_with_backend(
             use std::time::{SystemTime, UNIX_EPOCH};
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
         });
-        let stop =
-            run_with_shots(&mut ctx, &mut backend, &mut fork_mgr, max_cycles, shots, base_seed)?;
+        let stop = run_with_shots(
+            &mut ctx, &mut backend, &mut fork_mgr, max_cycles, shots, base_seed, trajectory_noise,
+        )?;
         return Ok(RunResult { ctx, shots: Some(shots), stop });
     }
 
@@ -217,11 +222,14 @@ fn run_sim_with_backend(
 ///
 /// These settings (noise model, density-matrix mode) do not apply to
 /// `CircuitBackend` and must not be called in the generic path.
+///
+/// Returns the noise method in effect, `None` without noise.
 fn configure_sim_backend(
     backend: &mut SimulationBackend,
     config: &SimConfig,
     metadata: &ProgramMetadata,
-) -> Result<(), CqamError> {
+) -> Result<Option<cqam_sim::noise::NoiseMethod>, CqamError> {
+    let mut noise_method = None;
     backend.set_force_density_matrix(config.force_density_matrix);
     backend.set_density_matrix_limit(config.density_matrix_limit());
     if let Some(ref noise_name) = config.noise_model {
@@ -240,12 +248,13 @@ fn configure_sim_backend(
                 );
             }
             backend.set_noise_model(Some(noise), method);
+            noise_method = Some(method);
         }
     }
     if let Some(seed) = config.rng_seed {
         backend.set_rng_seed(seed);
     }
-    Ok(())
+    Ok(noise_method)
 }
 
 /// Build a `MockQpuBackend` with sensible defaults.
@@ -517,21 +526,14 @@ fn is_quantum_entry(instr: &Instruction) -> bool {
     )
 }
 
-/// Check if an instruction is a quantum gate (kernel or primitive gate).
-fn is_quantum_gate(instr: &Instruction) -> bool {
+/// Check if an instruction draws a random outcome: a mid-circuit measurement,
+/// a reset (a measurement and a conditional flip) or a sampled observation.
+fn is_stochastic(instr: &Instruction) -> bool {
     matches!(
         instr,
-        Instruction::QKernel { .. }
-            | Instruction::QKernelF { .. }
-            | Instruction::QKernelZ { .. }
-            | Instruction::QHadM { .. }
-            | Instruction::QFlip { .. }
-            | Instruction::QPhase { .. }
-            | Instruction::QCnot { .. }
-            | Instruction::QRot { .. }
-            | Instruction::QCz { .. }
-            | Instruction::QSwap { .. }
-            | Instruction::QCustom { .. }
+        Instruction::QMeas { .. }
+            | Instruction::QReset { .. }
+            | Instruction::QObserve { mode: ObserveMode::Sample, .. }
     )
 }
 
@@ -540,9 +542,12 @@ fn is_quantum_gate(instr: &Instruction) -> bool {
 /// Classical code (including ECALL) executes exactly once. Each quantum
 /// section (QPREP→QOBSERVE while QF is on) is independently sampled
 /// N times:
-///   - Fast path (non-adaptive): resample exact Dist in H registers N times
-///   - Slow path (adaptive, QMEAS→gate feedback): replay section N-1 more
-///     times from a snapshot, accumulate histogram
+///   - Fast path (deterministic section): resample the exact Dist in the H
+///     registers N times. Valid only when one run of the section determines
+///     the result, so every H result is a full distribution.
+///   - Slow path (random section: QMEAS, QRESET or a sampled QOBSERVE in it,
+///     or trajectory noise): replay the section N-1 more times from a
+///     snapshot and accumulate a histogram of the shots' outcomes.
 fn run_with_shots(
     ctx: &mut ExecutionContext,
     backend: &mut SimulationBackend,
@@ -550,6 +555,7 @@ fn run_with_shots(
     max_cycles: usize,
     shots: u32,
     base_seed: u64,
+    trajectory_noise: bool,
 ) -> Result<Option<EarlyStop>, CqamError> {
     use std::collections::BTreeMap;
     use cqam_core::shot::ShotHistogram;
@@ -560,10 +566,10 @@ fn run_with_shots(
     // Cycles used before the current section began.
     let mut snapshot_cycles: usize = 0;
     let mut section_index: u64 = 0;
-    // Track adaptivity dynamically: set true when QMEAS is followed by
-    // a quantum gate within the same section (mid-circuit measurement feedback).
-    let mut section_seen_meas = false;
-    let mut section_adaptive = false;
+    // Whether the section must be replayed shot by shot: one run of it is a
+    // single random draw (a measurement, reset or sample in it, or noise
+    // trajectories), not the distribution every shot is drawn from.
+    let mut section_random = false;
 
     while ctx.pc < ctx.program.len() {
         if cycle_count >= max_cycles {
@@ -583,17 +589,11 @@ fn run_with_shots(
             snapshot_ctx = Some(ctx.clone());
             snapshot_cycles = cycle_count;
             in_quantum_section = true;
-            section_seen_meas = false;
-            section_adaptive = false;
+            section_random = trajectory_noise;
         }
 
-        // Track adaptivity: QMEAS sets seen_meas; subsequent quantum gate confirms adaptive
-        if in_quantum_section {
-            if matches!(instr, Instruction::QMeas { .. }) {
-                section_seen_meas = true;
-            } else if section_seen_meas && is_quantum_gate(&instr) {
-                section_adaptive = true;
-            }
+        if in_quantum_section && is_stochastic(&instr) {
+            section_random = true;
         }
 
         // Execute the instruction
@@ -609,9 +609,8 @@ fn run_with_shots(
         // Section exit: was in quantum section, QF just went false
         if in_quantum_section && qf_before && !ctx.psw.qf {
             let post_first_run = ctx.clone();
-            let adaptive = section_adaptive;
 
-            if adaptive {
+            if section_random {
                 // Slow path: replay section N-1 more times
                 let mut accumulators: [BTreeMap<u32, u32>; 8] = Default::default();
 
