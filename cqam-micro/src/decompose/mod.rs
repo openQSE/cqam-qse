@@ -367,13 +367,14 @@ pub(super) mod params {
 // Kernel: Init
 // =============================================================================
 
-/// Decompose Init kernel: H on each wire.
+/// Decompose Init kernel: reset each wire, then H on each wire.
 ///
-/// The Init kernel produces H^n|0> (uniform superposition). The gate
-/// decomposition H^n only matches when the input is |0...0>, which is
-/// always the case because Init follows QPREP.
+/// INIT produces the uniform superposition H^n|0> whatever the input state
+/// (reference/isa.md), so it is not a unitary: the wires are reset first.
+/// QKERNEL can apply it to any register, not only one fresh from QPREP.
 fn decompose_init(wires: &[QWire], _params: &KernelParams) -> Result<Vec<Op>, MicroError> {
-    Ok(wires.iter().map(|&w| helpers::h(w)).collect())
+    let resets = wires.iter().map(|&w| Op::Reset(circuit_ir::Reset { wire: w }));
+    Ok(resets.chain(wires.iter().map(|&w| helpers::h(w))).collect())
 }
 
 // =============================================================================
@@ -432,6 +433,19 @@ mod tests {
                 Op::GlobalPhase(phi) => {
                     let f = C64::exp_i(*phi);
                     state.iter_mut().for_each(|a| *a = f * *a);
+                }
+                Op::Reset(r) => {
+                    // Moves the wire's |1> amplitudes onto |0>. This equals a
+                    // reset only when the wire is in a basis state, which is
+                    // all the tests use it for.
+                    let bit = 1usize << (n as usize - 1 - r.wire.0 as usize);
+                    for i in 0..state.len() {
+                        if i & bit != 0 {
+                            let a = state[i];
+                            state[i & !bit] += a;
+                            state[i] = C64::ZERO;
+                        }
+                    }
                 }
                 _ => {} // Prep, Measure, etc. don't affect unitary
             }
@@ -675,7 +689,7 @@ mod tests {
         let wires = make_wires(1);
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
         let ops = decompose_init(&wires, &params).unwrap();
-        assert_eq!(ops.len(), 1);
+        assert_eq!(ops.len(), 2);
 
         // Apply to |0> and compare with Init kernel
         let zero = vec![C64::ONE, C64::ZERO];
@@ -693,7 +707,7 @@ mod tests {
         let wires = make_wires(2);
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
         let ops = decompose_init(&wires, &params).unwrap();
-        assert_eq!(ops.len(), 2);
+        assert_eq!(ops.len(), 4);
 
         let zero = vec![C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO];
         let decomp_result = apply_ops_to_sv(&zero, &ops, 2);
@@ -709,7 +723,7 @@ mod tests {
         let wires = make_wires(3);
         let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
         let ops = decompose_init(&wires, &params).unwrap();
-        assert_eq!(ops.len(), 3);
+        assert_eq!(ops.len(), 6);
 
         let zero = vec![C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO,
                         C64::ZERO, C64::ZERO, C64::ZERO, C64::ZERO];
@@ -718,6 +732,25 @@ mod tests {
         let ref_result = Init.apply_sv(&sv).unwrap();
         for i in 0..8 {
             assert!((decomp_result[i].0 - ref_result.amplitudes()[i].0).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn test_decompose_init_ignores_the_input_state() {
+        // INIT gives the uniform superposition from any input; H alone
+        // would send |k> to a state with signs.
+        let n = 3u8;
+        let wires = make_wires(n as usize);
+        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let ops = decompose_init(&wires, &params).unwrap();
+        let uniform = C64(1.0 / 8f64.sqrt(), 0.0);
+        for k in 0..8 {
+            let mut basis = vec![C64::ZERO; 8];
+            basis[k] = C64::ONE;
+            let out = apply_ops_to_sv(&basis, &ops, n);
+            for (i, a) in out.iter().enumerate() {
+                assert!((*a - uniform).norm() < 1e-12, "input |{k}>: amplitude {i} = {a:?}");
+            }
         }
     }
 
