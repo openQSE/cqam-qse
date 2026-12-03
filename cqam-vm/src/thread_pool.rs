@@ -6,6 +6,7 @@
 //! - [`SharedMemory`]: snapshot-commit model for `.shared` classical memory.
 //! - [`ThreadBarrier`]: reusable barrier for HATMS/HATME synchronization.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 
 use cqam_core::quantum_backend::QRegHandle;
@@ -162,11 +163,16 @@ pub struct BarrierWaitResult {
 
 /// Reusable barrier for HATMS/HATME synchronization.
 ///
-/// All N threads must arrive before any can proceed.
+/// All N threads must arrive before any can proceed. If a thread leaves the
+/// parallel region early (error, halt, cancellation) the barrier is
+/// *broken*: every current and future wait fails with the reason instead of
+/// blocking forever.
 pub struct ThreadBarrier {
     inner: Mutex<BarrierState>,
     cvar: Condvar,
     thread_count: u16,
+    /// Set by [`ThreadBarrier::cancel`]: workers stop at their next instruction.
+    cancelled: AtomicBool,
 }
 
 struct BarrierState {
@@ -178,6 +184,8 @@ struct BarrierState {
     /// Each generation writes this before notify_all, and woken threads
     /// read it before any new generation can overwrite `elected`.
     resolved_leader: u16,
+    /// Why the barrier can no longer complete, once a thread has left.
+    broken: Option<String>,
 }
 
 impl ThreadBarrier {
@@ -188,19 +196,44 @@ impl ThreadBarrier {
                 generation: 0,
                 elected: None,
                 resolved_leader: 0,
+                broken: None,
             }),
             cvar: Condvar::new(),
             thread_count,
+            cancelled: AtomicBool::new(false),
         }
+    }
+
+    /// Mark the barrier as unable to complete because a thread left the
+    /// parallel region, waking every waiting thread. The first reason wins.
+    pub fn break_with(&self, reason: String) {
+        let mut state = self.inner.lock().unwrap();
+        state.broken.get_or_insert(reason);
+        self.cvar.notify_all();
+    }
+
+    /// Cancel the parallel region: break the barrier and ask every worker to
+    /// stop before its next instruction.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.break_with("parallel region cancelled".to_string());
+    }
+
+    /// Whether [`ThreadBarrier::cancel`] has been called.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
     }
 
     /// Wait at the barrier. Returns whether this thread is the elected leader.
     ///
     /// The first thread to arrive is elected leader. All threads block until
     /// the last thread arrives. Each thread then checks whether it was the
-    /// elected leader.
-    pub fn wait(&self, thread_id: u16) -> BarrierWaitResult {
+    /// elected leader. Fails with the reason if the barrier is broken.
+    pub fn wait(&self, thread_id: u16) -> Result<BarrierWaitResult, String> {
         let mut state = self.inner.lock().unwrap();
+        if let Some(reason) = &state.broken {
+            return Err(reason.clone());
+        }
         let my_generation = state.generation;
 
         state.arrived += 1;
@@ -215,18 +248,21 @@ impl ThreadBarrier {
             state.arrived = 0;
             state.generation += 1;
             self.cvar.notify_all();
-            BarrierWaitResult {
+            Ok(BarrierWaitResult {
                 is_leader: thread_id == elected,
-            }
+            })
         } else {
             // Wait for all threads
             while state.generation == my_generation {
+                if let Some(reason) = &state.broken {
+                    return Err(reason.clone());
+                }
                 state = self.cvar.wait(state).unwrap();
             }
             // Read the resolved leader (safe: set before generation changed)
-            BarrierWaitResult {
+            Ok(BarrierWaitResult {
                 is_leader: thread_id == state.resolved_leader,
-            }
+            })
         }
     }
 }

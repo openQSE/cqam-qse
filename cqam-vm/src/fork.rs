@@ -161,6 +161,24 @@ impl ForkManager {
         }
     }
 
+    /// Cancel the current parallel region (if any) and wait for its worker
+    /// threads to exit. Workers stop before their next instruction, or
+    /// wake from a barrier wait, and return an error that is discarded.
+    ///
+    /// Front ends call this to abandon a run in the middle of HFORK..HMERGE
+    /// (the debugger's restart); dropping the manager does it too.
+    pub fn cancel(&mut self) {
+        if let Some(barrier) = &self.barrier {
+            barrier.cancel();
+        }
+        for handle in self.active_forks.drain(..) {
+            let _ = handle.join();
+        }
+        self.shared_qfile = None;
+        self.shared_mem = None;
+        self.barrier = None;
+    }
+
     /// Number of currently active (unjoined) fork threads.
     pub fn active_count(&self) -> usize {
         self.active_forks.len()
@@ -198,9 +216,27 @@ impl ForkManager {
         self.shared_mem.as_ref()
     }
 
+    /// The register parked in the shared Q file for Q`idx` during an
+    /// HFORK..HMERGE region (it returns to thread 0 at HMERGE), if any.
+    pub fn shared_qreg(&self, idx: u8) -> Option<cqam_core::quantum_backend::QRegHandle> {
+        self.shared_qfile.as_ref().and_then(|file| *file.lock(idx))
+    }
+
     /// Get a reference to the barrier.
     pub fn get_barrier(&self) -> Option<&Arc<ThreadBarrier>> {
         self.barrier.as_ref()
+    }
+}
+
+impl Drop for ForkManager {
+    /// Workers of an HFORK region that never reached HMERGE (the program
+    /// halted or failed first) would otherwise be left running or blocked
+    /// at a barrier. Only HFORK workers can be cancelled; threads from
+    /// `spawn_fork` are detached as before.
+    fn drop(&mut self) {
+        if self.barrier.is_some() && !self.active_forks.is_empty() {
+            self.cancel();
+        }
     }
 }
 

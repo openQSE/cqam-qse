@@ -75,6 +75,10 @@ pub enum CqamError {
     /// Qubit budget exceeded (e.g., tensor product would exceed MAX_SV_QUBITS).
     QubitLimitExceeded { instruction: String, required: u8, max: u8 },
 
+    /// A density matrix would need more memory than the configured limit
+    /// (`max_density_matrix_gib`). `bytes` and `limit` are in bytes.
+    DensityMatrixTooLarge { instruction: String, qubits: u8, bytes: u64, limit: u64 },
+
     /// Error during fork/merge thread operations.
     ///
     /// Covers fork depth limit exceeded, thread panic, thread join failure.
@@ -207,6 +211,16 @@ impl fmt::Display for CqamError {
                     f,
                     "Qubit limit exceeded in {}: requires {} qubits, maximum is {}",
                     instruction, required, max
+                )
+            }
+            CqamError::DensityMatrixTooLarge { instruction, qubits, bytes, limit } => {
+                let gib = |b: u64| b as f64 / (1u64 << 30) as f64;
+                write!(
+                    f,
+                    "{}: a {}-qubit density matrix needs {:.1} GiB, over the {:.1} GiB limit \
+                     (max_density_matrix_gib). Use the trajectory noise method, the \
+                     statevector backend, fewer qubits, or raise the limit",
+                    instruction, qubits, gib(*bytes), gib(*limit)
                 )
             }
             CqamError::ForkError(msg) => {

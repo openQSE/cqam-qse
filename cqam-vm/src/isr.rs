@@ -5,6 +5,7 @@
 //! Handlers are registered as instruction-index addresses in the running program.
 
 use std::collections::HashMap;
+use std::fmt;
 use crate::context::ExecutionContext;
 
 // --- Trap type hierarchy -----------------------------------------------------
@@ -29,6 +30,101 @@ pub enum MaskableTrap {
     QuantumError,
     /// Hybrid branch synchronization failure.
     SyncFailure,
+}
+
+impl MaskableTrap {
+    /// Every maskable trap, in dispatch priority order.
+    pub const ALL: [MaskableTrap; 3] =
+        [MaskableTrap::Arithmetic, MaskableTrap::QuantumError, MaskableTrap::SyncFailure];
+
+    /// The trap's name as used in messages, e.g. `QuantumError`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            MaskableTrap::Arithmetic => "Arithmetic",
+            MaskableTrap::QuantumError => "QuantumError",
+            MaskableTrap::SyncFailure => "SyncFailure",
+        }
+    }
+
+    /// Whether this trap was raised and not yet dispatched; clears the flag.
+    fn take_pending(&self, ctx: &mut ExecutionContext) -> bool {
+        let flag = match self {
+            MaskableTrap::Arithmetic => &mut ctx.psw.trap_arith,
+            MaskableTrap::QuantumError => &mut ctx.psw.int_quantum_err,
+            MaskableTrap::SyncFailure => &mut ctx.psw.int_sync_fail,
+        };
+        std::mem::take(flag)
+    }
+}
+
+impl fmt::Display for MaskableTrap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A maskable trap that halted a thread because no handler was installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnhandledTrap {
+    pub trap: MaskableTrap,
+    /// Address of the instruction that raised the trap.
+    pub pc: usize,
+    /// The SPMD thread that halted (0 outside HFORK..HMERGE).
+    pub thread_id: u16,
+}
+
+/// What to do with a raised maskable trap that has no handler installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnhandledAction {
+    /// The architectural default: halt the thread and record the trap in
+    /// `ctx.unhandled_traps`. Runners always use this.
+    Halt,
+    /// Acknowledge the trap without halting. For front ends such as the
+    /// debugger, which may pause before the halt or explore past it; the
+    /// caller is responsible for reporting the departure from the default.
+    Suppress,
+}
+
+/// Dispatch the maskable traps raised by the instruction at `instr_pc`,
+/// with the architectural default for traps that have no handler (halt).
+///
+/// Returns the trap that halted the thread, if one did.
+pub fn dispatch_pending_traps(ctx: &mut ExecutionContext, instr_pc: usize) -> Option<UnhandledTrap> {
+    dispatch_pending_traps_with(ctx, instr_pc, |_| UnhandledAction::Halt)
+}
+
+/// Dispatch the maskable traps raised by the instruction at `instr_pc`, in
+/// priority order (Arithmetic, QuantumError, SyncFailure), acknowledging
+/// each. With interrupts disabled (`ctx.config.enable_interrupts`) they are
+/// discarded. A trap with a handler installed by SETIV jumps to it. For a
+/// trap with no handler, `on_unhandled` decides between the architectural
+/// default and suppressing it.
+///
+/// Returns the first trap that halted the thread, if any.
+pub fn dispatch_pending_traps_with(
+    ctx: &mut ExecutionContext,
+    instr_pc: usize,
+    mut on_unhandled: impl FnMut(&MaskableTrap) -> UnhandledAction,
+) -> Option<UnhandledTrap> {
+    let mut halted_by = None;
+    for trap in MaskableTrap::ALL {
+        if !trap.take_pending(ctx) || !ctx.config.enable_interrupts {
+            continue;
+        }
+        let as_trap = Trap::Maskable(trap.clone());
+        if let Some(handler) = ctx.isr_table.get_handler(&as_trap) {
+            handle_trap(as_trap, ctx, Some(handler), true);
+            continue;
+        }
+        if on_unhandled(&trap) == UnhandledAction::Suppress {
+            continue;
+        }
+        ctx.psw.trap_halt = true;
+        let record = UnhandledTrap { trap, pc: instr_pc, thread_id: ctx.thread_id };
+        ctx.unhandled_traps.push(record.clone());
+        halted_by.get_or_insert(record);
+    }
+    halted_by
 }
 
 /// Unified trap type that can be either NMI or maskable.

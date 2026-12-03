@@ -93,19 +93,32 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 // Workers get a reference to shared memory for load/store interception
                 worker_ctx.shared_memory = Some(Arc::clone(&shared_mem));
 
+                // Traps recorded before the fork belong to thread 0.
+                worker_ctx.unhandled_traps.clear();
+
                 let sqf = Arc::clone(&shared_qfile);
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
+                let exit_barrier = Arc::clone(&barrier);
                 let depth = fork_mgr.depth();
                 let max_depth = fork_mgr.max_depth();
+                // Each thread draws its own random numbers (measurements,
+                // noise trajectories); a plain clone would replay thread 0's.
                 let mut worker_backend = backend.clone();
+                worker_backend.fork_rng(tid);
 
                 let handle = std::thread::Builder::new()
                     .name(format!("cqam-spmd-t{}", tid))
                     .spawn(move || {
                         let mut fm = ForkManager::nested(depth, max_depth);
                         fm.set_shared_resources(sqf, sm, b);
-                        run_spmd_thread(&mut worker_ctx, &mut fm, &mut worker_backend)?;
+                        let result = run_spmd_thread(&mut worker_ctx, &mut fm, &mut worker_backend);
+                        if !worker_ctx.psw.merged {
+                            // Leaving before HMERGE: threads waiting at
+                            // HATMS/HATME would otherwise wait forever.
+                            exit_barrier.break_with(early_exit_reason(&worker_ctx, &result));
+                        }
+                        result?;
                         Ok(worker_ctx)
                     })
                     .map_err(CqamError::IoError)?;
@@ -114,6 +127,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             }
 
             // 5. Configure thread 0
+            backend.fork_rng(0);
             ctx.thread_id = 0;
             ctx.psw.hf = true;
             ctx.psw.forked = true;
@@ -160,6 +174,11 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             if ctx.thread_id == 0 {
                 // Thread 0: join all workers
                 fork_mgr.join_all()?;
+
+                // Workers halted by unhandled traps are reported with thread 0's.
+                for worker in fork_mgr.take_completed() {
+                    ctx.unhandled_traps.extend(worker.unhandled_traps);
+                }
 
                 // Restore quantum registers from shared file
                 if let Some(sqf) = fork_mgr.take_shared_qfile() {
@@ -501,7 +520,9 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             // Full barrier: wait for all threads
             let barrier = fork_mgr.get_barrier()
                 .expect("barrier must exist in forked region");
-            let result = barrier.wait(ctx.thread_id);
+            let result = barrier
+                .wait(ctx.thread_id)
+                .map_err(|reason| CqamError::ForkError(format!("HATMS: {}", reason)))?;
 
             if result.is_leader {
                 ctx.in_atomic_section = true;
@@ -535,7 +556,9 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             // Full barrier: all threads synchronize here
             let barrier = fork_mgr.get_barrier()
                 .expect("barrier must exist in forked region");
-            barrier.wait(ctx.thread_id);
+            barrier
+                .wait(ctx.thread_id)
+                .map_err(|reason| CqamError::ForkError(format!("HATME: {}", reason)))?;
 
             // All threads resume normal execution
             Ok(false)
@@ -565,12 +588,30 @@ pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
 
     let program = Arc::clone(&ctx.program);
     while ctx.pc < program.len() {
-        let instr = &program[ctx.pc];
-        execute_instruction(ctx, instr, fork_mgr, backend)?;
+        if fork_mgr.get_barrier().is_some_and(|b| b.is_cancelled()) {
+            return Err(CqamError::ForkError("parallel region cancelled".into()));
+        }
+        let pc = ctx.pc;
+        execute_instruction(ctx, &program[pc], fork_mgr, backend)?;
+        // Workers are subject to the same trap rules as thread 0.
+        crate::isr::dispatch_pending_traps(ctx, pc);
 
         if ctx.psw.trap_halt || ctx.psw.merged {
             break;
         }
     }
     Ok(())
+}
+
+/// Why a worker left the parallel region before HMERGE, for the threads
+/// still waiting at a barrier.
+fn early_exit_reason(ctx: &ExecutionContext, result: &Result<(), CqamError>) -> String {
+    match (result, ctx.unhandled_traps.last()) {
+        (Err(e), _) => format!("thread {} failed: {}", ctx.thread_id, e),
+        (Ok(()), Some(t)) => format!(
+            "thread {} halted by an unhandled {} trap at PC {} before HMERGE",
+            t.thread_id, t.trap, t.pc
+        ),
+        (Ok(()), None) => format!("thread {} halted at PC {} before HMERGE", ctx.thread_id, ctx.pc),
+    }
 }

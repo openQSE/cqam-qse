@@ -1,0 +1,99 @@
+//! SimulationBackend: per-thread random streams for HFORK and the
+//! density-matrix memory limit.
+
+use cqam_core::error::CqamError;
+use cqam_core::instruction::DistId;
+use cqam_core::quantum_backend::QuantumBackend;
+use cqam_sim::backend::SimulationBackend;
+use cqam_sim::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
+use cqam_sim::noise::profile::density_matrix_bytes;
+
+/// 64 single-qubit measurements of |+>, packed into a u64.
+fn draw_bits(backend: &mut SimulationBackend) -> u64 {
+    let mut bits = 0u64;
+    for i in 0..64 {
+        let (handle, _) = backend.prep(DistId::Uniform, 1, false).unwrap();
+        let (post, meas) = backend.measure_qubit(handle, 0).unwrap();
+        backend.release(post);
+        bits |= (meas.outcome as u64) << i;
+    }
+    bits
+}
+
+fn seeded(seed: u64) -> SimulationBackend {
+    let mut backend = SimulationBackend::new();
+    backend.set_rng_seed(seed);
+    backend
+}
+
+fn forked(parent: &SimulationBackend, thread_id: u16) -> SimulationBackend {
+    let mut copy = parent.clone();
+    copy.fork_rng(thread_id);
+    copy
+}
+
+#[test]
+fn forked_threads_draw_independent_reproducible_streams() {
+    let parent = seeded(42);
+    let streams: Vec<u64> = (0..4).map(|tid| draw_bits(&mut forked(&parent, tid))).collect();
+    for i in 0..streams.len() {
+        for j in i + 1..streams.len() {
+            assert_ne!(streams[i], streams[j], "threads {} and {} drew the same numbers", i, j);
+        }
+    }
+    // Same seed, same thread: same numbers.
+    assert_eq!(draw_bits(&mut forked(&seeded(42), 2)), streams[2]);
+    // Without fork_rng a clone replays its parent: the bug fork_rng fixes.
+    assert_eq!(draw_bits(&mut parent.clone()), draw_bits(&mut parent.clone()));
+}
+
+#[test]
+fn a_later_fork_does_not_repeat_an_earlier_one() {
+    let mut thread0 = forked(&seeded(7), 0);
+    let first_region_worker = draw_bits(&mut forked(&thread0, 1));
+    // Thread 0 reaches a second HFORK without drawing anything in between.
+    thread0.fork_rng(0);
+    let second_region_worker = draw_bits(&mut forked(&thread0, 1));
+    assert_ne!(first_region_worker, second_region_worker);
+}
+
+#[test]
+fn density_matrices_over_the_limit_are_refused() {
+    let mut backend = SimulationBackend::new();
+    backend.set_density_matrix_limit(Some(density_matrix_bytes(3)));
+    assert!(backend.prep(DistId::Zero, 3, true).is_ok());
+    let err = backend.prep(DistId::Zero, 4, true).unwrap_err();
+    assert!(
+        matches!(err, CqamError::DensityMatrixTooLarge { qubits: 4, .. }),
+        "unexpected error: {}",
+        err
+    );
+    assert!(err.to_string().contains("max_density_matrix_gib"), "{}", err);
+
+    // A tensor product that would cross the limit fails before allocating.
+    let (a, _) = backend.prep(DistId::Zero, 2, true).unwrap();
+    let (b, _) = backend.prep(DistId::Zero, 2, true).unwrap();
+    assert!(matches!(
+        backend.tensor_product(a, b),
+        Err(CqamError::DensityMatrixTooLarge { qubits: 4, .. })
+    ));
+
+    // Statevectors are not affected by the limit.
+    assert!(backend.prep(DistId::Zero, 12, false).is_ok());
+
+    // No limit: allowed again.
+    backend.set_density_matrix_limit(None);
+    assert!(backend.prep(DistId::Zero, 4, true).is_ok());
+}
+
+#[test]
+fn default_limit_refuses_fifteen_qubit_density_matrices() {
+    assert_eq!(DEFAULT_DENSITY_MATRIX_LIMIT, 8 << 30);
+    let mut backend = SimulationBackend::new();
+    backend.set_force_density_matrix(true);
+    // 16 GiB: refused without trying to allocate it.
+    assert!(matches!(
+        backend.prep(DistId::Zero, 15, false),
+        Err(CqamError::DensityMatrixTooLarge { qubits: 15, .. })
+    ));
+}

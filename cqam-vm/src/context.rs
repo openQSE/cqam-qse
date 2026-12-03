@@ -14,7 +14,8 @@ use cqam_core::instruction::Instruction;
 use cqam_core::memory::{CMem, QMem};
 use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
 use cqam_core::register::{IntRegFile, FloatRegFile, ComplexRegFile, HybridRegFile};
-use crate::isr::IsrTable;
+use crate::isr::{IsrTable, UnhandledTrap};
+use cqam_core::parser::{DataSection, SharedSection};
 use crate::resource::ResourceTracker;
 use crate::psw::ProgramStateWord;
 use cqam_core::config::VmConfig;
@@ -105,6 +106,11 @@ pub struct ExecutionContext {
     /// stdout/stderr; `Some` appends it to the shared buffer instead. HFORK
     /// workers clone the context, so their output lands in the same buffer.
     pub output_capture: Option<OutputCapture>,
+
+    /// Maskable traps that halted a thread because no handler was installed,
+    /// in the order they happened. Thread 0 records its own; workers' are
+    /// merged in at HMERGE. Empty for a program that ran normally.
+    pub unhandled_traps: Vec<UnhandledTrap>,
 }
 
 impl ExecutionContext {
@@ -137,10 +143,34 @@ impl ExecutionContext {
             shared_memory: None,
             bell_pair_budget: VmConfig::default().bell_pair_budget,
             output_capture: None,
+            unhandled_traps: Vec::new(),
             program,
         };
         ctx.resolve_labels();
         ctx
+    }
+
+    /// Load a program's `.data` section into CMEM, and its `.shared` section
+    /// at its base address, marking that region as shared for HFORK.
+    pub fn load_sections(&mut self, data: Option<&DataSection>, shared: &SharedSection) {
+        if let Some(ds) = data.filter(|ds| !ds.cells.is_empty()) {
+            self.cmem.load_data(&ds.cells);
+        }
+        if !shared.cells.is_empty() {
+            for (i, &val) in shared.cells.iter().enumerate() {
+                self.cmem.store(shared.base.wrapping_add(i as u16), val);
+            }
+            // VM convention: (base, size).
+            self.shared_region = Some((shared.base, shared.cells.len() as u16));
+        }
+    }
+
+    /// Install the VM configuration, including the settings that are copied
+    /// into the context (thread count, Bell pair budget).
+    pub fn apply_config(&mut self, config: VmConfig) {
+        self.thread_count = config.default_threads;
+        self.bell_pair_budget = config.bell_pair_budget;
+        self.config = config;
     }
 
     /// Deliver ECALL output: to the capture buffer if one is installed,

@@ -39,6 +39,11 @@ pub struct VmConfig {
 
     /// Initial Bell pair budget for QSTORE/QLOAD teleportation. 0 = unlimited.
     pub bell_pair_budget: u32,
+
+    /// Whether maskable traps (Arithmetic, QuantumError, SyncFailure) are
+    /// dispatched. When `false` they are acknowledged and discarded: no
+    /// handler runs and the thread does not halt. Default: `true`.
+    pub enable_interrupts: bool,
 }
 
 impl Default for VmConfig {
@@ -49,6 +54,7 @@ impl Default for VmConfig {
             force_density_matrix: false,
             default_threads: 1,
             bell_pair_budget: 256,
+            enable_interrupts: true,
         }
     }
 }

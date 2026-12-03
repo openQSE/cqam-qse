@@ -341,6 +341,13 @@ pub trait QuantumBackend: Send {
     /// Set the RNG seed for reproducible measurements.
     fn set_rng_seed(&mut self, seed: u64);
 
+    /// Give this copy of the backend the random stream of SPMD thread
+    /// `thread_id` in a new HFORK region. Called on every thread's copy
+    /// (thread 0's included), all of which start from the same state, so
+    /// threads draw independent numbers and a seeded run stays
+    /// reproducible. Backends without local randomness ignore it.
+    fn fork_rng(&mut self, _thread_id: u16) {}
+
     // =========================================================================
     // State inspection (for debugger / reporting)
     // =========================================================================

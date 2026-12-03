@@ -17,3 +17,7 @@ pub const MAX_QUBITS: u8 = 16;
 
 /// Maximum number of qubits supported by the statevector backend.
 pub const MAX_SV_QUBITS: u8 = 24;
+
+/// Default memory limit for one density matrix: 8 GiB, which allows up to
+/// 14 qubits (4 GiB). A 15-qubit matrix needs 16 GiB and a 16-qubit one 64 GiB.
+pub const DEFAULT_DENSITY_MATRIX_LIMIT: u64 = 8 << 30;

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use rand::SeedableRng;
-use rand::Rng;
+use rand::{Rng, RngCore};
 use rand_chacha::ChaCha8Rng;
 
 use cqam_core::error::CqamError;
@@ -17,6 +17,8 @@ use cqam_core::quantum_backend::{
 };
 
 use crate::complex::C64;
+use crate::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
+use crate::noise::profile::density_matrix_bytes;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::kernels::controlled_u::ControlledU;
@@ -52,6 +54,9 @@ pub struct SimulationBackend {
     noise_model: Option<Arc<dyn NoiseModel>>,
     /// Active noise simulation method.
     noise_method: Option<NoiseMethod>,
+    /// Largest density matrix (in bytes) this backend will create; `None`
+    /// means no limit.
+    density_matrix_limit: Option<u64>,
 }
 
 impl SimulationBackend {
@@ -64,6 +69,38 @@ impl SimulationBackend {
             force_density_matrix: false,
             noise_model: None,
             noise_method: None,
+            density_matrix_limit: Some(DEFAULT_DENSITY_MATRIX_LIMIT),
+        }
+    }
+
+    /// Refuse to create a density matrix larger than `limit` bytes; `None`
+    /// removes the limit. Default: [`DEFAULT_DENSITY_MATRIX_LIMIT`].
+    pub fn set_density_matrix_limit(&mut self, limit: Option<u64>) {
+        self.density_matrix_limit = limit;
+    }
+
+    /// The density-matrix size limit in bytes, if any.
+    pub fn density_matrix_limit(&self) -> Option<u64> {
+        self.density_matrix_limit
+    }
+
+    /// Whether noise will turn statevectors into density matrices.
+    fn noise_needs_density_matrices(&self) -> bool {
+        self.noise_model.is_some() && self.noise_method == Some(NoiseMethod::DensityMatrix)
+    }
+
+    /// Fail before allocating a density matrix over the limit: one that big
+    /// would exhaust memory instead of raising an error.
+    fn check_density_matrix_size(&self, instruction: &str, qubits: u8) -> Result<(), CqamError> {
+        let bytes = density_matrix_bytes(qubits);
+        match self.density_matrix_limit {
+            Some(limit) if bytes > limit => Err(CqamError::DensityMatrixTooLarge {
+                instruction: instruction.to_string(),
+                qubits,
+                bytes,
+                limit,
+            }),
+            _ => Ok(()),
         }
     }
 
@@ -525,6 +562,7 @@ impl Clone for SimulationBackend {
             force_density_matrix: self.force_density_matrix,
             noise_model: self.noise_model.clone(),
             noise_method: self.noise_method,
+            density_matrix_limit: self.density_matrix_limit,
         }
     }
 }
@@ -536,6 +574,10 @@ impl QuantumBackend for SimulationBackend {
         num_qubits: u8,
         force_mixed: bool,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        if force_mixed || self.force_density_matrix {
+            let qubits = if dist == DistId::Bell { 2 } else { num_qubits };
+            self.check_density_matrix_size("QPREP", qubits)?;
+        }
         let mut qr = match dist {
             DistId::Uniform => QuantumRegister::new_uniform(num_qubits, force_mixed),
             DistId::Zero => QuantumRegister::new_zero_state(num_qubits, force_mixed),
@@ -559,6 +601,9 @@ impl QuantumBackend for SimulationBackend {
         &mut self,
         amplitudes: &[C64],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        if self.noise_needs_density_matrices() {
+            self.check_density_matrix_size("QENCODE", amplitudes.len().trailing_zeros() as u8)?;
+        }
         let qr = QuantumRegister::from_amplitudes(amplitudes.to_vec())?;
         let result = Self::op_result(&qr);
         let handle = self.alloc(qr);
@@ -569,6 +614,9 @@ impl QuantumBackend for SimulationBackend {
         &mut self,
         ensemble: &[(f64, &[C64])],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        if let Some((_, state)) = ensemble.first() {
+            self.check_density_matrix_size("QMIXED", state.len().trailing_zeros() as u8)?;
+        }
         let dm = DensityMatrix::from_mixture(ensemble)?;
         let qr = QuantumRegister::Mixed(dm);
         let result = Self::op_result(&qr);
@@ -729,8 +777,15 @@ impl QuantumBackend for SimulationBackend {
         handle_b: QRegHandle,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         // Pre-check both handles exist
-        self.get_state(handle_a)?;
-        self.get_state(handle_b)?;
+        let qr_a = self.get_state(handle_a)?;
+        let qr_b = self.get_state(handle_b)?;
+        let mixed = matches!(qr_a, QuantumRegister::Mixed(_))
+            || matches!(qr_b, QuantumRegister::Mixed(_))
+            || self.noise_needs_density_matrices();
+        if mixed {
+            let qubits = qr_a.num_qubits().saturating_add(qr_b.num_qubits());
+            self.check_density_matrix_size("QTENSOR", qubits)?;
+        }
 
         let qr_a = self.states.remove(&handle_a.0).unwrap();
         let qr_b = self.states.remove(&handle_b.0).unwrap();
@@ -918,6 +973,18 @@ impl QuantumBackend for SimulationBackend {
         } else {
             MAX_SV_QUBITS
         }
+    }
+
+    fn fork_rng(&mut self, thread_id: u16) {
+        // Derive a fresh key from the current state, on a stream no thread
+        // uses, then put each thread on its own stream under that key. Every
+        // HFORK derives a new key, so later regions do not repeat earlier ones.
+        let mut derive = self.rng.clone();
+        derive.set_stream(u64::MAX);
+        let mut key = [0u8; 32];
+        derive.fill_bytes(&mut key);
+        self.rng = ChaCha8Rng::from_seed(key);
+        self.rng.set_stream(thread_id as u64);
     }
 
     fn set_rng_seed(&mut self, seed: u64) {
