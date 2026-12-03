@@ -3,6 +3,7 @@
 //! Dispatches quantum instructions to the QuantumBackend trait, extracts
 //! parameters from registers/CMEM, and updates PSW flags from operation results.
 
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, DistId, FileSel, KernelId, RotAxis};
 use cqam_core::quantum_backend::{
@@ -576,9 +577,28 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
         Instruction::QCustom { dst, src, base_addr_reg, dim_reg } => {
             let base_addr = ctx.iregs.get(*base_addr_reg)? as u16;
-            let dim_val = ctx.iregs.get(*dim_reg)? as usize;
+            let dim_raw = ctx.iregs.get(*dim_reg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
+                // R[dim_reg] sizes the read: check it first. U is the size of
+                // Q[src], and its 2 * dim * dim cells must fit in CMEM.
+                let dim_val = backend.dimension(handle)?;
+                if dim_raw != dim_val as i64 {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "QCUSTOM".to_string(),
+                        detail: format!("dim={} but Q[src] dimension={}", dim_raw, dim_val),
+                    });
+                }
+                if 2 * dim_val * dim_val > CMEM_SIZE {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "QCUSTOM".to_string(),
+                        detail: format!(
+                            "a {0}x{0} unitary takes {1} CMEM cells; CMEM has {2}",
+                            dim_val, 2 * dim_val * dim_val, CMEM_SIZE
+                        ),
+                    });
+                }
+
                 // Read unitary from CMEM: 2 * dim * dim cells (re, im pairs)
                 let mut unitary = Vec::with_capacity(dim_val * dim_val);
                 for idx in 0..dim_val * dim_val {
@@ -680,15 +700,44 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
         Instruction::QMixed { dst, base_addr_reg, count_reg } => {
             let base = ctx.iregs.get(*base_addr_reg)? as u16;
-            let count = ctx.iregs.get(*count_reg)? as usize;
+            let count_raw = ctx.iregs.get(*count_reg)?;
+
+            // The count and each entry's dim size the reads: check them
+            // first. Every entry takes 2 + 2 * dim cells (dim >= 1), and all
+            // of them must fit in CMEM.
+            let max_count = CMEM_SIZE / 4;
+            let count = match usize::try_from(count_raw) {
+                Ok(n) if (1..=max_count).contains(&n) => n,
+                _ => {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "QMIXED".to_string(),
+                        detail: format!("count must be 1..={}, got {}", max_count, count_raw),
+                    });
+                }
+            };
 
             let mut states: Vec<(f64, Vec<C64>)> = Vec::with_capacity(count);
             let mut addr = base;
-            for _ in 0..count {
+            let mut cells = 0usize;
+            for entry in 0..count {
                 let weight = f64::from_bits(ctx.cmem.load(addr) as u64);
                 addr = addr.wrapping_add(1);
-                let dim = ctx.cmem.load(addr) as usize;
+                let dim_raw = ctx.cmem.load(addr);
                 addr = addr.wrapping_add(1);
+                cells += 2;
+                let dim = match usize::try_from(dim_raw) {
+                    Ok(d) if d >= 1 && d <= CMEM_SIZE.saturating_sub(cells) / 2 => d,
+                    _ => {
+                        return Err(CqamError::TypeMismatch {
+                            instruction: "QMIXED".to_string(),
+                            detail: format!(
+                                "entry {}: dim {} must be at least 1, and the entries must fit in CMEM ({} cells)",
+                                entry, dim_raw, CMEM_SIZE
+                            ),
+                        });
+                    }
+                };
+                cells += 2 * dim;
                 let mut psi = Vec::with_capacity(dim);
                 for _ in 0..dim {
                     let re = f64::from_bits(ctx.cmem.load(addr) as u64);
@@ -1025,7 +1074,19 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
             } else {
                 // Multi-target: read count + targets from CMEM
                 let base = multi_addr as u16;
-                let count = ctx.cmem.load(base) as usize;
+                let count_raw = ctx.cmem.load(base);
+                let count = match usize::try_from(count_raw) {
+                    Ok(n) if n < CMEM_SIZE => n,
+                    _ => {
+                        return Err(CqamError::TypeMismatch {
+                            instruction: "QKERNEL/GROVER_ITER".to_string(),
+                            detail: format!(
+                                "target count must be 0..={}, got {}",
+                                CMEM_SIZE - 1, count_raw
+                            ),
+                        });
+                    }
+                };
                 let mut data = Vec::with_capacity(1 + count);
                 data.push(count as i64);
                 for i in 0..count {
@@ -1050,6 +1111,17 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
             // Check if sub-kernel needs CMEM data
             let sub_kernel_id = KernelId::try_from(sub_kernel_id_raw as u8)?;
             let tq = target_qubits as u8;
+            // The sub-kernel's data is sized by its target qubits: they must
+            // leave the control qubit out of the register.
+            if matches!(sub_kernel_id, KernelId::DiagonalUnitary | KernelId::Permutation) {
+                let n = backend.num_qubits(handle)?;
+                if tq >= n {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "QKERNEL/CONTROLLED_U".to_string(),
+                        detail: format!("target_qubits {} >= register size {}", tq, n),
+                    });
+                }
+            }
             match sub_kernel_id {
                 KernelId::DiagonalUnitary => {
                     let sub_base = param_re_bits as u16; // CMEM[base+2] is the sub-data addr
@@ -1084,9 +1156,15 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
             Ok(data)
         }
         KernelId::DiagonalUnitary => {
-            // R[ctx0] = CMEM base, R[ctx1] = dimension
+            // R[ctx0] = CMEM base, R[ctx1] = dimension, that of Q[src]
             let base = param0 as u16;
-            let dim = param1 as usize;
+            let dim = backend.dimension(handle)?;
+            if param1 != dim as i64 {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
+                    detail: format!("dim_reg={} but Q[src] dimension={}", param1, dim),
+                });
+            }
             let mut data = Vec::with_capacity(dim * 2);
             for k in 0..dim {
                 let addr = base.wrapping_add((2 * k) as u16);

@@ -2789,3 +2789,132 @@ fn test_qtensor_pure_pure_stays_pure() {
         "Tensor of Pure x Pure should be Pure");
     assert_eq!(backend.num_qubits(*qr).unwrap(), 2);
 }
+
+// =============================================================================
+// Sizes read from registers and CMEM are checked before they size a read.
+// They were cast to usize unchecked: a negative one panicked (capacity or
+// arithmetic overflow) and a huge one tried to allocate without bound.
+// =============================================================================
+
+/// The instruction a `TypeMismatch` names.
+fn mismatch_in(result: Result<(), cqam_core::error::CqamError>) -> String {
+    match result {
+        Err(cqam_core::error::CqamError::TypeMismatch { instruction, .. }) => instruction,
+        other => panic!("expected a type mismatch, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_qmixed_rejects_counts_out_of_range() {
+    for count in [-1, 0, 16385, i64::MAX] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        ctx.iregs.set(1, count).unwrap();
+        let result = execute_qop(&mut ctx, &Instruction::QMixed { dst: 0, base_addr_reg: 0, count_reg: 1 }, &mut backend);
+        assert_eq!(mismatch_in(result), "QMIXED", "count {}", count);
+    }
+}
+
+#[test]
+fn test_qmixed_rejects_dims_out_of_range() {
+    // A dim below 1, or one whose amplitudes run past the end of CMEM.
+    for dim in [-1, 0, 32768, i64::MAX] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        ctx.cmem.store(0, f64::to_bits(1.0) as i64);
+        ctx.cmem.store(1, dim);
+        ctx.iregs.set(1, 1).unwrap();
+        let result = execute_qop(&mut ctx, &Instruction::QMixed { dst: 0, base_addr_reg: 0, count_reg: 1 }, &mut backend);
+        assert_eq!(mismatch_in(result), "QMIXED", "dim {}", dim);
+    }
+}
+
+#[test]
+fn test_qcustom_rejects_a_dim_other_than_the_registers() {
+    for dim in [-1, 0, 4, i64::MAX] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        ctx.config.default_qubits = 1;
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend).unwrap();
+        ctx.iregs.set(1, dim).unwrap();
+        let instr = Instruction::QCustom { dst: 0, src: 0, base_addr_reg: 0, dim_reg: 1 };
+        assert_eq!(mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)), "QCUSTOM", "dim {}", dim);
+    }
+}
+
+#[test]
+fn test_qcustom_rejects_a_unitary_larger_than_cmem() {
+    // 8 qubits: 2 * 256 * 256 cells, twice the size of CMEM. It used to be
+    // read anyway, wrapping around CMEM (at 16 qubits: a 64 GiB buffer).
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    ctx.config.default_qubits = 8;
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend).unwrap();
+    ctx.iregs.set(1, 256).unwrap();
+    let instr = Instruction::QCustom { dst: 0, src: 0, base_addr_reg: 0, dim_reg: 1 };
+    match execute_qop(&mut ctx, &instr, &mut backend) {
+        Err(cqam_core::error::CqamError::TypeMismatch { instruction, detail }) => {
+            assert_eq!(instruction, "QCUSTOM");
+            assert!(detail.contains("131072 CMEM cells"), "{}", detail);
+        }
+        other => panic!("expected a type mismatch, got {:?}", other),
+    }
+}
+
+#[test]
+fn test_diagonal_unitary_rejects_a_dim_other_than_the_registers() {
+    for dim in [-1, 0, 8, i64::MAX] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend).unwrap();
+        ctx.iregs.set(0, 100).unwrap(); // CMEM base
+        ctx.iregs.set(1, dim).unwrap();
+        let instr = Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::DiagonalUnitary, ctx0: 0, ctx1: 1 };
+        assert_eq!(
+            mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)),
+            "QKERNEL/DIAGONAL_UNITARY",
+            "dim {}", dim
+        );
+    }
+}
+
+#[test]
+fn test_controlled_u_rejects_target_qubits_outside_the_register() {
+    // Sub-kernels whose CMEM data is sized by target_qubits (2^t entries).
+    for sub in [KernelId::DiagonalUnitary, KernelId::Permutation] {
+        for target_qubits in [2, 200, -1] {
+            let mut ctx = ExecutionContext::new(vec![]);
+            let mut backend = test_backend();
+            execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend).unwrap();
+            // [sub_kernel_id, power, sub-kernel data address, 0, target_qubits]
+            for (i, v) in [u8::from(sub) as i64, 1, 600, 0, target_qubits].into_iter().enumerate() {
+                ctx.cmem.store(500 + i as u16, v);
+            }
+            ctx.iregs.set(0, 0).unwrap(); // control qubit
+            ctx.iregs.set(1, 500).unwrap(); // parameter block
+            let instr = Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::ControlledU, ctx0: 0, ctx1: 1 };
+            assert_eq!(
+                mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)),
+                "QKERNEL/CONTROLLED_U",
+                "{:?}, target_qubits {}", sub, target_qubits
+            );
+        }
+    }
+}
+
+#[test]
+fn test_grover_rejects_a_target_count_out_of_range() {
+    for count in [-1, 65536, i64::MAX] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend).unwrap();
+        ctx.cmem.store(100, count);
+        ctx.iregs.set(1, 100).unwrap(); // multi-target list
+        let instr = Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::GroverIter, ctx0: 0, ctx1: 1 };
+        assert_eq!(
+            mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)),
+            "QKERNEL/GROVER_ITER",
+            "count {}", count
+        );
+    }
+}

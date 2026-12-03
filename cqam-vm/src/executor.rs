@@ -69,27 +69,33 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             ctx.psw.update_from_arithmetic_with_overflow(result, overflowed);
         }
 
+        // Division by zero, and i64::MIN / -1 (whose quotient overflows),
+        // are arithmetic faults: R[dst] = 0 and the Arithmetic trap.
         Instruction::IDiv { dst, lhs, rhs } => {
             let divisor = ctx.iregs.get(*rhs)?;
-            if divisor == 0 {
-                ctx.iregs.set(*dst, 0)?;
-                ctx.psw.trap_arith = true;
-            } else {
-                let result = ctx.iregs.get(*lhs)? / divisor;
-                ctx.iregs.set(*dst, result)?;
-                ctx.psw.update_from_arithmetic(result);
+            match ctx.iregs.get(*lhs)?.checked_div(divisor) {
+                Some(result) => {
+                    ctx.iregs.set(*dst, result)?;
+                    ctx.psw.update_from_arithmetic(result);
+                }
+                None => {
+                    ctx.iregs.set(*dst, 0)?;
+                    ctx.psw.trap_arith = true;
+                }
             }
         }
 
         Instruction::IMod { dst, lhs, rhs } => {
             let divisor = ctx.iregs.get(*rhs)?;
-            if divisor == 0 {
-                ctx.iregs.set(*dst, 0)?;
-                ctx.psw.trap_arith = true;
-            } else {
-                let result = ctx.iregs.get(*lhs)? % divisor;
-                ctx.iregs.set(*dst, result)?;
-                ctx.psw.update_from_arithmetic(result);
+            match ctx.iregs.get(*lhs)?.checked_rem(divisor) {
+                Some(result) => {
+                    ctx.iregs.set(*dst, result)?;
+                    ctx.psw.update_from_arithmetic(result);
+                }
+                None => {
+                    ctx.iregs.set(*dst, 0)?;
+                    ctx.psw.trap_arith = true;
+                }
             }
         }
 

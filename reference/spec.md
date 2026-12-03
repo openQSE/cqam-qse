@@ -116,7 +116,7 @@ distributions; IF is set by kernels that exploit interference (`qfft`, `qift`, `
 | Flag | Description |
 |------|-------------|
 | trap_halt | `halt` requested (terminates execution loop) |
-| trap_arith | Arithmetic fault (division by zero, etc.) |
+| trap_arith | Arithmetic fault: `idiv`/`imod` by zero, or of -2^63 by -1 (the quotient overflows); R[dst] is set to 0 |
 | int_quantum_err | Quantum fidelity violation |
 | int_sync_fail | Hybrid synchronization failure |
 
@@ -263,7 +263,7 @@ falls below `SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`.
 | 6  | phase_shift       | Phase shift: U[k][k] = exp(i * |z| * k); amplitude from Z-file |
 | 7  | fourier_inv       | Inverse Quantum Fourier Transform |
 | 8  | controlled_u      | Controlled-U: applies any sub-kernel conditioned on a control qubit, supports C-U^{2^k} |
-| 9  | diagonal_unitary  | Arbitrary diagonal unitary from CMEM complex pairs: d_k = (re, im) at CMEM[base+2k], CMEM[base+2k+1] |
+| 9  | diagonal_unitary  | Arbitrary diagonal unitary from CMEM complex pairs: d_k = (re, im) at CMEM[base+2k], CMEM[base+2k+1]; the dimension (R[ctx1]) must equal the register's |
 | 10 | permutation       | Basis-state permutation from CMEM: sigma(k) at CMEM[base+k] as plain i64 |
 
 ### 6.5 Observation Modes
@@ -312,12 +312,12 @@ are silently ignored.
 
 | Instruction | Description |
 |-------------|-------------|
-| `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed. |
+| `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed. The count must be 1..=16384, each dim at least 1, and the entries must fit in CMEM (65536 cells); otherwise an error. |
 | `qprepn` | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
 | `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive; always Mixed. |
 | `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[src] updated, not consumed. |
 | `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
-| `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. |
+| `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 7 qubits); otherwise an error. |
 
 ## 7. Float Math Instructions
 

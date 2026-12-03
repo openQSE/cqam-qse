@@ -77,6 +77,33 @@ fn test_imod_by_zero_sets_trap_flag() {
     assert_eq!(ctx.iregs.get(2).unwrap(), 0);
 }
 
+// i64::MIN / -1 overflows: an arithmetic fault, like a division by zero.
+// It used to panic ("attempt to divide with overflow").
+#[test]
+fn test_idiv_and_imod_overflow_set_trap_flag() {
+    for instr in [
+        Instruction::IDiv { dst: 2, lhs: 0, rhs: 1 },
+        Instruction::IMod { dst: 2, lhs: 0, rhs: 1 },
+    ] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut fm = ForkManager::new();
+        let mut backend = SimulationBackend::new();
+        ctx.iregs.set(0, i64::MIN).unwrap();
+        ctx.iregs.set(1, -1).unwrap();
+        ctx.iregs.set(2, 5).unwrap();
+        execute_instruction(&mut ctx, &instr, &mut fm, &mut backend).unwrap();
+        assert!(ctx.psw.trap_arith, "{:?}", instr);
+        assert_eq!(ctx.iregs.get(2).unwrap(), 0, "{:?}", instr);
+
+        // Any other divisor of i64::MIN is an ordinary division.
+        let mut ctx = ExecutionContext::new(vec![]);
+        ctx.iregs.set(0, i64::MIN).unwrap();
+        ctx.iregs.set(1, 2).unwrap();
+        execute_instruction(&mut ctx, &instr, &mut fm, &mut backend).unwrap();
+        assert!(!ctx.psw.trap_arith, "{:?}", instr);
+    }
+}
+
 // ===========================================================================
 // Integer bitwise
 // ===========================================================================

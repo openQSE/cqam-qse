@@ -36,8 +36,8 @@ them in lowercase. Label and data-label names are case-sensitive.
 | `iadd` | dst, lhs, rhs | R[dst] = R[lhs] + R[rhs] (wrapping) | RRR |
 | `isub` | dst, lhs, rhs | R[dst] = R[lhs] - R[rhs] (wrapping) | RRR |
 | `imul` | dst, lhs, rhs | R[dst] = R[lhs] * R[rhs] (wrapping) | RRR |
-| `idiv` | dst, lhs, rhs | R[dst] = R[lhs] / R[rhs]; traps if rhs == 0 | RRR |
-| `imod` | dst, lhs, rhs | R[dst] = R[lhs] % R[rhs]; traps if rhs == 0 | RRR |
+| `idiv` | dst, lhs, rhs | R[dst] = R[lhs] / R[rhs]; traps if rhs == 0 or on overflow (-2^63 / -1), setting R[dst] = 0 | RRR |
+| `imod` | dst, lhs, rhs | R[dst] = R[lhs] % R[rhs]; traps if rhs == 0 or for -2^63 % -1 (the quotient overflows), setting R[dst] = 0 | RRR |
 | `iinc` | dst [, src] | R[dst] = R[src] + 1 (src defaults to dst) | RR |
 | `idec` | dst [, src] | R[dst] = R[src] - 1 (src defaults to dst) | RR |
 | `imov` | dst, src | R[dst] = R[src]; ZF/SF updated | RR |
@@ -320,7 +320,7 @@ The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf
 | `phsh` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
 | `qift` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform |
 | `ctlu` | 8 | `ctlu` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
-| `diag` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs |
+| `diag` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs; R[ctx1] = N must equal the register's dimension |
 | `perm` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |
 
 ### 4.3 PSW Flag IDs (used by `jmpf`)
@@ -347,7 +347,7 @@ operation applied, not by dynamic state inspection.
 
 | Name | Value | Type | Description |
 |------|-------|------|-------------|
-| `arithmetic` | 0 | Maskable | Division by zero or overflow |
+| `arithmetic` | 0 | Maskable | `idiv`/`imod` by zero, or of -2^63 by -1 (the quotient overflows) |
 | `quantum_error` | 1 | Maskable | Quantum fidelity below threshold |
 | `sync_failure` | 2 | Maskable | Hybrid synchronisation failure |
 

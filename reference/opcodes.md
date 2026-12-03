@@ -256,7 +256,7 @@ Output register file depends on the function ID:
 
 | ID | Name          | Description |
 |----|---------------|-------------|
-| 0  | arithmetic    | Arithmetic fault (division by zero) |
+| 0  | arithmetic    | Arithmetic fault (`idiv`/`imod` by zero, or of -2^63 by -1) |
 | 1  | quantum_error | Quantum fidelity violation |
 | 2  | sync_failure  | Hybrid branch synchronization failure |
 
@@ -277,3 +277,7 @@ CMEM[base + 3 + 2*k]  : im(amplitude[k])
 
 Entries are read consecutively for `R[count_reg]` statevectors. The resulting
 density matrix is rho = sum_i w_i |psi_i><psi_i|, renormalized so Tr(rho) = 1.
+
+`R[count_reg]` must be 1..=16384 and each `dim` at least 1, and all entries
+must fit in CMEM (65536 cells, counted from the base); otherwise `qmixed`
+fails with an error naming it.
