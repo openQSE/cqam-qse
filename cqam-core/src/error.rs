@@ -278,6 +278,21 @@ impl fmt::Display for CqamError {
     }
 }
 
+impl std::error::Error for CqamError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            CqamError::IoError(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for CqamError {
+    fn from(err: std::io::Error) -> Self {
+        CqamError::IoError(err)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,20 +338,5 @@ mod tests {
     fn test_qpu_calibration_error_display() {
         let err = CqamError::QpuCalibrationError { detail: "stale data".into() };
         assert!(format!("{}", err).contains("stale"));
-    }
-}
-
-impl std::error::Error for CqamError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            CqamError::IoError(err) => Some(err),
-            _ => None,
-        }
-    }
-}
-
-impl From<std::io::Error> for CqamError {
-    fn from(err: std::io::Error) -> Self {
-        CqamError::IoError(err)
     }
 }

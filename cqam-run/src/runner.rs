@@ -261,26 +261,26 @@ fn configure_sim_backend(
     let mut noise_method = None;
     backend.set_force_density_matrix(config.force_density_matrix);
     backend.set_density_matrix_limit(config.density_matrix_limit());
-    if let Some(ref noise_name) = config.noise_model {
-        if noise_name != "none" {
-            let noise = crate::simconfig::build_noise_model(noise_name)?;
-            // The register size QPREP will use: CLI > `#! qubits` pragma > default.
-            let vm_config = config.to_vm_config(metadata);
-            let method = config
-                .resolve_noise_method(vm_config.default_qubits)
-                .unwrap_or(cqam_sim::noise::NoiseMethod::DensityMatrix);
-            if method == cqam_sim::noise::NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
-                eprintln!(
-                    "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
+    if let Some(ref noise_name) = config.noise_model
+        && noise_name != "none"
+    {
+        let noise = crate::simconfig::build_noise_model(noise_name)?;
+        // The register size QPREP will use: CLI > `#! qubits` pragma > default.
+        let vm_config = config.to_vm_config(metadata);
+        let method = config
+            .resolve_noise_method(vm_config.default_qubits)
+            .unwrap_or(cqam_sim::noise::NoiseMethod::DensityMatrix);
+        if method == cqam_sim::noise::NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
+            eprintln!(
+                "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
                      method: each trajectory is a pure state, so QuantumError cannot fire. \
                      Use --noise-method density-matrix to apply it.",
-                    vm_config.min_purity
-                );
-            }
-            backend.set_noise_model(Some(noise), method);
-            backend.set_idle_noise(config.idle_noise);
-            noise_method = Some(method);
+                vm_config.min_purity
+            );
         }
+        backend.set_noise_model(Some(noise), method);
+        backend.set_idle_noise(config.idle_noise);
+        noise_method = Some(method);
     }
     if let Some(seed) = config.rng_seed {
         backend.set_rng_seed(seed);
@@ -320,10 +320,10 @@ fn resolve_ibm_token(config: &SimConfig) -> Result<String, CqamError> {
     }
 
     // 2. Environment variable
-    if let Ok(token) = std::env::var("IBM_QUANTUM_TOKEN") {
-        if !token.is_empty() {
-            return Ok(token);
-        }
+    if let Ok(token) = std::env::var("IBM_QUANTUM_TOKEN")
+        && !token.is_empty()
+    {
+        return Ok(token);
     }
 
     // 3. Token file (~/.qiskit/ibm_quantum_token)
@@ -398,10 +398,10 @@ fn resolve_ionq_api_key(config: &SimConfig) -> Result<String, CqamError> {
     if let Some(ref key) = config.ionq_api_key {
         return Ok(key.clone());
     }
-    if let Ok(key) = std::env::var("IONQ_API_KEY") {
-        if !key.is_empty() {
-            return Ok(key);
-        }
+    if let Ok(key) = std::env::var("IONQ_API_KEY")
+        && !key.is_empty()
+    {
+        return Ok(key);
     }
     Err(CqamError::ConfigError(
         "IonQ API key not found. Provide one of:\n  \
@@ -875,8 +875,7 @@ mod tests {
     fn test_resolve_ibm_token_cli_priority() {
         let _guard = ENV_LOCK.lock().unwrap();
         unsafe { std::env::set_var("IBM_QUANTUM_TOKEN", "env_token") };
-        let mut config = SimConfig::default();
-        config.ibm_token = Some("cli_token".to_string());
+        let config = SimConfig { ibm_token: Some("cli_token".to_string()), ..SimConfig::default() };
         let token = resolve_ibm_token(&config).unwrap();
         assert_eq!(token, "cli_token"); // CLI wins
         unsafe { std::env::remove_var("IBM_QUANTUM_TOKEN") };
@@ -951,8 +950,8 @@ mod tests {
     fn test_resolve_ionq_api_key_config_takes_priority() {
         let _guard = ENV_LOCK.lock().unwrap();
         unsafe { std::env::set_var("IONQ_API_KEY", "env_key") };
-        let mut config = SimConfig::default();
-        config.ionq_api_key = Some("cli_key".to_string());
+        let config =
+            SimConfig { ionq_api_key: Some("cli_key".to_string()), ..SimConfig::default() };
         let key = resolve_ionq_api_key(&config).unwrap();
         assert_eq!(key, "cli_key"); // config (CLI) wins over env
         unsafe { std::env::remove_var("IONQ_API_KEY") };

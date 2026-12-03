@@ -623,10 +623,10 @@ impl SimulationBackend {
             ObserveMode::Dist => {
                 let mut probs = qr.diagonal_probabilities();
                 // Apply readout noise to the full probability vector
-                if let Some(ref noise) = self.noise_model {
-                    if noise.has_readout_noise() {
-                        noise.readout_noise(&mut probs, 0);
-                    }
+                if let Some(ref noise) = self.noise_model
+                    && noise.has_readout_noise()
+                {
+                    noise.readout_noise(&mut probs, 0);
                 }
                 let dist_pairs: Vec<(u32, f64)> = probs
                     .iter()
@@ -651,10 +651,10 @@ impl SimulationBackend {
             ObserveMode::Sample => {
                 let mut probs = qr.diagonal_probabilities();
                 // Apply readout noise before sampling
-                if let Some(ref noise) = self.noise_model {
-                    if noise.has_readout_noise() {
-                        noise.readout_noise(&mut probs, 0);
-                    }
+                if let Some(ref noise) = self.noise_model
+                    && noise.has_readout_noise()
+                {
+                    noise.readout_noise(&mut probs, 0);
                 }
                 let r: f64 = if let Some(rng) = rng {
                     rng.gen_range(0.0..1.0)
@@ -779,12 +779,12 @@ impl QuantumBackend for SimulationBackend {
         }
         let mut result_qr = qr.apply_kernel(k.as_ref())?;
         // Post-kernel noise
-        if let Some(ref noise) = self.noise_model {
-            if self.noise_method == Some(NoiseMethod::DensityMatrix) {
-                Self::ensure_density_matrix(&mut result_qr);
-                let dm = Self::as_density_matrix_mut(&mut result_qr);
-                noise.post_kernel(dm, 0, 0.0);
-            }
+        if let Some(ref noise) = self.noise_model
+            && self.noise_method == Some(NoiseMethod::DensityMatrix)
+        {
+            Self::ensure_density_matrix(&mut result_qr);
+            let dm = Self::as_density_matrix_mut(&mut result_qr);
+            noise.post_kernel(dm, 0, 0.0);
         }
         let result = Self::op_result(&result_qr);
         let new_handle = self.alloc(result_qr);

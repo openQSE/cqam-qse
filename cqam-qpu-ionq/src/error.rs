@@ -53,6 +53,25 @@ impl From<reqwest::Error> for IonQError {
     }
 }
 
+impl From<IonQError> for cqam_core::error::CqamError {
+    fn from(e: IonQError) -> Self {
+        match &e {
+            IonQError::RestError { detail } => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: detail.clone(),
+            },
+            IonQError::Timeout { job_id, .. } => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: format!("timeout waiting for job {}", job_id),
+            },
+            _ => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: e.to_string(),
+            },
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -227,24 +246,5 @@ mod tests {
             "From<reqwest::Error> must yield IonQError::HttpError, got {:?}",
             ionq_err
         );
-    }
-}
-
-impl From<IonQError> for cqam_core::error::CqamError {
-    fn from(e: IonQError) -> Self {
-        match &e {
-            IonQError::RestError { detail } => cqam_core::error::CqamError::QpuSubmissionFailed {
-                provider: "IonQ".to_string(),
-                detail: detail.clone(),
-            },
-            IonQError::Timeout { job_id, .. } => cqam_core::error::CqamError::QpuSubmissionFailed {
-                provider: "IonQ".to_string(),
-                detail: format!("timeout waiting for job {}", job_id),
-            },
-            _ => cqam_core::error::CqamError::QpuSubmissionFailed {
-                provider: "IonQ".to_string(),
-                detail: e.to_string(),
-            },
-        }
     }
 }

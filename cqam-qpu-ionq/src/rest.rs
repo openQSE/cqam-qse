@@ -516,10 +516,9 @@ impl IonQRestClient {
 fn resolve_url(base_url: &str, url: &str) -> Result<String, IonQError> {
     if url.starts_with("http://") || url.starts_with("https://") {
         return Err(IonQError::RestError {
-            detail: format!(
-                "probabilities URL must be a relative path starting with '/' \
+            detail: "probabilities URL must be a relative path starting with '/' \
                  (got absolute URL); refusing to follow to prevent credential leakage"
-            ),
+                .to_string(),
         });
     }
     if !url.starts_with('/') {

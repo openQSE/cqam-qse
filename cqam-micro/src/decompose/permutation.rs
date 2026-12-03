@@ -131,7 +131,7 @@ fn increment_circuit(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
     let mut ops = Vec::new();
 
     for i in 0..n.saturating_sub(1) {
-        let controls: Vec<QWire> = wires[i + 1..n].iter().copied().collect();
+        let controls: Vec<QWire> = wires[i + 1..n].to_vec();
         ops.extend(decompose_multi_cx(&controls, wires[i], ancilla));
     }
     // LSB always flips
@@ -155,7 +155,7 @@ fn decrement_circuit(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
         ops.push(x(wires[n - 1]));
     }
     for i in (0..n.saturating_sub(1)).rev() {
-        let controls: Vec<QWire> = wires[i + 1..n].iter().copied().collect();
+        let controls: Vec<QWire> = wires[i + 1..n].to_vec();
         ops.extend(decompose_multi_cx(&controls, wires[i], ancilla));
     }
 
@@ -453,7 +453,7 @@ pub fn decompose_permutation(
         PermutationStructure::CoinConditionedShift { shift_0, shift_1 } => {
             // Only handle ±1 shifts with the optimised circuit.
             // For other shift amounts, fall back to generic decomposition.
-            let both_simple = matches!(shift_0, -1 | 0 | 1) && matches!(shift_1, -1 | 0 | 1);
+            let both_simple = matches!(shift_0, -1..=1) && matches!(shift_1, -1..=1);
             if both_simple {
                 Ok(coin_conditioned_shift_circuit(wires, shift_0, shift_1, ancilla))
             } else {

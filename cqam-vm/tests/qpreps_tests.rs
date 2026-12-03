@@ -124,8 +124,9 @@ fn test_qpreps_all_zero_state() {
     let probs = backend.diagonal_probabilities(handle).unwrap();
     // |000> state: only index 0 has probability 1
     assert!((probs[0] - 1.0).abs() < 1e-10, "|000> should have prob=1, got {}", probs[0]);
-    for i in 1..8 {
-        assert!(probs[i].abs() < 1e-10, "State |{:03b}> should have prob=0, got {}", i, probs[i]);
+    assert_eq!(probs.len(), 8);
+    for (i, p) in probs.iter().enumerate().skip(1) {
+        assert!(p.abs() < 1e-10, "State |{:03b}> should have prob=0, got {}", i, p);
     }
 
     // PSW: sf=false (no beta nonzero), ef=false

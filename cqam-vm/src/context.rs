@@ -278,10 +278,10 @@ impl ExecutionContext {
     /// the value is read from shared memory (snapshot outside atomic sections,
     /// live data inside). Otherwise falls back to local CMEM.
     pub fn cmem_load(&self, addr: u16) -> i64 {
-        if let Some(ref sm) = self.shared_memory {
-            if let Some(val) = sm.read(addr, self.in_atomic_section) {
-                return val;
-            }
+        if let Some(ref sm) = self.shared_memory
+            && let Some(val) = sm.read(addr, self.in_atomic_section)
+        {
+            return val;
         }
         self.cmem.load(addr)
     }
@@ -292,21 +292,21 @@ impl ExecutionContext {
     /// writes are only permitted inside an atomic section (HATMS/HATME).
     /// Returns `Err(CqamError::SharedMemoryViolation)` on illegal writes.
     pub fn cmem_store(&mut self, addr: u16, val: i64) -> Result<(), CqamError> {
-        if let Some(ref sm) = self.shared_memory {
-            if sm.contains(addr) {
-                if self.in_atomic_section {
-                    sm.write(addr, val).ok_or(CqamError::SharedMemoryViolation {
-                        address: addr,
-                        thread_id: self.thread_id,
-                    })?;
-                } else {
-                    return Err(CqamError::SharedMemoryViolation {
-                        address: addr,
-                        thread_id: self.thread_id,
-                    });
-                }
-                return Ok(());
+        if let Some(ref sm) = self.shared_memory
+            && sm.contains(addr)
+        {
+            if self.in_atomic_section {
+                sm.write(addr, val).ok_or(CqamError::SharedMemoryViolation {
+                    address: addr,
+                    thread_id: self.thread_id,
+                })?;
+            } else {
+                return Err(CqamError::SharedMemoryViolation {
+                    address: addr,
+                    thread_id: self.thread_id,
+                });
             }
+            return Ok(());
         }
         self.cmem.store(addr, val);
         Ok(())

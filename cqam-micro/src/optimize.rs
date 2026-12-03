@@ -121,13 +121,13 @@ fn pass_cancellation(circuit: &mut Circuit) {
                             }
                             // Check no barrier between i and j
                             let has_barrier = (i + 1..j).any(|k| is_barrier(&ops[k]));
-                            if !has_barrier {
-                                if let Op::Gate1q(g2) = &ops[j] {
-                                    if matches!(g2.gate, NativeGate1::X) && g2.qubit.0 == qubit {
-                                        to_remove.push(i);
-                                        to_remove.push(j);
-                                    }
-                                }
+                            if !has_barrier
+                                && let Op::Gate1q(g2) = &ops[j]
+                                && matches!(g2.gate, NativeGate1::X)
+                                && g2.qubit.0 == qubit
+                            {
+                                to_remove.push(i);
+                                to_remove.push(j);
                             }
                         }
                     }
@@ -138,20 +138,20 @@ fn pass_cancellation(circuit: &mut Circuit) {
                                 continue;
                             }
                             let has_barrier = (i + 1..j).any(|k| is_barrier(&ops[k]));
-                            if !has_barrier {
-                                if let Op::Gate1q(g2) = &ops[j] {
-                                    if matches!(g2.gate, NativeGate1::Sx) && g2.qubit.0 == qubit {
-                                        // SX.SX -> X
-                                        to_replace.push((
-                                            i,
-                                            Op::Gate1q(ApplyGate1q {
-                                                qubit: g.qubit,
-                                                gate: NativeGate1::X,
-                                            }),
-                                        ));
-                                        to_remove.push(j);
-                                    }
-                                }
+                            if !has_barrier
+                                && let Op::Gate1q(g2) = &ops[j]
+                                && matches!(g2.gate, NativeGate1::Sx)
+                                && g2.qubit.0 == qubit
+                            {
+                                // SX.SX -> X
+                                to_replace.push((
+                                    i,
+                                    Op::Gate1q(ApplyGate1q {
+                                        qubit: g.qubit,
+                                        gate: NativeGate1::X,
+                                    }),
+                                ));
+                                to_remove.push(j);
                             }
                         }
                     }
@@ -163,16 +163,16 @@ fn pass_cancellation(circuit: &mut Circuit) {
                     let qa = g.qubit_a.0;
                     let qb = g.qubit_b.0;
                     // Look for next CX on same pair
-                    if let Some(j) = find_next_cx(ops, i + 1, qa, qb) {
-                        if !to_remove.contains(&j) {
-                            // Check no gate on either qubit between i and j
-                            let blocked = (i + 1..j).any(|k| {
-                                gate_touches_qubit(&ops[k], qa) || gate_touches_qubit(&ops[k], qb)
-                            });
-                            if !blocked {
-                                to_remove.push(i);
-                                to_remove.push(j);
-                            }
+                    if let Some(j) = find_next_cx(ops, i + 1, qa, qb)
+                        && !to_remove.contains(&j)
+                    {
+                        // Check no gate on either qubit between i and j
+                        let blocked = (i + 1..j).any(|k| {
+                            gate_touches_qubit(&ops[k], qa) || gate_touches_qubit(&ops[k], qb)
+                        });
+                        if !blocked {
+                            to_remove.push(i);
+                            to_remove.push(j);
                         }
                     }
                 }
@@ -198,10 +198,12 @@ fn pass_cancellation(circuit: &mut Circuit) {
 /// Find next CX gate with same control and target.
 fn find_next_cx(ops: &[Op], start: usize, ctrl: u32, tgt: u32) -> Option<usize> {
     ops.iter().enumerate().skip(start).find_map(|(i, op)| {
-        if let Op::Gate2q(g) = op {
-            if matches!(g.gate, NativeGate2::Cx) && g.qubit_a.0 == ctrl && g.qubit_b.0 == tgt {
-                return Some(i);
-            }
+        if let Op::Gate2q(g) = op
+            && matches!(g.gate, NativeGate2::Cx)
+            && g.qubit_a.0 == ctrl
+            && g.qubit_b.0 == tgt
+        {
+            return Some(i);
         }
         None
     })
@@ -221,37 +223,33 @@ fn pass_merge_rz(circuit: &mut Circuit) {
             continue;
         }
 
-        if let Op::Gate1q(g) = &circuit.ops[i] {
-            if let NativeGate1::Rz(angle_a) = g.gate {
-                let qubit = g.qubit.0;
-                if let Some(j) = next_gate_on_qubit(&circuit.ops, i + 1, qubit) {
-                    if to_remove.contains(&j) {
-                        i += 1;
-                        continue;
-                    }
-                    let has_barrier = (i + 1..j).any(|k| is_barrier(&circuit.ops[k]));
-                    if !has_barrier {
-                        if let Op::Gate1q(g2) = &circuit.ops[j] {
-                            if let NativeGate1::Rz(angle_b) = g2.gate {
-                                if g2.qubit.0 == qubit {
-                                    let merged = angle_a + angle_b;
-                                    // Check if effectively zero
-                                    let normalized = merged.rem_euclid(2.0 * PI);
-                                    if normalized.abs() < 1e-10
-                                        || (normalized - 2.0 * PI).abs() < 1e-10
-                                    {
-                                        to_remove.push(i);
-                                        to_remove.push(j);
-                                    } else {
-                                        circuit.ops[i] = Op::Gate1q(ApplyGate1q {
-                                            qubit: g.qubit,
-                                            gate: NativeGate1::Rz(merged),
-                                        });
-                                        to_remove.push(j);
-                                    }
-                                }
-                            }
-                        }
+        if let Op::Gate1q(g) = &circuit.ops[i]
+            && let NativeGate1::Rz(angle_a) = g.gate
+        {
+            let qubit = g.qubit.0;
+            if let Some(j) = next_gate_on_qubit(&circuit.ops, i + 1, qubit) {
+                if to_remove.contains(&j) {
+                    i += 1;
+                    continue;
+                }
+                let has_barrier = (i + 1..j).any(|k| is_barrier(&circuit.ops[k]));
+                if !has_barrier
+                    && let Op::Gate1q(g2) = &circuit.ops[j]
+                    && let NativeGate1::Rz(angle_b) = g2.gate
+                    && g2.qubit.0 == qubit
+                {
+                    let merged = angle_a + angle_b;
+                    // Check if effectively zero
+                    let normalized = merged.rem_euclid(2.0 * PI);
+                    if normalized.abs() < 1e-10 || (normalized - 2.0 * PI).abs() < 1e-10 {
+                        to_remove.push(i);
+                        to_remove.push(j);
+                    } else {
+                        circuit.ops[i] = Op::Gate1q(ApplyGate1q {
+                            qubit: g.qubit,
+                            gate: NativeGate1::Rz(merged),
+                        });
+                        to_remove.push(j);
                     }
                 }
             }

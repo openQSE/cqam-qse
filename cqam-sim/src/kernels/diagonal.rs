@@ -54,7 +54,9 @@ impl DiagonalUnitary {
     fn check_unit_modulus(&self) -> Result<(), CqamError> {
         for (k, d) in self.diagonal.iter().enumerate() {
             let modulus = d.norm();
-            if !((modulus - 1.0).abs() <= UNIT_MODULUS_TOLERANCE) {
+            // Written so that a NaN modulus is rejected too.
+            let unit = (modulus - 1.0).abs() <= UNIT_MODULUS_TOLERANCE;
+            if !unit {
                 return Err(CqamError::TypeMismatch {
                     instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
                     detail: format!(

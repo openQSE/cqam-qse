@@ -244,7 +244,7 @@ mod tests {
         // After 1000 shots, should suggest less or equal than the initial (clamped)
         // Both are clamped to [100, 1000]; s1 should be <= s0 + some slack
         // The main invariant: s1 is within the clamp range
-        assert!(s1 >= 100 && s1 <= 1000);
+        assert!((100..=1000).contains(&s1));
         let _ = s0;
     }
 

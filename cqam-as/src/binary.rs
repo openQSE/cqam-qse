@@ -283,11 +283,8 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     let mut private_size: u16 = 0;
     let mut debug_symbols: Option<HashMap<u16, String>> = None;
 
-    loop {
-        let Some(magic_buf) = read_magic(reader)? else {
-            break; // clean end of input: no more sections
-        };
-
+    // Until the clean end of input: no more sections.
+    while let Some(magic_buf) = read_magic(reader)? {
         if magic_buf == DATA_MAGIC {
             let mut count_buf = [0u8; 4];
             reader
@@ -399,10 +396,7 @@ fn read_le<R: Read, T, const N: usize>(
     if (bytes.len() as u64) < len {
         return Err(CqamError::InvalidBinary(truncated.to_string()));
     }
-    Ok(bytes
-        .chunks_exact(N)
-        .map(|chunk| from_le(chunk.try_into().expect("chunks_exact yields N bytes")))
-        .collect())
+    Ok(bytes.as_chunks::<N>().0.iter().map(|&chunk| from_le(chunk)).collect())
 }
 
 /// Read the body of a debug section (after the magic has already been consumed).

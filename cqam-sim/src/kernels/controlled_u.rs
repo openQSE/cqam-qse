@@ -69,7 +69,7 @@ impl ControlledU {
             KernelId::Diffuse => Ok(Box::new(Diffuse)),
             KernelId::GroverIter => {
                 // A negative or NaN target must not truncate to state 0.
-                if !(self.param_re >= 0.0) {
+                if self.param_re.is_nan() || self.param_re < 0.0 {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QKERNEL/CONTROLLED_U".to_string(),
                         detail: format!("Grover target {} is negative", self.param_re),

@@ -148,7 +148,7 @@ impl ForkManager {
     /// On success, moves all results into `self.completed_forks`.
     /// On first error, remaining threads are still joined to avoid leaks.
     pub fn join_all(&mut self) -> Result<(), CqamError> {
-        let handles: Vec<_> = self.active_forks.drain(..).collect();
+        let handles: Vec<_> = std::mem::take(&mut self.active_forks);
         let mut first_error: Option<CqamError> = None;
 
         for handle in handles {

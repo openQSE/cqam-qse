@@ -340,6 +340,7 @@ fn test_clone_state_unevolved_succeeds() {
 ///   - QSTORE: check `ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0`
 ///   - If false, decrement and proceed.
 ///   - QLOAD: same check.
+///
 /// With budget=1: QSTORE decrements to 0 (succeeds), QLOAD sees 0 → error.
 #[test]
 fn test_bell_pair_budget_exhaustion_at_qload() {

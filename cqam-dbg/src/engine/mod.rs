@@ -1405,8 +1405,7 @@ mod tests {
 
     #[test]
     fn max_cycles_stops_execution() {
-        let mut config = SimConfig::default();
-        config.max_cycles = Some(2);
+        let config = SimConfig { max_cycles: Some(2), ..SimConfig::default() };
         let mut engine = DebuggerEngine::new(
             vec![
                 Instruction::ILdi { dst: 0, imm: 1 },
@@ -1668,8 +1667,7 @@ HALT
 
     #[test]
     fn cli_qubits_override_pragma() {
-        let mut config = SimConfig::default();
-        config.default_qubits = Some(5);
+        let config = SimConfig { default_qubits: Some(5), ..SimConfig::default() };
         let prog = cqam_core::parser::parse_program(SETUP_SRC).unwrap();
         let engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap();
         assert_eq!(engine.ctx.config.default_qubits, 5);

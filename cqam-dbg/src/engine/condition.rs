@@ -87,29 +87,29 @@ impl CondLhs {
         }
 
         // Complex with .re/.im suffix.
-        if let Some(base) = s.strip_suffix(".re") {
-            if let Some(idx) = parse_reg_index(base, "Z") {
-                return Some(Self::ZRegRe(idx));
-            }
+        if let Some(base) = s.strip_suffix(".re")
+            && let Some(idx) = parse_reg_index(base, "Z")
+        {
+            return Some(Self::ZRegRe(idx));
         }
-        if let Some(base) = s.strip_suffix(".im") {
-            if let Some(idx) = parse_reg_index(base, "Z") {
-                return Some(Self::ZRegIm(idx));
-            }
+        if let Some(base) = s.strip_suffix(".im")
+            && let Some(idx) = parse_reg_index(base, "Z")
+        {
+            return Some(Self::ZRegIm(idx));
         }
 
         // Integer registers: R0--R15.
-        if let Some(idx) = parse_reg_index(s, "R") {
-            if idx <= 15 {
-                return Some(Self::IReg(idx));
-            }
+        if let Some(idx) = parse_reg_index(s, "R")
+            && idx <= 15
+        {
+            return Some(Self::IReg(idx));
         }
 
         // Float registers: F0--F15.
-        if let Some(idx) = parse_reg_index(s, "F") {
-            if idx <= 15 {
-                return Some(Self::FReg(idx));
-            }
+        if let Some(idx) = parse_reg_index(s, "F")
+            && idx <= 15
+        {
+            return Some(Self::FReg(idx));
         }
 
         None

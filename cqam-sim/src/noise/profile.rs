@@ -87,10 +87,10 @@ struct NoiseTomlEnvelope {
 /// model; see [`NoiseModel::unmodelled_parameters`].
 pub fn build_noise_model(spec: &str) -> Result<Arc<dyn NoiseModel>, CqamError> {
     let model = build_noise_model_quietly(spec)?;
-    if let Some(warning) = unmodelled_parameters_warning(model.as_ref()) {
-        if first_time(&warning) {
-            eprintln!("{}", warning);
-        }
+    if let Some(warning) = unmodelled_parameters_warning(model.as_ref())
+        && first_time(&warning)
+    {
+        eprintln!("{}", warning);
     }
     Ok(model)
 }

@@ -1387,7 +1387,7 @@ fn test_parse_all_example_files() {
             let path = entry.path();
             if path.is_dir() {
                 dirs.push(path);
-            } else if path.extension().map_or(false, |e| e == "cqam") {
+            } else if path.extension().is_some_and(|e| e == "cqam") {
                 let source = std::fs::read_to_string(&path).unwrap();
                 let result = parse_program(&source);
                 assert!(

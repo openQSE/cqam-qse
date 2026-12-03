@@ -14,7 +14,7 @@
 //!   1. Bell state      -- Prep(Bell) only; validates H + CX native decomposition.
 //!   2. GHZ state       -- Prep(Ghz) only; validates H + CX chain.
 //!   3. Grover search   -- Prep(Uniform) + GroverIter(target=3, 2 qubits).
-//!                         One iteration is optimal: P(|11>) = 1.0 exactly.
+//!      One iteration is optimal: P(|11>) = 1.0 exactly.
 //!   4. QFT of |0>      -- Prep(Zero) + Fourier. QFT|0> = uniform superposition.
 //!   5. IQFT of uniform -- Prep(Uniform) + FourierInv. IQFT(uniform) = |0>.
 
@@ -244,11 +244,11 @@ fn gamma_cf(a: f64, x: f64) -> f64 {
 fn ln_gamma(x: f64) -> f64 {
     // Lanczos coefficients (Spouge, g=7)
     const COEFFS: [f64; 9] = [
-        0.999_999_999_999_809_93,
+        0.999_999_999_999_809_9,
         676.520_368_121_885_1,
-        -1259.139_216_722_402_8,
-        771.323_428_777_653_13,
-        -176.615_029_162_140_59,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_1,
+        -176.615_029_162_140_6,
         12.507_343_278_686_905,
         -0.138_571_095_265_720_12,
         9.984_369_578_019_572e-6,

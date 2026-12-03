@@ -620,7 +620,7 @@ mod tests {
             for (i, &idx) in [s00, s01, s10, s11].iter().enumerate() {
                 let mut sum = C64::ZERO;
                 for (j, &_vidx) in [s00, s01, s10, s11].iter().enumerate() {
-                    sum = sum + mat[i * 4 + j] * v[j];
+                    sum += mat[i * 4 + j] * v[j];
                 }
                 state[idx] = sum;
             }
@@ -719,9 +719,10 @@ mod tests {
         let decomp_result = apply_ops_to_sv(&zero, &ops, 1);
         let sv = Statevector::new_zero_state(1);
         let ref_result = Init.apply_sv(&sv).unwrap();
-        for i in 0..2 {
-            assert!((decomp_result[i].0 - ref_result.amplitudes()[i].0).abs() < 1e-10);
-            assert!((decomp_result[i].1 - ref_result.amplitudes()[i].1).abs() < 1e-10);
+        assert_eq!(decomp_result.len(), 2);
+        for (d, r) in decomp_result.iter().zip(ref_result.amplitudes()) {
+            assert!((d.0 - r.0).abs() < 1e-10);
+            assert!((d.1 - r.1).abs() < 1e-10);
         }
     }
 
@@ -736,8 +737,9 @@ mod tests {
         let decomp_result = apply_ops_to_sv(&zero, &ops, 2);
         let sv = Statevector::new_zero_state(2);
         let ref_result = Init.apply_sv(&sv).unwrap();
-        for i in 0..4 {
-            assert!((decomp_result[i].0 - ref_result.amplitudes()[i].0).abs() < 1e-10);
+        assert_eq!(decomp_result.len(), 4);
+        for (d, r) in decomp_result.iter().zip(ref_result.amplitudes()) {
+            assert!((d.0 - r.0).abs() < 1e-10);
         }
     }
 
@@ -761,8 +763,9 @@ mod tests {
         let decomp_result = apply_ops_to_sv(&zero, &ops, 3);
         let sv = Statevector::new_zero_state(3);
         let ref_result = Init.apply_sv(&sv).unwrap();
-        for i in 0..8 {
-            assert!((decomp_result[i].0 - ref_result.amplitudes()[i].0).abs() < 1e-10);
+        assert_eq!(decomp_result.len(), 8);
+        for (d, r) in decomp_result.iter().zip(ref_result.amplitudes()) {
+            assert!((d.0 - r.0).abs() < 1e-10);
         }
     }
 
@@ -1589,7 +1592,7 @@ mod tests {
                 let el = C64::exp_i(l);
                 let ep = C64::exp_i(p);
                 let epl = C64::exp_i(p + l);
-                let u3 = vec![
+                let u3 = [
                     C64(ct, 0.0),
                     C64(-el.0 * st, -el.1 * st),
                     C64(ep.0 * st, ep.1 * st),
@@ -1708,8 +1711,8 @@ mod tests {
         let h = std::f64::consts::FRAC_1_SQRT_2;
         // GHZ: (|000> + |111>) / sqrt(2)
         assert!((sv[0].0 - h).abs() < 1e-10, "|000> amplitude wrong");
-        for i in 1..7 {
-            assert!(sv[i].norm_sq() < 1e-10, "|{i:03b}> should be zero");
+        for (i, amp) in sv.iter().enumerate().take(7).skip(1) {
+            assert!(amp.norm_sq() < 1e-10, "|{i:03b}> should be zero");
         }
         assert!((sv[7].0 - h).abs() < 1e-10, "|111> amplitude wrong");
     }

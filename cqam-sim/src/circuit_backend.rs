@@ -1131,14 +1131,10 @@ mod tests {
         let mut cb = make_backend();
         let (h, _) = cb.prep(DistId::Zero, 1, false).unwrap();
         let gate = h_gate();
-        let (h2, _) = cb.apply_single_gate(h, 0, &gate).unwrap();
-        // h2 was returned from apply_single_gate and inherits the wire;
-        // the original h should be marked evolved
-        // Try cloning the evolved handle
+        // The gate returns a new handle on the same wire and marks h evolved.
+        cb.apply_single_gate(h, 0, &gate).unwrap();
         let err_h = cb.clone_state(h);
         assert!(err_h.is_err(), "Cloning an evolved handle must fail");
-        // h2 itself is not in evolved_handles (only h is), but h2's wires were copied
-        // For this test we just verify h errors
     }
 
     #[test]

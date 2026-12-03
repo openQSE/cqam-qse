@@ -120,7 +120,7 @@ fn format_hist(h_index: u8, hist: &ShotHistogram, mode: u32, top_k: u32, num_qub
     let mut sorted: Vec<(u32, u32)> = hist.counts.iter().map(|(&s, &c)| (s, c)).collect();
     match mode {
         2 => sorted.sort_by_key(|(state, _)| *state),
-        _ => sorted.sort_by(|a, b| b.1.cmp(&a.1)),
+        _ => sorted.sort_by_key(|&(_, count)| std::cmp::Reverse(count)),
     }
 
     let total_outcomes = sorted.len();

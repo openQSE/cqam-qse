@@ -94,7 +94,7 @@ fn mcx_dirty(controls: &[QWire], target: QWire, dirty: &[QWire]) -> Vec<Op> {
             //   Toffoli(c2, d0, t)   → t XOR AND(c2, d0_orig) again
             //   net: t XOR (c2 AND AND(c0,c1) XOR c2 AND d0) XOR (c2 AND d0)
             //      = t XOR c2 AND AND(c0,c1) = t XOR AND(c0,c1,c2) ✓
-            debug_assert!(dirty.len() >= 1, "mcx_dirty(m=3) needs 1 dirty ancilla");
+            debug_assert!(!dirty.is_empty(), "mcx_dirty(m=3) needs 1 dirty ancilla");
             let d0 = dirty[0];
             let mut ops = Vec::new();
             ops.extend(toffoli(controls[0], controls[1], d0));
@@ -156,7 +156,7 @@ fn mcx_with_clean_ancilla(controls: &[QWire], target: QWire, ancilla: QWire) -> 
         return ops;
     }
 
-    let k = (m + 1) / 2; // k = ceil(m/2)
+    let k = m.div_ceil(2); // k = ceil(m/2)
     let first = &controls[..k]; // first half controls
     let second = &controls[k..]; // second half controls
 

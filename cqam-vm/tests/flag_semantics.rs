@@ -225,7 +225,6 @@ fn test_fk_cleared_by_hmerge() {
 #[test]
 fn test_get_flag_ids_8_through_11() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let mut backend = SimulationBackend::new();
 
     // All four flags start as false.
     assert!(!ctx.psw.get_flag(FlagId::Df as u8), "DF should be false initially");

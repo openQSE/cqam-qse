@@ -180,7 +180,7 @@ fn test_mock_test_diagonal() {
     // R2 = argmax of final distribution (should be state 5 after Grover amplification)
     let argmax = ctx.iregs.get(2).unwrap();
     assert!(
-        argmax >= 0 && argmax <= 15,
+        (0..=15).contains(&argmax),
         "Argmax should be a valid 4-qubit state in [0,15]; got R2={}",
         argmax
     );

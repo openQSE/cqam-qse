@@ -135,8 +135,8 @@ fn direct_parity_synthesis(wires: &[QWire], alpha: &[f64]) -> Vec<Op> {
     let dim = 1usize << n;
     let mut ops = Vec::new();
 
-    for k in 1..dim {
-        let angle = -2.0 * alpha[k];
+    for (k, &a) in alpha[..dim].iter().enumerate().skip(1) {
+        let angle = -2.0 * a;
         if angle.abs() <= 1e-15 {
             continue;
         }

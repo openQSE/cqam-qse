@@ -23,8 +23,7 @@ fn example_path(name: &str) -> String {
 /// Load a program and build a DebuggerEngine with the correct pragma/data config.
 fn load_and_build(path: &str) -> (DebuggerEngine, ParsedProgram) {
     let parsed = load_program(path).unwrap_or_else(|e| panic!("Failed to load {}: {}", path, e));
-    let mut config = SimConfig::default();
-    config.max_cycles = Some(500_000);
+    let config = SimConfig { max_cycles: Some(500_000), ..SimConfig::default() };
     let engine = DebuggerEngine::new_with_metadata(
         parsed.instructions.clone(),
         PathBuf::from(path),
@@ -208,7 +207,7 @@ fn quantum_teleportation() {
     println!("Teleport: alice_bits={}, error_flag={}", alice_bits, error_flag);
 
     assert!(
-        alice_bits >= 0 && alice_bits <= 3,
+        (0..=3).contains(&alice_bits),
         "Alice's measurement should be 0..3, got {}",
         alice_bits
     );

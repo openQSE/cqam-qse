@@ -412,7 +412,6 @@ fn test_fork_depth_limit() {
 #[test]
 fn test_fork_manager_take_completed() {
     let mut fm = ForkManager::new();
-    let mut backend = SimulationBackend::new();
     assert_eq!(fm.take_completed().len(), 0);
 
     // In single-threaded mode, HFORK doesn't spawn threads
@@ -583,7 +582,7 @@ fn test_fork_thread_div_by_zero_completes_with_trap() {
 
     let fork_ctx = ExecutionContext::new(error_program);
     let mut fm = ForkManager::new();
-    let mut backend = SimulationBackend::new();
+    let backend = SimulationBackend::new();
     fm.spawn_fork(fork_ctx, backend.clone()).unwrap();
 
     // join_all should succeed (trap is a flag, not an error)
@@ -730,7 +729,7 @@ fn test_hfork_one_branch_halts_early() {
 
     let fork_ctx = ExecutionContext::new(short_program);
     let mut fm = ForkManager::new();
-    let mut backend = SimulationBackend::new();
+    let backend = SimulationBackend::new();
     fm.spawn_fork(fork_ctx, backend.clone()).unwrap();
     assert_eq!(fm.active_count(), 1);
 

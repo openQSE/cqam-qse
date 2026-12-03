@@ -134,7 +134,7 @@ fn data_and_shared_must_fit_in_cmem() {
     buf.extend_from_slice(b"CQSH");
     buf.extend_from_slice(&65530u16.to_le_bytes());
     buf.extend_from_slice(&7u32.to_le_bytes());
-    buf.extend(std::iter::repeat(0u8).take(7 * 8));
+    buf.extend(std::iter::repeat_n(0u8, 7 * 8));
     assert!(invalid(&buf).contains("CMEM"));
 }
 

@@ -137,8 +137,7 @@ amps:
     QPREPSM Q0, R0, R1
     HALT
 "#;
-    let source_with_2q = source.replace("#! qubits 2", "#! qubits 2");
-    let parsed = parse_program(&source_with_2q).unwrap();
+    let parsed = parse_program(source).unwrap();
     let config = SimConfig {
         default_qubits: Some(2),
         max_cycles: Some(5000),

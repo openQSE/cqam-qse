@@ -2711,10 +2711,9 @@ fn test_qprepn_zero_state_3_qubits() {
     assert_eq!(backend.dimension(*dm).unwrap(), 8);
     // |000>: prob[0] = 1.0, all others 0
     let probs = backend.diagonal_probabilities(*dm).unwrap();
+    assert_eq!(probs.len(), 8);
     assert!((probs[0] - 1.0).abs() < 1e-6);
-    for i in 1..8 {
-        assert!(probs[i].abs() < 1e-6);
-    }
+    assert!(probs[1..].iter().all(|p| p.abs() < 1e-6));
 }
 
 #[test]

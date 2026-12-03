@@ -416,13 +416,8 @@ fn test_rotate_preserves_zero_state_diagonal() {
         "Rotate on |0><0| should keep p[0]=1.0, got {}",
         probs[0]
     );
-    for k in 1..probs.len() {
-        assert!(
-            probs[k].abs() < 1e-10,
-            "Rotate on |0><0| should keep p[{}]=0.0, got {}",
-            k,
-            probs[k]
-        );
+    for (k, p) in probs.iter().enumerate().skip(1) {
+        assert!(p.abs() < 1e-10, "Rotate on |0><0| should keep p[{}]=0.0, got {}", k, p);
     }
 }
 
