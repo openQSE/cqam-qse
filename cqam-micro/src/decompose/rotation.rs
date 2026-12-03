@@ -86,7 +86,16 @@ pub fn decompose_controlled_u(
     }
 
     let sub_kernel_id_raw = cmem_data[0] as u8;
-    let power = cmem_data[1] as u32;
+    // U is raised to 2^power; 2^power must fit in a u64.
+    let power = match cmem_data[1] {
+        p @ 0..=63 => p as u32,
+        p => {
+            return Err(MicroError::DecompositionFailed {
+                kernel: "ControlledU".to_string(),
+                detail: format!("power {} outside 0..=63", p),
+            });
+        }
+    };
     let target_qubits_field = cmem_data[4] as u8;
 
     let sub_kernel_id = KernelId::try_from(sub_kernel_id_raw).map_err(|_| {
@@ -127,7 +136,7 @@ pub fn decompose_controlled_u(
     };
 
     // Compute effective angle with power folding
-    let scale = if power == 0 { 1.0 } else { (1u64 << power) as f64 };
+    let scale = (1u64 << power) as f64;
     let sub_param = f64::from_bits(cmem_data[2] as u64);
 
     match sub_kernel_id {
@@ -148,19 +157,12 @@ pub fn decompose_controlled_u(
             // Step 1: Reconstruct KernelParams for the sub-kernel.
             let sub_params = reconstruct_sub_params(other_kernel, cmem_data)?;
 
-            // Step 2: Decompose the sub-kernel into standard gates.
-            let sub_ops = decompose_kernel_with_ancilla(
-                actual_target_wires, &other_kernel, &sub_params, ancilla,
+            // Step 2: Decompose U^(2^power) into standard gates.
+            let powered_ops = decompose_power_of_two(
+                actual_target_wires, other_kernel, &sub_params, power, ancilla,
             )?;
 
-            // Step 3: Repeat for power (controlled-U^{2^power}).
-            let power_scale: usize = if power == 0 { 1 } else { 1usize << power };
-            let mut powered_ops = Vec::with_capacity(sub_ops.len() * power_scale);
-            for _ in 0..power_scale {
-                powered_ops.extend_from_slice(&sub_ops);
-            }
-
-            // Step 4: Add control qubit to every gate.
+            // Step 3: Add control qubit to every gate.
             add_control(ctrl_wire, &powered_ops)
         }
     }
@@ -185,6 +187,75 @@ fn controlled_phase_ramp(ctrl_wire: QWire, targets: &[QWire], theta: f64) -> Vec
         ops.push(Op::GlobalPhase(angle / 4.0));
     }
     ops
+}
+
+/// Largest gate count `decompose_power_of_two` builds by repeating a circuit.
+const MAX_REPEATED_OPS: usize = 1 << 18;
+
+/// Standard gates for U^(2^power), U being `kernel` on `wires`.
+///
+/// Powers are folded wherever the algebra of the decomposed circuit allows,
+/// so the result equals repeating that circuit 2^power times without growing
+/// with it:
+/// - Fourier and FourierInv: F^2 is the permutation |x> -> |-x mod N> and
+///   F^4 = I.
+/// - Diffuse (inversion about the mean), Entangle (CX) and Init (H on every
+///   wire) are involutions.
+/// - Permutation: the table is squared `power` times.
+/// - GroverIter has no such identity; its circuit is repeated 2^power times,
+///   up to MAX_REPEATED_OPS gates.
+fn decompose_power_of_two(
+    wires: &[QWire],
+    kernel: KernelId,
+    params: &KernelParams,
+    power: u32,
+    ancilla: Option<QWire>,
+) -> Result<Vec<Op>, MicroError> {
+    let once = |params: &KernelParams| decompose_kernel_with_ancilla(wires, &kernel, params, ancilla);
+    if power == 0 {
+        return once(params);
+    }
+    match kernel {
+        KernelId::Fourier | KernelId::FourierInv => {
+            if power >= 2 {
+                return Ok(vec![]);
+            }
+            let dim = 1i64 << wires.len();
+            let negation: Vec<i64> = (0..dim).map(|x| (dim - x) % dim).collect();
+            decompose_kernel_with_ancilla(
+                wires, &KernelId::Permutation,
+                &KernelParams::Int { param0: 0, param1: 0, cmem_data: negation },
+                ancilla,
+            )
+        }
+        KernelId::Diffuse | KernelId::Entangle | KernelId::Init => Ok(vec![]),
+        KernelId::Permutation => {
+            let KernelParams::Int { cmem_data, .. } = params else { return once(params) };
+            let dim = 1usize << wires.len();
+            let mut table = super::permutation::validate_permutation_table(cmem_data, dim)?;
+            for _ in 0..power {
+                table = table.iter().map(|&v| table[v]).collect();
+            }
+            let cmem_data = table.into_iter().map(|v| v as i64).collect();
+            once(&KernelParams::Int { param0: 0, param1: 0, cmem_data })
+        }
+        _ => {
+            let ops = once(params)?;
+            let copies = 1usize.checked_shl(power).unwrap_or(usize::MAX);
+            match ops.len().checked_mul(copies) {
+                Some(total) if total <= MAX_REPEATED_OPS => {
+                    Ok(std::iter::repeat_n(ops, copies).flatten().collect())
+                }
+                _ => Err(MicroError::DecompositionFailed {
+                    kernel: "ControlledU".to_string(),
+                    detail: format!(
+                        "{:?}^(2^{}) would repeat a {}-gate circuit 2^{} times (limit {} gates)",
+                        kernel, power, ops.len(), power, MAX_REPEATED_OPS
+                    ),
+                }),
+            }
+        }
+    }
 }
 
 /// The sub-kernel of a ControlledU op and the number of target wires it acts

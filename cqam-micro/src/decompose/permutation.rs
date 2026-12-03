@@ -371,7 +371,7 @@ fn decompose_generic(
 }
 
 /// Check that `data` is a permutation of 0..dim and convert it to indices.
-fn validate_permutation_table(data: &[i64], dim: usize) -> Result<Vec<usize>, MicroError> {
+pub(super) fn validate_permutation_table(data: &[i64], dim: usize) -> Result<Vec<usize>, MicroError> {
     let fail = |detail: String| MicroError::DecompositionFailed {
         kernel: "Permutation".to_string(),
         detail,

@@ -832,3 +832,94 @@ fn controlled_permutation_5q() {
         cu_sim(KernelId::Permutation, 0, 0.0, 0.0,
             Some(Box::new(Permutation::new(table).unwrap()))));
 }
+
+// =============================================================================
+// ControlledU powers: U^(2^power) is folded (Fourier, Diffuse, Entangle,
+// Permutation) or repeated (GroverIter) and must match the simulator, which
+// applies the sub-kernel 2^power times.
+// =============================================================================
+
+#[test]
+fn controlled_fourier_powers() {
+    // (5, 1): the x -> -x permutation on 4 targets, built without an ancilla.
+    for (n, power) in [(3usize, 1u32), (3, 2), (3, 3), (4, 1), (5, 1)] {
+        for kernel in [KernelId::Fourier, KernelId::FourierInv] {
+            assert_controlled_matches(n, cu_params(kernel, power as i64, 0.0, 0.0, &[]),
+                cu_sim(kernel, power, 0.0, 0.0, None));
+        }
+    }
+}
+
+#[test]
+fn controlled_involution_powers() {
+    for power in [1u32, 3] {
+        assert_controlled_matches(3, cu_params(KernelId::Diffuse, power as i64, 0.0, 0.0, &[]),
+            cu_sim(KernelId::Diffuse, power, 0.0, 0.0, None));
+        assert_controlled_matches(3, cu_params(KernelId::Entangle, power as i64, 0.0, 0.0, &[]),
+            cu_sim(KernelId::Entangle, power, 0.0, 0.0, None));
+    }
+}
+
+#[test]
+fn controlled_permutation_power() {
+    let table = vec![1usize, 2, 0, 5, 6, 7, 3, 4]; // a 3-cycle and a 5-cycle
+    let extra: Vec<i64> = table.iter().map(|&v| v as i64).collect();
+    for power in [1u32, 2, 3] {
+        assert_controlled_matches(4, cu_params(KernelId::Permutation, power as i64, 0.0, 0.0, &extra),
+            cu_sim(KernelId::Permutation, power, 0.0, 0.0,
+                Some(Box::new(Permutation::new(table.clone()).unwrap()))));
+    }
+}
+
+#[test]
+fn controlled_grover_power() {
+    assert_controlled_matches(3, cu_params(KernelId::GroverIter, 2, 1.0, 0.0, &[]),
+        cu_sim(KernelId::GroverIter, 2, 1.0, 0.0, None));
+}
+
+#[test]
+fn controlled_power_limits() {
+    let decompose = |kernel: KernelId, power: i64| {
+        let program = make_kernel_program(3, KernelId::ControlledU,
+            cu_params(kernel, power, 1.0, 0.0, &[]));
+        decompose_to_standard(&program)
+    };
+    // Folded: the circuit does not grow with 2^power.
+    let folded = decompose(KernelId::Fourier, 63).expect("Fourier^(2^63) is the identity");
+    assert!(folded.ops.is_empty());
+    // 2^64 does not fit; negative powers come from bad CMEM data.
+    assert!(decompose(KernelId::Fourier, 64).is_err());
+    assert!(decompose(KernelId::Fourier, -1).is_err());
+    // GroverIter is repeated, so a huge power is refused rather than built.
+    assert!(decompose(KernelId::GroverIter, 40).is_err());
+}
+
+#[test]
+fn controlled_power_fold_equals_repetition() {
+    // Folding must give what repeating the power-0 circuit 2^power times
+    // gives. This also covers Init, whose simulator kernel is not unitary.
+    let table: Vec<i64> = vec![1, 2, 0, 5, 6, 7, 3, 4];
+    let cases: Vec<(KernelId, Vec<i64>)> = vec![
+        (KernelId::Init, vec![]),
+        (KernelId::Entangle, vec![]),
+        (KernelId::Diffuse, vec![]),
+        (KernelId::Fourier, vec![]),
+        (KernelId::FourierInv, vec![]),
+        (KernelId::Permutation, table),
+    ];
+    let n = 4;
+    for (kernel, extra) in cases {
+        let once = decompose_to_standard(&make_kernel_program(
+            n, KernelId::ControlledU, cu_params(kernel, 0, 0.0, 0.0, &extra))).unwrap();
+        for power in 1..=2u32 {
+            let folded = decompose_to_standard(&make_kernel_program(
+                n, KernelId::ControlledU, cu_params(kernel, power as i64, 0.0, 0.0, &extra))).unwrap();
+            let mut repeated = once.clone();
+            repeated.ops = std::iter::repeat_n(once.ops.clone(), 1 << power).flatten().collect();
+            assert!(
+                unitaries_equal_exact(&decomposed_unitary(&folded, n), &decomposed_unitary(&repeated, n), 1e-9),
+                "{:?}^(2^{}) folded differs from repetition", kernel, power
+            );
+        }
+    }
+}
