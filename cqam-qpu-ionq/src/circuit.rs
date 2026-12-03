@@ -10,7 +10,12 @@
 //! - `NativeGate1::Rz(θ)` → `{"gate": "rz", "target": q, "rotation": θ}`
 //! - `NativeGate1::Id`   → omitted (identity has no observable effect)
 //! - `NativeGate2::Cx`   → `{"gate": "cnot", "control": a, "target": b}`
-//! - `Op::Measure/Reset/Barrier` → omitted (IonQ measures all qubits implicitly)
+//! - `Op::Measure` at the end of its qubit, and `Op::Barrier` → omitted (IonQ
+//!   measures all qubits implicitly at the end of the circuit)
+//! - `Op::Reset` of a qubit nothing has acted on yet → omitted (it is in |0>)
+//! - any other `Op::Reset`, or a `Op::Measure` followed by an operation on
+//!   its qubit → `IonQError::ConversionError`: the QIS gateset has no
+//!   mid-circuit reset or measurement, and dropping one changes the result
 
 use serde_json::{json, Value};
 
@@ -39,8 +44,23 @@ use crate::error::IonQError;
 /// gate set, but is caught defensively).
 pub fn circuit_to_ionq_json(circuit: &Circuit) -> Result<Value, IonQError> {
     let mut gates: Vec<Value> = Vec::with_capacity(circuit.ops.len());
+    // Qubits an operation has acted on so far.
+    let mut touched = vec![false; circuit.num_physical_qubits as usize];
+    let touch = |q: u32, touched: &mut Vec<bool>| {
+        if let Some(t) = touched.get_mut(q as usize) {
+            *t = true;
+        }
+    };
 
-    for op in &circuit.ops {
+    for (i, op) in circuit.ops.iter().enumerate() {
+        match op {
+            Op::Gate1q(g) => touch(g.qubit.0, &mut touched),
+            Op::Gate2q(g) => {
+                touch(g.qubit_a.0, &mut touched);
+                touch(g.qubit_b.0, &mut touched);
+            }
+            _ => {}
+        }
         match op {
             Op::Gate1q(g) => {
                 let q = g.qubit.0;
@@ -75,10 +95,38 @@ pub fn circuit_to_ionq_json(circuit: &Circuit) -> Result<Value, IonQError> {
                     }
                 }
             }
-            // Measurement, reset, and barrier are all omitted: IonQ measures
-            // all qubits implicitly at circuit end and does not support
-            // mid-circuit reset or barriers in the QIS gateset.
-            Op::Measure(_) | Op::Reset(_) | Op::Barrier(_) => {}
+            // IonQ measures all qubits implicitly at circuit end: a final
+            // measurement needs no instruction, a mid-circuit one cannot be
+            // expressed.
+            Op::Measure(m) => {
+                let q = m.qubit.0;
+                let later = circuit.ops[i + 1..].iter().any(|later| match later {
+                    Op::Gate1q(g) => g.qubit.0 == q,
+                    Op::Gate2q(g) => g.qubit_a.0 == q || g.qubit_b.0 == q,
+                    Op::Reset(r) => r.qubit.0 == q,
+                    Op::Measure(_) | Op::Barrier(_) => false,
+                });
+                if later {
+                    return Err(IonQError::ConversionError {
+                        detail: format!(
+                            "qubit {q} is measured mid-circuit; the IonQ QIS gateset only measures at the end"
+                        ),
+                    });
+                }
+            }
+            // A qubit nothing has acted on is already |0>; any other reset
+            // cannot be expressed.
+            Op::Reset(r) => {
+                if touched.get(r.qubit.0 as usize).copied().unwrap_or(false) {
+                    return Err(IonQError::ConversionError {
+                        detail: format!(
+                            "qubit {} is reset mid-circuit; the IonQ QIS gateset has no reset",
+                            r.qubit.0
+                        ),
+                    });
+                }
+            }
+            Op::Barrier(_) => {}
         }
     }
 
@@ -194,11 +242,34 @@ mod tests {
     }
 
     #[test]
-    fn test_reset_omitted() {
+    fn test_reset_of_untouched_qubit_omitted() {
         let mut c = Circuit::new(1);
         c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(0) }));
         let v = circuit_to_ionq_json(&c).unwrap();
         assert_eq!(v["circuit"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn test_mid_circuit_reset_is_an_error() {
+        // Dropping it would leave the qubit in |1>.
+        let mut c = Circuit::new(1);
+        c.ops.push(gate1(0, NativeGate1::X));
+        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(0) }));
+        assert!(matches!(circuit_to_ionq_json(&c), Err(IonQError::ConversionError { .. })));
+    }
+
+    #[test]
+    fn test_mid_circuit_measurement_is_an_error() {
+        let mut c = Circuit::new(2);
+        c.ops.push(measure(0, 0));
+        c.ops.push(gate2(0, 1));
+        assert!(matches!(circuit_to_ionq_json(&c), Err(IonQError::ConversionError { .. })));
+        // Measuring one qubit does not end the others.
+        let mut c = Circuit::new(2);
+        c.ops.push(measure(0, 0));
+        c.ops.push(gate1(1, NativeGate1::X));
+        c.ops.push(measure(1, 1));
+        assert!(circuit_to_ionq_json(&c).is_ok());
     }
 
     #[test]
@@ -384,11 +455,13 @@ mod tests {
     fn test_all_ops_mixed_with_skipped() {
         // Verify that only real gates are emitted, skipped ops don't displace indices.
         let mut c = Circuit::new(2);
+        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(1) })); // skipped: still |0>
         c.ops.push(gate1(0, NativeGate1::Id));     // skipped
-        c.ops.push(measure(0, 0));                  // skipped
         c.ops.push(gate1(0, NativeGate1::X));       // kept → index 0
+        c.ops.push(Op::Barrier(Barrier { qubits: vec![PhysicalQubit(0)] })); // skipped
         c.ops.push(gate2(0, 1));                    // kept → index 1
-        c.ops.push(Op::Reset(QubitReset { qubit: PhysicalQubit(1) })); // skipped
+        c.ops.push(measure(0, 0));                  // skipped: final
+        c.ops.push(measure(1, 1));                  // skipped: final
 
         let v = circuit_to_ionq_json(&c).unwrap();
         let gates = v["circuit"].as_array().unwrap();
