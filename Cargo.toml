@@ -1,5 +1,22 @@
 [workspace]
 resolver = "3"
-members = [ "cqam-as", "cqam-codegen",
-    "cqam-core", "cqam-dbg", "cqam-micro", "cqam-qpu", "cqam-qpu-ibm", "cqam-qpu-ionq", "cqam-qpu-iqm", "cqam-run", "cqam-sim", "cqam-vm"
-, "cqam2qasm"]
+members = [
+    "cqam-as",
+    "cqam-codegen",
+    "cqam-core",
+    "cqam-dbg",
+    "cqam-micro",
+    "cqam-qpu",
+    "cqam-qpu-ibm",
+    "cqam-qpu-ionq",
+    "cqam-qpu-iqm",
+    "cqam-run",
+    "cqam-sim",
+    "cqam-vm",
+    "cqam2qasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
