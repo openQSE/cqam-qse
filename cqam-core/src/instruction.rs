@@ -622,13 +622,14 @@ impl DistId {
         }
     }
 
-    /// Parse from token: accepts "UNIFORM", "ZERO", "BELL", "GHZ" or numeric.
+    /// Parse from token: accepts "UNIFORM", "ZERO", "BELL", "GHZ" (any case)
+    /// or numeric.
     pub fn from_token(token: &str) -> Option<Self> {
-        match token {
-            "ZERO" | "zero" => Some(DistId::Zero),
-            "UNIF" | "unif" | "UNIFORM" | "uniform" => Some(DistId::Uniform),
-            "BELL" | "bell" => Some(DistId::Bell),
-            "GHZS" | "ghzs" | "GHZ" | "ghz" => Some(DistId::Ghz),
+        match token.to_ascii_uppercase().as_str() {
+            "ZERO" => Some(DistId::Zero),
+            "UNIF" | "UNIFORM" => Some(DistId::Uniform),
+            "BELL" => Some(DistId::Bell),
+            "GHZS" | "GHZ" => Some(DistId::Ghz),
             _ => token.parse::<u8>().ok().and_then(|v| Self::try_from(v).ok()),
         }
     }
@@ -727,9 +728,9 @@ impl KernelId {
         }
     }
 
-    /// Parse from mnemonic string.
+    /// Parse from mnemonic string (any case).
     pub fn from_mnemonic(name: &str) -> Option<Self> {
-        match name {
+        match name.to_ascii_uppercase().as_str() {
             "UNIT" => Some(KernelId::Init),
             "ENTG" => Some(KernelId::Entangle),
             "QFFT" => Some(KernelId::Fourier),
@@ -838,9 +839,9 @@ impl FlagId {
         }
     }
 
-    /// Parse from mnemonic string.
+    /// Parse from mnemonic string (any case).
     pub fn from_mnemonic(name: &str) -> Option<Self> {
-        match name {
+        match name.to_ascii_uppercase().as_str() {
             "ZF" => Some(FlagId::Zf),
             "NF" => Some(FlagId::Nf),
             "OF" => Some(FlagId::Of),
@@ -1026,9 +1027,9 @@ impl ReduceFn {
         }
     }
 
-    /// Parse from mnemonic string.
+    /// Parse from mnemonic string (any case).
     pub fn from_mnemonic(name: &str) -> Option<Self> {
-        match name {
+        match name.to_ascii_uppercase().as_str() {
             "ROUND" => Some(ReduceFn::Round),
             "FLOOR" => Some(ReduceFn::Floor),
             "CEILI" => Some(ReduceFn::Ceil),
@@ -1214,9 +1215,9 @@ impl ProcId {
         }
     }
 
-    /// Parse from name string.
+    /// Parse from name string (any case).
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
+        match name.to_ascii_uppercase().as_str() {
             "PRINT_INT" => Some(ProcId::PrintInt),
             "PRINT_FLOAT" => Some(ProcId::PrintFloat),
             "PRINT_STR" => Some(ProcId::PrintStr),

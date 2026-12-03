@@ -18,6 +18,10 @@ Q, H) is determined by the instruction mnemonic, not by the operand encoding.
 In text-format source, register names include the prefix (e.g. `R0`, `F3`,
 `Q1`).
 
+Mnemonics, register names, `LABEL:`, directives and keyword operands are
+case-insensitive (`iadd r0, r1, r2` is `IADD R0, R1, R2`). This card writes
+them in uppercase. Label and data-label names are case-sensitive.
+
 ### 1.1 No-operation and pseudo-instructions
 
 | Mnemonic | Operands | Description | Encoding |

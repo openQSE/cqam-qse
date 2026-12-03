@@ -4,7 +4,7 @@
 //! label-substitution functions (`substitute_data_refs`, `substitute_shared_refs`).
 
 use super::types::{DataSection, SharedSection, PrivateSection, ProgramMetadata};
-use super::helpers::strip_comments;
+use super::helpers::{strip_comments, strip_prefix_ignore_case};
 use crate::error::CqamError;
 
 /// Parse `.data` section lines into a [`DataSection`].
@@ -62,7 +62,7 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
         let cells_before = ds.cells.len();
         let mut logical_count: Option<u16> = None;
 
-        if let Some(rest) = line.strip_prefix(".org") {
+        if let Some(rest) = strip_prefix_ignore_case(line, ".org") {
             // .org N — advance allocation pointer to address N
             let rest = rest.trim();
             let addr: usize = rest.parse().map_err(|_| CqamError::ParseError {
@@ -81,9 +81,9 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
 
         first_data_addr.get_or_insert(cells_before);
 
-        if let Some(rest) = line.strip_prefix(".ascii") {
-            parse_ascii_directive(rest.trim_start_matches('z'), line_num, &mut ds.cells)?;
-        } else if let Some(rest) = line.strip_prefix(".i64") {
+        if let Some(rest) = strip_prefix_ignore_case(line, ".ascii") {
+            parse_ascii_directive(rest.trim_start_matches(['z', 'Z']), line_num, &mut ds.cells)?;
+        } else if let Some(rest) = strip_prefix_ignore_case(line, ".i64") {
             // .i64 supports continuation: trailing ',' continues on the next line.
             let mut combined = rest.to_string();
             while combined.trim_end().ends_with(',') && i < lines.len() {
@@ -96,7 +96,7 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
                 combined.push_str(next);
             }
             parse_i64_directive(&combined, line_num, &mut ds.cells)?;
-        } else if let Some(rest) = line.strip_prefix(".f64") {
+        } else if let Some(rest) = strip_prefix_ignore_case(line, ".f64") {
             // .f64 supports continuation: trailing ',' continues on the next line.
             let mut combined = rest.to_string();
             while combined.trim_end().ends_with(',') && i < lines.len() {
@@ -109,7 +109,7 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
                 combined.push_str(next);
             }
             parse_f64_directive(&combined, line_num, &mut ds.cells)?;
-        } else if let Some(rest) = line.strip_prefix(".c64") {
+        } else if let Some(rest) = strip_prefix_ignore_case(line, ".c64") {
             // .c64 supports continuation: if a line ends with ',', the next
             // non-empty, non-comment line is a continuation of the same directive.
             let mut combined = rest.to_string();
@@ -130,7 +130,7 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
             }
             let n = parse_c64_directive(&combined, line_num, &mut ds.cells)?;
             logical_count = Some(n as u16);
-        } else if let Some(rest) = line.strip_prefix(".qstate") {
+        } else if let Some(rest) = strip_prefix_ignore_case(line, ".qstate") {
             // .qstate re_alpha, im_alpha, re_beta, im_beta
             // Produces exactly 4 CMEM cells. Validates normalization at assembly time.
             let tokens: Vec<&str> = rest.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
@@ -412,7 +412,7 @@ pub(crate) fn parse_private_section(lines: &[(usize, &str)]) -> Result<PrivateSe
             continue;
         }
 
-        if let Some(rest) = line.strip_prefix(".size") {
+        if let Some(rest) = strip_prefix_ignore_case(line, ".size") {
             let rest = rest.trim();
             let n: u16 = rest.parse().map_err(|_| CqamError::ParseError {
                 line: line_num,
@@ -444,7 +444,7 @@ pub(crate) fn parse_pragma(
         return Ok(());
     }
 
-    match tokens[0] {
+    match tokens[0].to_ascii_lowercase().as_str() {
         "qubits" => {
             if tokens.len() < 2 {
                 return Err(CqamError::ParseError {

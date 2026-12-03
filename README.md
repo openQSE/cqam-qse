@@ -617,6 +617,23 @@ cargo run --bin cqam2qasm -- examples/basic/swap_test.cqam --fragment
 
 ## Assembly Language
 
+### Letter case
+
+Mnemonics, register names, `LABEL:`, directives, pragmas and keyword operands
+(kernels, flags, `ECALL` procedures, reduction functions, observation modes,
+distributions, rotation axes, trap names) may be written in any case:
+
+```
+label: loop
+    iadd r2, r2, r1          # same as IADD R2, R2, R1
+    qkernel grov, q0, q0, r3, r4
+    jmpf zf, loop
+    ecall print_int
+```
+
+Names keep their case: `loop` and `Loop` are different labels, and `@msg` and
+`@Msg` refer to different data labels.
+
 ### Data Section
 
 CQAM programs may include a `.data` section before `.code` for declaring
@@ -645,7 +662,7 @@ msg:
 | Directive | Description |
 |-----------|-------------|
 | `.org N` | Advance the allocation pointer to CMEM address N |
-| `.ascii "str"` | Store one ASCII byte per CMEM cell, NUL-terminated |
+| `.ascii "str"` | Store one ASCII byte per CMEM cell, NUL-terminated (the string's text keeps its case) |
 | `.asciiz "str"` | Alias for `.ascii` |
 | `.i64 v1, v2, ...` | Store literal i64 values |
 | `.f64 v1, v2, ...` | Store f64 values as bit-cast i64 |

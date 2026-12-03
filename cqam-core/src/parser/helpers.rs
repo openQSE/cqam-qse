@@ -63,13 +63,20 @@ pub(crate) fn parse_operands(remainder: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Parse a register name with any recognized prefix (R, F, Z, Q, H)
-/// and return the numeric index.
+/// `line` without `prefix`, matched in any case (`LABEL:`, `.ascii`, ...).
+pub(crate) fn strip_prefix_ignore_case<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = line.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix).then(|| &line[prefix.len()..])
+}
+
+/// Parse a register name with any recognized prefix (R, F, Z, Q, H, in
+/// either case) and return the numeric index.
 ///
 /// Examples:
 /// - `parse_reg("R3")` -> `Some(3)`
 /// - `parse_reg("F15")` -> `Some(15)`
 /// - `parse_reg("Q7")` -> `Some(7)`
+/// - `parse_reg("r3")` -> `Some(3)`
 /// - `parse_reg("42")` -> `None` (no prefix match)
 pub fn parse_reg(token: &str) -> Option<u8> {
     let token = token.trim();
@@ -77,7 +84,7 @@ pub fn parse_reg(token: &str) -> Option<u8> {
         return None;
     }
 
-    let first = token.as_bytes()[0];
+    let first = token.as_bytes()[0].to_ascii_uppercase();
     match first {
         b'R' | b'F' | b'Z' | b'Q' | b'H' => {
             let num_part = &token[1..];
@@ -278,14 +285,13 @@ where
     Ok(build(reg, imm))
 }
 
-/// Parse a rotation axis token: numeric (0-2) or named (X, Y, Z).
+/// Parse a rotation axis token: numeric (0-2) or named (X, Y, Z, any case).
 pub(crate) fn parse_rot_axis(token: &str) -> Option<crate::instruction::RotAxis> {
     use crate::instruction::RotAxis;
-    let token = token.trim();
-    match token {
-        "X" | "x" | "0" => Some(RotAxis::X),
-        "Y" | "y" | "1" => Some(RotAxis::Y),
-        "Z" | "z" | "2" => Some(RotAxis::Z),
+    match token.trim().to_ascii_uppercase().as_str() {
+        "X" | "0" => Some(RotAxis::X),
+        "Y" | "1" => Some(RotAxis::Y),
+        "Z" | "2" => Some(RotAxis::Z),
         _ => None,
     }
 }
@@ -297,10 +303,10 @@ pub(crate) fn parse_rot_axis(token: &str) -> Option<crate::instruction::RotAxis>
 pub(crate) fn parse_observe_mode(token: &str) -> Option<crate::instruction::ObserveMode> {
     use crate::instruction::ObserveMode;
     let token = token.trim();
-    match token {
-        "DIST" | "dist" => Some(ObserveMode::Dist),
-        "PROB" | "prob" => Some(ObserveMode::Prob),
-        "SAMPLE" | "sample" => Some(ObserveMode::Sample),
+    match token.to_ascii_uppercase().as_str() {
+        "DIST" => Some(ObserveMode::Dist),
+        "PROB" => Some(ObserveMode::Prob),
+        "SAMPLE" => Some(ObserveMode::Sample),
         _ => parse_u8(token).and_then(|v| ObserveMode::try_from(v).ok()),
     }
 }

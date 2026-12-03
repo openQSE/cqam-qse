@@ -27,7 +27,7 @@
   ],
   "repository": {
     "pragmas": {
-      "match": "^\\s*(#!)\\s*(qubits|threads)\\b(.*)$",
+      "match": "(?i)^\\s*(#!)\\s*(qubits|threads)\\b(.*)$",
       "captures": {
         "1": { "name": "keyword.control.directive.pragma.cqam" },
         "2": { "name": "support.function.pragma.cqam" },
@@ -62,7 +62,7 @@
       ]
     },
     "sections": {
-      "match": "^\\s*(\\.(?:code|data|shared|private))\\b",
+      "match": "(?i)^\\s*(\\.(?:code|data|shared|private))\\b",
       "captures": {
         "1": { "name": "keyword.control.section.cqam" }
       }
@@ -71,11 +71,11 @@
       "patterns": [
         {
           "name": "storage.type.directive.cqam",
-          "match": "\\.(?:org|i64|f64|c64|ascii|asciiz|qstate)\\b"
+          "match": "(?i)\\.(?:org|i64|f64|c64|ascii|asciiz|qstate)\\b"
         },
         {
           "name": "storage.modifier.cqam",
-          "match": "^\\s*(?:size|base)\\b"
+          "match": "(?i)^\\s*(?:size|base)\\b"
         }
       ]
     },
@@ -105,87 +105,87 @@
       "patterns": [
         {
           "name": "keyword.other.opcode.integer.cqam",
-          "match": "\\b(?:IADD|ISUB|IMUL|IDIV|IMOD|IAND|IOR|IXOR|INOT|IINC|IDEC|IMOV|ISHL|ISHR|ILDI|ILDM|ISTR|ILDX|ISTRX|IEQ|ILT|IGT|ICMP|ICMPI)\\b"
+          "match": "(?i)\\b(?:IADD|ISUB|IMUL|IDIV|IMOD|IAND|IOR|IXOR|INOT|IINC|IDEC|IMOV|ISHL|ISHR|ILDI|ILDM|ISTR|ILDX|ISTRX|IEQ|ILT|IGT|ICMP|ICMPI)\\b"
         },
         {
           "name": "keyword.other.opcode.float.cqam",
-          "match": "\\b(?:FADD|FSUB|FMUL|FDIV|FMOV|FLDI|FLDM|FSTR|FLDX|FSTRX|FEQ|FLT|FGT|FSIN|FCOS|FATAN2|FSQRT)\\b"
+          "match": "(?i)\\b(?:FADD|FSUB|FMUL|FDIV|FMOV|FLDI|FLDM|FSTR|FLDX|FSTRX|FEQ|FLT|FGT|FSIN|FCOS|FATAN2|FSQRT)\\b"
         },
         {
           "name": "keyword.other.opcode.complex.cqam",
-          "match": "\\b(?:ZADD|ZSUB|ZMUL|ZDIV|ZMOV|ZLDI|ZLDM|ZSTR|ZLDX|ZSTRX)\\b"
+          "match": "(?i)\\b(?:ZADD|ZSUB|ZMUL|ZDIV|ZMOV|ZLDI|ZLDM|ZSTR|ZLDX|ZSTRX)\\b"
         },
         {
           "name": "keyword.other.opcode.cvt.cqam",
-          "match": "\\b(?:CVTIF|CVTFI|CVTFZ|CVTZF)\\b"
+          "match": "(?i)\\b(?:CVTIF|CVTFI|CVTFZ|CVTZF)\\b"
         },
         {
           "name": "keyword.control.flow.cqam",
-          "match": "\\b(?:JMP|JIF|JMPF|JMPFN|JGT|JLE|JEQ|JNE|JLT|JGE|JZ|JNZ|JOV|JNO|JQACT|JSUP|JENT|JINF|JCOL|JDEC|JNRM|CALL|RET|HALT|NOP)\\b"
+          "match": "(?i)\\b(?:JMP|JIF|JMPF|JMPFN|JGT|JLE|JEQ|JNE|JLT|JGE|JZ|JNZ|JOV|JNO|JQACT|JSUP|JENT|JINF|JCOL|JDEC|JNRM|CALL|RET|HALT|NOP)\\b"
         },
         {
           "name": "keyword.control.interrupt.cqam",
-          "match": "\\b(?:SETIV|RETI)\\b"
+          "match": "(?i)\\b(?:SETIV|RETI)\\b"
         },
         {
           "name": "keyword.other.opcode.system.cqam",
-          "match": "\\b(?:ECALL|IQCFG|ICCFG|ITID)\\b"
+          "match": "(?i)\\b(?:ECALL|IQCFG|ICCFG|ITID)\\b"
         },
         {
           "name": "keyword.other.opcode.quantum.cqam",
-          "match": "\\b(?:QPREPSM|QPREPS|QPREPR|QPREPN|QPREP|QKERNELF|QKERNELZ|QKERNEL|QOBSERVE|QLOAD|QSTORE|QHADM|QFLIP|QPHASE|QCNOT|QCZ|QSWAP|QROT|QMEAS|QTENSOR|QCUSTOM|QENCODE|QMIXED|QPTRACE|QRESET|QXCH)\\b"
+          "match": "(?i)\\b(?:QPREPSM|QPREPS|QPREPR|QPREPN|QPREP|QKERNELF|QKERNELZ|QKERNEL|QOBSERVE|QLOAD|QSTORE|QHADM|QFLIP|QPHASE|QCNOT|QCZ|QSWAP|QROT|QMEAS|QTENSOR|QCUSTOM|QENCODE|QMIXED|QPTRACE|QRESET|QXCH)\\b"
         },
         {
           "name": "keyword.other.opcode.hybrid.cqam",
-          "match": "\\b(?:HFORK|HMERGE|HATMS|HATME|HREDUCE)\\b"
+          "match": "(?i)\\b(?:HFORK|HMERGE|HATMS|HATME|HREDUCE)\\b"
         }
       ]
     },
     "kernels": {
       "name": "entity.name.function.kernel.cqam",
-      "match": "\\b(?:UNIT|ENTG|QFFT|QIFT|DIFF|GROV|DROT|PHSH|CTLU|DIAG|PERM)\\b"
+      "match": "(?i)\\b(?:UNIT|ENTG|QFFT|QIFT|DIFF|GROV|DROT|PHSH|CTLU|DIAG|PERM)\\b"
     },
     "reduce-fns": {
       "name": "entity.name.function.reduce.cqam",
-      "match": "\\b(?:ROUND|FLOOR|CEILI|TRUNC|ABSOL|NEGAT|MAGNI|PHASE|REALP|IMAGP|MEANT|MODEV|ARGMX|VARNC|CONJZ|NEGTZ|EXPCT)\\b"
+      "match": "(?i)\\b(?:ROUND|FLOOR|CEILI|TRUNC|ABSOL|NEGAT|MAGNI|PHASE|REALP|IMAGP|MEANT|MODEV|ARGMX|VARNC|CONJZ|NEGTZ|EXPCT)\\b"
     },
     "ecall-procs": {
       "name": "support.function.builtin.ecall.cqam",
-      "match": "\\b(?:PRINT_INT|PRINT_FLOAT|PRINT_STR|PRINT_CHAR|PRINT_HIST|PRINT_CMPX|DUMP_REGS)\\b"
+      "match": "(?i)\\b(?:PRINT_INT|PRINT_FLOAT|PRINT_STR|PRINT_CHAR|PRINT_HIST|PRINT_CMPX|DUMP_REGS)\\b"
     },
     "flags": {
       "name": "support.constant.flag.cqam",
-      "match": "\\b(?:ZF|NF|OF|PF|QF|SF|EF|HF|DF|CF|FK|MG|IF|AF|NW)\\b"
+      "match": "(?i)\\b(?:ZF|NF|OF|PF|QF|SF|EF|HF|DF|CF|FK|MG|IF|AF|NW)\\b"
     },
     "mode-constants": {
       "name": "support.constant.mode.cqam",
-      "match": "\\b(?:DIST|PROB|SAMPLE)\\b"
+      "match": "(?i)\\b(?:DIST|PROB|SAMPLE)\\b"
     },
     "dist-constants": {
       "name": "support.constant.dist.cqam",
-      "match": "\\b(?:ZERO|UNIF|UNIFORM|BELL|GHZS|GHZ)\\b"
+      "match": "(?i)\\b(?:ZERO|UNIF|UNIFORM|BELL|GHZS|GHZ)\\b"
     },
     "rot-axis": {
       "name": "support.constant.axis.cqam",
-      "match": "\\b(?:X|Y|Z)\\b"
+      "match": "(?i)\\b(?:X|Y|Z)\\b"
     },
     "file-constants": {
       "name": "support.constant.file.cqam",
-      "match": "\\b(?:R_FILE|F_FILE|Z_FILE)\\b"
+      "match": "(?i)\\b(?:R_FILE|F_FILE|Z_FILE)\\b"
     },
     "trap-constants": {
       "name": "support.constant.trap.cqam",
-      "match": "\\b(?:ARITHMETIC|QUANTUM_ERROR|SYNC_FAILURE)\\b"
+      "match": "(?i)\\b(?:ARITHMETIC|QUANTUM_ERROR|SYNC_FAILURE)\\b"
     },
     "registers": {
       "patterns": [
         {
           "name": "variable.language.register.quantum.cqam",
-          "match": "\\b[QH][0-7]\\b"
+          "match": "(?i)\\b[QH][0-7]\\b"
         },
         {
           "name": "variable.language.register.cqam",
-          "match": "\\b[RFZ](?:1[0-5]|[0-9])\\b"
+          "match": "(?i)\\b[RFZ](?:1[0-5]|[0-9])\\b"
         }
       ]
     },
@@ -201,7 +201,7 @@
         },
         {
           "name": "constant.numeric.complex.cqam",
-          "match": "[-+]?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?J[-+]?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?"
+          "match": "[-+]?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?[Jj][-+]?[0-9]+(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?"
         },
         {
           "name": "constant.numeric.float.cqam",

@@ -32,8 +32,8 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
         return Ok(Instruction::Nop);
     }
 
-    // Special case: LABEL: prefix
-    if let Some(rest) = line.strip_prefix("LABEL:") {
+    // Special case: LABEL: prefix (any case; the label name keeps its case)
+    if let Some(rest) = strip_prefix_ignore_case(line, "LABEL:") {
         let name = rest.trim();
         if name.is_empty() {
             return Err(CqamError::ParseError {
@@ -44,8 +44,12 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
         return Ok(Instruction::Label(name.to_string()));
     }
 
-    let (opcode, remainder) = extract_opcode_and_remainder(line);
+    let (written, remainder) = extract_opcode_and_remainder(line);
     let ops = parse_operands(remainder);
+
+    // Mnemonics are case-insensitive: `iadd`, `Iadd` and `IADD` are the same.
+    let opcode = written.to_ascii_uppercase();
+    let opcode = opcode.as_str();
 
     match opcode {
         // -- Integer arithmetic (3-register) ----------------------------------
@@ -1124,7 +1128,7 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
         // Unknown instruction
         _ => Err(CqamError::ParseError {
             line: line_num,
-            message: format!("Unknown instruction: '{}'", opcode),
+            message: format!("Unknown instruction: '{}'", written),
         }),
     }
 }

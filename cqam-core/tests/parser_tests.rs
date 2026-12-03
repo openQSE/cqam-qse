@@ -918,13 +918,21 @@ fn test_parse_ildi_max_positive() {
 }
 
 #[test]
-fn test_parse_lowercase_opcode_rejected() {
-    assert!(parse_instruction("iadd R0, R1, R2").is_err());
+fn test_parse_lowercase_opcode_accepted() {
+    let add = Instruction::IAdd { dst: 0, lhs: 1, rhs: 2 };
+    assert_eq!(parse_instruction("iadd r0, r1, r2").unwrap(), add);
 }
 
 #[test]
-fn test_parse_mixed_case_opcode_rejected() {
-    assert!(parse_instruction("Iadd R0, R1, R2").is_err());
+fn test_parse_mixed_case_opcode_accepted() {
+    let add = Instruction::IAdd { dst: 0, lhs: 1, rhs: 2 };
+    assert_eq!(parse_instruction("Iadd R0, r1, R2").unwrap(), add);
+}
+
+#[test]
+fn test_parse_unknown_lowercase_opcode_names_it_as_written() {
+    let err = parse_instruction("iaddd r0, r1, r2").unwrap_err().to_string();
+    assert!(err.contains("Unknown instruction: 'iaddd'"), "{}", err);
 }
 
 #[test]
