@@ -201,15 +201,33 @@ fn apply_ops_to_sv(amps: &[C64], ops: &[Op], n: u8) -> Vec<C64> {
     state
 }
 
-fn gate_sequence_unitary(ops: &[Op], n: u8) -> Vec<C64> {
+/// Unitary of a decomposed program on its first `n` wires.
+///
+/// The decomposer may append ancilla wires (wire indices `n..num_wires`) for
+/// multi-controlled gates. Each column is computed with the ancillas starting
+/// in |0>; the ancillas must end in |0> as well, which is asserted, and the
+/// returned matrix is the block on the `n` program wires.
+fn decomposed_unitary(program: &MicroProgram, n: usize) -> Vec<C64> {
+    let total = program.num_wires as usize;
+    assert!(total >= n, "decomposed program has fewer wires than the kernel");
+    let anc = total - n;
     let dim = 1usize << n;
     let mut unitary = vec![C64::ZERO; dim * dim];
     for col in 0..dim {
-        let mut amps = vec![C64::ZERO; dim];
-        amps[col] = C64::ONE;
-        let result = apply_ops_to_sv(&amps, ops, n);
-        for row in 0..dim {
-            unitary[row * dim + col] = result[row];
+        let mut amps = vec![C64::ZERO; 1usize << total];
+        // Big-endian: program wires are the high bits, ancillas the low bits.
+        amps[col << anc] = C64::ONE;
+        let result = apply_ops_to_sv(&amps, &program.ops, total as u8);
+        for (idx, amp) in result.iter().enumerate() {
+            if idx & ((1usize << anc) - 1) == 0 {
+                unitary[(idx >> anc) * dim + col] = *amp;
+            } else {
+                assert!(
+                    amp.norm() < 1e-10,
+                    "ancilla not returned to |0> (column {}, index {}, |amp| = {})",
+                    col, idx, amp.norm()
+                );
+            }
         }
     }
     unitary
@@ -356,7 +374,7 @@ macro_rules! validate_kernel {
             let program = make_kernel_program(n, kernel_id, params);
             let decomposed = decompose_to_standard(&program)
                 .unwrap_or_else(|e| panic!("{:?} decomposition failed for n={}: {:?}", kernel_id, n, e));
-            let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+            let decomp_u = decomposed_unitary(&decomposed, n);
 
             assert!(
                 unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
@@ -477,16 +495,8 @@ validate_kernel!(fourier_inv_4q, KernelId::FourierInv, FourierInv, default_int_p
 validate_kernel!(diffuse_2q, KernelId::Diffuse, Diffuse, default_int_params!(), 2);
 validate_kernel!(diffuse_3q, KernelId::Diffuse, Diffuse, default_int_params!(), 3);
 
-// n=4 Diffuse uses `diagonal_to_gates` for the 4-qubit MCZ sub-circuit.
-// `diagonal_to_gates` drops the global phase of each recursive level, which is
-// correct for a top-level diagonal unitary but introduces a non-global relative
-// phase error when the MCZ is embedded inside H.MCZ.H (the Diffuse structure).
-// The resulting unitary differs from the reference by more than any reasonable
-// floating-point tolerance. This is a known Phase 2 limitation of
-// `decompose_mcz` for n >= 4.
+// n=4 Diffuse decomposes its MCZ with a shared ancilla wire.
 #[test]
-#[ignore = "n=4 MCZ decomposition via diagonal_to_gates drops relative phases \
-            inside H.MCZ.H, producing a wrong Diffuse unitary (known Phase 2 limitation)"]
 fn diffuse_4q() {
     let n = 4usize;
     let sim_kernel: Box<dyn SimKernel> = Box::new(Diffuse);
@@ -494,7 +504,7 @@ fn diffuse_4q() {
     let program = make_kernel_program(n, KernelId::Diffuse, default_int_params!());
     let decomposed = decompose_to_standard(&program)
         .expect("Diffuse decomposition failed for n=4");
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-8),
         "Diffuse 4-qubit unitary mismatch"
@@ -514,14 +524,8 @@ validate_kernel!(grover_3q, KernelId::GroverIter,
     KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
     3);
 
-// n=4 GroverIter contains the n=4 Diffuse sub-circuit, which uses the same
-// flawed diagonal_to_gates MCZ decomposition described in diffuse_4q above.
-// The oracle phase also uses decompose_mcz for n=4, so both halves of
-// GroverIter are affected. Marked ignore for the same reason as diffuse_4q.
+// n=4 GroverIter uses the ancilla-assisted MCZ in both oracle and diffusion.
 #[test]
-#[ignore = "n=4 GroverIter decomposition is incorrect: the 4-qubit MCZ embedded in \
-            oracle and diffusion uses diagonal_to_gates which drops relative phases \
-            (known Phase 2 limitation -- same root cause as diffuse_4q)"]
 fn grover_4q() {
     let n = 4usize;
     let sim_kernel: Box<dyn SimKernel> = Box::new(GroverIter::single(0));
@@ -532,7 +536,7 @@ fn grover_4q() {
     );
     let decomposed = decompose_to_standard(&program)
         .expect("GroverIter decomposition failed for n=4");
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-8),
         "GroverIter 4-qubit unitary mismatch"
@@ -630,7 +634,7 @@ fn diagonal_2q() {
     let program = make_kernel_program(n, KernelId::DiagonalUnitary, params);
     let decomposed = decompose_to_standard(&program)
         .unwrap_or_else(|e| panic!("DiagonalUnitary decomposition failed for n={}: {:?}", n, e));
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
         "DiagonalUnitary {}-qubit unitary mismatch", n
@@ -646,7 +650,7 @@ fn diagonal_3q() {
     let program = make_kernel_program(n, KernelId::DiagonalUnitary, params);
     let decomposed = decompose_to_standard(&program)
         .unwrap_or_else(|e| panic!("DiagonalUnitary decomposition failed for n={}: {:?}", n, e));
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
         "DiagonalUnitary {}-qubit unitary mismatch", n
@@ -662,7 +666,7 @@ fn diagonal_4q() {
     let program = make_kernel_program(n, KernelId::DiagonalUnitary, params);
     let decomposed = decompose_to_standard(&program)
         .unwrap_or_else(|e| panic!("DiagonalUnitary decomposition failed for n={}: {:?}", n, e));
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
         "DiagonalUnitary {}-qubit unitary mismatch", n
@@ -682,7 +686,7 @@ fn permutation_2q() {
     let program = make_kernel_program(n, KernelId::Permutation, params);
     let decomposed = decompose_to_standard(&program)
         .unwrap_or_else(|e| panic!("Permutation decomposition failed for n={}: {:?}", n, e));
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
         "Permutation {}-qubit unitary mismatch", n
@@ -698,27 +702,15 @@ fn permutation_3q() {
     let program = make_kernel_program(n, KernelId::Permutation, params);
     let decomposed = decompose_to_standard(&program)
         .unwrap_or_else(|e| panic!("Permutation decomposition failed for n={}: {:?}", n, e));
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
         "Permutation {}-qubit unitary mismatch", n
     );
 }
 
-// n=4 permutation decomposes 4-cycles that require 3-control Toffoli gates.
-// These are implemented via H . diagonal_to_gates(MCZ phases) . H.  The
-// diagonal_to_gates helper has a known Phase 2 limitation for n >= 4: it
-// introduces relative phase errors in superposition states (the same issue
-// documented for diffuse_4q and grover_4q above).  For computational-basis
-// programs that only measure in the Z basis (e.g., reversible_adder.cqam),
-// the mapping |k> -> |sigma(k)> is still correct because measurement outcomes
-// are insensitive to global phases on each basis state.  However, the full
-// unitary matrix comparison below will detect the relative-phase discrepancy.
+// n=4 permutation uses 3-control Toffolis built with a shared ancilla wire.
 #[test]
-#[ignore = "n=4 permutation: 3-control Toffoli uses diagonal_to_gates which has \
-            relative-phase errors for n >= 4 (same Phase 2 limitation as diffuse_4q). \
-            End-to-end basis-state computations are correct; only the full unitary \
-            comparison fails."]
 fn permutation_4q() {
     let n = 4usize;
     let sim_kernel = make_permutation_sim(n);
@@ -727,7 +719,7 @@ fn permutation_4q() {
     let program = make_kernel_program(n, KernelId::Permutation, params);
     let decomposed = decompose_to_standard(&program)
         .unwrap_or_else(|e| panic!("Permutation decomposition failed for n={}: {:?}", n, e));
-    let decomp_u = gate_sequence_unitary(&decomposed.ops, n as u8);
+    let decomp_u = decomposed_unitary(&decomposed, n);
     assert!(
         unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
         "Permutation {}-qubit unitary mismatch", n
