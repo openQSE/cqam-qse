@@ -1,14 +1,18 @@
-//! ECALL interceptor: captures ECALL output for the debugger OUTPUT pane
-//! instead of writing to stdout/stderr.
+//! Program output for the OUTPUT pane.
+//!
+//! ECALLs run through the VM like every other instruction; the VM writes their
+//! output into a capture buffer (see `cqam_vm::ecall`) instead of the terminal
+//! the TUI owns. `OutputCollector` turns that stream of text into lines.
 
-use cqam_core::instruction::ProcId;
-use cqam_vm::context::ExecutionContext;
+use cqam_vm::ecall::{self, OutputCapture, OutputStream};
 
 /// Source of an output line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputSource {
-    /// Output from an ECALL instruction.
+    /// Program output written to stdout by an ECALL.
     Ecall,
+    /// Program output written to stderr by an ECALL (e.g. DUMP_REGS).
+    EcallStderr,
     /// Debugger diagnostic message (breakpoint hit, etc.).
     Debugger,
     /// Error message.
@@ -26,118 +30,123 @@ pub struct OutputLine {
     pub text: String,
 }
 
-/// Interceptor that captures ECALL output into a buffer.
-#[derive(Debug, Clone)]
-pub struct EcallInterceptor {
-    /// Captured output lines.
-    pub buffer: Vec<OutputLine>,
+/// Collects ECALL output captured by the VM (from the main thread and any
+/// HFORK workers) and splits it into lines. Text after the last newline
+/// (e.g. from PRINT_CHAR) stays pending until its line is finished.
+#[derive(Debug)]
+pub struct OutputCollector {
+    capture: OutputCapture,
+    partial: String,
+    partial_source: OutputSource,
 }
 
-impl EcallInterceptor {
-    /// Create a new empty interceptor.
+impl OutputCollector {
+    /// Create a collector with a fresh, empty capture buffer.
     pub fn new() -> Self {
         Self {
-            buffer: Vec::new(),
+            capture: ecall::new_capture(),
+            partial: String::new(),
+            partial_source: OutputSource::Ecall,
         }
     }
 
-    /// Handle an ECALL instruction by capturing its output and advancing PC.
-    ///
-    /// This reimplements the ECALL dispatch from executor.rs, but writes to
-    /// the buffer instead of stdout/stderr.
-    pub fn handle_ecall(&mut self, ctx: &mut ExecutionContext, cycle: usize) {
-        let ecall_proc_id = if let Some(cqam_core::instruction::Instruction::Ecall { proc_id: pid }) =
-            ctx.program.get(ctx.pc)
-        {
-            *pid
-        } else {
-            return;
-        };
-
-        let text = match ecall_proc_id {
-            ProcId::PrintInt => {
-                format!("{}", ctx.iregs.regs[0])
-            }
-            ProcId::PrintFloat => {
-                format!("{}", ctx.fregs.regs[0])
-            }
-            ProcId::PrintChar => {
-                let ch = ctx.iregs.regs[0] as u8 as char;
-                format!("{}", ch)
-            }
-            ProcId::PrintStr => {
-                // Simplified: just indicate a string print occurred.
-                let base = ctx.iregs.regs[0] as u16;
-                let len = ctx.iregs.regs[1] as u16;
-                let mut s = String::new();
-                for i in 0..len {
-                    let addr = base.wrapping_add(i);
-                    let val = ctx.cmem.load(addr);
-                    let ch = (val & 0xFF) as u8 as char;
-                    s.push(ch);
-                }
-                s
-            }
-            ProcId::DumpRegs => {
-                // Simplified dump.
-                let mut lines = Vec::new();
-                for i in 0..16u8 {
-                    let v = ctx.iregs.regs[i as usize];
-                    if v != 0 {
-                        lines.push(format!("R{}={}", i, v));
-                    }
-                }
-                if lines.is_empty() {
-                    "DUMP_REGS: (all zero)".to_string()
-                } else {
-                    format!("DUMP_REGS: {}", lines.join(" "))
-                }
-            }
-            ProcId::PrintHist => {
-                let h_index = ctx.iregs.regs[0] as u8;
-                let mode = ctx.iregs.regs[1] as u32;
-                let top_k = if ctx.iregs.regs[2] > 0 { ctx.iregs.regs[2] as u32 } else { 5 };
-                if let Ok(value) = ctx.hregs.get(h_index) {
-                    cqam_vm::histogram_fmt::format_histogram(
-                        h_index, value, mode, top_k, ctx.config.default_qubits,
-                    )
-                } else {
-                    format!("H{}: (invalid index)", h_index)
-                }
-            }
-            ProcId::PrintCmpx => {
-                let z_idx = ctx.iregs.regs[0] as u8;
-                if let Ok((re, im)) = ctx.zregs.get(z_idx) {
-                    if im >= 0.0 {
-                        format!("{} + i{}", re, im)
-                    } else {
-                        format!("{} - i{}", re, -im)
-                    }
-                } else {
-                    format!("Z{}: (invalid index)", z_idx)
-                }
-            }
-            // All ProcId variants are exhaustively matched above.
-        };
-
-        self.buffer.push(OutputLine {
-            cycle,
-            source: OutputSource::Ecall,
-            text,
-        });
-
-        // Advance PC (ECALL is a simple fall-through instruction).
-        ctx.pc += 1;
+    /// The buffer to install as the VM context's `output_capture`.
+    pub fn capture(&self) -> OutputCapture {
+        self.capture.clone()
     }
 
-    /// Clear all captured output.
-    pub fn clear(&mut self) {
-        self.buffer.clear();
+    /// Move newly captured output into complete lines, stamped with `cycle`.
+    pub fn collect(&mut self, cycle: usize) -> Vec<OutputLine> {
+        let mut lines = Vec::new();
+        for chunk in ecall::drain_capture(&self.capture) {
+            let source = match chunk.stream {
+                OutputStream::Stdout => OutputSource::Ecall,
+                OutputStream::Stderr => OutputSource::EcallStderr,
+            };
+            if source != self.partial_source && !self.partial.is_empty() {
+                lines.extend(self.flush(cycle));
+            }
+            self.partial_source = source;
+            for piece in chunk.text.split_inclusive('\n') {
+                match piece.strip_suffix('\n') {
+                    Some(rest) => {
+                        self.partial.push_str(rest);
+                        let text = std::mem::take(&mut self.partial);
+                        lines.push(self.line(cycle, text));
+                    }
+                    None => self.partial.push_str(piece),
+                }
+            }
+        }
+        lines
+    }
+
+    /// Output not yet ended by a newline.
+    pub fn pending(&self) -> &str {
+        &self.partial
+    }
+
+    /// End the pending line, if any (e.g. when the program halts).
+    pub fn flush(&mut self, cycle: usize) -> Option<OutputLine> {
+        if self.partial.is_empty() {
+            return None;
+        }
+        let text = std::mem::take(&mut self.partial);
+        Some(self.line(cycle, text))
+    }
+
+    fn line(&self, cycle: usize, text: String) -> OutputLine {
+        OutputLine { cycle, source: self.partial_source.clone(), text }
     }
 }
 
-impl Default for EcallInterceptor {
+impl Default for OutputCollector {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cqam_vm::ecall::EcallOutput;
+
+    fn push(c: &OutputCollector, stream: OutputStream, text: &str) {
+        c.capture().lock().unwrap().push(EcallOutput { stream, text: text.into() });
+    }
+
+    fn texts(lines: &[OutputLine]) -> Vec<&str> {
+        lines.iter().map(|l| l.text.as_str()).collect()
+    }
+
+    #[test]
+    fn chars_join_into_one_line() {
+        let mut c = OutputCollector::new();
+        push(&c, OutputStream::Stdout, "H");
+        push(&c, OutputStream::Stdout, "i");
+        assert!(c.collect(1).is_empty());
+        assert_eq!(c.pending(), "Hi");
+        push(&c, OutputStream::Stdout, "\n");
+        assert_eq!(texts(&c.collect(2)), vec!["Hi"]);
+        assert_eq!(c.pending(), "");
+    }
+
+    #[test]
+    fn multi_line_chunks_and_blank_lines() {
+        let mut c = OutputCollector::new();
+        push(&c, OutputStream::Stdout, "a\n\nb\nc");
+        assert_eq!(texts(&c.collect(0)), vec!["a", "", "b"]);
+        assert_eq!(c.flush(0).unwrap().text, "c");
+    }
+
+    #[test]
+    fn stderr_lines_are_tagged() {
+        let mut c = OutputCollector::new();
+        push(&c, OutputStream::Stdout, "x=");
+        push(&c, OutputStream::Stderr, "  R 1 = 5\n");
+        let lines = c.collect(0);
+        assert_eq!(texts(&lines), vec!["x=", "  R 1 = 5"]);
+        assert_eq!(lines[0].source, OutputSource::Ecall);
+        assert_eq!(lines[1].source, OutputSource::EcallStderr);
     }
 }

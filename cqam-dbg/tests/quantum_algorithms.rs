@@ -31,7 +31,8 @@ fn load_and_build(path: &str) -> (DebuggerEngine, ParsedProgram) {
         config,
         &parsed.metadata,
         Some(&parsed.data_section),
-    );
+    )
+    .unwrap();
     (engine, parsed)
 }
 
@@ -58,6 +59,10 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
             Some(StopReason::Watchpoint(regs)) => panic!(
                 "Unexpected watchpoint trigger: {:?}",
                 regs
+            ),
+            Some(StopReason::TrapHalt(trap)) => panic!(
+                "Unhandled {} trap at PC 0x{:04X}",
+                trap, engine.ctx.pc
             ),
         }
     }
@@ -336,7 +341,7 @@ fn ghz_stepping_with_breakpoints() {
     );
 
     // Now continue to completion.
-    engine.breakpoints.remove(bp_id);
+    // Resume from the breakpoint: it must not fire again.
     loop {
         let result = engine.step_one();
         match result.stopped_reason {
@@ -458,7 +463,7 @@ fn test_df_sticky_across_kernels() {
     // Continue to completion. The GHZ program performs QOBSERVE, which
     // sets DF=true and it should remain set through subsequent operations
     // (QKERNEL may clear CF but DF is sticky).
-    engine.breakpoints.remove(bp_id);
+    // Resume from the breakpoint: it must not fire again.
     loop {
         let result = engine.step_one();
         match result.stopped_reason {

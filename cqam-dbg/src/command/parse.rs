@@ -6,6 +6,7 @@
 use super::{
     Command, DeleteTarget, FocusTarget, InfoSubcommand, PrintTarget, RunTarget, UnwatchTarget,
 };
+use cqam_sim::noise::NoiseMethod;
 
 /// All known top-level command names for prefix matching.
 const COMMAND_NAMES: &[(&str, &[&str])] = &[
@@ -34,7 +35,9 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
 ///
 /// Supports case-insensitive commands and unambiguous prefix matching.
 pub fn parse_command(input: &str) -> Result<Command, String> {
+    // A leading ':' (vi-style) is accepted and ignored.
     let input = input.trim();
+    let input = input.strip_prefix(':').unwrap_or(input).trim_start();
     if input.is_empty() {
         return Ok(Command::Empty);
     }
@@ -318,7 +321,7 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
 fn parse_info(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err(
-            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program"
+            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend"
                 .to_string(),
         );
     }
@@ -336,9 +339,12 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "stack",
         "labels",
         "program",
+        "backend",
+        "noise",
     ];
 
-    let resolved = resolve_info_sub(&sub, &sub_names)?;
+    // `info b` stays `info breakpoints`, as in gdb.
+    let resolved = if sub == "b" { "breakpoints" } else { resolve_info_sub(&sub, &sub_names)? };
 
     match resolved {
         "breakpoints" => Ok(Command::Info(InfoSubcommand::Breakpoints)),
@@ -373,6 +379,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "stack" => Ok(Command::Info(InfoSubcommand::Stack)),
         "labels" => Ok(Command::Info(InfoSubcommand::Labels)),
         "program" => Ok(Command::Info(InfoSubcommand::Program)),
+        "backend" | "noise" => Ok(Command::Info(InfoSubcommand::Backend)),
         _ => Err(format!("Unknown info subcommand: '{}'", sub)),
     }
 }
@@ -402,7 +409,7 @@ fn resolve_info_sub<'a>(prefix: &str, names: &[&'a str]) -> Result<&'a str, Stri
 
 fn parse_set(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
-        return Err("Usage: set threshold FLOAT | set topk N | set qreg QN".to_string());
+        return Err(SET_USAGE.to_string());
     }
 
     let sub = args[0].to_lowercase();
@@ -451,12 +458,51 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
                 ))
             }
         }
-        _ => Err(format!(
-            "Unknown set option: '{}'. Available: threshold, topk, qreg",
-            sub
-        )),
+        "backend" => {
+            let usage = "Usage: set backend sv|dm (statevector or density matrix)";
+            match args.get(1).map(|a| a.to_lowercase()).as_deref() {
+                Some("sv" | "statevector") => Ok(Command::SetBackend(false)),
+                Some("dm" | "density-matrix" | "density") => Ok(Command::SetBackend(true)),
+                _ => Err(usage.to_string()),
+            }
+        }
+        "noise" => {
+            if args.len() < 2 {
+                return Err("Usage: set noise PROFILE|FILE.toml|none".to_string());
+            }
+            let spec = args[1..].join(" ");
+            if spec.eq_ignore_ascii_case("none") || spec.eq_ignore_ascii_case("off") {
+                Ok(Command::SetNoise(None))
+            } else {
+                Ok(Command::SetNoise(Some(spec)))
+            }
+        }
+        "noise-method" | "noise_method" | "method" => {
+            let usage = "Usage: set noise-method auto|density-matrix|trajectory";
+            let arg = args.get(1).ok_or_else(|| usage.to_string())?;
+            if arg.eq_ignore_ascii_case("auto") {
+                return Ok(Command::SetNoiseMethod(None));
+            }
+            NoiseMethod::parse(arg)
+                .map(|m| Command::SetNoiseMethod(Some(m)))
+                .ok_or_else(|| format!("Unknown noise method '{}'. {}", arg, usage))
+        }
+        "seed" => {
+            let usage = "Usage: set seed N|random";
+            let arg = args.get(1).ok_or_else(|| usage.to_string())?;
+            if arg.eq_ignore_ascii_case("random") {
+                return Ok(Command::SetSeed(None));
+            }
+            arg.parse::<u64>()
+                .map(|n| Command::SetSeed(Some(n)))
+                .map_err(|_| format!("Invalid seed '{}'. {}", arg, usage))
+        }
+        _ => Err(format!("Unknown set option: '{}'. {}", sub, SET_USAGE)),
     }
 }
+
+const SET_USAGE: &str = "Usage: set threshold FLOAT | topk N | qreg QN | backend sv|dm | \
+                         noise PROFILE|none | noise-method auto|dm|trajectory | seed N|random";
 
 fn parse_focus(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
@@ -886,5 +932,69 @@ mod tests {
         assert!(parse_command("set").is_err());
         assert!(parse_command("focus").is_err());
         assert!(parse_command("load").is_err());
+    }
+
+    #[test]
+    fn test_leading_colon() {
+        assert!(matches!(parse_command(":step").unwrap(), Command::Step(1)));
+        assert!(matches!(parse_command(": c").unwrap(), Command::Continue));
+    }
+
+    #[test]
+    fn test_info_b_is_breakpoints() {
+        assert!(matches!(
+            parse_command("info b").unwrap(),
+            Command::Info(InfoSubcommand::Breakpoints)
+        ));
+        assert!(matches!(
+            parse_command("info backend").unwrap(),
+            Command::Info(InfoSubcommand::Backend)
+        ));
+        assert!(matches!(
+            parse_command("info noise").unwrap(),
+            Command::Info(InfoSubcommand::Backend)
+        ));
+    }
+
+    #[test]
+    fn test_set_backend() {
+        assert!(matches!(parse_command("set backend dm").unwrap(), Command::SetBackend(true)));
+        assert!(matches!(
+            parse_command("set backend density-matrix").unwrap(),
+            Command::SetBackend(true)
+        ));
+        assert!(matches!(parse_command("set backend SV").unwrap(), Command::SetBackend(false)));
+        assert!(parse_command("set backend").is_err());
+        assert!(parse_command("set backend gpu").is_err());
+    }
+
+    #[test]
+    fn test_set_noise() {
+        match parse_command("set noise trapped-ion").unwrap() {
+            Command::SetNoise(Some(p)) => assert_eq!(p, "trapped-ion"),
+            other => panic!("Expected SetNoise, got {:?}", other),
+        }
+        match parse_command("set noise my device.toml").unwrap() {
+            Command::SetNoise(Some(p)) => assert_eq!(p, "my device.toml"),
+            other => panic!("Expected SetNoise, got {:?}", other),
+        }
+        assert!(matches!(parse_command("set noise none").unwrap(), Command::SetNoise(None)));
+        assert!(parse_command("set noise").is_err());
+    }
+
+    #[test]
+    fn test_set_noise_method_and_seed() {
+        assert!(matches!(
+            parse_command("set noise-method traj").unwrap(),
+            Command::SetNoiseMethod(Some(NoiseMethod::Trajectory))
+        ));
+        assert!(matches!(
+            parse_command("set noise-method auto").unwrap(),
+            Command::SetNoiseMethod(None)
+        ));
+        assert!(parse_command("set noise-method exact").is_err());
+        assert!(matches!(parse_command("set seed 42").unwrap(), Command::SetSeed(Some(42))));
+        assert!(matches!(parse_command("set seed random").unwrap(), Command::SetSeed(None)));
+        assert!(parse_command("set seed -1").is_err());
     }
 }

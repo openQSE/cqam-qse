@@ -162,11 +162,16 @@ impl BreakpointTable {
         id
     }
 
-    /// Add a label breakpoint. Returns the new breakpoint ID.
-    pub fn add_label(&mut self, name: String, addr: usize) -> usize {
+    /// Add a label breakpoint, optionally conditional. Returns the new
+    /// breakpoint ID.
+    pub fn add_label(&mut self, name: String, addr: usize, condition: Option<Condition>) -> usize {
         let id = self.next_id;
         self.next_id += 1;
-        self.breakpoints.push(Breakpoint::new(id, BreakpointKind::Label(name, addr)));
+        let kind = BreakpointKind::Label(name, addr);
+        self.breakpoints.push(match condition {
+            Some(cond) => Breakpoint::new_conditional(id, kind, cond),
+            None => Breakpoint::new(id, kind),
+        });
         id
     }
 
@@ -209,6 +214,25 @@ impl BreakpointTable {
                         *addr = new_addr;
                         *line = new_line;
                     }
+                    None => {
+                        bp.enabled = false;
+                        unresolved.push(bp.id);
+                    }
+                }
+            }
+        }
+        unresolved
+    }
+
+    /// Re-resolve every label breakpoint by name against a (possibly changed)
+    /// program. `resolve` maps a label to its address, or `None` if the label
+    /// no longer exists; such breakpoints are disabled and their IDs returned.
+    pub fn rebind_labels(&mut self, resolve: impl Fn(&str) -> Option<usize>) -> Vec<usize> {
+        let mut unresolved = Vec::new();
+        for bp in &mut self.breakpoints {
+            if let BreakpointKind::Label(name, addr) = &mut bp.kind {
+                match resolve(name) {
+                    Some(new_addr) => *addr = new_addr,
                     None => {
                         bp.enabled = false;
                         unresolved.push(bp.id);

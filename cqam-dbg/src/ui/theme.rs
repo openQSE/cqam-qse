@@ -328,6 +328,18 @@ pub fn style_quantum_type(is_pure: bool) -> Style {
     }
 }
 
+/// Program output written to stderr (e.g. DUMP_REGS).
+pub fn style_stderr() -> Style {
+    Style::default().fg(FG_CONDITIONAL_BP)
+}
+
+/// Error messages in the OUTPUT pane.
+pub fn style_error() -> Style {
+    Style::default()
+        .fg(FG_BREAKPOINT)
+        .add_modifier(Modifier::BOLD)
+}
+
 /// Command prompt style: green.
 pub fn style_prompt() -> Style {
     Style::default().fg(FG_PROMPT)

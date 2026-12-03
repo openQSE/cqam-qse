@@ -19,82 +19,95 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         theme::style_border_normal()
     };
 
+    // Program output and diagnostics, then any program output still
+    // waiting for its newline (e.g. from PRINT_CHAR).
+    let pending = app.engine.output.pending();
+    let lines = app.output_buffer.iter().map(|line| (line.cycle, &line.source, line.text.as_str()));
+    let pending_line = (!pending.is_empty())
+        .then_some((app.engine.cycle_count, &OutputSource::Ecall, pending));
+    let all: Vec<(usize, &OutputSource, &str)> = lines.chain(pending_line).collect();
+
+    // Wrap long lines to the pane width; continuation rows are indented
+    // under the text.
+    const PREFIX_WIDTH: usize = "[cycle 0000] ".len();
+    let text_width = (area.width.saturating_sub(2) as usize).saturating_sub(PREFIX_WIDTH).max(8);
+    let rows: Vec<(String, &OutputSource, String)> = all
+        .iter()
+        .flat_map(|&(cycle, source, text)| {
+            wrap(text, text_width).into_iter().enumerate().map(move |(i, chunk)| {
+                let prefix = if i == 0 {
+                    format!("[cycle {:04}] ", cycle)
+                } else {
+                    " ".repeat(PREFIX_WIDTH)
+                };
+                (prefix, source, chunk)
+            })
+        })
+        .collect();
+
+    // `output_scroll` counts rows back from the newest; 0 follows new output.
+    let visible_height = area.height.saturating_sub(2) as usize;
+    let max_back = rows.len().saturating_sub(visible_height);
+    let back = app.output_scroll.min(max_back);
+    let start = max_back - back;
+
+    let title = if back > 0 {
+        format!(" OUTPUT (+{} newer, End to follow) ", back)
+    } else {
+        " OUTPUT ".to_string()
+    };
     let block = Block::default()
-        .title(Span::styled(" OUTPUT ", theme::style_title()))
+        .title(Span::styled(title, theme::style_title()))
         .borders(Borders::ALL)
         .border_style(border_style);
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
-
-    let visible_height = inner.height as usize;
-    if visible_height == 0 {
+    if inner.height == 0 {
         return;
     }
 
-    // Combine engine ecall buffer and app output buffer.
-    let ecall_lines = &app.engine.ecall_interceptor.buffer;
-    let app_lines = &app.output_buffer;
-
-    // Merge both output sources, maintaining order.
-    let total_count = ecall_lines.len() + app_lines.len();
-
-    let items: Vec<ListItem> = if total_count == 0 {
-        vec![ListItem::new(Line::from(Span::styled(
-            "(no output)",
-            theme::style_dimmed(),
-        )))]
+    let items: Vec<ListItem> = if rows.is_empty() {
+        vec![ListItem::new(Line::from(Span::styled("(no output)", theme::style_dimmed())))]
     } else {
-        // Collect all output lines, sorted by cycle (stable order for same cycle).
-        let mut all_lines: Vec<&crate::ecall::OutputLine> = Vec::with_capacity(total_count);
-        all_lines.extend(ecall_lines.iter());
-        all_lines.extend(app_lines.iter());
-        // Already in insertion order (chronological), no need to sort.
-
-        all_lines
+        rows[start..]
             .iter()
-            .map(|line| {
-                let cycle_prefix = format!("[cycle {:04}] ", line.cycle);
-                let text_style = match line.source {
+            .take(visible_height)
+            .map(|(prefix, source, text)| {
+                let text_style = match source {
                     OutputSource::Ecall => theme::style_normal(),
+                    OutputSource::EcallStderr => theme::style_stderr(),
                     OutputSource::Debugger => theme::style_dimmed(),
-                    OutputSource::Error => {
-                        ratatui::style::Style::default()
-                            .fg(theme::FG_BREAKPOINT)
-                            .add_modifier(ratatui::style::Modifier::BOLD)
-                    }
+                    OutputSource::Error => theme::style_error(),
                 };
-
-                let prefix_style = theme::style_dimmed();
-
                 ListItem::new(Line::from(vec![
-                    Span::styled(cycle_prefix, prefix_style),
-                    Span::styled(line.text.clone(), text_style),
+                    Span::styled(prefix.clone(), theme::style_dimmed()),
+                    Span::styled(text.clone(), text_style),
                 ]))
             })
             .collect()
     };
 
-    // Auto-scroll to show newest output at the bottom.
-    let total = items.len();
-    let scroll = if total > visible_height {
-        // Use app's scroll offset if manually scrolled, otherwise auto-scroll to bottom.
-        let auto_scroll = total.saturating_sub(visible_height);
-        if app.output_scroll > 0 {
-            app.output_scroll.min(auto_scroll)
-        } else {
-            auto_scroll
-        }
-    } else {
-        0
-    };
+    frame.render_widget(List::new(items), inner);
+}
 
-    let visible_items: Vec<ListItem> = items
-        .into_iter()
-        .skip(scroll)
-        .take(visible_height)
-        .collect();
+/// Hard-wrap `text` into rows of at most `width` characters.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return vec![String::new()];
+    }
+    chars.chunks(width.max(1)).map(|c| c.iter().collect()).collect()
+}
 
-    let list = List::new(visible_items);
-    frame.render_widget(list, inner);
+#[cfg(test)]
+mod tests {
+    use super::wrap;
+
+    #[test]
+    fn wraps_on_character_boundaries() {
+        assert_eq!(wrap("", 4), vec![""]);
+        assert_eq!(wrap("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
+        assert_eq!(wrap("|ψ⟩|ψ⟩", 3), vec!["|ψ⟩", "|ψ⟩"]);
+    }
 }

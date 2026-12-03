@@ -18,7 +18,7 @@ fn load(path: &str) -> DebuggerEngine {
     let parsed = load_program(path).unwrap_or_else(|e| panic!("Failed to load {}: {}", path, e));
     let mut config = SimConfig::default();
     config.max_cycles = Some(500_000);
-    DebuggerEngine::from_parsed(parsed, PathBuf::from(path), config)
+    DebuggerEngine::from_parsed(parsed, PathBuf::from(path), config).unwrap()
 }
 
 /// Step until something stops execution; return the stop reason.

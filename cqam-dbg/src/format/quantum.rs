@@ -285,14 +285,22 @@ pub fn format_phase(phase: Option<f64>) -> String {
     }
 }
 
+/// Whether the state is (numerically) pure, whatever its representation.
+pub fn is_physically_pure(result: &TopKResult) -> bool {
+    result.purity > 1.0 - 1e-9
+}
+
 /// Format the header line for the QUANTUM pane.
 ///
-/// Example: "Q0: Pure, 3 qubits, dim=8, purity=1.000"
+/// Names the representation (a density matrix may still hold a pure state)
+/// and whether the state is mixed.
+/// Example: "Q0: density matrix, 3 qubits, dim=8, purity=0.912 (mixed)"
 pub fn format_quantum_header(result: &TopKResult, qreg_index: u8) -> String {
-    let type_label = if result.is_pure { "Pure" } else { "Mixed" };
+    let representation = if result.is_pure { "statevector" } else { "density matrix" };
+    let mixed = if is_physically_pure(result) { "" } else { " (mixed)" };
     format!(
-        "Q{}: {}, {} qubits, dim={}, purity={:.3}",
-        qreg_index, type_label, result.num_qubits, result.dimension, result.purity
+        "Q{}: {}, {} qubits, dim={}, purity={:.3}{}",
+        qreg_index, representation, result.num_qubits, result.dimension, result.purity, mixed
     )
 }
 

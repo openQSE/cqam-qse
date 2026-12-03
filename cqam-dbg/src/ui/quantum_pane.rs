@@ -8,7 +8,8 @@ use ratatui::widgets::{Block, Borders, List, ListItem};
 use crate::app::{AppState, PaneFocus};
 use crate::format::quantum::{
     coherence_summary, extract_top_k, format_amplitude, format_basis_ket, format_coherence,
-    format_filter_summary, format_phase, format_quantum_header, format_suppressed, render_bar,
+    format_filter_summary, format_phase, format_quantum_header, format_suppressed,
+    is_physically_pure, render_bar,
 };
 use crate::ui::theme;
 
@@ -25,8 +26,10 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         theme::style_border_normal()
     };
 
+    // The title names the backend, e.g. " QUANTUM [DM noise=spin/dm] ".
+    let title = format!(" QUANTUM [{}] ", app.engine.backend_info().short_label());
     let block = Block::default()
-        .title(Span::styled(" QUANTUM ", theme::style_title()))
+        .title(Span::styled(title, theme::style_title()))
         .borders(Borders::ALL)
         .border_style(border_style);
 
@@ -57,7 +60,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
 
             // Header line: "Q0: Pure, 3 qubits, dim=8, purity=1.000"
             let header_text = format_quantum_header(&result, qreg_idx);
-            let header_style = theme::style_quantum_type(result.is_pure);
+            let header_style = theme::style_quantum_type(is_physically_pure(&result));
             lines.push(ListItem::new(Line::from(Span::styled(
                 header_text,
                 header_style,

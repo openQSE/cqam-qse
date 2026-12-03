@@ -6,16 +6,21 @@ pub mod condition;
 pub mod snapshot;
 pub mod watchpoint;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::QuantumBackend;
+use cqam_sim::backend::SimulationBackend;
+use cqam_sim::noise::profile::{build_noise_model, density_matrix_bytes};
+use cqam_sim::noise::{NoiseMethod, NoiseModel};
 use cqam_vm::context::ExecutionContext;
+use cqam_vm::ecall::OutputCapture;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::isr::{self, MaskableTrap, Trap};
-use cqam_sim::backend::SimulationBackend;
-use crate::ecall::EcallInterceptor;
+use crate::ecall::{OutputCollector, OutputLine};
 use crate::engine::breakpoint::BreakpointTable;
 use crate::engine::snapshot::RegisterSnapshot;
 use crate::engine::watchpoint::WatchpointTable;
@@ -27,7 +32,6 @@ pub struct StepResult {
     /// Why execution stopped after this step (if it did).
     pub stopped_reason: Option<StopReason>,
     /// The instruction that was executed (if any).
-    #[allow(dead_code)]
     pub instruction_executed: Option<Instruction>,
 }
 
@@ -38,14 +42,88 @@ pub enum StopReason {
     Breakpoint(usize),
     /// A watchpoint triggered. Contains the register name(s).
     Watchpoint(Vec<String>),
-    /// The program halted (HALT instruction or trap_halt).
+    /// The program halted (HALT, RET from the top level).
     Halted,
+    /// A maskable trap with no ISR handler halted the program. Contains the
+    /// trap's name, e.g. "QuantumError".
+    TrapHalt(&'static str),
     /// An error occurred.
     Error(String),
     /// PC went out of bounds.
     EndOfProgram,
     /// Max cycles exceeded.
     MaxCycles,
+}
+
+/// A density matrix at least this large (per register) draws a warning.
+const DENSITY_MATRIX_WARN_BYTES: u64 = 1 << 30;
+
+/// The quantum simulator configuration in effect, for display.
+#[derive(Debug, Clone)]
+pub struct BackendInfo {
+    /// Registers are density matrices (forced, or required by the noise method).
+    pub density_matrix: bool,
+    /// Density-matrix representation was requested explicitly.
+    pub forced_density_matrix: bool,
+    /// Qubits per register prepared by QPREP (CLI > pragma > default).
+    pub qubits: u8,
+    /// Active noise, if any.
+    pub noise: Option<NoiseInfo>,
+    /// RNG seed for measurements and noise trajectories.
+    pub seed: u64,
+}
+
+/// The active noise profile and how it is simulated.
+#[derive(Debug, Clone)]
+pub struct NoiseInfo {
+    /// Profile as given: a built-in name or a `.toml` path.
+    pub profile: String,
+    /// Model name (the profile file's modality).
+    pub model: String,
+    /// Simulation method in effect.
+    pub method: NoiseMethod,
+    /// The method was chosen automatically.
+    pub auto_method: bool,
+    pub single_gate_time: f64,
+    pub two_gate_time: f64,
+    pub readout_noise: bool,
+}
+
+impl BackendInfo {
+    /// Short tag for the status bar, e.g. `DM` or `SV noise=spin/traj`.
+    pub fn short_label(&self) -> String {
+        let repr = if self.density_matrix { "DM" } else { "SV" };
+        match &self.noise {
+            None => repr.to_string(),
+            Some(n) => {
+                let method = match n.method {
+                    NoiseMethod::DensityMatrix => "dm",
+                    NoiseMethod::Trajectory => "traj",
+                };
+                format!("{} noise={}/{}", repr, n.model, method)
+            }
+        }
+    }
+
+    /// Representation name, e.g. `density matrix`.
+    pub fn representation(&self) -> &'static str {
+        if self.density_matrix { "density matrix" } else { "statevector" }
+    }
+
+    /// One-line description, e.g.
+    /// `density matrix, noise superconducting (density-matrix, auto), seed 7`.
+    pub fn summary(&self) -> String {
+        let noise = match &self.noise {
+            None => "no noise".to_string(),
+            Some(n) => format!(
+                "noise {} ({}{})",
+                n.profile,
+                n.method.name(),
+                if n.auto_method { ", auto" } else { "" }
+            ),
+        };
+        format!("{}, {}, seed {}", self.representation(), noise, self.seed)
+    }
 }
 
 /// Find the first instruction whose source line is `line` or later.
@@ -60,13 +138,14 @@ fn resolve_line_in(source_lines: &[usize], line: usize) -> Option<(usize, usize)
 
 /// Build a fresh execution context for `program`, set up the way the
 /// cqam-run runner does it: preload `.data` and `.shared` into CMEM and apply
-/// the VM config (CLI > pragma > default).
+/// the VM config (CLI > pragma > default). ECALL output goes to `capture`.
 fn init_context(
     program: Vec<Instruction>,
     sim_config: &SimConfig,
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: Option<&SharedSection>,
+    capture: OutputCapture,
 ) -> ExecutionContext {
     let mut ctx = ExecutionContext::new(program);
 
@@ -92,17 +171,19 @@ fn init_context(
     ctx.thread_count = vm_config.default_threads;
     ctx.bell_pair_budget = vm_config.bell_pair_budget;
     ctx.config = vm_config;
+    ctx.output_capture = Some(capture);
     ctx
 }
 
-/// Create a simulation backend matching `sim_config`.
-fn init_backend(sim_config: &SimConfig) -> SimulationBackend {
-    let mut backend = SimulationBackend::new();
-    backend.set_force_density_matrix(sim_config.force_density_matrix);
-    if let Some(seed) = sim_config.rng_seed {
-        backend.set_rng_seed(seed);
-    }
-    backend
+/// A random seed, for sessions that did not ask for one and `set seed random`.
+pub fn random_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(nanos);
+    hasher.finish()
 }
 
 /// The debugger engine: wraps the VM with debugging instrumentation.
@@ -117,7 +198,8 @@ pub struct DebuggerEngine {
     pub breakpoints: BreakpointTable,
     /// Watchpoint table.
     pub watchpoints: WatchpointTable,
-    /// Previous register snapshot for change detection.
+    /// Register snapshot taken before the last executed instruction, for
+    /// change detection.
     pub prev_snapshot: RegisterSnapshot,
     /// Instruction cycle count.
     pub cycle_count: usize,
@@ -125,8 +207,8 @@ pub struct DebuggerEngine {
     pub max_cycles: usize,
     /// Whether ISR dispatch is enabled.
     pub enable_interrupts: bool,
-    /// ECALL output interceptor.
-    pub ecall_interceptor: EcallInterceptor,
+    /// Program output captured from ECALLs.
+    pub output: OutputCollector,
     /// Path to the loaded program file.
     pub program_path: PathBuf,
     /// Simulator configuration.
@@ -141,16 +223,25 @@ pub struct DebuggerEngine {
     /// loaded from a `.cqb` binary) and `source_lines` holds listing lines:
     /// line N is the Nth program entry, i.e. address N-1.
     pub synthetic_lines: bool,
+    /// Noise model built from `sim_config.noise_model`.
+    noise_model: Option<Arc<dyn NoiseModel>>,
+    /// Requested noise method; `None` selects one from the register size.
+    noise_method: Option<NoiseMethod>,
+    /// RNG seed, kept across restarts so a session replays the same
+    /// measurement outcomes and noise trajectories.
+    seed: u64,
+    /// PC of the breakpoint execution last stopped at: resuming executes
+    /// that instruction instead of reporting the breakpoint again.
+    resume_pc: Option<usize>,
 }
 
 impl DebuggerEngine {
     /// Create a new debugger engine from a program and configuration.
-    #[allow(dead_code)] // Library API; the binary uses `from_parsed`.
     pub fn new(
         program: Vec<Instruction>,
         program_path: PathBuf,
         sim_config: SimConfig,
-    ) -> Self {
+    ) -> Result<Self, String> {
         Self::new_with_metadata(
             program,
             program_path,
@@ -163,7 +254,13 @@ impl DebuggerEngine {
     /// Create a debugger engine for a loaded program: applies its pragmas,
     /// preloads its `.data` and `.shared` sections, and records its source
     /// lines. This is how every program the user opens should be set up.
-    pub fn from_parsed(parsed: ParsedProgram, program_path: PathBuf, sim_config: SimConfig) -> Self {
+    ///
+    /// Fails if the configured noise profile or method is invalid.
+    pub fn from_parsed(
+        parsed: ParsedProgram,
+        program_path: PathBuf,
+        sim_config: SimConfig,
+    ) -> Result<Self, String> {
         let mut engine = Self::build(
             parsed.instructions,
             program_path,
@@ -171,23 +268,22 @@ impl DebuggerEngine {
             &parsed.metadata,
             Some(&parsed.data_section),
             Some(&parsed.shared_section),
-        );
+        )?;
         engine.set_source_lines(parsed.source_lines);
-        engine
+        Ok(engine)
     }
 
     /// Create a new debugger engine with full program metadata and data section.
     ///
     /// Applies pragma qubits from metadata (if no CLI override in sim_config),
     /// and pre-loads the `.data` section into CMEM.
-    #[allow(dead_code)] // Library API; the binary uses `from_parsed`.
     pub fn new_with_metadata(
         program: Vec<Instruction>,
         program_path: PathBuf,
         sim_config: SimConfig,
         metadata: &ProgramMetadata,
         data: Option<&DataSection>,
-    ) -> Self {
+    ) -> Result<Self, String> {
         Self::build(program, program_path, sim_config, metadata, data, None)
     }
 
@@ -198,40 +294,131 @@ impl DebuggerEngine {
         metadata: &ProgramMetadata,
         data: Option<&DataSection>,
         shared: Option<&SharedSection>,
-    ) -> Self {
-        let ctx = init_context(program, &sim_config, metadata, data, shared);
-        let backend = init_backend(&sim_config);
+    ) -> Result<Self, String> {
+        let noise_model = sim_config
+            .noise_profile()
+            .map(|spec| build_noise_model(spec).map_err(|e| e.to_string()))
+            .transpose()?;
+        let noise_method = sim_config.requested_noise_method()?;
+        let seed = sim_config.rng_seed.unwrap_or_else(random_seed);
+
+        let output = OutputCollector::new();
+        let ctx = init_context(program, &sim_config, metadata, data, shared, output.capture());
         let max_cycles = sim_config.max_cycles.unwrap_or(100_000);
         let enable_interrupts = sim_config.enable_interrupts.unwrap_or(true);
-
         let prev_snapshot = RegisterSnapshot::capture(&ctx);
 
         let mut engine = Self {
             ctx,
             fork_mgr: ForkManager::new(),
-            backend,
+            backend: SimulationBackend::new(),
             breakpoints: BreakpointTable::new(),
             watchpoints: WatchpointTable::new(),
             prev_snapshot,
             cycle_count: 0,
             max_cycles,
             enable_interrupts,
-            ecall_interceptor: EcallInterceptor::new(),
+            output,
             program_path,
             sim_config,
             metadata: metadata.clone(),
             source_lines: Vec::new(),
             synthetic_lines: true,
+            noise_model,
+            noise_method,
+            seed,
+            resume_pc: None,
         };
+        engine.backend = engine.init_backend();
         engine.set_source_lines(Vec::new());
-        engine
+        Ok(engine)
     }
 
-    /// Test helper: attach a source line table (see `set_source_lines`).
-    #[cfg(test)]
-    pub fn with_source_lines(mut self, source_lines: Vec<usize>) -> Self {
-        self.set_source_lines(source_lines);
-        self
+    /// Create a simulation backend for the current settings and program.
+    fn init_backend(&self) -> SimulationBackend {
+        let mut backend = SimulationBackend::new();
+        backend.set_force_density_matrix(self.sim_config.force_density_matrix);
+        if let Some(model) = &self.noise_model {
+            backend.set_noise_model(Some(model.clone()), self.effective_noise_method());
+        }
+        backend.set_rng_seed(self.seed);
+        backend
+    }
+
+    /// The noise method in effect: the requested one, or the automatic
+    /// choice for the program's register size.
+    fn effective_noise_method(&self) -> NoiseMethod {
+        self.noise_method
+            .unwrap_or_else(|| NoiseMethod::auto_select(self.ctx.config.default_qubits, false))
+    }
+
+    /// The quantum simulator configuration in effect.
+    pub fn backend_info(&self) -> BackendInfo {
+        let noise = self.noise_model.as_ref().map(|model| {
+            let method = self.effective_noise_method();
+            NoiseInfo {
+                profile: self.sim_config.noise_profile().unwrap_or_default().to_string(),
+                model: model.name().to_string(),
+                method,
+                auto_method: self.noise_method.is_none(),
+                single_gate_time: model.single_gate_time(),
+                two_gate_time: model.two_gate_time(),
+                readout_noise: model.has_readout_noise(),
+            }
+        });
+        let noise_needs_dm = noise.as_ref().is_some_and(|n| n.method == NoiseMethod::DensityMatrix);
+        BackendInfo {
+            density_matrix: self.sim_config.force_density_matrix || noise_needs_dm,
+            forced_density_matrix: self.sim_config.force_density_matrix,
+            qubits: self.ctx.config.default_qubits,
+            noise,
+            seed: self.seed,
+        }
+    }
+
+    /// A warning if density matrices for this program would be very large.
+    pub fn density_matrix_warning(&self) -> Option<String> {
+        let info = self.backend_info();
+        let bytes = density_matrix_bytes(info.qubits);
+        (info.density_matrix && bytes >= DENSITY_MATRIX_WARN_BYTES).then(|| {
+            format!(
+                "Warning: a {}-qubit density matrix needs {} per register; \
+                 consider 'set backend sv' or 'set noise-method trajectory'",
+                info.qubits,
+                format_bytes(bytes)
+            )
+        })
+    }
+
+    // -----------------------------------------------------------------
+    // Backend settings. These change the configuration only: restart the
+    // program to apply them.
+    // -----------------------------------------------------------------
+
+    /// Represent registers as density matrices (`true`) or statevectors.
+    pub fn set_density_matrix(&mut self, on: bool) {
+        self.sim_config.force_density_matrix = on;
+    }
+
+    /// Select a noise profile (built-in name or `.toml` path), or none.
+    pub fn set_noise(&mut self, spec: Option<&str>) -> Result<(), String> {
+        let spec = spec.filter(|s| *s != "none");
+        self.noise_model = spec
+            .map(|s| build_noise_model(s).map_err(|e| e.to_string()))
+            .transpose()?;
+        self.sim_config.noise_model = spec.map(str::to_string);
+        Ok(())
+    }
+
+    /// Select the noise method, or `None` to choose from the register size.
+    pub fn set_noise_method(&mut self, method: Option<NoiseMethod>) {
+        self.noise_method = method;
+        self.sim_config.noise_method = method.map(|m| m.name().to_string());
+    }
+
+    /// Set the RNG seed used from the next restart on.
+    pub fn set_seed(&mut self, seed: u64) {
+        self.seed = seed;
     }
 
     /// Install the source line table (parallel to the program) used for line
@@ -248,6 +435,13 @@ impl DebuggerEngine {
         };
     }
 
+    /// Test helper: attach a source line table (see `set_source_lines`).
+    #[cfg(test)]
+    pub fn with_source_lines(mut self, source_lines: Vec<usize>) -> Self {
+        self.set_source_lines(source_lines);
+        self
+    }
+
     /// Resolve a 1-based source line to the first instruction on or after it.
     ///
     /// Returns `(address, actual_line)`, or `None` if no code exists at or
@@ -256,72 +450,48 @@ impl DebuggerEngine {
         resolve_line_in(&self.source_lines, line)
     }
 
+    /// Program output produced since the last call, as complete lines.
+    /// Output not yet ended by a newline stays pending (see
+    /// `OutputCollector::pending`) until the program halts.
+    pub fn take_output(&mut self) -> Vec<OutputLine> {
+        let mut lines = self.output.collect(self.cycle_count);
+        let terminated = self.ctx.psw.trap_halt || self.ctx.pc >= self.ctx.program.len();
+        if terminated {
+            lines.extend(self.output.flush(self.cycle_count));
+        }
+        lines
+    }
+
     /// Execute a single instruction with full debugger instrumentation.
     pub fn step_one(&mut self) -> StepResult {
+        let stop = |reason| StepResult { stopped_reason: Some(reason), instruction_executed: None };
+
         // 1. Check PC bounds.
         if self.ctx.pc >= self.ctx.program.len() {
-            return StepResult {
-                stopped_reason: Some(StopReason::EndOfProgram),
-                instruction_executed: None,
-            };
+            return stop(StopReason::EndOfProgram);
         }
 
         // 2. Check max cycles.
         if self.cycle_count >= self.max_cycles {
-            return StepResult {
-                stopped_reason: Some(StopReason::MaxCycles),
-                instruction_executed: None,
-            };
+            return stop(StopReason::MaxCycles);
         }
 
-        // 3. Snapshot registers for change detection.
-        self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
-
-        // 4. Clone instruction at current PC.
+        // 3. Clone instruction at current PC.
         let instr = self.ctx.program[self.ctx.pc].clone();
 
-        // 5. Check breakpoints (address, class, conditional).
-        let bp_hits = self.breakpoints.check(self.ctx.pc, &instr);
-        for &bp_id in &bp_hits {
-            let should_fire = if let Some(bp) = self.breakpoints.get(bp_id) {
-                match &bp.condition {
-                    Some(cond) => cond.evaluate(&self.ctx),
-                    None => true,
-                }
-            } else {
-                false
-            };
-            if should_fire {
-                self.breakpoints.record_hit(bp_id);
-                return StepResult {
-                    stopped_reason: Some(StopReason::Breakpoint(bp_id)),
-                    instruction_executed: None,
-                };
-            }
+        // 4. Check breakpoints (address, class, conditional), unless we are
+        //    resuming from the breakpoint that stopped us here.
+        let resuming = self.resume_pc.take() == Some(self.ctx.pc);
+        if !resuming && let Some(bp_id) = self.first_firing_breakpoint(&instr) {
+            self.breakpoints.record_hit(bp_id);
+            self.resume_pc = Some(self.ctx.pc);
+            return stop(StopReason::Breakpoint(bp_id));
         }
 
-        // 6. Handle ECALL interception.
-        if let Instruction::Ecall { .. } = &instr {
-            self.ecall_interceptor
-                .handle_ecall(&mut self.ctx, self.cycle_count);
-            self.cycle_count += 1;
+        // 5. Snapshot registers for change detection.
+        self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
 
-            // Check watchpoints after ECALL.
-            let triggered = self.watchpoints.check(&self.prev_snapshot, &self.ctx);
-            if !triggered.is_empty() {
-                return StepResult {
-                    stopped_reason: Some(StopReason::Watchpoint(triggered)),
-                    instruction_executed: Some(instr),
-                };
-            }
-
-            return StepResult {
-                stopped_reason: None,
-                instruction_executed: Some(instr),
-            };
-        }
-
-        // 7. Normal execution path: delegate to execute_instruction.
+        // 6. Execute (ECALL output is captured by the VM, see `take_output`).
         if let Err(e) = cqam_vm::executor::execute_instruction(
             &mut self.ctx,
             &instr,
@@ -336,92 +506,127 @@ impl DebuggerEngine {
 
         self.cycle_count += 1;
 
-        // 8. Dispatch pending traps (mirrors cqam-run runner logic).
-        self.dispatch_pending_traps();
+        // 7. Dispatch pending traps (mirrors cqam-run runner logic).
+        let halting_trap = self.dispatch_pending_traps();
 
-        // 9. Check for halt.
+        // 8. Check for halt.
         if self.ctx.psw.trap_halt {
-            return StepResult {
-                stopped_reason: Some(StopReason::Halted),
-                instruction_executed: Some(instr),
-            };
+            let reason = halting_trap.map_or(StopReason::Halted, StopReason::TrapHalt);
+            return StepResult { stopped_reason: Some(reason), instruction_executed: Some(instr) };
         }
 
-        // 10. Check watchpoints.
+        // 9. Check watchpoints.
         let triggered = self.watchpoints.check(&self.prev_snapshot, &self.ctx);
-        if !triggered.is_empty() {
-            return StepResult {
-                stopped_reason: Some(StopReason::Watchpoint(triggered)),
-                instruction_executed: Some(instr),
-            };
-        }
-
         StepResult {
-            stopped_reason: None,
+            stopped_reason: (!triggered.is_empty()).then_some(StopReason::Watchpoint(triggered)),
             instruction_executed: Some(instr),
         }
     }
 
-    /// Dispatch pending maskable traps through the ISR table.
-    ///
-    /// Mirrors the trap dispatch logic in cqam-run/src/runner.rs.
-    fn dispatch_pending_traps(&mut self) {
-        if self.ctx.psw.trap_arith {
-            let trap = Trap::Maskable(MaskableTrap::Arithmetic);
-            let handler = self.ctx.isr_table.get_handler(&trap);
-            self.ctx.psw.trap_arith = false;
-            isr::handle_trap(trap, &mut self.ctx, handler, self.enable_interrupts);
-        }
+    /// The first enabled breakpoint at the current PC whose condition holds.
+    fn first_firing_breakpoint(&self, instr: &Instruction) -> Option<usize> {
+        self.breakpoints
+            .check(self.ctx.pc, instr)
+            .into_iter()
+            .find(|&id| {
+                self.breakpoints
+                    .get(id)
+                    .is_some_and(|bp| bp.condition.as_ref().is_none_or(|c| c.evaluate(&self.ctx)))
+            })
+    }
 
-        if self.ctx.psw.int_quantum_err {
-            let trap = Trap::Maskable(MaskableTrap::QuantumError);
+    /// Dispatch pending maskable traps through the ISR table, in the same
+    /// order as the cqam-run runner. Returns the name of the trap that
+    /// halted the program (no handler installed), if one did.
+    fn dispatch_pending_traps(&mut self) -> Option<&'static str> {
+        let psw = &mut self.ctx.psw;
+        let pending = [
+            (std::mem::take(&mut psw.trap_arith), MaskableTrap::Arithmetic, "Arithmetic"),
+            (std::mem::take(&mut psw.int_quantum_err), MaskableTrap::QuantumError, "QuantumError"),
+            (std::mem::take(&mut psw.int_sync_fail), MaskableTrap::SyncFailure, "SyncFailure"),
+        ];
+        let mut halted_by = None;
+        for (was_pending, trap, name) in pending {
+            if !was_pending {
+                continue;
+            }
+            let trap = Trap::Maskable(trap);
             let handler = self.ctx.isr_table.get_handler(&trap);
-            self.ctx.psw.int_quantum_err = false;
+            let was_halted = self.ctx.psw.trap_halt;
             isr::handle_trap(trap, &mut self.ctx, handler, self.enable_interrupts);
+            if !was_halted && self.ctx.psw.trap_halt {
+                halted_by.get_or_insert(name);
+            }
         }
-
-        if self.ctx.psw.int_sync_fail {
-            let trap = Trap::Maskable(MaskableTrap::SyncFailure);
-            let handler = self.ctx.isr_table.get_handler(&trap);
-            self.ctx.psw.int_sync_fail = false;
-            isr::handle_trap(trap, &mut self.ctx, handler, self.enable_interrupts);
-        }
+        halted_by
     }
 
     /// Reset the VM to initial state with a freshly reloaded program,
     /// re-applying its pragmas and re-preloading its `.data` and `.shared`
-    /// sections.
+    /// sections. The current backend settings (representation, noise, seed)
+    /// take effect.
     ///
-    /// Keeps breakpoints and watchpoints across restarts. Line breakpoints are
-    /// re-resolved against the new source lines so they follow source edits;
-    /// the IDs of any that no longer map to code are disabled and returned.
+    /// Keeps breakpoints and watchpoints across restarts. Line and label
+    /// breakpoints are re-resolved against the new program so they follow
+    /// source edits; the IDs of any that no longer map to code are disabled
+    /// and returned.
     pub fn restart(&mut self, parsed: ParsedProgram) -> Vec<usize> {
+        // A fresh capture: HFORK workers left over from the previous run
+        // must not write into this one.
+        self.output = OutputCollector::new();
         self.ctx = init_context(
             parsed.instructions,
             &self.sim_config,
             &parsed.metadata,
             Some(&parsed.data_section),
             Some(&parsed.shared_section),
+            self.output.capture(),
         );
         self.metadata = parsed.metadata;
         self.fork_mgr = ForkManager::new();
-        self.backend = init_backend(&self.sim_config);
+        self.backend = self.init_backend();
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
         self.cycle_count = 0;
-        self.ecall_interceptor.clear();
+        self.resume_pc = None;
         self.set_source_lines(parsed.source_lines);
         // Breakpoints and watchpoints are preserved across restarts.
-        self.rebind_line_breakpoints()
+        self.rebind_breakpoints()
     }
 
-    /// Re-resolve line breakpoints against the current `source_lines`.
-    /// Returns the IDs of breakpoints that were disabled because their line
-    /// no longer has code.
-    pub fn rebind_line_breakpoints(&mut self) -> Vec<usize> {
-        let source_lines = &self.source_lines;
-        self.breakpoints
-            .rebind_lines(|line| resolve_line_in(source_lines, line))
+    /// Replace the program with another one (keeping breakpoints,
+    /// watchpoints, and backend settings) and start it from the beginning.
+    /// Returns the IDs of breakpoints disabled because they no longer map to
+    /// code.
+    pub fn load(&mut self, parsed: ParsedProgram, program_path: PathBuf) -> Vec<usize> {
+        self.program_path = program_path;
+        self.restart(parsed)
     }
+
+    /// Re-resolve line and label breakpoints against the current program.
+    /// Returns the IDs of breakpoints that were disabled because their line
+    /// or label no longer exists.
+    pub fn rebind_breakpoints(&mut self) -> Vec<usize> {
+        let source_lines = &self.source_lines;
+        let labels: &HashMap<String, usize> = &self.ctx.labels;
+        let mut unresolved = self
+            .breakpoints
+            .rebind_lines(|line| resolve_line_in(source_lines, line));
+        unresolved.extend(self.breakpoints.rebind_labels(|name| labels.get(name).copied()));
+        unresolved.sort_unstable();
+        unresolved
+    }
+}
+
+/// Format a byte count with a binary unit, e.g. `1.0 GiB`.
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 { format!("{} B", bytes) } else { format!("{:.1} {}", value, UNITS[unit]) }
 }
 
 #[cfg(test)]
@@ -433,7 +638,7 @@ mod tests {
 
     /// Helper: create a DebuggerEngine from a program slice with default config.
     fn make_engine(program: Vec<Instruction>) -> DebuggerEngine {
-        DebuggerEngine::new(program, PathBuf::from("test.cqam"), SimConfig::default())
+        DebuggerEngine::new(program, PathBuf::from("test.cqam"), SimConfig::default()).unwrap()
     }
 
     /// Helper: a ParsedProgram with only instructions and source lines.
@@ -602,6 +807,63 @@ mod tests {
         assert_eq!(engine.breakpoints.get(bp_id).unwrap().hit_count, 1);
     }
 
+    // Resuming from a breakpoint executes the instruction it stopped at
+    // instead of hitting the same breakpoint again.
+    #[test]
+    fn resuming_from_breakpoint_executes_the_instruction() {
+        let mut engine = make_engine(vec![
+            Instruction::ILdi { dst: 0, imm: 1 },
+            Instruction::ILdi { dst: 1, imm: 2 },
+            Instruction::Halt,
+        ]);
+        let bp_id = engine.breakpoints.add_address(1);
+
+        engine.step_one();
+        assert!(matches!(engine.step_one().stopped_reason, Some(StopReason::Breakpoint(id)) if id == bp_id));
+        let r = engine.step_one();
+        assert!(r.stopped_reason.is_none(), "resume must not re-hit the breakpoint");
+        assert_eq!(engine.ctx.iregs.regs[1], 2);
+        assert_eq!(engine.ctx.pc, 2);
+    }
+
+    #[test]
+    fn breakpoint_in_loop_fires_every_iteration() {
+        let prog = cqam_core::parser::parse_program(
+            "ILDI R0, 3\nLABEL: loop\nIDEC R0, R0\nJIF R0, loop\nHALT\n",
+        )
+        .unwrap();
+        let mut engine =
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default()).unwrap();
+        let body = engine.ctx.labels["loop"] + 1;
+        let bp_id = engine.breakpoints.add_address(body);
+
+        let mut hits = 0;
+        loop {
+            match engine.step_one().stopped_reason {
+                Some(StopReason::Breakpoint(id)) if id == bp_id => hits += 1,
+                Some(StopReason::Halted) => break,
+                Some(other) => panic!("unexpected stop: {:?}", other),
+                None => {}
+            }
+        }
+        assert_eq!(hits, 3);
+        assert_eq!(engine.breakpoints.get(bp_id).unwrap().hit_count, 3);
+    }
+
+    // Changes highlighted after a breakpoint stop are those of the last
+    // instruction that actually executed.
+    #[test]
+    fn breakpoint_stop_keeps_change_highlights() {
+        let mut engine = make_engine(vec![
+            Instruction::ILdi { dst: 4, imm: 9 },
+            Instruction::Halt,
+        ]);
+        engine.breakpoints.add_address(1);
+        engine.step_one();
+        assert!(matches!(engine.step_one().stopped_reason, Some(StopReason::Breakpoint(_))));
+        assert!(engine.prev_snapshot.ireg_changed(&engine.ctx, 4));
+    }
+
     // ---------------------------------------------------------------
     // Watchpoint triggering
     // ---------------------------------------------------------------
@@ -658,7 +920,8 @@ mod tests {
             ],
             PathBuf::from("test.cqam"),
             config,
-        );
+        )
+        .unwrap();
 
         // Step 1: ok (cycle 0 -> 1).
         let r1 = engine.step_one();
@@ -682,7 +945,7 @@ mod tests {
     // ---------------------------------------------------------------
 
     #[test]
-    fn ecall_print_int_captured_in_interceptor() {
+    fn ecall_print_int_captured_as_output() {
         let mut engine = make_engine(vec![
             Instruction::ILdi { dst: 0, imm: 77 },
             Instruction::Ecall { proc_id: ProcId::PrintInt },
@@ -691,14 +954,48 @@ mod tests {
 
         // Step ILdi -- sets R0 = 77.
         engine.step_one();
-        assert!(engine.ecall_interceptor.buffer.is_empty(), "no ECALL output yet");
+        assert!(engine.take_output().is_empty(), "no ECALL output yet");
 
-        // Step ECALL PRINT_INT -- should capture "77" in interceptor.
+        // Step ECALL PRINT_INT -- should capture "77" as a line of output.
         let result = engine.step_one();
         assert!(result.stopped_reason.is_none(), "ECALL should not stop execution");
-        assert_eq!(engine.ecall_interceptor.buffer.len(), 1, "should have one captured line");
-        assert_eq!(engine.ecall_interceptor.buffer[0].text, "77");
-        assert_eq!(engine.ecall_interceptor.buffer[0].source, crate::ecall::OutputSource::Ecall);
+        let out = engine.take_output();
+        assert_eq!(out.len(), 1, "should have one captured line");
+        assert_eq!(out[0].text, "77");
+        assert_eq!(out[0].source, crate::ecall::OutputSource::Ecall);
+    }
+
+    // The debugger runs ECALL through the VM, so it prints what cqam-run
+    // prints: PRINT_STR format specifiers are expanded and PRINT_CHAR
+    // output accumulates on one line.
+    #[test]
+    fn ecall_output_matches_the_vm() {
+        let prog = cqam_core::parser::parse_program(
+            "ILDI R0, 72\nECALL PRINT_CHAR\nILDI R0, 105\nECALL PRINT_CHAR\n\
+             ILDI R0, 10\nECALL PRINT_CHAR\nHALT\n",
+        )
+        .unwrap();
+        let mut engine =
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default()).unwrap();
+        let mut lines = Vec::new();
+        while engine.step_one().stopped_reason.is_none() {
+            lines.extend(engine.take_output());
+        }
+        lines.extend(engine.take_output());
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, vec!["Hi"]);
+    }
+
+    #[test]
+    fn ecall_errors_stop_execution() {
+        // PRINT_HIST on H8 is a runtime error in the VM.
+        let mut engine = make_engine(vec![
+            Instruction::ILdi { dst: 0, imm: 8 },
+            Instruction::Ecall { proc_id: ProcId::PrintHist },
+            Instruction::Halt,
+        ]);
+        engine.step_one();
+        assert!(matches!(engine.step_one().stopped_reason, Some(StopReason::Error(_))));
     }
 
     #[test]
@@ -860,7 +1157,8 @@ HALT
     fn from_parsed_applies_pragmas_data_and_shared() {
         let prog = cqam_core::parser::parse_program(SETUP_SRC).unwrap();
         let engine =
-            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default());
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default())
+                .unwrap();
         assert_program_setup(&engine);
         assert!(!engine.synthetic_lines);
     }
@@ -884,7 +1182,7 @@ HALT
         let mut config = SimConfig::default();
         config.default_qubits = Some(5);
         let prog = cqam_core::parser::parse_program(SETUP_SRC).unwrap();
-        let engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config);
+        let engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap();
         assert_eq!(engine.ctx.config.default_qubits, 5);
     }
 
@@ -896,5 +1194,220 @@ HALT
         engine.restart(parsed(vec![Instruction::Nop, Instruction::Halt], Vec::new()));
         assert!(engine.synthetic_lines);
         assert_eq!(engine.source_lines, vec![1, 2]);
+    }
+
+    #[test]
+    fn restart_rebinds_label_breakpoints_by_name() {
+        let src = |pad: &str| format!("{}LABEL: target\nILDI R0, 1\nHALT\n", pad);
+        let mut engine = DebuggerEngine::from_parsed(
+            cqam_core::parser::parse_program(&src("")).unwrap(),
+            PathBuf::from("t.cqam"),
+            SimConfig::default(),
+        )
+        .unwrap();
+        let addr = engine.ctx.labels["target"];
+        let id = engine.breakpoints.add_label("target".into(), addr, None);
+
+        // Two instructions inserted before the label move it.
+        let unresolved = engine.restart(cqam_core::parser::parse_program(&src("ILDI R1, 0\nILDI R2, 0\n")).unwrap());
+        assert!(unresolved.is_empty());
+        assert!(engine.breakpoints.has_breakpoint_at(addr + 2).is_some());
+
+        // The label is gone: the breakpoint is disabled and reported.
+        let unresolved =
+            engine.restart(cqam_core::parser::parse_program("ILDI R0, 1\nHALT\n").unwrap());
+        assert_eq!(unresolved, vec![id]);
+        assert!(!engine.breakpoints.get(id).unwrap().enabled);
+    }
+
+    // ---------------------------------------------------------------
+    // Backend settings: representation, noise, seed
+    // ---------------------------------------------------------------
+
+    // Bell pair from gates (noise models act after each gate).
+    const BELL_SRC: &str = "#! qubits 2\nILDI R1, 1\nQPREP Q0, ZERO\n\
+                            QHADM Q0, Q0, R1\nQCNOT Q0, Q0, R0, R1\nHALT\n";
+
+    fn bell_engine(config: SimConfig) -> DebuggerEngine {
+        let prog = cqam_core::parser::parse_program(BELL_SRC).unwrap();
+        DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap()
+    }
+
+    fn run_to_halt(engine: &mut DebuggerEngine) {
+        while engine.step_one().stopped_reason.is_none() {}
+    }
+
+    fn q0_is_pure(engine: &DebuggerEngine) -> bool {
+        let handle = engine.ctx.qregs[0].expect("Q0 allocated");
+        engine.backend.is_pure(handle).unwrap()
+    }
+
+    fn q0_purity(engine: &DebuggerEngine) -> f64 {
+        let handle = engine.ctx.qregs[0].expect("Q0 allocated");
+        engine.backend.purity(handle).unwrap()
+    }
+
+    #[test]
+    fn default_backend_is_noiseless_statevector() {
+        let mut engine = bell_engine(SimConfig::default());
+        let info = engine.backend_info();
+        assert!(!info.density_matrix && info.noise.is_none());
+        assert_eq!(info.short_label(), "SV");
+        run_to_halt(&mut engine);
+        assert!(q0_is_pure(&engine));
+    }
+
+    #[test]
+    fn density_matrix_backend_from_config() {
+        let config = SimConfig { force_density_matrix: true, ..SimConfig::default() };
+        let mut engine = bell_engine(config);
+        assert_eq!(engine.backend_info().short_label(), "DM");
+        run_to_halt(&mut engine);
+        assert!(!q0_is_pure(&engine), "registers are density matrices");
+        assert!((q0_purity(&engine) - 1.0).abs() < 1e-9, "but still pure without noise");
+    }
+
+    #[test]
+    fn noise_profile_decoheres_state() {
+        let config = SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
+        let mut engine = bell_engine(config);
+        let info = engine.backend_info();
+        let noise = info.noise.as_ref().unwrap();
+        assert_eq!(noise.method, NoiseMethod::DensityMatrix, "auto: small register");
+        assert!(noise.auto_method && info.density_matrix);
+        run_to_halt(&mut engine);
+        assert!(q0_purity(&engine) < 1.0 - 1e-9, "noise lowers purity");
+    }
+
+    #[test]
+    fn trajectory_noise_keeps_statevectors_and_replays_with_seed() {
+        let config = SimConfig {
+            noise_model: Some("neutral-atom".into()),
+            noise_method: Some("trajectory".into()),
+            rng_seed: Some(7),
+            ..SimConfig::default()
+        };
+        let mut engine = bell_engine(config);
+        let info = engine.backend_info();
+        assert!(!info.density_matrix);
+        assert_eq!(info.short_label(), "SV noise=neutral-atom/traj");
+        run_to_halt(&mut engine);
+        assert!(q0_is_pure(&engine));
+        let probs = |e: &DebuggerEngine| e.backend.diagonal_probabilities(e.ctx.qregs[0].unwrap()).unwrap();
+        let first = probs(&engine);
+
+        engine.restart(cqam_core::parser::parse_program(BELL_SRC).unwrap());
+        run_to_halt(&mut engine);
+        assert_eq!(probs(&engine), first, "same seed, same trajectory");
+    }
+
+    #[test]
+    fn session_seed_survives_restart() {
+        let mut engine = bell_engine(SimConfig::default());
+        let seed = engine.backend_info().seed;
+        engine.restart(cqam_core::parser::parse_program(BELL_SRC).unwrap());
+        assert_eq!(engine.backend_info().seed, seed);
+        engine.set_seed(42);
+        assert_eq!(engine.backend_info().seed, 42);
+    }
+
+    #[test]
+    fn backend_setters_apply_on_restart() {
+        let mut engine = bell_engine(SimConfig::default());
+        engine.set_density_matrix(true);
+        engine.set_noise(Some("trapped-ion")).unwrap();
+        engine.set_noise_method(Some(NoiseMethod::Trajectory));
+        assert!(engine.set_noise(Some("bogus")).is_err());
+        assert_eq!(engine.sim_config.noise_profile(), Some("trapped-ion"), "failed set keeps old");
+
+        engine.restart(cqam_core::parser::parse_program(BELL_SRC).unwrap());
+        let info = engine.backend_info();
+        assert!(info.density_matrix && info.forced_density_matrix);
+        assert_eq!(info.noise.unwrap().method, NoiseMethod::Trajectory);
+
+        engine.set_noise(None).unwrap();
+        engine.set_noise_method(None);
+        assert!(engine.backend_info().noise.is_none());
+    }
+
+    #[test]
+    fn invalid_noise_config_is_rejected() {
+        let bad_model = SimConfig { noise_model: Some("bogus".into()), ..SimConfig::default() };
+        assert!(DebuggerEngine::new(vec![Instruction::Halt], "t".into(), bad_model).is_err());
+        let bad_method = SimConfig { noise_method: Some("exact".into()), ..SimConfig::default() };
+        assert!(DebuggerEngine::new(vec![Instruction::Halt], "t".into(), bad_method).is_err());
+    }
+
+    #[test]
+    fn large_density_matrix_warns() {
+        let prog = cqam_core::parser::parse_program("#! qubits 13\nHALT\n").unwrap();
+        let config = SimConfig { force_density_matrix: true, ..SimConfig::default() };
+        let engine = DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), config).unwrap();
+        let warning = engine.density_matrix_warning().unwrap();
+        assert!(warning.contains("13-qubit") && warning.contains("1.0 GiB"), "{}", warning);
+        assert!(bell_engine(SimConfig::default()).density_matrix_warning().is_none());
+    }
+
+    // With noise, purity drops below the default fidelity threshold (0.95)
+    // and the unhandled QuantumError trap halts the program: the stop
+    // reason must say so rather than look like a normal HALT.
+    #[test]
+    fn unhandled_quantum_error_trap_is_reported() {
+        let config = SimConfig {
+            noise_model: Some("superconducting".into()),
+            fidelity_threshold: Some(0.999),
+            ..SimConfig::default()
+        };
+        let mut engine = bell_engine(config);
+        let reason = loop {
+            if let Some(reason) = engine.step_one().stopped_reason {
+                break reason;
+            }
+        };
+        assert!(matches!(reason, StopReason::TrapHalt("QuantumError")), "{:?}", reason);
+        assert!(!matches!(engine.ctx.program[engine.ctx.pc], Instruction::Halt));
+    }
+
+    // HFORK workers print through the same capture as thread 0, so their
+    // output reaches the OUTPUT pane instead of the terminal the TUI owns.
+    #[test]
+    fn hfork_worker_output_is_captured() {
+        let prog = cqam_core::parser::parse_program(
+            "#! threads 3\nHFORK\nITID R0\nECALL PRINT_INT\nHMERGE\nHALT\n",
+        )
+        .unwrap();
+        let mut engine =
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default()).unwrap();
+        let mut lines = Vec::new();
+        loop {
+            let stop = engine.step_one().stopped_reason;
+            lines.extend(engine.take_output());
+            match stop {
+                None => {}
+                Some(StopReason::Halted) => break,
+                Some(other) => panic!("unexpected stop: {:?}", other),
+            }
+        }
+        let mut texts: Vec<String> = lines.into_iter().map(|l| l.text).collect();
+        texts.sort();
+        assert_eq!(texts, vec!["0", "1", "2"]);
+    }
+
+    // The profile files shipped in examples/noise_profiles load as-is.
+    #[test]
+    fn example_noise_profile_files_load() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/noise_profiles");
+        let mut loaded = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "toml") {
+                let mut engine = bell_engine(SimConfig::default());
+                engine
+                    .set_noise(Some(path.to_str().unwrap()))
+                    .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+                loaded += 1;
+            }
+        }
+        assert!(loaded > 0, "no profile files found in {}", dir);
     }
 }

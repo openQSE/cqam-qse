@@ -71,6 +71,7 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
     let bp_count = app.engine.breakpoints.enabled_count();
     let wp_count = app.engine.watchpoints.len();
     let cycle = app.engine.cycle_count;
+    let backend = app.engine.backend_info().short_label();
 
     // Build the error suffix if applicable.
     let state_display = match &app.execution_state {
@@ -80,8 +81,8 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
 
     // Build status bar content.
     let status_line = format!(
-        "  {}  PC={:04X}  Q=Q{}  BP={}  WP={}  cycle={}",
-        state_display, pc, qreg, bp_count, wp_count, cycle
+        "  {}  PC={:04X}  Q=Q{}  BP={}  WP={}  cycle={}  {}",
+        state_display, pc, qreg, bp_count, wp_count, cycle, backend
     );
 
     // Pad to fill the full width.

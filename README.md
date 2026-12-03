@@ -195,7 +195,7 @@ The CQAM toolchain is implemented as a Rust workspace comprising eight crates:
 | `cqam-as` | Assembler | Two-pass assembler (label resolution + encoding), binary `.cqb` format reader/writer, disassembler |
 | `cqam-codegen` | Code generation | Three-stage OpenQASM 3.0 emission pipeline (scan, declare, emit) with kernel template expansion |
 | `cqam2qasm` | CLI translator | Command-line interface for CQAM-to-OpenQASM 3.0 translation |
-| `cqam-dbg` | Debugger | Interactive step-through debugger (in development) |
+| `cqam-dbg` | Debugger | Interactive TUI step-through debugger: breakpoints, watchpoints, state inspection, statevector or density-matrix backend, noise profiles |
 
 ## Build and Test
 
@@ -385,6 +385,43 @@ completeness relation sum_k K_k† K_k = I:
 | Photon loss | `photon_loss(eta)` | Amplitude damping with gamma = 1 - eta |
 | Bit flip | `bit_flip(p)` | X error with probability p |
 | Readout confusion | `apply_readout_confusion(probs, p01, p10)` | Asymmetric measurement errors |
+
+### cqam-dbg: Debug a CQAM program
+
+```
+cargo run --bin cqam-dbg -- examples/basic/ghz_verify.cqam
+cargo run --bin cqam-dbg -- program.cqam --density-matrix
+cargo run --bin cqam-dbg -- program.cqam --noise superconducting --seed 7
+cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_silicon.toml \
+    --noise-method trajectory
+```
+
+| Option | Description |
+|--------|-------------|
+| `--config <path>` | TOML config (same keys as `cqam-run`; unused keys such as `shots` are ignored) |
+| `--qubits <n>` | Default qubits per quantum register (overrides `#! qubits`) |
+| `--max-cycles <n>` | Cycle limit |
+| `--density-matrix` | Represent quantum registers as density matrices |
+| `--noise <model\|path>` | Built-in noise profile or `.toml` file (see Noise Models) |
+| `--noise-method <m>` | `density-matrix` or `trajectory`; auto-selected from the register size if omitted |
+| `--seed <n>` | RNG seed for measurements and noise trajectories (random if omitted) |
+
+The backend can also be changed inside the debugger. Each change restarts the
+program, keeping breakpoints and watchpoints:
+
+```
+set backend sv|dm                          # statevector or density matrix
+set noise superconducting                  # built-in profile, a .toml path, or none
+set noise-method auto|density-matrix|trajectory
+set seed 42                                # or: set seed random
+info backend                               # representation, noise, method, seed
+```
+
+The seed is kept across restarts, so a session replays the same measurement
+outcomes and noise trajectories. With noise enabled, a register's purity can
+fall below `fidelity_threshold` (default 0.95) and raise a `QuantumError` trap;
+without an ISR installed via `SETIV` this halts the program, in `cqam-run` and
+in the debugger alike. The debugger reports which trap halted it.
 
 ### cqam-as: Assemble or disassemble
 

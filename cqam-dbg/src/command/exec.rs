@@ -10,7 +10,14 @@ use crate::app::{AppState, ExecState, PaneFocus};
 use crate::engine::breakpoint::InstrClass;
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
+use crate::engine::{format_bytes, BackendInfo};
+use crate::format::quantum::{
+    coherence_summary, extract_top_k, format_basis_ket, format_coherence, format_quantum_header,
+};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
+use cqam_core::instruction::Instruction;
+use cqam_sim::noise::profile::{density_matrix_bytes, BUILTIN_PROFILES};
+use cqam_sim::noise::NoiseMethod;
 
 /// Execute a parsed command, mutating the application state.
 ///
@@ -85,6 +92,36 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             app.add_diagnostic(format!("Selected Q register: Q{}", idx));
             Ok(())
         }
+        Command::SetBackend(density_matrix) => {
+            if app.engine.sim_config.force_density_matrix == *density_matrix {
+                app.add_diagnostic(format!(
+                    "Registers already use the {} backend",
+                    if *density_matrix { "density-matrix" } else { "statevector" }
+                ));
+                return Ok(());
+            }
+            app.engine.set_density_matrix(*density_matrix);
+            apply_backend_change(app)
+        }
+        Command::SetNoise(spec) => {
+            app.engine.set_noise(spec.as_deref())?;
+            apply_backend_change(app)
+        }
+        Command::SetNoiseMethod(method) => {
+            app.engine.set_noise_method(*method);
+            if app.engine.backend_info().noise.is_none() {
+                app.add_diagnostic(
+                    "Noise method saved; it takes effect once a noise profile is set".into(),
+                );
+                return Ok(());
+            }
+            apply_backend_change(app)
+        }
+        Command::SetSeed(seed) => {
+            let seed = seed.unwrap_or_else(crate::engine::random_seed);
+            app.engine.set_seed(seed);
+            apply_backend_change(app)
+        }
         Command::Focus(target) => {
             app.focus = match target {
                 FocusTarget::Code => PaneFocus::Code,
@@ -112,32 +149,27 @@ fn is_terminated(state: &ExecState) -> bool {
     matches!(state, ExecState::Halted | ExecState::Error(_))
 }
 
+/// Restart the program so changed backend settings take effect.
+fn apply_backend_change(app: &mut AppState) -> Result<(), String> {
+    let summary = app.engine.backend_info().summary();
+    app.add_diagnostic(format!("Backend: {}", summary));
+    app.do_restart()
+        .map_err(|e| format!("{}; the new backend applies at the next restart", e))
+}
+
 fn exec_next(app: &mut AppState) {
     let current_depth = app.engine.ctx.call_stack.len();
-    let is_call = app.engine.ctx.pc < app.engine.ctx.program.len()
-        && matches!(
-            app.engine.ctx.program[app.engine.ctx.pc],
-            cqam_core::instruction::Instruction::Call { .. }
-        );
+    let is_call = matches!(
+        app.engine.ctx.program.get(app.engine.ctx.pc),
+        Some(Instruction::Call { .. })
+    );
 
-    if !is_call {
-        app.do_step();
+    if app.step_and_report() || !is_call {
         return;
     }
-
-    app.do_step();
-    if !matches!(app.execution_state, ExecState::Stopped) {
-        return;
-    }
-
-    loop {
-        if app.engine.ctx.call_stack.len() <= current_depth {
-            return;
-        }
-        let result = app.engine.step_one();
-        app.drain_ecall_output();
-        if let Some(reason) = result.stopped_reason {
-            app.handle_stop_reason(reason);
+    // Stepped into the call: run until it returns.
+    while app.engine.ctx.call_stack.len() > current_depth {
+        if app.step_and_report() {
             return;
         }
     }
@@ -156,29 +188,24 @@ fn exec_run_to(app: &mut AppState, target: &RunTarget) -> Result<(), String> {
         },
     };
 
-    let current_pc = app.engine.ctx.pc;
-    if target_pc < current_pc {
+    if target_pc >= app.engine.ctx.program.len() {
         return Err(format!(
-            "Target PC 0x{:04X} is behind current PC 0x{:04X}; use `restart` then `run to 0x{:04X}`",
-            target_pc, current_pc, target_pc
+            "Address 0x{:04X} is beyond program length ({})",
+            target_pc,
+            app.engine.ctx.program.len()
         ));
     }
 
-    if target_pc == current_pc {
-        app.add_diagnostic(format!("Already at target PC 0x{:04X}", target_pc));
-        return Ok(());
-    }
-
+    // Run until execution reaches the target, which may lie behind the PC
+    // (e.g. the top of a loop). Always execute at least one instruction, so
+    // `run to` the current PC means "until it comes round again".
     loop {
+        if app.step_and_report() {
+            return Ok(());
+        }
         if app.engine.ctx.pc == target_pc {
             app.add_diagnostic(format!("Reached target PC 0x{:04X}", target_pc));
             app.execution_state = ExecState::Stopped;
-            return Ok(());
-        }
-        let result = app.engine.step_one();
-        app.drain_ecall_output();
-        if let Some(reason) = result.stopped_reason {
-            app.handle_stop_reason(reason);
             return Ok(());
         }
     }
@@ -194,20 +221,14 @@ fn exec_finish(app: &mut AppState) -> Result<(), String> {
         return Err("Not inside a call frame. Use 'continue' instead.".into());
     }
 
-    let target_depth = current_depth - 1;
-    loop {
-        if app.engine.ctx.call_stack.len() <= target_depth {
-            app.add_diagnostic(format!("Returned from call, PC=0x{:04X}", app.engine.ctx.pc));
-            app.execution_state = ExecState::Stopped;
-            return Ok(());
-        }
-        let result = app.engine.step_one();
-        app.drain_ecall_output();
-        if let Some(reason) = result.stopped_reason {
-            app.handle_stop_reason(reason);
+    while app.engine.ctx.call_stack.len() >= current_depth {
+        if app.step_and_report() {
             return Ok(());
         }
     }
+    app.add_diagnostic(format!("Returned from call, PC=0x{:04X}", app.engine.ctx.pc));
+    app.execution_state = ExecState::Stopped;
+    Ok(())
 }
 
 fn exec_break_addr(app: &mut AppState, addr: usize, cond_str: Option<&str>) -> Result<(), String> {
@@ -235,12 +256,10 @@ fn exec_break_label(app: &mut AppState, label: &str, cond_str: Option<&str>) -> 
         None => return Err(format!("Label '{}' not found", label)),
     };
 
-    let id = if let Some(cond_s) = cond_str {
-        let cond = Condition::parse(cond_s).map_err(|e| format!("Invalid condition: {}", e))?;
-        app.engine.breakpoints.add_conditional(addr, cond)
-    } else {
-        app.engine.breakpoints.add_label(label.to_string(), addr)
-    };
+    let cond = cond_str
+        .map(|c| Condition::parse(c).map_err(|e| format!("Invalid condition: {}", e)))
+        .transpose()?;
+    let id = app.engine.breakpoints.add_label(label.to_string(), addr, cond);
 
     app.add_diagnostic(format!("Breakpoint {} set at {} (0x{:04X})", id, label, addr));
     Ok(())
@@ -334,6 +353,17 @@ fn exec_unwatch(app: &mut AppState, target: &UnwatchTarget) -> Result<(), String
 }
 
 fn exec_print(app: &mut AppState, target: &PrintTarget) -> Result<(), String> {
+    if let PrintTarget::Register(name) = target
+        && let Some(idx) = name.strip_prefix('Q').and_then(|i| i.parse::<usize>().ok())
+    {
+        if idx >= 8 {
+            return Err(format!("Register index out of range: {}", idx));
+        }
+        for line in quantum_report(app, idx) {
+            app.add_diagnostic(line);
+        }
+        return Ok(());
+    }
     let text = match target {
         PrintTarget::Register(name) => format_register_value(&app.engine.ctx, name)?,
         PrintTarget::CmemAddr(addr) => {
@@ -390,14 +420,6 @@ fn format_register_value(
         if idx >= 8 { return Err(format!("Register index out of range: {}", idx)); }
         return Ok(format!("H{} = {}", idx, format_hybrid(&ctx.hregs.regs[idx])));
     }
-    if let Some(rest) = upper.strip_prefix('Q') {
-        let idx: usize = rest.parse().map_err(|_| format!("Invalid register: {}", name))?;
-        if idx >= 8 { return Err(format!("Register index out of range: {}", idx)); }
-        return Ok(match &ctx.qregs[idx] {
-            Some(_) => format!("Q{}: allocated (see QUANTUM pane)", idx),
-            None => format!("Q{}: not allocated", idx),
-        });
-    }
     Err(format!("Unknown register name: {}", name))
 }
 
@@ -432,9 +454,13 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 app.add_diagnostic(format!("Q register index {} out of range", qi));
                 return;
             }
-            match &app.engine.ctx.qregs[qi] {
-                None => app.add_diagnostic(format!("Q{}: not allocated", qi)),
-                Some(_) => app.add_diagnostic(format!("Q{}: allocated (see QUANTUM pane)", qi)),
+            for line in quantum_report(app, qi) {
+                app.add_diagnostic(line);
+            }
+        }
+        InfoSubcommand::Backend => {
+            for line in backend_report(&app.engine.backend_info()) {
+                app.add_diagnostic(line);
             }
         }
         InfoSubcommand::Psw => {
@@ -523,6 +549,107 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
     }
 }
 
+/// Describe a quantum register: representation, purity, and the most
+/// probable basis states (same filter as the QUANTUM pane).
+fn quantum_report(app: &AppState, qi: usize) -> Vec<String> {
+    let Some(handle) = app.engine.ctx.qregs[qi] else {
+        let note = if app.engine.ctx.psw.forked {
+            " (inside HFORK..HMERGE the Q file is shared by the threads)"
+        } else {
+            ""
+        };
+        return vec![format!("Q{}: not allocated{}", qi, note)];
+    };
+    let backend = &app.engine.backend;
+    let result = extract_top_k(backend, handle, app.display.topk, app.display.threshold);
+    let mut lines = vec![format_quantum_header(&result, qi as u8)];
+    for entry in &result.entries {
+        lines.push(format!(
+            "  {}  p={:.4}",
+            format_basis_ket(entry.basis_index, result.num_qubits),
+            entry.probability
+        ));
+    }
+    if result.suppressed_count > 0 {
+        lines.push(format!(
+            "  ({} states below threshold {})",
+            result.suppressed_count, app.display.threshold
+        ));
+    }
+    if let Some(coherence) = coherence_summary(backend, handle) {
+        lines.push(format!("  {}", format_coherence(&coherence)));
+    }
+    lines
+}
+
+/// Format a duration in seconds with a readable unit.
+fn format_seconds(t: f64) -> String {
+    if t >= 1e-3 {
+        format!("{:.3} ms", t * 1e3)
+    } else if t >= 1e-6 {
+        format!("{:.3} us", t * 1e6)
+    } else {
+        format!("{:.1} ns", t * 1e9)
+    }
+}
+
+/// Lines for `info backend`.
+fn backend_report(info: &BackendInfo) -> Vec<String> {
+    let mut lines = Vec::new();
+    let why = if info.forced_density_matrix {
+        " (forced)"
+    } else if info.density_matrix {
+        " (required by the noise method)"
+    } else {
+        ""
+    };
+    let size = if info.density_matrix {
+        format!(", {} per register", format_bytes(density_matrix_bytes(info.qubits)))
+    } else {
+        String::new()
+    };
+    lines.push(format!(
+        "Representation: {}{}, {} qubits per QPREP{}",
+        info.representation(),
+        why,
+        info.qubits,
+        size
+    ));
+    match &info.noise {
+        None => lines.push("Noise: none".to_string()),
+        Some(n) => {
+            let model = if n.profile == n.model {
+                n.profile.clone()
+            } else {
+                format!("{} ({} model)", n.profile, n.model)
+            };
+            let method = if n.auto_method {
+                format!("{} (auto for {} qubits)", n.method.name(), info.qubits)
+            } else {
+                n.method.name().to_string()
+            };
+            lines.push(format!("Noise: {}, method {}", model, method));
+            lines.push(format!(
+                "  gate times: 1q {}, 2q {}; readout noise: {}",
+                format_seconds(n.single_gate_time),
+                format_seconds(n.two_gate_time),
+                if n.readout_noise { "yes" } else { "no" }
+            ));
+            if n.method == NoiseMethod::Trajectory {
+                lines.push(
+                    "  trajectory: each run samples one noisy path; the seed fixes which".into(),
+                );
+            }
+        }
+    }
+    lines.push(format!("Seed: {} (restarts replay the same outcomes)", info.seed));
+    lines.push(format!("Noise profiles: {}, or a .toml file", BUILTIN_PROFILES.join(", ")));
+    lines.push(
+        "Change with: set backend sv|dm, set noise P|none, set noise-method M, set seed N".into(),
+    );
+    lines
+}
+
 fn info_registers(file: &Option<String>, app: &mut AppState) {
     let show_nonzero = file.is_none();
     let filter = file.as_ref().map(|s| s.to_uppercase()).unwrap_or_default();
@@ -598,29 +725,18 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
 }
 
 fn exec_load(app: &mut AppState, path: &str) -> Result<(), String> {
-    match cqam_as::loader::load_program(path) {
-        Ok(parsed) => {
-            let count = parsed.instructions.len();
-            let breakpoints = app.engine.breakpoints.clone();
-            let watchpoints = app.engine.watchpoints.clone();
-            let sim_config = app.engine.sim_config.clone();
-            app.engine = crate::engine::DebuggerEngine::from_parsed(
-                parsed,
-                std::path::PathBuf::from(path),
-                sim_config,
-            );
-            app.engine.breakpoints = breakpoints;
-            app.engine.watchpoints = watchpoints;
-            let unresolved = app.engine.rebind_line_breakpoints();
-            app.execution_state = ExecState::Stopped;
-            app.code_scroll = 0;
-            app.add_diagnostic(format!("Loaded {} instructions from '{}'", count, path));
-            app.note_synthetic_lines();
-            app.report_unresolved_line_breakpoints(&unresolved);
-            Ok(())
-        }
-        Err(e) => Err(format!("Failed to load '{}': {}", path, e)),
-    }
+    let parsed = cqam_as::loader::load_program(path)
+        .map_err(|e| format!("Failed to load '{}': {}", path, e))?;
+    let count = parsed.instructions.len();
+    // Breakpoints, watchpoints, and backend settings carry over.
+    let unresolved = app.engine.load(parsed, std::path::PathBuf::from(path));
+    app.execution_state = ExecState::Stopped;
+    app.code_scroll = 0;
+    app.add_diagnostic(format!("Loaded {} instructions from '{}'", count, path));
+    app.note_synthetic_lines();
+    app.report_unresolved_breakpoints(&unresolved);
+    app.report_backend();
+    Ok(())
 }
 
 fn exec_restart(app: &mut AppState) -> Result<(), String> {
@@ -647,14 +763,21 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  unwatch REG|all   Remove watchpoint(s)",
                 "  print REG|CMEM[]  Print register or memory value",
                 "  info SUB          Show info (breakpoints, registers, psw, ...)",
-                "  set KEY VAL       Set display option",
+                "  set KEY VAL       Set display option (threshold, topk, qreg)",
+                "  set backend sv|dm Statevector or density-matrix registers",
+                "  set noise P|none  Noise profile or .toml file (see info backend)",
+                "  set noise-method M  auto, density-matrix, or trajectory",
+                "  set seed N|random RNG seed for measurements and noise",
                 "  focus PANE        Focus a pane (code/state/quantum/output)",
                 "  load FILE         Load a new program",
                 "  restart           Restart program",
                 "  quit              Exit debugger",
                 "  help [CMD]        Show help",
                 "",
-                "Keys: F5=continue F10=step F9=breakpoint Tab=focus Ctrl+C=quit",
+                "Backend changes restart the program.",
+                "",
+                "Keys: F5/c=continue F10/Space=step F9=breakpoint at PC Tab=focus",
+                "      Ctrl+R=restart Ctrl+C=quit (or interrupt while running)",
                 "Commands are case-insensitive. Unambiguous prefixes accepted.",
             ];
             for line in &lines {
@@ -666,7 +789,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "step" | "s" => "step [N]  Execute N instructions (default 1). Aliases: s",
                 "next" | "n" => "next  Step over CALL. Aliases: n",
                 "continue" | "c" => "continue  Run until breakpoint/halt. Aliases: c",
-                "run" => "run  Synonym for continue.\nrun to ADDR|LABEL  Run to target.",
+                "run" => "run  Synonym for continue.\nrun to ADDR|LABEL  Run until the PC reaches the target\n  (which may be behind the PC, e.g. a loop head).",
                 "finish" | "fin" => "finish  Run until current call returns. Aliases: fin",
                 "break" | "b" => "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak line N [if COND]  Breakpoint at source line N\n  (moves to the next line with code). Without source (.cqb),\n  N is the listing line shown in the CODE pane.\nbreak class NAME  Break on class. Aliases: b",
                 "delete" | "del" => "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del",
@@ -675,8 +798,15 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "watch" => "watch REG  Watch register (R0-R15, F0-F15, Z0-Z15).",
                 "unwatch" => "unwatch REG  Remove watchpoint.\nunwatch all  Remove all.",
                 "print" | "p" => "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p",
-                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program",
-                "set" => "set threshold FLOAT|topk N|qreg QN",
+                "info" | "i" => "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend",
+                "set" => "set threshold FLOAT|topk N|qreg QN\n\
+                          set backend sv|dm  Statevector or density-matrix registers.\n\
+                          set noise PROFILE|FILE.toml|none  Noise profile.\n\
+                          set noise-method auto|density-matrix|trajectory\n\
+                          set seed N|random  RNG seed (kept across restarts).\n\
+                          Backend settings restart the program.",
+                "backend" | "noise" => "info backend  Show representation, noise, and seed.\n\
+                          set backend sv|dm, set noise P|none, set noise-method M, set seed N|random",
                 "focus" => "focus code|state|quantum|output",
                 "load" => "load FILE  Load .cqam or .cqb file.",
                 "restart" => "restart  Reset VM, reload program.",
@@ -714,7 +844,7 @@ mod tests {
 
     #[test]
     fn load_and_restart_apply_pragmas_and_data() {
-        let empty = DebuggerEngine::new(Vec::new(), "none".into(), SimConfig::default());
+        let empty = DebuggerEngine::new(Vec::new(), "none".into(), SimConfig::default()).unwrap();
         let mut app = AppState::new(empty);
 
         execute_command(&Command::Load(EXAMPLE.to_string()), &mut app).unwrap();
@@ -724,5 +854,85 @@ mod tests {
         app.engine.ctx.cmem.store(1000, 0);
         execute_command(&Command::Restart, &mut app).unwrap();
         assert_matches_file(&app);
+    }
+
+    fn write_program(name: &str, src: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("cqam-dbg-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, src).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn loaded_app(name: &str, src: &str) -> AppState {
+        let path = write_program(name, src);
+        let parsed = cqam_as::loader::load_program(&path).unwrap();
+        let engine = DebuggerEngine::from_parsed(parsed, path.into(), SimConfig::default()).unwrap();
+        AppState::new(engine)
+    }
+
+    const LOOP_SRC: &str = "ILDI R0, 3\nLABEL: loop\nIDEC R0, R0\nJIF R0, loop\nHALT\n";
+
+    #[test]
+    fn run_to_a_target_behind_the_pc() {
+        let mut app = loaded_app("loop.cqam", LOOP_SRC);
+        app.run_command("run to 3");
+        assert_eq!(app.engine.ctx.pc, 3, "reached JIF");
+        app.run_command("run to loop");
+        assert_eq!(app.engine.ctx.pc, 1, "came back round to the loop head");
+        assert!(matches!(app.execution_state, ExecState::Stopped));
+        assert_eq!(app.engine.ctx.iregs.regs[0], 2);
+    }
+
+    #[test]
+    fn continue_past_a_breakpoint() {
+        let mut app = loaded_app("loop2.cqam", LOOP_SRC);
+        app.run_command("break 2");
+        app.run_command("step 10");
+        assert_eq!(app.engine.ctx.pc, 2, "stopped at the breakpoint");
+        app.run_command("step");
+        assert_eq!(app.engine.ctx.pc, 3, "step moves past the breakpoint");
+    }
+
+    #[test]
+    fn set_backend_and_noise_restart_with_new_settings() {
+        let src = "#! qubits 2\nILDI R1, 1\nQPREP Q0, ZERO\nQHADM Q0, Q0, R1\nHALT\n";
+        let mut app = loaded_app("bell.cqam", src);
+        app.run_command("step 3");
+        assert_eq!(app.engine.cycle_count, 3);
+
+        app.run_command("set backend dm");
+        assert_eq!(app.engine.cycle_count, 0, "restarted");
+        assert!(app.engine.backend_info().density_matrix);
+
+        app.run_command("set noise superconducting");
+        app.run_command("step 3");
+        let q0 = app.engine.ctx.qregs[0].unwrap();
+        use cqam_core::quantum_backend::QuantumBackend;
+        assert!(app.engine.backend.purity(q0).unwrap() < 1.0);
+
+        let errors_before = app.output_buffer.len();
+        app.run_command("set noise nonsense");
+        let last = app.output_buffer.last().unwrap();
+        assert!(app.output_buffer.len() > errors_before && last.text.contains("unknown noise model"));
+        assert_eq!(app.engine.sim_config.noise_profile(), Some("superconducting"));
+
+        app.run_command("info backend");
+        let report: Vec<&str> = app.output_buffer.iter().map(|l| l.text.as_str()).collect();
+        assert!(report.iter().any(|l| l.starts_with("Noise: superconducting")), "{:?}", report);
+
+        app.run_command("set noise none");
+        app.run_command("set backend sv");
+        assert_eq!(app.engine.backend_info().short_label(), "SV");
+    }
+
+    #[test]
+    fn print_q_reports_the_state() {
+        let src = "#! qubits 1\nQPREP Q0, UNIF\nHALT\n";
+        let mut app = loaded_app("unif.cqam", src);
+        app.run_command("step");
+        app.run_command("print Q0");
+        let text: Vec<&str> = app.output_buffer.iter().map(|l| l.text.as_str()).collect();
+        assert!(text.iter().any(|l| l.contains("|0>") && l.contains("p=0.5000")), "{:?}", text);
     }
 }
