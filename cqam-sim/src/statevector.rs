@@ -92,7 +92,8 @@ impl Statevector {
 
     /// Construct from an explicit amplitude vector.
     ///
-    /// The length must be a power of 2 and the vector will be normalized.
+    /// The length must be a power of 2 and the vector will be normalized; a
+    /// zero vector, or one with a non-finite norm, is an error.
     pub fn from_amplitudes(amplitudes: Vec<C64>) -> Result<Self, CqamError> {
         let len = amplitudes.len();
         if len == 0 || (len & (len - 1)) != 0 {
@@ -110,10 +111,16 @@ impl Statevector {
             });
         }
 
-        // Normalize
+        // Normalize; a zero vector has no state to normalize to.
         let norm_sq: f64 = amplitudes.iter().map(|z| z.norm_sq()).sum();
         let norm = norm_sq.sqrt();
-        let amplitudes = if (norm - 1.0).abs() > 1e-12 && norm > 1e-30 {
+        if !(norm > 1e-30 && norm.is_finite()) {
+            return Err(CqamError::TypeMismatch {
+                instruction: "Statevector::from_amplitudes".to_string(),
+                detail: format!("statevector norm {} is zero or not finite", norm),
+            });
+        }
+        let amplitudes = if (norm - 1.0).abs() > 1e-12 {
             amplitudes.iter().map(|z| z.scale(1.0 / norm)).collect()
         } else {
             amplitudes

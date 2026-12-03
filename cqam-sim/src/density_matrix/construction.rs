@@ -125,7 +125,8 @@ impl DensityMatrix {
     /// non-negative and will be normalized to sum to 1.
     ///
     /// # Errors
-    /// Returns Err if statevectors have mismatched dimensions or zero total weight.
+    /// Returns Err if statevectors have mismatched dimensions, zero total
+    /// weight, or a component with a zero or non-finite norm.
     pub fn from_mixture(states: &[(f64, &[C64])]) -> Result<Self, CqamError> {
         if states.is_empty() {
             return Err(CqamError::TypeMismatch {
@@ -177,10 +178,17 @@ impl DensityMatrix {
         for (weight, psi) in states {
             let normalized_weight = weight / total_weight;
 
-            // Normalize this statevector
+            // Normalize this statevector; a zero one would silently drop its
+            // weight and leave rho with trace < 1.
             let norm_sq: f64 = psi.iter().map(|z| z.norm_sq()).sum();
             let norm = norm_sq.sqrt();
-            let psi_norm: Vec<C64> = if (norm - 1.0).abs() > 1e-12 && norm > 1e-30 {
+            if !(norm > 1e-30 && norm.is_finite()) {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "DensityMatrix::from_mixture".to_string(),
+                    detail: format!("component statevector norm {} is zero or not finite", norm),
+                });
+            }
+            let psi_norm: Vec<C64> = if (norm - 1.0).abs() > 1e-12 {
                 psi.iter().map(|z| z.scale(1.0 / norm)).collect()
             } else {
                 psi.to_vec()

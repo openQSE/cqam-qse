@@ -107,6 +107,16 @@ fn test_from_statevector_zero_or_nan_norm_is_an_error() {
     assert!((dm.get(0, 0).0 - 0.36).abs() < 1e-12);
 }
 
+#[test]
+fn test_from_mixture_rejects_a_zero_component() {
+    // A zero component used to drop its weight silently (trace < 1).
+    let zero = [C64::ZERO; 2];
+    let one = [C64::ONE, C64::ZERO];
+    assert!(DensityMatrix::from_mixture(&[(0.5, &one), (0.5, &zero)]).is_err());
+    let nan = [C64(f64::NAN, 0.0), C64::ZERO];
+    assert!(DensityMatrix::from_mixture(&[(0.5, &one), (0.5, &nan)]).is_err());
+}
+
 // =============================================================================
 // Unitary application tests
 // =============================================================================

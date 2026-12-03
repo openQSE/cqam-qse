@@ -458,3 +458,13 @@ fn test_partial_trace_over_dm_qubit_limit_fails_before_allocating() {
         Err(cqam_core::error::CqamError::QubitLimitExceeded { required: 17, .. })
     ));
 }
+
+#[test]
+fn test_from_amplitudes_rejects_zero_or_non_finite_norm() {
+    assert!(Statevector::from_amplitudes(vec![C64::ZERO; 4]).is_err());
+    assert!(Statevector::from_amplitudes(vec![C64(f64::NAN, 0.0), C64::ZERO]).is_err());
+    assert!(Statevector::from_amplitudes(vec![C64(f64::INFINITY, 0.0), C64::ZERO]).is_err());
+    // Unnormalized vectors are still normalized.
+    let sv = Statevector::from_amplitudes(vec![C64(3.0, 0.0), C64(0.0, 4.0)]).unwrap();
+    assert!((sv.amplitude(0).0 - 0.6).abs() < 1e-12);
+}
