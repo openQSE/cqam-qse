@@ -15,178 +15,178 @@ encoding formats listed in section 3.
 
 All register operands are numeric indices. The register file prefix (R, F, Z,
 Q, H) is determined by the instruction mnemonic, not by the operand encoding.
-In text-format source, register names include the prefix (e.g. `R0`, `F3`,
-`Q1`).
+In text-format source, register names include the prefix (e.g. `r0`, `f3`,
+`q1`).
 
-Mnemonics, register names, `LABEL:`, directives and keyword operands are
+Mnemonics, register names, `label:`, directives and keyword operands are
 case-insensitive (`iadd r0, r1, r2` is `IADD R0, R1, R2`). This card writes
-them in uppercase. Label and data-label names are case-sensitive.
+them in lowercase. Label and data-label names are case-sensitive.
 
 ### 1.1 No-operation and pseudo-instructions
 
 | Mnemonic | Operands | Description | Encoding |
 |----------|----------|-------------|----------|
-| `NOP` | — | No operation. No side effects. | N |
-| name`:` / `LABEL:` name | name | Label definition (text source only). Sets a jump target; occupies one word in unstripped binary. `name: instr` puts a label before an instruction on one line. | L |
+| `nop` | — | No operation. No side effects. | N |
+| name`:` / `label:` name | name | Label definition (text source only). Sets a jump target; occupies one word in unstripped binary. `name: instr` puts a label before an instruction on one line. | L |
 
 ### 1.2 Integer arithmetic (R-file: 16 x i64)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `IADD` | dst, lhs, rhs | R[dst] = R[lhs] + R[rhs] (wrapping) | RRR |
-| `ISUB` | dst, lhs, rhs | R[dst] = R[lhs] - R[rhs] (wrapping) | RRR |
-| `IMUL` | dst, lhs, rhs | R[dst] = R[lhs] * R[rhs] (wrapping) | RRR |
-| `IDIV` | dst, lhs, rhs | R[dst] = R[lhs] / R[rhs]; traps if rhs == 0 | RRR |
-| `IMOD` | dst, lhs, rhs | R[dst] = R[lhs] % R[rhs]; traps if rhs == 0 | RRR |
-| `IINC` | dst [, src] | R[dst] = R[src] + 1 (src defaults to dst) | RR |
-| `IDEC` | dst [, src] | R[dst] = R[src] - 1 (src defaults to dst) | RR |
-| `IMOV` | dst, src | R[dst] = R[src]; ZF/SF updated | RR |
+| `iadd` | dst, lhs, rhs | R[dst] = R[lhs] + R[rhs] (wrapping) | RRR |
+| `isub` | dst, lhs, rhs | R[dst] = R[lhs] - R[rhs] (wrapping) | RRR |
+| `imul` | dst, lhs, rhs | R[dst] = R[lhs] * R[rhs] (wrapping) | RRR |
+| `idiv` | dst, lhs, rhs | R[dst] = R[lhs] / R[rhs]; traps if rhs == 0 | RRR |
+| `imod` | dst, lhs, rhs | R[dst] = R[lhs] % R[rhs]; traps if rhs == 0 | RRR |
+| `iinc` | dst [, src] | R[dst] = R[src] + 1 (src defaults to dst) | RR |
+| `idec` | dst [, src] | R[dst] = R[src] - 1 (src defaults to dst) | RR |
+| `imov` | dst, src | R[dst] = R[src]; ZF/SF updated | RR |
 
 ### 1.3 Integer bitwise (R-file)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `IAND` | dst, lhs, rhs | R[dst] = R[lhs] & R[rhs] | RRR |
-| `IOR` | dst, lhs, rhs | R[dst] = R[lhs] \| R[rhs] | RRR |
-| `IXOR` | dst, lhs, rhs | R[dst] = R[lhs] ^ R[rhs] | RRR |
-| `INOT` | dst, src | R[dst] = !R[src] (bitwise NOT) | RR |
-| `ISHL` | dst, src, amt | R[dst] = R[src] << amt; amt in 0..63 | RRS |
-| `ISHR` | dst, src, amt | R[dst] = R[src] >> amt (arithmetic); amt in 0..63 | RRS |
+| `iand` | dst, lhs, rhs | R[dst] = R[lhs] & R[rhs] | RRR |
+| `ior` | dst, lhs, rhs | R[dst] = R[lhs] \| R[rhs] | RRR |
+| `ixor` | dst, lhs, rhs | R[dst] = R[lhs] ^ R[rhs] | RRR |
+| `inot` | dst, src | R[dst] = !R[src] (bitwise NOT) | RR |
+| `ishl` | dst, src, amt | R[dst] = R[src] << amt; amt in 0..63 | RRS |
+| `ishr` | dst, src, amt | R[dst] = R[src] >> amt (arithmetic); amt in 0..63 | RRS |
 
 ### 1.4 Integer memory and comparison (R-file)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `ILDI` | dst, imm16 | R[dst] = sign_extend(imm16) | RI |
-| `ILDM` | dst, addr16 | R[dst] = CMEM[addr16] | RA |
-| `ISTR` | src, addr16 | CMEM[addr16] = R[src] | RA |
-| `ILDX` | dst, addr_reg | R[dst] = CMEM[R[addr_reg]] | RR |
-| `ISTRX` | src, addr_reg | CMEM[R[addr_reg]] = R[src] | RR |
-| `IEQ` | dst, lhs, rhs | R[dst] = (R[lhs] == R[rhs]) ? 1 : 0 | RRR |
-| `ILT` | dst, lhs, rhs | R[dst] = (R[lhs] < R[rhs]) ? 1 : 0 | RRR |
-| `IGT` | dst, lhs, rhs | R[dst] = (R[lhs] > R[rhs]) ? 1 : 0 | RRR |
-| `ICMP` | ra, rb | PSW ← flags(R[ra] - R[rb]); no dst written | RR |
-| `ICMPI` | ra, imm16 | PSW ← flags(R[ra] - sign_extend(imm16)); no dst written | RI |
+| `ildi` | dst, imm16 | R[dst] = sign_extend(imm16) | RI |
+| `ildm` | dst, addr16 | R[dst] = CMEM[addr16] | RA |
+| `istr` | src, addr16 | CMEM[addr16] = R[src] | RA |
+| `ildx` | dst, addr_reg | R[dst] = CMEM[R[addr_reg]] | RR |
+| `istrx` | src, addr_reg | CMEM[R[addr_reg]] = R[src] | RR |
+| `ieq` | dst, lhs, rhs | R[dst] = (R[lhs] == R[rhs]) ? 1 : 0 | RRR |
+| `ilt` | dst, lhs, rhs | R[dst] = (R[lhs] < R[rhs]) ? 1 : 0 | RRR |
+| `igt` | dst, lhs, rhs | R[dst] = (R[lhs] > R[rhs]) ? 1 : 0 | RRR |
+| `icmp` | ra, rb | PSW ← flags(R[ra] - R[rb]); no dst written | RR |
+| `icmpi` | ra, imm16 | PSW ← flags(R[ra] - sign_extend(imm16)); no dst written | RI |
 
 ### 1.5 Float arithmetic and memory (F-file: 16 x f64)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `FADD` | dst, lhs, rhs | F[dst] = F[lhs] + F[rhs] | RRR |
-| `FSUB` | dst, lhs, rhs | F[dst] = F[lhs] - F[rhs] | RRR |
-| `FMUL` | dst, lhs, rhs | F[dst] = F[lhs] * F[rhs] | RRR |
-| `FDIV` | dst, lhs, rhs | F[dst] = F[lhs] / F[rhs] | RRR |
-| `FLDI` | dst, imm16 | F[dst] = imm16 as f64 | RI |
-| `FLDM` | dst, addr16 | F[dst] = f64::from_bits(CMEM[addr16] as u64) | RA |
-| `FSTR` | src, addr16 | CMEM[addr16] = F[src].to_bits() as i64 | RA |
-| `FLDX` | dst, addr_reg | F[dst] = f64::from_bits(CMEM[R[addr_reg]]) | RR |
-| `FSTRX` | src, addr_reg | CMEM[R[addr_reg]] = F[src].to_bits() | RR |
-| `FEQ` | dst, lhs, rhs | **R**[dst] = (F[lhs] == F[rhs]) ? 1 : 0 | RRR |
-| `FLT` | dst, lhs, rhs | **R**[dst] = (F[lhs] < F[rhs]) ? 1 : 0 | RRR |
-| `FGT` | dst, lhs, rhs | **R**[dst] = (F[lhs] > F[rhs]) ? 1 : 0 | RRR |
-| `FMOV` | dst, src | F[dst] = F[src]; no PSW update | RR |
+| `fadd` | dst, lhs, rhs | F[dst] = F[lhs] + F[rhs] | RRR |
+| `fsub` | dst, lhs, rhs | F[dst] = F[lhs] - F[rhs] | RRR |
+| `fmul` | dst, lhs, rhs | F[dst] = F[lhs] * F[rhs] | RRR |
+| `fdiv` | dst, lhs, rhs | F[dst] = F[lhs] / F[rhs] | RRR |
+| `fldi` | dst, imm16 | F[dst] = imm16 as f64 | RI |
+| `fldm` | dst, addr16 | F[dst] = f64::from_bits(CMEM[addr16] as u64) | RA |
+| `fstr` | src, addr16 | CMEM[addr16] = F[src].to_bits() as i64 | RA |
+| `fldx` | dst, addr_reg | F[dst] = f64::from_bits(CMEM[R[addr_reg]]) | RR |
+| `fstrx` | src, addr_reg | CMEM[R[addr_reg]] = F[src].to_bits() | RR |
+| `feq` | dst, lhs, rhs | **R**[dst] = (F[lhs] == F[rhs]) ? 1 : 0 | RRR |
+| `flt` | dst, lhs, rhs | **R**[dst] = (F[lhs] < F[rhs]) ? 1 : 0 | RRR |
+| `fgt` | dst, lhs, rhs | **R**[dst] = (F[lhs] > F[rhs]) ? 1 : 0 | RRR |
+| `fmov` | dst, src | F[dst] = F[src]; no PSW update | RR |
 
 Note: float comparison results are written to the **integer** register file.
 
 ### 1.6 Complex arithmetic and memory (Z-file: 16 x (f64, f64))
 
-Each Z register holds a complex number (re, im). `ZLdm`/`ZStr` access two
+Each Z register holds a complex number (re, im). `zldm`/`zstr` access two
 consecutive CMEM cells (addr and addr+1 for re and im respectively).
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `ZADD` | dst, lhs, rhs | Z[dst] = Z[lhs] + Z[rhs] | RRR |
-| `ZSUB` | dst, lhs, rhs | Z[dst] = Z[lhs] - Z[rhs] | RRR |
-| `ZMUL` | dst, lhs, rhs | Z[dst] = Z[lhs] * Z[rhs] | RRR |
-| `ZDIV` | dst, lhs, rhs | Z[dst] = Z[lhs] / Z[rhs]; traps if rhs == 0 | RRR |
-| `ZLDI` | dst, re8, im8 | Z[dst] = (re8 as f64, im8 as f64) | ZI |
-| `ZLDM` | dst, addr16 | Z[dst] = (CMEM[addr], CMEM[addr+1]) as f64 | RA |
-| `ZSTR` | src, addr16 | CMEM[addr] = Z[src].re; CMEM[addr+1] = Z[src].im | RA |
-| `ZLDX` | dst, addr_reg | Z[dst] from CMEM[R[addr_reg]] and CMEM[R[addr_reg]+1] | RR |
-| `ZSTRX` | src, addr_reg | CMEM[R[addr_reg]] = Z[src].re; CMEM[R[addr_reg]+1] = Z[src].im | RR |
-| `ZMOV` | dst, src | Z[dst] = Z[src]; no PSW update | RR |
+| `zadd` | dst, lhs, rhs | Z[dst] = Z[lhs] + Z[rhs] | RRR |
+| `zsub` | dst, lhs, rhs | Z[dst] = Z[lhs] - Z[rhs] | RRR |
+| `zmul` | dst, lhs, rhs | Z[dst] = Z[lhs] * Z[rhs] | RRR |
+| `zdiv` | dst, lhs, rhs | Z[dst] = Z[lhs] / Z[rhs]; traps if rhs == 0 | RRR |
+| `zldi` | dst, re8, im8 | Z[dst] = (re8 as f64, im8 as f64) | ZI |
+| `zldm` | dst, addr16 | Z[dst] = (CMEM[addr], CMEM[addr+1]) as f64 | RA |
+| `zstr` | src, addr16 | CMEM[addr] = Z[src].re; CMEM[addr+1] = Z[src].im | RA |
+| `zldx` | dst, addr_reg | Z[dst] from CMEM[R[addr_reg]] and CMEM[R[addr_reg]+1] | RR |
+| `zstrx` | src, addr_reg | CMEM[R[addr_reg]] = Z[src].re; CMEM[R[addr_reg]+1] = Z[src].im | RR |
+| `zmov` | dst, src | Z[dst] = Z[src]; no PSW update | RR |
 
 ### 1.7 Type conversion
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `CVTIF` | dst_f, src_i | F[dst_f] = R[src_i] as f64 | RR |
-| `CVTFI` | dst_i, src_f | R[dst_i] = F[src_f] as i64 (truncation) | RR |
-| `CVTFZ` | dst_z, src_f | Z[dst_z] = (F[src_f], 0.0) | RR |
-| `CVTZF` | dst_f, src_z | F[dst_f] = Z[src_z].re | RR |
+| `cvtif` | dst_f, src_i | F[dst_f] = R[src_i] as f64 | RR |
+| `cvtfi` | dst_i, src_f | R[dst_i] = F[src_f] as i64 (truncation) | RR |
+| `cvtfz` | dst_z, src_f | Z[dst_z] = (F[src_f], 0.0) | RR |
+| `cvtzf` | dst_f, src_z | F[dst_f] = Z[src_z].re | RR |
 
 ### 1.8 Control flow
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `JMP` | target | PC = address_of(target) | J |
-| `JIF` | pred, target | if R[pred] != 0: PC = address_of(target) | JR |
-| `JMPF` | flag_name, target | if PSW.flag[flag_name]: PC = address_of(target) | JR |
-| `JMPFN` | flag_name, target | if !PSW.flag[flag_name]: PC = address_of(target) | JR |
-| `JGT` | target | if ZF=0 AND NF==OF: PC = address_of(target) | J |
-| `JLE` | target | if ZF=1 OR NF!=OF: PC = address_of(target) | J |
-| `CALL` | target | push PC+1; PC = address_of(target) | J |
-| `RET` | — | pop call stack; PC = saved address (HALT if empty) | N |
-| `HALT` | — | Sets trap_halt in PSW; terminates execution | N |
+| `jmp` | target | PC = address_of(target) | J |
+| `jif` | pred, target | if R[pred] != 0: PC = address_of(target) | JR |
+| `jmpf` | flag_name, target | if PSW.flag[flag_name]: PC = address_of(target) | JR |
+| `jmpfn` | flag_name, target | if !PSW.flag[flag_name]: PC = address_of(target) | JR |
+| `jgt` | target | if ZF=0 AND NF==OF: PC = address_of(target) | J |
+| `jle` | target | if ZF=1 OR NF!=OF: PC = address_of(target) | J |
+| `call` | target | push PC+1; PC = address_of(target) | J |
+| `ret` | — | pop call stack; PC = saved address (`halt` if empty) | N |
+| `halt` | — | Sets trap_halt in PSW; terminates execution | N |
 
-Note: JGT and JLE test the compound signed-comparison condition produced by ICMP or ICMPI. They differ from single-flag branches (JMPF/JMPFN) in that they inspect the NF==OF relationship, which handles signed overflow correctly.
+Note: `jgt` and `jle` test the compound signed-comparison condition produced by `icmp` or `icmpi`. They differ from single-flag branches (`jmpf`/`jmpfn`) in that they inspect the NF==OF relationship, which handles signed overflow correctly.
 
 ### 1.8a Assembler jump aliases (no new opcodes)
 
 The following aliases are resolved by the assembler at parse time. They produce the existing instructions shown in the expansion column and do not introduce additional opcodes.
 
-**Signed comparison aliases (require preceding ICMP/ICMPI):**
+**Signed comparison aliases (require preceding `icmp`/`icmpi`):**
 
 | Alias | Expands to | Condition |
 |-------|-----------|-----------|
-| `JEQ target` | `JMPF ZF, target` | Equal (ZF=1) |
-| `JNE target` | `JMPFN ZF, target` | Not equal (ZF=0) |
-| `JLT target` | `JMPF NF, target` | Less than (NF=1, assumes OF=0) |
-| `JGE target` | `JMPFN NF, target` | Greater or equal (NF=0, assumes OF=0) |
+| `jeq target` | `jmpf zf, target` | Equal (ZF=1) |
+| `jne target` | `jmpfn zf, target` | Not equal (ZF=0) |
+| `jlt target` | `jmpf nf, target` | Less than (NF=1, assumes OF=0) |
+| `jge target` | `jmpfn nf, target` | Greater or equal (NF=0, assumes OF=0) |
 
 **Zero and overflow aliases:**
 
 | Alias | Expands to | Condition |
 |-------|-----------|-----------|
-| `JZ target` | `JMPF ZF, target` | Zero |
-| `JNZ target` | `JMPFN ZF, target` | Non-zero |
-| `JOV target` | `JMPF OF, target` | Overflow |
-| `JNO target` | `JMPFN OF, target` | No overflow |
+| `jz target` | `jmpf zf, target` | Zero |
+| `jnz target` | `jmpfn zf, target` | Non-zero |
+| `jov target` | `jmpf of, target` | Overflow |
+| `jno target` | `jmpfn of, target` | No overflow |
 
 **Quantum intent aliases:**
 
 | Alias | Expands to | Condition |
 |-------|-----------|-----------|
-| `JQACT target` | `JMPF QF, target` | Quantum section active |
-| `JSUP target` | `JMPF SF, target` | Superposition |
-| `JENT target` | `JMPF EF, target` | Entanglement |
-| `JINF target` | `JMPF IF, target` | Interference |
-| `JCOL target` | `JMPF CF, target` | Collapsed |
-| `JDEC target` | `JMPF DF, target` | Decohered |
-| `JNRM target` | `JMPF NW, target` | Norm warning |
+| `jqact target` | `jmpf qf, target` | Quantum section active |
+| `jsup target` | `jmpf sf, target` | Superposition |
+| `jent target` | `jmpf ef, target` | Entanglement |
+| `jinf target` | `jmpf if, target` | Interference |
+| `jcol target` | `jmpf cf, target` | Collapsed |
+| `jdec target` | `jmpf df, target` | Decohered |
+| `jnrm target` | `jmpf nw, target` | Norm warning |
 
 ### 1.9 Quantum operations (Q-file: 8 x DensityMatrix)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `QPREP` | dst, dist_id | Q[dst] = new quantum state with distribution dist_id | QP |
-| `QKERNEL` | kern_mnem, dst, src, ctx0, ctx1 | Q[dst] = kernel(Q[src], R[ctx0], R[ctx1]) | Q |
-| `QOBSERVE` | dst_h, src_q, mode, ctx0, ctx1 | H[dst_h] = observe(Q[src_q], mode, R[ctx0], R[ctx1]); Q[src_q] = None | QO_EXT |
-| `QLOAD` | dst_q, addr8 | Teleport QMEM[addr8] into Q[dst_q]; QMEM[addr8] consumed; costs one Bell pair | QS |
-| `QSTORE` | src_q, addr8 | Teleport Q[src_q] into QMEM[addr8]; Q[src_q] consumed; costs one Bell pair | QS |
-| `QKERNELF` | kern_mnem, dst, src, fctx0, fctx1 | Q[dst] = kernel(Q[src], F[fctx0], F[fctx1]) | Q |
-| `QKERNELZ` | kern_mnem, dst, src, zctx0, zctx1 | Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1]) | Q |
-| `QPREPR` | dst, dist_reg | Q[dst] = new_qdist(R[dist_reg] as u8) | QR |
-| `QENCODE` | dst, src_base, count, file_sel | Q[dst] = from_statevector(regs[src_base..+count]) | QE |
-| `QHADM` | dst, src, mask_reg | Apply H to qubits selected by R[mask_reg] bitmask | QMK |
-| `QFLIP` | dst, src, mask_reg | Apply X to qubits selected by R[mask_reg] bitmask | QMK |
-| `QPHASE` | dst, src, mask_reg | Apply Z to qubits selected by R[mask_reg] bitmask | QMK |
-| `QXCH` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as NOP | Q2 |
+| `qprep` | dst, dist_id | Q[dst] = new quantum state with distribution dist_id | QP |
+| `qkernel` | kern_mnem, dst, src, ctx0, ctx1 | Q[dst] = kernel(Q[src], R[ctx0], R[ctx1]) | Q |
+| `qobserve` | dst_h, src_q, mode, ctx0, ctx1 | H[dst_h] = observe(Q[src_q], mode, R[ctx0], R[ctx1]); Q[src_q] = None | QO_EXT |
+| `qload` | dst_q, addr8 | Teleport QMEM[addr8] into Q[dst_q]; QMEM[addr8] consumed; costs one Bell pair | QS |
+| `qstore` | src_q, addr8 | Teleport Q[src_q] into QMEM[addr8]; Q[src_q] consumed; costs one Bell pair | QS |
+| `qkernelf` | kern_mnem, dst, src, fctx0, fctx1 | Q[dst] = kernel(Q[src], F[fctx0], F[fctx1]) | Q |
+| `qkernelz` | kern_mnem, dst, src, zctx0, zctx1 | Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1]) | Q |
+| `qprepr` | dst, dist_reg | Q[dst] = new_qdist(R[dist_reg] as u8) | QR |
+| `qencode` | dst, src_base, count, file_sel | Q[dst] = from_statevector(regs[src_base..+count]) | QE |
+| `qhadm` | dst, src, mask_reg | Apply H to qubits selected by R[mask_reg] bitmask | QMK |
+| `qflip` | dst, src, mask_reg | Apply X to qubits selected by R[mask_reg] bitmask | QMK |
+| `qphase` | dst, src, mask_reg | Apply Z to qubits selected by R[mask_reg] bitmask | QMK |
+| `qxch` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as `nop` | `q2` |
 
-**QSTORE and QLOAD implement quantum teleportation.** Each operation consumes one Bell
+**`qstore` and `qload` implement quantum teleportation.** Each operation consumes one Bell
 pair from the VM's Bell pair budget (default 256, configurable via `VmConfig`). When the
 budget is exhausted, a `QuantumError` trap fires. A budget of 0 means unlimited. One
-`QSTORE` followed by one `QLOAD` is a move round-trip: the no-cloning theorem is respected
+`qstore` followed by one `qload` is a move round-trip: the no-cloning theorem is respected
 at all times — the quantum state exists in exactly one location before and after each
 instruction. When a noise model is active, imperfect Bell pairs introduce a depolarizing
 channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
@@ -195,25 +195,25 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `HFORK` | — | Spawn N-1 worker threads (SPMD model); requires no live Q register; workers start with empty Q registers and QMEM (quantum state is thread-local); creates SharedMemory, ThreadBarrier; sets PSW.forked | N |
-| `HMERGE` | — | Requires no live Q register in the thread (nor QMEM state, in workers); breaks the barrier; join all worker threads; write back shared memory; sets PSW.merged | N |
-| `HATMS` | — | Hybrid Atomic Section Start: full barrier across all threads; elect one leader; set PSW.AF on leader | N |
-| `HATME` | — | Hybrid Atomic Section End: leader commits shared memory snapshot; full barrier resumes all threads; clear PSW.AF | N |
-| `HREDUCE` | func_mnem, src, dst | Reduce H[src] to classical value; write to R, F, or Z register | HR |
+| `hfork` | — | Spawn N-1 worker threads (SPMD model); requires no live Q register; workers start with empty Q registers and QMEM (quantum state is thread-local); creates SharedMemory, ThreadBarrier; sets PSW.forked | N |
+| `hmerge` | — | Requires no live Q register in the thread (nor QMEM state, in workers); breaks the barrier; join all worker threads; write back shared memory; sets PSW.merged | N |
+| `hatms` | — | Hybrid Atomic Section Start: full barrier across all threads; elect one leader; set PSW.AF on leader | N |
+| `hatme` | — | Hybrid Atomic Section End: leader commits shared memory snapshot; full barrier resumes all threads; clear PSW.AF | N |
+| `hreduce` | func_mnem, src, dst | Reduce H[src] to classical value; write to R, F, or Z register | HR |
 
 ### 1.11 Thread-identity queries (R-file)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `ICCFG` | dst | R[dst] = configured thread count (from pragma or CLI) | RR |
-| `ITID` | dst | R[dst] = current thread index (0-based); 0 when not inside HFORK/HMERGE | RR |
+| `iccfg` | dst | R[dst] = configured thread count (from pragma or CLI) | RR |
+| `itid` | dst | R[dst] = current thread index (0-based); 0 when not inside `hfork`/`hmerge` | RR |
 
 ### 1.12 Interrupt handling
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `SETIV` | trap_id, target | Register target as the ISR handler for trap_id | JR |
-| `RETI` | — | Return from interrupt handler; clear maskable trap flags | N |
+| `setiv` | trap_id, target | Register target as the ISR handler for trap_id | JR |
+| `reti` | — | Return from interrupt handler; clear maskable trap flags | N |
 
 ---
 
@@ -221,11 +221,11 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 
 | File | Notation | Count | Element type | Used by |
 |------|----------|-------|--------------|---------|
-| Integer | R0-R15 | 16 | `i64` | I-prefix, comparison results |
-| Float | F0-F15 | 16 | `f64` | F-prefix, CVTIF output |
-| Complex | Z0-Z15 | 16 | `(f64, f64)` | Z-prefix |
-| Quantum | Q0-Q7 | 8 | `Option<DensityMatrix>` | QPREP, QKERNEL, QKERNELF, QKERNELZ, QPREPR, QENCODE, QOBSERVE, QHADM, QFLIP, QPHASE |
-| Hybrid | H0-H7 | 8 | `HybridValue` | QOBSERVE output, HREDUCE input |
+| Integer | `r0-r15` | 16 | `i64` | I-prefix, comparison results |
+| Float | `f0-f15` | 16 | `f64` | F-prefix, `cvtif` output |
+| Complex | `z0-z15` | 16 | `(f64, f64)` | Z-prefix |
+| Quantum | `q0-q7` | 8 | `Option<DensityMatrix>` | `qprep`, `qkernel`, `qkernelf`, `qkernelz`, `qprepr`, `qencode`, `qobserve`, `qhadm`, `qflip`, `qphase` |
+| Hybrid | `h0-h7` | 8 | `HybridValue` | `qobserve` output, `hreduce` input |
 
 `HybridValue` is a tagged union: `Empty`, `Int(i64)`, `Float(f64)`,
 `Complex(f64, f64)`, or `Dist(Vec<(u16, f64)>)` (measurement outcome).
@@ -242,90 +242,90 @@ following formats.
 
 | Format | Bits 31..24 | Bits 23..0 | Used by |
 |--------|-------------|------------|---------|
-| **N** | opcode[8] | — (zero) | NOP, RET, HALT, HFORK, HMERGE, HATMS, HATME, RETI |
+| **N** | opcode[8] | — (zero) | `nop`, `ret`, `halt`, `hfork`, `hmerge`, `hatms`, `hatme`, `reti` |
 | **RRR** | opcode[8] | dst[4] lhs[4] rhs[4] _[12] | Integer/float/complex 3-reg ops |
-| **RR** | opcode[8] | dst[4] src[4] _[16] | INOT, CVT*, indirect mem |
-| **RRS** | opcode[8] | dst[4] src[4] amt[6] _[10] | ISHL, ISHR |
-| **RI** | opcode[8] | dst[4] _[4] imm16[16] | ILDI, FLDI |
-| **ZI** | opcode[8] | dst[4] _[4] re8[8] im8[8] | ZLDI |
-| **RA** | opcode[8] | reg[4] _[4] addr16[16] | ILDM, ISTR, FLDM, FSTR, ZLDM, ZSTR |
-| **J** | opcode[8] | addr24[24] | JMP, CALL |
-| **JR** | opcode[8] | pred[4] _[4] addr16[16] | JIF, JMPF, SETIV |
-| **QP** | opcode[8] | dst[3] dist[3] _[18] | QPREP |
-| **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | QKERNEL |
-| **QO_EXT** | opcode[8] | dst_h[3] src_q[3] mode[2] ctx0[4] ctx1[4] _[8] | QOBSERVE |
-| **QS** | opcode[8] | qreg[3] _[5] addr8[8] _[8] | QLOAD, QSTORE |
-| **HR** | opcode[8] | src[4] dst[4] func[4] _[12] | HREDUCE |
-| **QR** | opcode[8] | dst_q[3] _[1] dist_reg[4] _[16] | QPREPR |
-| **QE** | opcode[8] | dst_q[3] _[1] src_base[4] count[4] file_sel[2] _[10] | QENCODE |
-| **QMK** | opcode[8] | dst_q[3] src_q[3] _[4] mask_reg[4] _[10] | QHADM, QFLIP, QPHASE |
-| **Q2** | opcode[8] | qa[3] qb[3] _[18] | QXCH |
-| **L** | opcode[8] | label_id[16] _[8] | LABEL pseudo-instruction |
+| **RR** | opcode[8] | dst[4] src[4] _[16] | `inot`, CVT*, indirect mem |
+| **RRS** | opcode[8] | dst[4] src[4] amt[6] _[10] | `ishl`, `ishr` |
+| **RI** | opcode[8] | dst[4] _[4] imm16[16] | `ildi`, `fldi` |
+| **ZI** | opcode[8] | dst[4] _[4] re8[8] im8[8] | `zldi` |
+| **RA** | opcode[8] | reg[4] _[4] addr16[16] | `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` |
+| **J** | opcode[8] | addr24[24] | `jmp`, `call` |
+| **JR** | opcode[8] | pred[4] _[4] addr16[16] | `jif`, `jmpf`, `setiv` |
+| **QP** | opcode[8] | dst[3] dist[3] _[18] | `qprep` |
+| **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | `qkernel` |
+| **QO_EXT** | opcode[8] | dst_h[3] src_q[3] mode[2] ctx0[4] ctx1[4] _[8] | `qobserve` |
+| **QS** | opcode[8] | qreg[3] _[5] addr8[8] _[8] | `qload`, `qstore` |
+| **HR** | opcode[8] | src[4] dst[4] func[4] _[12] | `hreduce` |
+| **QR** | opcode[8] | dst_q[3] _[1] dist_reg[4] _[16] | `qprepr` |
+| **QE** | opcode[8] | dst_q[3] _[1] src_base[4] count[4] file_sel[2] _[10] | `qencode` |
+| **QMK** | opcode[8] | dst_q[3] src_q[3] _[4] mask_reg[4] _[10] | `qhadm`, `qflip`, `qphase` |
+| **`q2`** | opcode[8] | qa[3] qb[3] _[18] | `qxch` |
+| **L** | opcode[8] | label_id[16] _[8] | `label` pseudo-instruction |
 
 ### 3.2 Opcode byte assignments
 
 | Range | Domain |
 |-------|--------|
-| 0x00 | NOP |
-| 0x01-0x11 | Integer operations (IADD..IGT) |
-| 0x12-0x1B | Float operations (FADD..FGT) |
-| 0x1C-0x22 | Complex operations (ZADD..ZSTR) |
-| 0x23-0x26 | Type conversions (CVTIF..CVTZF) |
-| 0x27-0x2C | Control flow (JMP..LABEL) |
-| 0x2D-0x2E | Interrupt handling (RETI, SETIV) |
-| 0x30-0x34 | Quantum operations (QPREP..QSTORE) |
+| 0x00 | `nop` |
+| 0x01-0x11 | Integer operations (`iadd`..`igt`) |
+| 0x12-0x1B | Float operations (`fadd`..`fgt`) |
+| 0x1C-0x22 | Complex operations (`zadd`..`zstr`) |
+| 0x23-0x26 | Type conversions (`cvtif`..`cvtzf`) |
+| 0x27-0x2C | Control flow (`jmp`..`label`) |
+| 0x2D-0x2E | Interrupt handling (`reti`, `setiv`) |
+| 0x30-0x34 | Quantum operations (`qprep`..`qstore`) |
 | 0x35-0x3E | Register-indirect memory + hybrid operations |
 | 0x40 | Reserved (formerly QSAMPLE; opcode removed) |
-| 0x41-0x4E | Extended quantum operations (QKERNELF..QSWAP) |
+| 0x41-0x4E | Extended quantum operations (`qkernelf`..`qswap`) |
 | 0x4F-0x57 | Mixed-state, partial-trace, reset, and float math |
-| 0x58 | Qubit-count query (IQCFG) |
-| 0x59-0x5C | Thread-identity and atomic section instructions (ICCFG, ITID, HATMS, HATME) |
-| 0x60-0x62 | Integer increment/decrement/move (IINC, IDEC, IMOV) |
-| 0x63 | Float register move (FMOV) |
-| 0x64 | Complex register move (ZMOV) |
-| 0x65 | Quantum register handle exchange (QXCH) |
-| 0x66 | Integer compare register-register (ICMP) |
-| 0x67 | Integer compare register-immediate (ICMPI) |
-| 0x68 | Flag-conditional jump, negated sense (JMPFN) |
-| 0x69 | Signed greater-than jump (JGT) |
-| 0x6A | Signed less-or-equal jump (JLE) |
+| 0x58 | Qubit-count query (`iqcfg`) |
+| 0x59-0x5C | Thread-identity and atomic section instructions (`iccfg`, `itid`, `hatms`, `hatme`) |
+| 0x60-0x62 | Integer increment/decrement/move (`iinc`, `idec`, `imov`) |
+| 0x63 | Float register move (`fmov`) |
+| 0x64 | Complex register move (`zmov`) |
+| 0x65 | Quantum register handle exchange (`qxch`) |
+| 0x66 | Integer compare register-register (`icmp`) |
+| 0x67 | Integer compare register-immediate (`icmpi`) |
+| 0x68 | Flag-conditional jump, negated sense (`jmpfn`) |
+| 0x69 | Signed greater-than jump (`jgt`) |
+| 0x6A | Signed less-or-equal jump (`jle`) |
 
 ---
 
 ## 4. Named Constants
 
-### 4.1 Distribution IDs (`dist_id` module, used by `QPREP`)
+### 4.1 Distribution IDs (`dist_id` module, used by `qprep`)
 
 | Mnemonic | Value | Description |
 |----------|-------|-------------|
-| `ZERO` | 0 | Delta distribution at \|0...0> (computational zero state) |
-| `UNIF` | 1 | Equal probability over all 2^n basis states (H^n\|0>) |
-| `BELL` | 2 | Two-qubit Bell state \|Phi+> = (\|00> + \|11>) / sqrt(2) |
-| `GHZS` | 3 | n-qubit GHZ state (\|0...0> + \|1...1>) / sqrt(2) |
+| `zero` | 0 | Delta distribution at \|0...0> (computational zero state) |
+| `unif` | 1 | Equal probability over all 2^n basis states (H^n\|0>) |
+| `bell` | 2 | Two-qubit Bell state \|Phi+> = (\|00> + \|11>) / sqrt(2) |
+| `ghzs` | 3 | n-qubit GHZ state (\|0...0> + \|1...1>) / sqrt(2) |
 
-The legacy forms `UNIFORM`, `uniform`, `GHZ`, `ghz`, `zero`, `bell`, and bare numerics `0`–`3` are still accepted for backward compatibility; standard new code uses the 4-letter mnemonics above.
+The long forms `uniform` (for `unif`) and `ghz` (for `ghzs`), and bare numerics `0`–`3`, are still accepted for backward compatibility; new code uses the 4-letter mnemonics above.
 
-### 4.2 Kernel IDs (`kernel_id` module, used by `QKERNEL`)
+### 4.2 Kernel IDs (`kernel_id` module, used by `qkernel`)
 
-The text-format mnemonic is written as the first operand of `QKERNEL`, `QKERNELF`, and `QKERNELZ`.
+The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf`, and `qkernelz`.
 
 | Name | Value | Mnemonic | Unitary | Description |
 |------|-------|----------|---------|-------------|
-| `INIT` | 0 | `UNIT` | H^n | Uniform superposition (ignores input state) |
-| `ENTANGLE` | 1 | `ENTG` | CNOT_{0,1} | CNOT gate between qubit 0 (control) and qubit 1 (target) |
-| `FOURIER` | 2 | `QFFT` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N) |
-| `DIFFUSE` | 3 | `DIFF` | D = 2\|s><s\| - I | Grover diffusion operator; D[j][k] = 2/N - delta(j,k) |
-| `GROVER_ITER` | 4 | `GROV` | D * O | One Grover iteration: oracle phase-flip at ctx0, then diffusion |
-| `ROTATE` | 5 | `DROT` | exp(i*theta*k) | Diagonal rotation; theta from F-file via QKERNELF |
-| `PHASE_SHIFT` | 6 | `PHSH` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via QKERNELZ |
-| `FOURIER_INV` | 7 | `QIFT` | QFT† | Inverse Quantum Fourier Transform |
-| `CONTROLLED_U` | 8 | `CTLU` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
-| `DIAGONAL_UNITARY` | 9 | `DIAG` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs |
-| `PERMUTATION` | 10 | `PERM` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |
+| `INIT` | 0 | `unit` | H^n | Uniform superposition (ignores input state) |
+| `ENTANGLE` | 1 | `entg` | CNOT_{0,1} | CNOT gate between qubit 0 (control) and qubit 1 (target) |
+| `FOURIER` | 2 | `qfft` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N) |
+| `diff` | 3 | `diff` | D = 2\|s><s\| - I | Grover diffusion operator; D[j][k] = 2/N - delta(j,k) |
+| `grov` | 4 | `grov` | D * O | One Grover iteration: oracle phase-flip at ctx0, then diffusion |
+| `drot` | 5 | `drot` | exp(i*theta*k) | Diagonal rotation; theta from F-file via `qkernelf` |
+| `phsh` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
+| `qift` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform |
+| `ctlu` | 8 | `ctlu` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
+| `diag` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs |
+| `perm` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |
 
-### 4.3 PSW Flag IDs (used by `JMPF`)
+### 4.3 PSW Flag IDs (used by `jmpf`)
 
-`JMPF` takes a flag name mnemonic as its first operand (e.g., `JMPF EF, label`).
+`jmpf` takes a flag name mnemonic as its first operand (e.g., `jmpf ef, label`).
 SF, EF, and IF are intent-based flags: they are set by the identity of the quantum
 operation applied, not by dynamic state inspection.
 
@@ -335,37 +335,37 @@ operation applied, not by dynamic state inspection.
 | `NF` | 1 | `psw.nf` | arithmetic ops | Negative: last arithmetic result was negative |
 | `OF` | 2 | `psw.of` | arithmetic ops | Overflow (reserved; not fully implemented) |
 | `PF` | 3 | `psw.pf` | comparison ops | Predicate: set by comparison instructions |
-| `QF` | 4 | `psw.qf` | QPREP/QKERNEL | Quantum active: at least one Q register is occupied |
-| `SF` | 5 | `psw.sf` | QKERNEL intent | Superposition created: set by kernels that create superposition (UNIT, QFFT, QIFT, DIFF, GROV, DROT, PHSH) |
-| `EF` | 6 | `psw.ef` | QKERNEL intent | Entanglement created: set by kernels that create entanglement (ENTG, GROV, CTLU) and by QPREP BELL/GHZS |
-| `HF` | 7 | `psw.hf` | HFORK/HMERGE | Hybrid mode: inside an HFORK/HMERGE block |
-| `IF` | 12 | `psw.if_flag` | QKERNEL intent | Interference: set by kernels that exploit interference (QFFT, QIFT, DIFF, GROV) |
-| `AF` | 13 | `psw.af` | HATMS/HATME | Atomic section: set on the elected leader thread between HATMS and HATME |
-| `NW` | 14 | `psw.norm_warn` | QPREPS/QPREPSM | Normalization warning: set when auto-correction was applied; cleared at the start of each QPREPS/QPREPSM call |
+| `QF` | 4 | `psw.qf` | `qprep`/`qkernel` | Quantum active: at least one Q register is occupied |
+| `SF` | 5 | `psw.sf` | `qkernel` intent | Superposition created: set by kernels that create superposition (`unit`, `qfft`, `qift`, `diff`, `grov`, `drot`, `phsh`) |
+| `EF` | 6 | `psw.ef` | `qkernel` intent | Entanglement created: set by kernels that create entanglement (`entg`, `grov`, `ctlu`) and by `qprep bell`/`ghzs` |
+| `HF` | 7 | `psw.hf` | `hfork`/`hmerge` | Hybrid mode: inside an `hfork`/`hmerge` block |
+| `IF` | 12 | `psw.if_flag` | `qkernel` intent | Interference: set by kernels that exploit interference (`qfft`, `qift`, `diff`, `grov`) |
+| `AF` | 13 | `psw.af` | `hatms`/`hatme` | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
+| `NW` | 14 | `psw.norm_warn` | `qpreps`/`qprepsm` | Normalization warning: set when auto-correction was applied; cleared at the start of each `qpreps`/`qprepsm` call |
 
-### 4.4 Trap IDs (`trap_id` module, used by `SETIV`)
+### 4.4 Trap IDs (`trap_id` module, used by `setiv`)
 
 | Name | Value | Type | Description |
 |------|-------|------|-------------|
-| `ARITHMETIC` | 0 | Maskable | Division by zero or overflow |
-| `QUANTUM_ERROR` | 1 | Maskable | Quantum fidelity below threshold |
-| `SYNC_FAILURE` | 2 | Maskable | Hybrid synchronisation failure |
+| `arithmetic` | 0 | Maskable | Division by zero or overflow |
+| `quantum_error` | 1 | Maskable | Quantum fidelity below threshold |
+| `sync_failure` | 2 | Maskable | Hybrid synchronisation failure |
 
-Note: `HALT` and `IllegalPC` are non-maskable (NMI) traps and cannot be
-overridden with `SETIV`.
+Note: `halt` and `IllegalPC` are non-maskable (NMI) traps and cannot be
+overridden with `setiv`.
 
 Runtime errors produced by the parallel execution model are reported as
 `CqamError` variants rather than ISA traps:
 
 | Error | Trigger |
 |-------|---------|
-| `SharedMemoryViolation` | Write to `.shared` memory region outside an HATMS/HATME atomic section |
-| `QuantumInAtomicSection` | Quantum instruction issued between HATMS and HATME |
+| `SharedMemoryViolation` | Write to `.shared` memory region outside an `hatms`/`hatme` atomic section |
+| `QuantumInAtomicSection` | Quantum instruction issued between `hatms` and `hatme` |
 | `ThreadSyncError` | Thread synchronization failure (e.g., barrier mismatch) |
 
-### 4.5 Reduction Function IDs (`reduce_fn` module, used by `HREDUCE`)
+### 4.5 Reduction Function IDs (`reduce_fn` module, used by `hreduce`)
 
-`HREDUCE` uses mnemonic-first syntax: `HREDUCE MNEM, H_src, R/F/Z_dst`.
+`hreduce` uses mnemonic-first syntax: `hreduce mnem, h_src, r/f/z_dst`.
 
 Output register file depends on the function ID:
 - IDs 0-5: result written to integer register file (R).
@@ -375,41 +375,41 @@ Output register file depends on the function ID:
 
 | Name | ID | Mnemonic | Input | Output | Formula |
 |------|----|----------|-------|--------|---------|
-| `ROUND` | 0 | `ROUND` | Float/Int H value | R | round to nearest integer |
-| `FLOOR` | 1 | `FLOOR` | Float/Int H value | R | floor toward -infinity |
-| `CEIL` | 2 | `CEILI` | Float/Int H value | R | ceiling toward +infinity |
-| `TRUNC` | 3 | `TRUNC` | Float/Int H value | R | truncate toward zero |
-| `ABS` | 4 | `ABSOL` | Float/Int H value | R | absolute value as integer |
-| `NEGATE` | 5 | `NEGAT` | Float/Int H value | R | negate as integer |
-| `MAGNITUDE` | 6 | `MAGNI` | Complex H value | F | sqrt(re^2 + im^2) |
-| `PHASE` | 7 | `PHASE` | Complex H value | F | atan2(im, re) |
-| `REAL` | 8 | `REALP` | Complex H value | F | real part |
-| `IMAG` | 9 | `IMAGP` | Complex H value | F | imaginary part |
-| `MEAN` | 10 | `MEANT` | Dist H value | F | sum(x_k * p_k) |
-| `MODE` | 11 | `MODEV` | Dist H value | R | most probable basis state |
-| `ARGMAX` | 12 | `ARGMX` | Dist H value | R | index of most probable state |
-| `VARIANCE` | 13 | `VARNC` | Dist H value | F | sum(p_k * (x_k - mean)^2) |
-| `CONJ_Z` | 14 | `CONJZ` | Complex H value | Z | Z[dst] = (re, -im) |
-| `NEGATE_Z` | 15 | `NEGTZ` | Complex H value | Z | Z[dst] = (-re, -im) |
-| `EXPECT` | 16 | `EXPCT` | Dist H value | F | sum_k eigenvalue_k * p_k; eigenvalues from CMEM[R[ctx]..+n] |
+| `round` | 0 | `round` | Float/Int H value | R | round to nearest integer |
+| `floor` | 1 | `floor` | Float/Int H value | R | floor toward -infinity |
+| `CEIL` | 2 | `ceili` | Float/Int H value | R | ceiling toward +infinity |
+| `trunc` | 3 | `trunc` | Float/Int H value | R | truncate toward zero |
+| `ABS` | 4 | `absol` | Float/Int H value | R | absolute value as integer |
+| `NEGATE` | 5 | `negat` | Float/Int H value | R | negate as integer |
+| `MAGNITUDE` | 6 | `magni` | Complex H value | F | sqrt(re^2 + im^2) |
+| `phase` | 7 | `phase` | Complex H value | F | atan2(im, re) |
+| `REAL` | 8 | `realp` | Complex H value | F | real part |
+| `IMAG` | 9 | `imagp` | Complex H value | F | imaginary part |
+| `MEAN` | 10 | `meant` | Dist H value | F | sum(x_k * p_k) |
+| `MODE` | 11 | `modev` | Dist H value | R | most probable basis state |
+| `ARGMAX` | 12 | `argmx` | Dist H value | R | index of most probable state |
+| `VARIANCE` | 13 | `varnc` | Dist H value | F | sum(p_k * (x_k - mean)^2) |
+| `CONJ_Z` | 14 | `conjz` | Complex H value | Z | Z[dst] = (re, -im) |
+| `NEGATE_Z` | 15 | `negtz` | Complex H value | Z | Z[dst] = (-re, -im) |
+| `EXPECT` | 16 | `expct` | Dist H value | F | sum_k eigenvalue_k * p_k; eigenvalues from CMEM[R[ctx]..+n] |
 
 ### 4.6 Observation Mode IDs (`observe_mode` module)
 
-Used by `QOBSERVE`. All modes are destructive: Q[src] is consumed.
+Used by `qobserve`. All modes are destructive: Q[src] is consumed.
 
 | Name | Value | Output Type | Description |
 |------|-------|-------------|-------------|
-| `DIST` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution |
-| `PROB` | 1 | Float(f64) | Single basis-state probability at index R[ctx0] |
-| `AMP` | 2 | Complex(f64, f64) | Density matrix element dm[R[ctx0], R[ctx1]] |
+| `dist` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution |
+| `prob` | 1 | Float(f64) | Single basis-state probability at index R[ctx0] |
+| `amp` | 2 | Complex(f64, f64) | Density matrix element dm[R[ctx0], R[ctx1]] |
 
-### 4.7 File Selector IDs (`file_sel` module, used by `QENCODE`)
+### 4.7 File Selector IDs (`file_sel` module, used by `qencode`)
 
 | Name | Value | Register File | Element Type |
 |------|-------|---------------|-------------|
-| `R_FILE` | 0 | R (integer) | i64 cast to (f64, 0.0) |
-| `F_FILE` | 1 | F (float) | f64 as (val, 0.0) |
-| `Z_FILE` | 2 | Z (complex) | (f64, f64) used directly |
+| `r_file` | 0 | R (integer) | i64 cast to (f64, 0.0) |
+| `f_file` | 1 | F (float) | f64 as (val, 0.0) |
+| `z_file` | 2 | Z (complex) | (f64, f64) used directly |
 
 ---
 
@@ -423,7 +423,7 @@ Used by `QOBSERVE`. All modes are destructive: Q[src] is consumed.
 | Cell type | `i64` (64-bit signed integer) |
 | Address type | `u16` (0x0000 to 0xFFFF) |
 | Initial state | All zero |
-| Access instructions | `ILDM`, `ISTR`, `FLDM`, `FSTR`, `ZLDM`, `ZSTR`, `ILDX`, `ISTRX`, `FLDX`, `FSTRX`, `ZLDX`, `ZSTRX` |
+| Access instructions | `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr`, `ildx`, `istrx`, `fldx`, `fstrx`, `zldx`, `zstrx` |
 
 Float values are stored bit-for-bit: `f64::to_bits() as i64` on write,
 `f64::from_bits(cell as u64)` on read. Complex values occupy two consecutive
@@ -437,11 +437,11 @@ cells (real part at addr, imaginary part at addr+1).
 | Slot type | `Option<DensityMatrix>` |
 | Address type | `u8` (0x00 to 0xFF) |
 | Initial state | All empty (None) |
-| Access instructions | `QLOAD`, `QSTORE` |
+| Access instructions | `qload`, `qstore` |
 | Bell pair budget | default 256; 0 = unlimited |
 
-QMEM is separate from the quantum register file (Q0-Q7). `QSTORE` teleports a
-live Q register into a QMEM slot, consuming Q[src] in the process. `QLOAD`
+QMEM is separate from the quantum register file (`q0-q7`). `qstore` teleports a
+live Q register into a QMEM slot, consuming Q[src] in the process. `qload`
 teleports a QMEM slot back into a Q register, consuming QMEM[addr] in the
 process. Both operations consume one Bell pair from the VM's Bell pair budget
 and raise a `QuantumError` trap when the budget is exhausted. This enforces the
@@ -450,7 +450,7 @@ no-cloning theorem: the state exists in exactly one location at all times.
 ### 5.3 Shared Memory (`.shared` section)
 
 The `.shared` section declares a named CMEM region shared by all threads in
-an HFORK/HMERGE block. It is declared in the program source alongside `.data`:
+an `hfork`/`hmerge` block. It is declared in the program source alongside `.data`:
 
 ```
 .shared
@@ -463,13 +463,13 @@ length in cells. Labels may be defined inside `.shared` and referenced in
 `.code` with `@label` syntax (resolves to CMEM address) exactly as in `.data`.
 
 Access rules enforced at runtime:
-- Reads outside HATMS/HATME: return the last-committed snapshot value.
-- Reads inside HATMS/HATME (leader only): return live data.
-- Writes outside HATMS/HATME: raise `SharedMemoryViolation`.
-- Writes inside HATMS/HATME (leader only): update live data; committed to
-  snapshot when HATME executes.
+- Reads outside `hatms`/`hatme`: return the last-committed snapshot value.
+- Reads inside `hatms`/`hatme` (leader only): return live data.
+- Writes outside `hatms`/`hatme`: raise `SharedMemoryViolation`.
+- Writes inside `hatms`/`hatme` (leader only): update live data; committed to
+  snapshot when `hatme` executes.
 
-At HMERGE, the final committed state is written back into thread 0's CMEM.
+At `hmerge`, the final committed state is written back into thread 0's CMEM.
 
 ### 5.4 Private Memory (`.private` section)
 

@@ -1,7 +1,7 @@
 {
   "Program skeleton (data + code)": {
     "prefix": "cqam-skel",
-    "description": "Minimal CQAM program with .data and .code sections and a HALT.",
+    "description": "Minimal CQAM program with .data and .code sections and a halt.",
     "body": [
       "#! qubits ${1:4}",
       "",
@@ -11,65 +11,66 @@
       "    .ascii \"${3:hello}\\n\"",
       "",
       ".code",
-      "    ILDI R0, @${2:msg}",
-      "    ILDI R1, @${2:msg}.strlen",
-      "    ECALL PRINT_STR",
-      "    HALT",
+      "    ildi r0, @${2:msg}",
+      "    ildi r1, @${2:msg}.strlen",
+      "    ecall print_str",
+      "    halt",
       "$0"
     ]
   },
 
-  "Quantum pipeline (QPREP → QKERNEL → QOBSERVE → HREDUCE)": {
+  "Quantum pipeline (qprep → qkernel → qobserve → hreduce)": {
     "prefix": "cqam-qpipe",
     "description": "Register-level quantum pipeline: prepare, transform via kernel, observe, and reduce to a classical value.",
     "body": [
-      "    QPREP Q${1:0}, ${2:0}              # ${3:uniform superposition}",
-      "    QKERNEL ${4|QFFT,QIFT,DIFF,GROV,DROT,PHSH,CTLU,DIAG,PERM,UNIT,ENTG|}, Q${1:0}, Q${1:0}, R0, R0",
-      "    QOBSERVE H${5:0}, Q${1:0}",
-      "    HREDUCE ${6|REALP,MODEV,ARGMX,MEANT,VARNC,EXPCT,MAGNI,PHASE,IMAGP|}, H${5:0}, ${7:F0}",
+      "    qprep q${1:0}, ${2|zero,unif,bell,ghzs|}",
+      "    qkernel ${4|qfft,qift,diff,grov,drot,phsh,ctlu,diag,perm,unit,entg|}, q${1:0}, q${1:0}, r0, r0",
+      "    qobserve h${5:0}, q${1:0}",
+      "    hreduce ${6|realp,modev,argmx,meant,varnc,expct,magni,phase,imagp|}, h${5:0}, ${7:f0}",
       "$0"
     ]
   },
 
   "Observe probability of |0>": {
     "prefix": "cqam-observe0",
-    "description": "Destructive single-basis observation of P(|0>) with HREDUCE REALP.",
+    "description": "Destructive single-basis observation of P(|0>) with hreduce realp.",
     "body": [
-      "    QOBSERVE H${1:0}, Q${2:0}, 1, R${3:1}, R${3:1}",
-      "    HREDUCE REALP, H${1:0}, F${4:0}",
+      "    qobserve h${1:0}, q${2:0}, prob, r${3:1}",
+      "    hreduce realp, h${1:0}, f${4:0}",
       "$0"
     ]
   },
 
   "Fork/merge thread block": {
     "prefix": "cqam-hfork",
-    "description": "Atomic HFORK/HMERGE block with HATMS/HATME markers.",
+    "description": "hfork/hmerge block with an hatms/hatme atomic section, run by one elected leader thread.",
     "body": [
-      "    HATMS",
-      "    HFORK",
+      "    hfork",
       "${1:    # per-thread body}",
-      "    HMERGE",
-      "    HATME",
+      "    hatms",
+      "${2:    # atomic section: the leader runs this}",
+      "    hatme",
+      "    hmerge",
       "$0"
     ]
   },
 
-  "ECALL PRINT_STR boilerplate": {
+  "ecall print_str boilerplate": {
     "prefix": "cqam-printstr",
-    "description": "Load a .data string's address and length (without the NUL) and call PRINT_STR.",
+    "description": "Load a .data string's address and length (without the NUL) and call print_str.",
     "body": [
-      "    ILDI R0, @${1:label}",
-      "    ILDI R1, @${1:label}.strlen",
-      "    ECALL PRINT_STR",
+      "    ildi r0, @${1:label}",
+      "    ildi r1, @${1:label}.strlen",
+      "    ecall print_str",
       "$0"
     ]
   },
 
-  "Conditional jump (JMPF)": {
+  "Conditional jump (jmpf)": {
     "prefix": "cqam-jmpf",
     "description": "Jump when a PSW flag is set.",
     "body": [
-      "    JMPF ${1|ZF,NF,OF,PF,QF,SF,EF,HF,IF,AF|}, ${2:target}",
+      "    jmpf ${1|zf,nf,of,pf,qf,sf,ef,hf,if,af|}, ${2:target}",
       "$0"
     ]
   }

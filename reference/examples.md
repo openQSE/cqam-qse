@@ -12,480 +12,480 @@ MNEMONIC dst, src1, src2
 ```
 
 Register prefixes indicate the register file:
-- `R0`-`R15` -- integer registers
-- `F0`-`F15` -- float registers
-- `Z0`-`Z15` -- complex registers
-- `Q0`-`Q7` -- quantum registers
-- `H0`-`H7` -- hybrid registers
+- `r0`-`r15` -- integer registers
+- `f0`-`f15` -- float registers
+- `z0`-`z15` -- complex registers
+- `q0`-`q7` -- quantum registers
+- `h0`-`h7` -- hybrid registers
 
 Comments use `#` or `//`. Blank lines are ignored.
 
 ## Pragma Directives
 
 Programs may include a qubit hint on the first line using the `#!` pragma
-syntax. This sets the default qubit count for QPREP and related instructions
+syntax. This sets the default qubit count for `qprep` and related instructions
 in that program, overriding the config file but not the `--qubits` CLI flag:
 
 ```
 #! qubits 4
-QPREP Q0, UNIF       # Prepares a 4-qubit uniform state
+qprep q0, unif       # Prepares a 4-qubit uniform state
 ```
 
 ## Integer Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| ILDI | `ILDI R0, 42` | Load immediate: R0 = 42 |
-| ILDM | `ILDM R1, 100` | Load from memory: R1 = CMEM[100] |
-| ISTR | `ISTR R0, 200` | Store to memory: CMEM[200] = R0 |
-| ILDX | `ILDX R1, R0` | Indirect load: R1 = CMEM[R0] |
-| ISTRX | `ISTRX R0, R1` | Indirect store: CMEM[R1] = R0 |
-| IADD | `IADD R2, R0, R1` | Integer add: R2 = R0 + R1 |
-| ISUB | `ISUB R3, R1, R0` | Integer subtract: R3 = R1 - R0 |
-| IMUL | `IMUL R4, R0, R1` | Integer multiply: R4 = R0 * R1 |
-| IDIV | `IDIV R5, R4, R1` | Integer divide: R5 = R4 / R1 |
-| IMOD | `IMOD R6, R1, R0` | Integer modulo: R6 = R1 % R0 |
-| IAND | `IAND R2, R0, R1` | Bitwise AND: R2 = R0 & R1 |
-| IOR | `IOR R2, R0, R1` | Bitwise OR: R2 = R0 \| R1 |
-| IXOR | `IXOR R2, R0, R1` | Bitwise XOR: R2 = R0 ^ R1 |
-| INOT | `INOT R2, R0` | Bitwise NOT: R2 = ~R0 |
-| ISHL | `ISHL R2, R0, 4` | Shift left: R2 = R0 << 4 |
-| ISHR | `ISHR R2, R0, 4` | Shift right: R2 = R0 >> 4 |
-| IEQ | `IEQ R3, R0, R1` | Equality: R3 = (R0 == R1) ? 1 : 0 |
-| ILT | `ILT R3, R0, R1` | Less than: R3 = (R0 < R1) ? 1 : 0 |
-| IGT | `IGT R3, R0, R1` | Greater than: R3 = (R0 > R1) ? 1 : 0 |
-| IINC | `IINC R0` | Increment: R0 = R0 + 1 |
-| IINC | `IINC R1, R0` | Increment into dst: R1 = R0 + 1 |
-| IDEC | `IDEC R0` | Decrement: R0 = R0 - 1 |
-| IDEC | `IDEC R1, R0` | Decrement into dst: R1 = R0 - 1 |
-| IMOV | `IMOV R1, R0` | Register copy: R1 = R0; ZF/SF updated |
+| `ildi` | `ildi r0, 42` | Load immediate: `r0` = 42 |
+| `ildm` | `ildm r1, 100` | Load from memory: `r1` = CMEM[100] |
+| `istr` | `istr r0, 200` | Store to memory: CMEM[200] = `r0` |
+| `ildx` | `ildx r1, r0` | Indirect load: `r1` = CMEM[r0] |
+| `istrx` | `istrx r0, r1` | Indirect store: CMEM[r1] = `r0` |
+| `iadd` | `iadd r2, r0, r1` | Integer add: `r2` = `r0` + `r1` |
+| `isub` | `isub r3, r1, r0` | Integer subtract: `r3` = `r1 - r0` |
+| `imul` | `imul r4, r0, r1` | Integer multiply: `r4` = `r0` * `r1` |
+| `idiv` | `idiv r5, r4, r1` | Integer divide: `r5` = `r4` / `r1` |
+| `imod` | `imod r6, r1, r0` | Integer modulo: `r6` = `r1` % `r0` |
+| `iand` | `iand r2, r0, r1` | Bitwise AND: `r2` = `r0` & `r1` |
+| `ior` | `ior r2, r0, r1` | Bitwise OR: `r2` = `r0` \| `r1` |
+| `ixor` | `ixor r2, r0, r1` | Bitwise XOR: `r2` = `r0` ^ `r1` |
+| `inot` | `inot r2, r0` | Bitwise NOT: `r2` = ~`r0` |
+| `ishl` | `ishl r2, r0, 4` | Shift left: `r2` = `r0` << 4 |
+| `ishr` | `ishr r2, r0, 4` | Shift right: `r2` = `r0` >> 4 |
+| `ieq` | `ieq r3, r0, r1` | Equality: `r3` = (`r0` == `r1`) ? 1 : 0 |
+| `ilt` | `ilt r3, r0, r1` | Less than: `r3` = (`r0` < `r1`) ? 1 : 0 |
+| `igt` | `igt r3, r0, r1` | Greater than: `r3` = (`r0` > `r1`) ? 1 : 0 |
+| `iinc` | `iinc r0` | Increment: `r0` = `r0` + 1 |
+| `iinc` | `iinc r1, r0` | Increment into dst: `r1` = `r0` + 1 |
+| `idec` | `idec r0` | Decrement: `r0` = `r0 - 1` |
+| `idec` | `idec r1, r0` | Decrement into dst: `r1` = `r0 - 1` |
+| `imov` | `imov r1, r0` | Register copy: `r1` = `r0`; ZF/SF updated |
 
 ## Float Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| FLDI | `FLDI F0, 7` | Load immediate: F0 = 7.0 |
-| FLDM | `FLDM F1, 100` | Load from memory: F1 = f64::from_bits(CMEM[100]) |
-| FSTR | `FSTR F0, 200` | Store to memory: CMEM[200] = F0.to_bits() |
-| FLDX | `FLDX F1, R0` | Indirect load: F1 = f64::from_bits(CMEM[R0]) |
-| FSTRX | `FSTRX F0, R1` | Indirect store: CMEM[R1] = F0.to_bits() |
-| FADD | `FADD F2, F0, F1` | Float add: F2 = F0 + F1 |
-| FSUB | `FSUB F3, F1, F0` | Float subtract: F3 = F1 - F0 |
-| FMUL | `FMUL F4, F0, F1` | Float multiply: F4 = F0 * F1 |
-| FDIV | `FDIV F5, F1, F0` | Float divide: F5 = F1 / F0 |
-| FEQ | `FEQ R3, F0, F1` | Float equality (result in R): R3 = (F0 == F1) ? 1 : 0 |
-| FLT | `FLT R3, F0, F1` | Float less than (result in R): R3 = (F0 < F1) ? 1 : 0 |
-| FGT | `FGT R3, F0, F1` | Float greater than (result in R): R3 = (F0 > F1) ? 1 : 0 |
-| FSIN | `FSIN F1, F0` | Sine: F1 = sin(F0) |
-| FCOS | `FCOS F1, F0` | Cosine: F1 = cos(F0) |
-| FATAN2 | `FATAN2 F2, F0, F1` | Arctangent: F2 = atan2(F0, F1) (F0=y, F1=x) |
-| FSQRT | `FSQRT F1, F0` | Square root: F1 = sqrt(F0); traps if F0 < 0 |
-| FMOV | `FMOV F1, F0` | Register copy: F1 = F0; no PSW update |
+| `fldi` | `fldi f0, 7` | Load immediate: `f0` = 7.0 |
+| `fldm` | `fldm f1, 100` | Load from memory: `f1` = f64::from_bits(CMEM[100]) |
+| `fstr` | `fstr f0, 200` | Store to memory: CMEM[200] = `f0`.to_bits() |
+| `fldx` | `fldx f1, r0` | Indirect load: `f1` = f64::from_bits(CMEM[r0]) |
+| `fstrx` | `fstrx f0, r1` | Indirect store: CMEM[r1] = `f0`.to_bits() |
+| `fadd` | `fadd f2, f0, f1` | Float add: `f2` = `f0` + `f1` |
+| `fsub` | `fsub f3, f1, f0` | Float subtract: `f3` = `f1 - f0` |
+| `fmul` | `fmul f4, f0, f1` | Float multiply: `f4` = `f0` * `f1` |
+| `fdiv` | `fdiv f5, f1, f0` | Float divide: `f5` = `f1` / `f0` |
+| `feq` | `feq r3, f0, f1` | Float equality (result in R): `r3` = (`f0` == `f1`) ? 1 : 0 |
+| `flt` | `flt r3, f0, f1` | Float less than (result in R): `r3` = (`f0` < `f1`) ? 1 : 0 |
+| `fgt` | `fgt r3, f0, f1` | Float greater than (result in R): `r3` = (`f0` > `f1`) ? 1 : 0 |
+| `fsin` | `fsin f1, f0` | Sine: `f1` = sin(`f0`) |
+| `fcos` | `fcos f1, f0` | Cosine: `f1` = cos(`f0`) |
+| `fatan2` | `fatan2 f2, f0, f1` | Arctangent: `f2` = atan2(`f0`, `f1`) (`f0`=y, `f1`=x) |
+| `fsqrt` | `fsqrt f1, f0` | Square root: `f1` = sqrt(`f0`); traps if `f0` < 0 |
+| `fmov` | `fmov f1, f0` | Register copy: `f1` = `f0`; no PSW update |
 
 ### Transcendental function example
 
     # Compute rotation angle for Ry(pi/3)
-    FLDI F0, 1               # numerator = 1
-    FLDI F1, 3               # denominator = 3
-    FDIV F2, F0, F1          # F2 = 1/3
-    FSIN F3, F2              # F3 = sin(1/3) [just an example; typically use FLDM for pi]
-    FCOS F4, F2              # F4 = cos(1/3)
-    QROT Q1, Q0, R0, 1, F2  # Ry(1/3) on qubit R0
+    fldi f0, 1               # numerator = 1
+    fldi f1, 3               # denominator = 3
+    fdiv f2, f0, f1          # f2 = 1/3
+    fsin f3, f2              # f3 = sin(1/3) [just an example; typically use fldm for pi]
+    fcos f4, f2              # f4 = cos(1/3)
+    qrot q1, q0, r0, 1, f2  # Ry(1/3) on qubit r0
 
 ## Complex Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| ZLDI | `ZLDI Z0, 3, -2` | Load complex immediate: Z0 = (3.0, -2.0) |
-| ZLDM | `ZLDM Z0, 100` | Load complex from CMEM[100..101] |
-| ZSTR | `ZSTR Z0, 200` | Store complex to CMEM[200..201] |
-| ZLDX | `ZLDX Z0, R0` | Indirect complex load from CMEM[R0]..+1 |
-| ZSTRX | `ZSTRX Z0, R1` | Indirect complex store to CMEM[R1]..+1 |
-| ZADD | `ZADD Z2, Z0, Z1` | Complex add |
-| ZSUB | `ZSUB Z3, Z1, Z0` | Complex subtract |
-| ZMUL | `ZMUL Z4, Z0, Z1` | Complex multiply: (a+bi)(c+di) |
-| ZDIV | `ZDIV Z5, Z1, Z0` | Complex divide |
-| ZMOV | `ZMOV Z1, Z0` | Register copy: Z1 = Z0; no PSW update |
+| `zldi` | `zldi z0, 3, -2` | Load complex immediate: `z0` = (3.0, -2.0) |
+| `zldm` | `zldm z0, 100` | Load complex from CMEM[100..101] |
+| `zstr` | `zstr z0, 200` | Store complex to CMEM[200..201] |
+| `zldx` | `zldx z0, r0` | Indirect complex load from CMEM[r0]..+1 |
+| `zstrx` | `zstrx z0, r1` | Indirect complex store to CMEM[r1]..+1 |
+| `zadd` | `zadd z2, z0, z1` | Complex add |
+| `zsub` | `zsub z3, z1, z0` | Complex subtract |
+| `zmul` | `zmul z4, z0, z1` | Complex multiply: (a+bi)(c+di) |
+| `zdiv` | `zdiv z5, z1, z0` | Complex divide |
+| `zmov` | `zmov z1, z0` | Register copy: `z1` = `z0`; no PSW update |
 
 ## Type Conversion Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| CVTIF | `CVTIF F0, R0` | Integer to float: F0 = R0 as f64 |
-| CVTFI | `CVTFI R0, F0` | Float to integer (truncation): R0 = F0 as i64 |
-| CVTFZ | `CVTFZ Z0, F0` | Float to complex: Z0 = (F0, 0.0) |
-| CVTZF | `CVTZF F0, Z0` | Complex to float (real part): F0 = Z0.real |
+| `cvtif` | `cvtif f0, r0` | Integer to float: `f0` = `r0` as f64 |
+| `cvtfi` | `cvtfi r0, f0` | Float to integer (truncation): `r0` = `f0` as i64 |
+| `cvtfz` | `cvtfz z0, f0` | Float to complex: `z0` = (`f0`, 0.0) |
+| `cvtzf` | `cvtzf f0, z0` | Complex to float (real part): `f0` = `z0`.real |
 
 ## Control Flow Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| label | `my_label:` or `LABEL: my_label` | Define a jump target (`my_label: instr` also works) |
-| JMP | `JMP my_label` | Unconditional jump |
-| JIF | `JIF R0, my_label` | Conditional jump if R0 != 0 |
-| JMPF | `JMPF ZF, my_label` | Jump if PSW flag is set |
-| JMPFN | `JMPFN ZF, my_label` | Jump if PSW flag is NOT set |
-| ICMP | `ICMP R0, R1` | Compare R0 and R1; set ZF/NF/OF; no dst |
-| ICMPI | `ICMPI R0, 42` | Compare R0 with 42; set ZF/NF/OF; no dst |
-| JGT | `JGT greater` | Jump if signed greater than (ZF=0 AND NF==OF) |
-| JLE | `JLE le_or_eq` | Jump if signed less or equal (ZF=1 OR NF!=OF) |
-| CALL | `CALL subroutine` | Call subroutine (push PC+1, jump) |
-| RET | `RET` | Return from subroutine (pop PC) |
-| HALT | `HALT` | Terminate execution |
+| label | `my_label:` or `label: my_label` | Define a jump target (`my_label: instr` also works) |
+| `jmp` | `jmp my_label` | Unconditional jump |
+| `jif` | `jif r0, my_label` | Conditional jump if `r0` != 0 |
+| `jmpf` | `jmpf zf, my_label` | Jump if PSW flag is set |
+| `jmpfn` | `jmpfn zf, my_label` | Jump if PSW flag is NOT set |
+| `icmp` | `icmp r0, r1` | Compare `r0` and `r1`; set ZF/NF/OF; no dst |
+| `icmpi` | `icmpi r0, 42` | Compare `r0` with 42; set ZF/NF/OF; no dst |
+| `jgt` | `jgt greater` | Jump if signed greater than (ZF=0 AND NF==OF) |
+| `jle` | `jle le_or_eq` | Jump if signed less or equal (ZF=1 OR NF!=OF) |
+| `call` | `call subroutine` | Call subroutine (push PC+1, jump) |
+| `ret` | `ret` | Return from subroutine (pop PC) |
+| `halt` | `halt` | Terminate execution |
 
-### ICMP / JGT / JLE example
+### `icmp` / `jgt` / `jle` example
 
-    # Find minimum of R0 and R1; result in R2
-    IMOV R2, R0               # assume R0 is smaller
-    ICMP R0, R1               # compare R0 and R1
-    JLE r0_is_smaller         # branch if R0 <= R1 (assumption holds)
-    IMOV R2, R1               # R1 is actually smaller; overwrite R2
-    LABEL: r0_is_smaller
-    # R2 now holds min(R0, R1)
+    # Find minimum of r0 and r1; result in r2
+    imov r2, r0               # assume r0 is smaller
+    icmp r0, r1               # compare r0 and r1
+    jle r0_is_smaller         # branch if r0 <= r1 (assumption holds)
+    imov r2, r1               # r1 is actually smaller; overwrite r2
+    label: r0_is_smaller
+    # r2 now holds min(r0, r1)
 
-### ICMPI loop guard example
+### `icmpi` loop guard example
 
-    # Sum integers 0..N-1 into R1
-    ILDI R0, 0                # counter = 0
-    ILDI R1, 0                # accumulator = 0
-    ILDI R2, 16               # limit = 16
-    LABEL: sum_loop
-      IADD R1, R1, R0         # accumulator += counter
-      IINC R0                 # counter++
-      ICMPI R0, 16            # compare counter with 16
-      JLT sum_loop            # continue while counter < 16 (JLT = JMPF NF)
-    HALT
+    # Sum integers 0..N-1 into r1
+    ildi r0, 0                # counter = 0
+    ildi r1, 0                # accumulator = 0
+    ildi r2, 16               # limit = 16
+    label: sum_loop
+      iadd r1, r1, r0         # accumulator += counter
+      iinc r0                 # counter++
+      icmpi r0, 16            # compare counter with 16
+      jlt sum_loop            # continue while counter < 16 (jlt = jmpf nf)
+    halt
 
-### JMPFN example
+### `jmpfn` example
 
     # Branch if quantum register is NOT active
-    JMPFN QF, no_quantum       # taken if QF is clear
+    jmpfn qf, no_quantum       # taken if QF is clear
     # ... quantum code ...
-    LABEL: no_quantum
+    label: no_quantum
     # ... classical fallback ...
 
 ### Quantum intent aliases
 
-    QKERNEL GROV, Q0, Q0, R0, R1   # one Grover iteration
-    JSUP superpos_active            # always taken: GROV sets SF
-    JENT entangled                  # always taken: GROV sets EF
-    JINF interference_present       # always taken: GROV sets IF
+    qkernel grov, q0, q0, r0, r1   # one Grover iteration
+    jsup superpos_active            # always taken: grov sets SF
+    jent entangled                  # always taken: grov sets EF
+    jinf interference_present       # always taken: grov sets IF
 
-    QKERNEL ENTG, Q1, Q0, R0, R1   # entangle
-    JENT yes_entangled              # taken
-    JINF no_interference            # NOT taken: ENTG does not set IF
+    qkernel entg, q1, q0, r0, r1   # entangle
+    jent yes_entangled              # taken
+    jinf no_interference            # NOT taken: entg does not set IF
 
 ## System / Interrupt Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| NOP | `NOP` | No operation |
-| SETIV | `SETIV 0, arith_handler` | Register handler for trap 0 (arithmetic) at label |
-| RETI | `RETI` | Return from interrupt, clear maskable traps |
+| `nop` | `nop` | No operation |
+| `setiv` | `setiv 0, arith_handler` | Register handler for trap 0 (arithmetic) at label |
+| `reti` | `reti` | Return from interrupt, clear maskable traps |
 
 ### Interrupt handler example
 
     # Register arithmetic fault handler before any arithmetic
-    SETIV 0, on_arith_fault  # trap_id 0 = arithmetic
+    setiv 0, on_arith_fault  # trap_id 0 = arithmetic
 
-    ILDI R0, 10
-    ILDI R1, 0
-    IDIV R2, R0, R1          # division by zero -> fires trap 0 -> jumps to handler
+    ildi r0, 10
+    ildi r1, 0
+    idiv r2, r0, r1          # division by zero -> fires trap 0 -> jumps to handler
 
-    JMP done
+    jmp done
 
-    LABEL: on_arith_fault
+    label: on_arith_fault
     # Handle arithmetic fault here
-    ILDI R2, -1              # store sentinel
-    RETI                     # return from handler, execution resumes after IDIV
+    ildi r2, -1              # store sentinel
+    reti                     # return from handler, execution resumes after idiv
 
-    LABEL: done
-    HALT
+    label: done
+    halt
 
 ## Quantum State Preparation
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| QPREP | `QPREP Q0, ZERO` | Prepare Q0 with distribution (ZERO=0, UNIF=1, BELL=2, GHZS=3) |
-| QPREPR | `QPREPR Q0, R0` | Prepare with dist ID from R0 at runtime |
-| QPREPN | `QPREPN Q0, UNIF, R1` | Prepare uniform state with R1 qubits |
-| QENCODE | `QENCODE Q0, F0, 4, 1` | Encode F0..F3 (4 float regs) as quantum amplitudes |
-| QMIXED | `QMIXED Q0, R5, R6` | Build mixed state from CMEM[R5], R6 entries |
+| `qprep` | `qprep q0, zero` | Prepare `q0` with distribution (`zero`=0, `unif`=1, `bell`=2, `ghzs`=3) |
+| `qprepr` | `qprepr q0, r0` | Prepare with dist ID from `r0` at runtime |
+| `qprepn` | `qprepn q0, unif, r1` | Prepare uniform state with `r1` qubits |
+| `qencode` | `qencode q0, f0, 4, 1` | Encode `f0..f3` (4 float regs) as quantum amplitudes |
+| `qmixed` | `qmixed q0, r5, r6` | Build mixed state from CMEM[r5], `r6` entries |
 
-### QPREPN example
+### `qprepn` example
 
-    ILDI R1, 4               # num_qubits = 4
-    QPREPN Q0, UNIF, R1      # Q0 = uniform 4-qubit state (16-dimensional)
+    ildi r1, 4               # num_qubits = 4
+    qprepn q0, unif, r1      # q0 = uniform 4-qubit state (16-dimensional)
 
-### QMIXED example
+### `qmixed` example
 
     # Prepare a 50/50 mixture of |0> and |+> (2-qubit, 1-qubit illustrative)
     # See reference/opcodes.md section 12 for CMEM layout details
-    QMIXED Q0, R5, R6        # Q0 = sum_i w_i |psi_i><psi_i|
+    qmixed q0, r5, r6        # q0 = sum_i w_i |psi_i><psi_i|
 
 ## Quantum Kernel Operations
 
-QKERNEL uses mnemonic-first operand order: `QKERNEL MNEM, Q_dst, Q_src, R_ctx0, R_ctx1`.
+`qkernel` uses mnemonic-first operand order: `qkernel mnem, q_dst, q_src, r_ctx0, r_ctx1`.
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| QKERNEL | `QKERNEL QFFT, Q1, Q0, R0, R1` | Apply QFT kernel to Q0, context from R0/R1 |
-| QKERNELF | `QKERNELF DROT, Q1, Q0, F0, F1` | Apply diagonal rotation with float params F0, F1 |
-| QKERNELZ | `QKERNELZ PHSH, Q1, Q0, Z0, Z1` | Apply phase-shift with complex params Z0, Z1 |
+| `qkernel` | `qkernel qfft, q1, q0, r0, r1` | Apply QFT kernel to `q0`, context from `r0`/`r1` |
+| `qkernelf` | `qkernelf drot, q1, q0, f0, f1` | Apply diagonal rotation with float params `f0`, `f1` |
+| `qkernelz` | `qkernelz phsh, q1, q0, z0, z1` | Apply phase-shift with complex params `z0`, `z1` |
 
-Four-letter kernel mnemonics: UNIT (init), ENTG (entangle), QFFT (fourier),
-DIFF (diffuse), GROV (grover_iter), DROT (rotate), PHSH (phase_shift),
-QIFT (fourier_inv), CTLU (controlled_u), DIAG (diagonal_unitary), PERM (permutation).
+Four-letter kernel mnemonics: `unit` (init), `entg` (entangle), `qfft` (fourier),
+`diff` (diffuse), `grov` (grover_iter), `drot` (rotate), `phsh` (phase_shift),
+`qift` (fourier_inv), `ctlu` (controlled_u), `diag` (diagonal_unitary), `perm` (permutation).
 
-### CTLU example (controlled_u, kernel 8)
+### `ctlu` example (controlled_u, kernel 8)
 
-    # Controlled rotation: control qubit 0, sub-kernel=ROTATE (DROT)
+    # Controlled rotation: control qubit 0, sub-kernel=drot (drot)
     # Parameter block at CMEM[200..203]:
-    #   [200]=5 (sub_kernel_id for DROT), [201]=0 (power k; applies C-U^{2^k}),
+    #   [200]=5 (sub_kernel_id for drot), [201]=0 (power k; applies C-U^{2^k}),
     #   [202]=theta_re bits,              [203]=theta_im bits
-    ILDI R8, 0               # control qubit index
-    ILDI R9, 200             # CMEM base of parameter block
-    QKERNEL CTLU, Q1, Q0, R8, R9
+    ildi r8, 0               # control qubit index
+    ildi r9, 200             # CMEM base of parameter block
+    qkernel ctlu, q1, q0, r8, r9
 
-### DIAG example (diagonal_unitary, kernel 9)
+### `diag` example (diagonal_unitary, kernel 9)
 
     # Apply diagonal phases from .c64 data declared in .data section
     # diag: .c64 1.0J0.0, -1.0J0.0, 1.0J0.0, 1.0J0.0
-    ILDI R0, @diag           # CMEM base of diagonal entries
-    ILDI R1, @diag.len       # number of complex entries (= dimension)
-    QKERNEL DIAG, Q1, Q0, R0, R1
+    ildi r0, @diag           # CMEM base of diagonal entries
+    ildi r1, @diag.len       # number of complex entries (= dimension)
+    qkernel diag, q1, q0, r0, r1
 
-### PERM example (permutation, kernel 10)
+### `perm` example (permutation, kernel 10)
 
     # Apply cyclic permutation sigma = [1, 2, 3, 0] from CMEM[100..103]
-    ILDI R0, 100             # CMEM base of permutation table
-    ILDI R1, 0               # unused (dimension inferred from register size)
-    QKERNEL PERM, Q1, Q0, R0, R1
+    ildi r0, 100             # CMEM base of permutation table
+    ildi r1, 0               # unused (dimension inferred from register size)
+    qkernel perm, q1, q0, r0, r1
 
 ## Qubit-Level Gate Operations
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| QCNOT | `QCNOT Q1, Q0, R0, R1` | CNOT: ctrl=R0, tgt=R1, applied within Q0 |
-| QCZ | `QCZ Q1, Q0, R0, R1` | Controlled-Z: ctrl=R0, tgt=R1 |
-| QSWAP | `QSWAP Q1, Q0, R0, R1` | SWAP qubits R0 and R1 within Q0 |
-| QROT | `QROT Q1, Q0, R0, 1, F0` | Ry rotation (axis=1) by F0 radians on qubit R0 |
-| QHADM | `QHADM Q1, Q0, R2` | Hadamard on qubits selected by bitmask R2 |
-| QFLIP | `QFLIP Q1, Q0, R2` | Pauli-X on qubits selected by bitmask R2 |
-| QPHASE | `QPHASE Q1, Q0, R2` | Pauli-Z on qubits selected by bitmask R2 |
-| QCUSTOM | `QCUSTOM Q1, Q0, R3, R4` | Custom unitary U from CMEM[R3], dim=R4 |
+| `qcnot` | `qcnot q1, q0, r0, r1` | CNOT: ctrl=`r0`, tgt=`r1`, applied within `q0` |
+| `qcz` | `qcz q1, q0, r0, r1` | Controlled-Z: ctrl=`r0`, tgt=`r1` |
+| `qswap` | `qswap q1, q0, r0, r1` | SWAP qubits `r0` and `r1` within `q0` |
+| `qrot` | `qrot q1, q0, r0, 1, f0` | Ry rotation (axis=1) by `f0` radians on qubit `r0` |
+| `qhadm` | `qhadm q1, q0, r2` | Hadamard on qubits selected by bitmask `r2` |
+| `qflip` | `qflip q1, q0, r2` | Pauli-X on qubits selected by bitmask `r2` |
+| `qphase` | `qphase q1, q0, r2` | Pauli-Z on qubits selected by bitmask `r2` |
+| `qcustom` | `qcustom q1, q0, r3, r4` | Custom unitary U from CMEM[r3], dim=`r4` |
 
-### QCNOT example
+### `qcnot` example
 
-    QPREP Q0, ZERO           # |00> state (2 qubits)
-    ILDI R0, 0               # ctrl = qubit 0
-    ILDI R1, 1               # tgt  = qubit 1
-    QHADM Q1, Q0, R0         # Hadamard on qubit 0 -> (|00>+|10>)/sqrt(2)
-    QCNOT Q2, Q1, R0, R1     # CNOT -> Bell state (|00>+|11>)/sqrt(2)
+    qprep q0, zero           # |00> state (2 qubits)
+    ildi r0, 0               # ctrl = qubit 0
+    ildi r1, 1               # tgt  = qubit 1
+    qhadm q1, q0, r0         # Hadamard on qubit 0 -> (|00>+|10>)/sqrt(2)
+    qcnot q2, q1, r0, r1     # CNOT -> Bell state (|00>+|11>)/sqrt(2)
 
-### QROT example (Rx rotation)
+### `qrot` example (Rx rotation)
 
-    QPREP Q0, ZERO           # |0> state (1 qubit)
-    ILDI R0, 0               # target qubit = 0
-    FLDI F0, 1               # angle = 1.0 radian
-    QROT Q1, Q0, R0, 0, F0  # Rx(1.0) on qubit 0
+    qprep q0, zero           # |0> state (1 qubit)
+    ildi r0, 0               # target qubit = 0
+    fldi f0, 1               # angle = 1.0 radian
+    qrot q1, q0, r0, 0, f0  # Rx(1.0) on qubit 0
 
-### QSWAP example
+### `qswap` example
 
-    ILDI R0, 0               # qubit a = 0
-    ILDI R1, 1               # qubit b = 1
-    QSWAP Q1, Q0, R0, R1    # swap qubits 0 and 1 in Q0
+    ildi r0, 0               # qubit a = 0
+    ildi r1, 1               # qubit b = 1
+    qswap q1, q0, r0, r1    # swap qubits 0 and 1 in q0
 
 ## Measurement Instructions
 
 All observation in CQAM is destructive or partial. Non-destructive observation
-has no physical basis and is not supported by the ISA. Use QOBSERVE for full
-destructive measurement or QMEAS for partial single-qubit measurement.
+has no physical basis and is not supported by the ISA. Use `qobserve` for full
+destructive measurement or `qmeas` for partial single-qubit measurement.
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| QOBSERVE | `QOBSERVE H0, Q1, 0, R0, R0` | Measure Q1 into H0 (destructive, mode=DIST); Q1 consumed |
-| QMEAS | `QMEAS R3, Q0, R0` | Measure qubit R0 of Q0; outcome (0 or 1) -> R3; Q0 updated (not consumed) |
+| `qobserve` | `qobserve h0, q1, 0, r0, r0` | Measure `q1` into `h0` (destructive, mode=`dist`); `q1` consumed |
+| `qmeas` | `qmeas r3, q0, r0` | Measure qubit `r0` of `q0`; outcome (0 or 1) -> `r3`; `q0` updated (not consumed) |
 
-### QMEAS example
+### `qmeas` example
 
-    QPREP Q0, UNIF           # uniform 2-qubit superposition
-    ILDI R0, 0               # measure qubit 0
-    QMEAS R1, Q0, R0         # R1 = 0 or 1; Q0 = post-measurement state
-    ILDI R0, 1               # now measure qubit 1
-    QMEAS R2, Q0, R0         # R2 = 0 or 1
+    qprep q0, unif           # uniform 2-qubit superposition
+    ildi r0, 0               # measure qubit 0
+    qmeas r1, q0, r0         # r1 = 0 or 1; q0 = post-measurement state
+    ildi r0, 1               # now measure qubit 1
+    qmeas r2, q0, r0         # r2 = 0 or 1
 
 ## Observation Mode Examples
 
-QOBSERVE supports three modes for extracting classical information from a
+`qobserve` supports three modes for extracting classical information from a
 quantum register. All modes are destructive: Q[src] is consumed.
 
-### Mode 0 (DIST): Full distribution (default)
+### Mode 0 (`dist`): Full distribution (default)
 
-    QPREP Q0, UNIF           # Uniform 2-qubit superposition
-    QOBSERVE H0, Q0, 0, R0, R0   # H0 = Dist([(0,0.25),(1,0.25),(2,0.25),(3,0.25)]); Q0 consumed
+    qprep q0, unif           # Uniform 2-qubit superposition
+    qobserve h0, q0, 0, r0, r0   # h0 = Dist([(0,0.25),(1,0.25),(2,0.25),(3,0.25)]); q0 consumed
 
-ctx0 and ctx1 are ignored in DIST mode.
+ctx0 and ctx1 are ignored in `dist` mode.
 
-### Mode 1 (PROB): Single basis-state probability
+### Mode 1 (`prob`): Single basis-state probability
 
-    QPREP Q0, BELL           # Bell state (fresh copy needed per query, since QOBSERVE is destructive)
-    ILDI R0, 0               # Query basis state |0>
-    QOBSERVE H0, Q0, 1, R0, R0   # H0 = Float(0.5); Q0 consumed
+    qprep q0, bell           # Bell state (fresh copy needed per query, since qobserve is destructive)
+    ildi r0, 0               # Query basis state |0>
+    qobserve h0, q0, 1, r0, r0   # h0 = Float(0.5); q0 consumed
 
-ctx0 selects the basis state index; ctx1 is ignored. Each PROB query
+ctx0 selects the basis state index; ctx1 is ignored. Each `prob` query
 consumes the register; prepare a fresh state for each distinct query.
 
-### Mode 2 (AMP): Density matrix element
+### Mode 2 (`amp`): Density matrix element
 
-    QPREP Q0, BELL           # Bell state (fresh copy needed per query)
-    ILDI R0, 0               # row = 0
-    ILDI R1, 3               # col = 3 (|11> = state 3)
-    QOBSERVE H0, Q0, 2, R0, R1   # H0 = Complex(0.5, 0.0); Q0 consumed
+    qprep q0, bell           # Bell state (fresh copy needed per query)
+    ildi r0, 0               # row = 0
+    ildi r1, 3               # col = 3 (|11> = state 3)
+    qobserve h0, q0, 2, r0, r1   # h0 = Complex(0.5, 0.0); q0 consumed
 
 ctx0 selects the row; ctx1 selects the column. Prepare a fresh state for
 each density matrix element query.
 
 ## Quantum Memory Instructions
 
-QSTORE and QLOAD implement quantum teleportation. Each operation consumes one
+`qstore` and `qload` implement quantum teleportation. Each operation consumes one
 Bell pair from the VM's Bell pair budget (default 256). The source is destroyed
 in each case: the state exists in exactly one location at all times, consistent
-with the no-cloning theorem. A QSTORE followed by a QLOAD is a move round-trip,
+with the no-cloning theorem. A `qstore` followed by a `qload` is a move round-trip,
 not a copy. When a noise model is active, each operation applies a depolarizing
 channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| QSTORE | `QSTORE Q0, 10` | Teleport Q0 into QMEM[10]; Q0 is consumed; costs one Bell pair |
-| QLOAD | `QLOAD Q0, 10` | Teleport QMEM[10] into Q0; QMEM[10] is emptied; costs one Bell pair |
-| QXCH | `QXCH Q0, Q1` | Swap Q-file handles between Q0 and Q1; zero-cost, no gates emitted |
+| `qstore` | `qstore q0, 10` | Teleport `q0` into QMEM[10]; `q0` is consumed; costs one Bell pair |
+| `qload` | `qload q0, 10` | Teleport QMEM[10] into `q0`; QMEM[10] is emptied; costs one Bell pair |
+| `qxch` | `qxch q0, q1` | Swap Q-file handles between `q0` and `q1`; zero-cost, no gates emitted |
 
-### QSTORE / QLOAD move example
+### `qstore` / `qload` move example
 
-    QPREP Q0, UNIF           # prepare 2-qubit uniform superposition in Q0
-    QKERNEL QFFT, Q1, Q0, R0, R1  # apply QFT; result in Q1
-    QSTORE Q1, 5             # teleport Q1 to QMEM[5]; Q1 is now None
+    qprep q0, unif           # prepare 2-qubit uniform superposition in q0
+    qkernel qfft, q1, q0, r0, r1  # apply QFT; result in q1
+    qstore q1, 5             # teleport q1 to QMEM[5]; q1 is now None
     # ... intervening classical computation ...
-    QLOAD Q2, 5              # teleport QMEM[5] back into Q2; QMEM[5] is now empty
-    QOBSERVE H0, Q2, 0, R0, R0   # measure Q2; Q2 consumed
+    qload q2, 5              # teleport QMEM[5] back into q2; QMEM[5] is now empty
+    qobserve h0, q2, 0, r0, r0   # measure q2; q2 consumed
 
-One Bell pair is spent on QSTORE and one on QLOAD (two total for the round trip).
+One Bell pair is spent on `qstore` and one on `qload` (two total for the round trip).
 
-### QXCH example
+### `qxch` example
 
-QXCH swaps the register handles held in two Q-file slots. No gate is emitted,
+`qxch` swaps the register handles held in two Q-file slots. No gate is emitted,
 no quantum state is modified, and no Bell pair is consumed. It is a pure
 bookkeeping operation on the register file.
 
-    QPREP Q0, UNIF           # Q0 = uniform superposition
-    QPREP Q1, ZERO           # Q1 = |0...0>
-    QKERNEL QFFT, Q2, Q0, R0, R1   # Q2 = QFT result; Q0 consumed
+    qprep q0, unif           # q0 = uniform superposition
+    qprep q1, zero           # q1 = |0...0>
+    qkernel qfft, q2, q0, r0, r1   # q2 = QFT result; q0 consumed
 
-    # A downstream routine expects its input in Q1, but the result is in Q2.
+    # A downstream routine expects its input in q1, but the result is in q2.
     # Rename the slots at zero cost:
-    QXCH Q1, Q2              # Q1 now holds the QFT result; Q2 holds |0>
+    qxch q1, q2              # q1 now holds the QFT result; q2 holds |0>
 
-    QOBSERVE H0, Q1, 0, R0, R0    # measure (the formerly Q2) QFT result
+    qobserve h0, q1, 0, r0, r0    # measure (the formerly q2) QFT result
 
 Self-swap is a no-op and generates an assembler warning:
 
-    QXCH Q3, Q3              # warning: self-swap has no effect; encoded as NOP
+    qxch q3, q3              # warning: self-swap has no effect; encoded as nop
 
-Note: QXCH moves register handles, not qubit indices. To physically reorder
-qubits within a register, use QSWAP instead.
+Note: `qxch` moves register handles, not qubit indices. To physically reorder
+qubits within a register, use `qswap` instead.
 
 ## Masked Gate Operations
 
 Masked gates apply single-qubit gates to qubits selected by a classical bitmask:
 
-    QPREP Q0, ZERO           # |00> state
-    ILDI R0, 1               # mask = 0b01 (qubit 0 only)
-    QHADM Q1, Q0, R0         # Hadamard on qubit 0 only -> (|0>+|1>)/sqrt(2) tensor |0>
+    qprep q0, zero           # |00> state
+    ildi r0, 1               # mask = 0b01 (qubit 0 only)
+    qhadm q1, q0, r0         # Hadamard on qubit 0 only -> (|0>+|1>)/sqrt(2) tensor |0>
 
-    ILDI R1, 3               # mask = 0b11 (both qubits)
-    QFLIP Q2, Q0, R1         # X on both qubits: |00> -> |11>
+    ildi r1, 3               # mask = 0b11 (both qubits)
+    qflip q2, q0, r1         # X on both qubits: |00> -> |11>
 
-    QPHASE Q3, Q1, R0        # Z on qubit 0 of the superposition state
+    qphase q3, q1, r0        # Z on qubit 0 of the superposition state
 
 ## Tensor Product and Partial Trace
 
-### QTENSOR example
+### `qtensor` example
 
-    QPREP Q0, ZERO           # 1-qubit state |0>
-    QPREP Q1, ZERO           # 1-qubit state |0>
-    QHADM Q2, Q0, R0         # Q2 = |+> (mask qubit 0)
-    QTENSOR Q3, Q2, Q1       # Q3 = |+> tensor |0> = (|00>+|10>)/sqrt(2); Q2, Q1 consumed
+    qprep q0, zero           # 1-qubit state |0>
+    qprep q1, zero           # 1-qubit state |0>
+    qhadm q2, q0, r0         # q2 = |+> (mask qubit 0)
+    qtensor q3, q2, q1       # q3 = |+> tensor |0> = (|00>+|10>)/sqrt(2); q2, q1 consumed
 
-### QPTRACE example
+### `qptrace` example
 
-    QPREP Q0, BELL           # Bell state (2 qubits)
-    ILDI R0, 1               # num_qubits_a = 1 (keep subsystem A)
-    QPTRACE Q1, Q0, R0      # Q1 = Tr_B(Bell state) = I/2 (maximally mixed 1-qubit state)
-    # Q0 is NOT consumed; Q1 is always Mixed (DensityMatrix)
+    qprep q0, bell           # Bell state (2 qubits)
+    ildi r0, 1               # num_qubits_a = 1 (keep subsystem A)
+    qptrace q1, q0, r0      # q1 = Tr_B(Bell state) = I/2 (maximally mixed 1-qubit state)
+    # q0 is NOT consumed; q1 is always Mixed (DensityMatrix)
 
-### QRESET example
+### `qreset` example
 
-    QPREP Q0, UNIF           # Uniform 2-qubit superposition
-    ILDI R0, 1               # target qubit = 1
-    QRESET Q1, Q0, R0       # Q1 = state with qubit 1 guaranteed |0>
+    qprep q0, unif           # Uniform 2-qubit superposition
+    ildi r0, 1               # target qubit = 1
+    qreset q1, q0, r0       # q1 = state with qubit 1 guaranteed |0>
 
 ## Classical-to-Quantum Amplitude Encoding
 
-QENCODE reads consecutive registers from a selected file and constructs a
+`qencode` reads consecutive registers from a selected file and constructs a
 normalized quantum state:
 
     # Encode 4 float registers as a 2-qubit state
-    FLDI F0, 1               # amplitude for |00>
-    FLDI F1, 0               # amplitude for |01>
-    FLDI F2, 0               # amplitude for |10>
-    FLDI F3, 1               # amplitude for |11>
-    QENCODE Q0, F0, 4, 1    # Q0 = normalized |psi> from F0..F3, file_sel=1 (F-file)
-    # Q0 is now (|00> + |11>) / sqrt(2)
+    fldi f0, 1               # amplitude for |00>
+    fldi f1, 0               # amplitude for |01>
+    fldi f2, 0               # amplitude for |10>
+    fldi f3, 1               # amplitude for |11>
+    qencode q0, f0, 4, 1    # q0 = normalized |psi> from f0..f3, file_sel=1 (F-file)
+    # q0 is now (|00> + |11>) / sqrt(2)
 
     # Encode from complex registers for phase control
-    ZLDI Z0, 1, 0            # (1.0, 0.0)
-    ZLDI Z1, 0, 1            # (0.0, 1.0) = i
-    QENCODE Q1, Z0, 2, 2    # Q1 = normalized from Z0..Z1, file_sel=2 (Z-file)
-    # Q1 encodes a state with a relative phase of pi/2
+    zldi z0, 1, 0            # (1.0, 0.0)
+    zldi z1, 0, 1            # (0.0, 1.0) = i
+    qencode q1, z0, 2, 2    # q1 = normalized from z0..z1, file_sel=2 (Z-file)
+    # q1 encodes a state with a relative phase of pi/2
 
 ## Register-Parameterized Preparation
 
-QPREPR reads the distribution ID from an integer register at runtime:
+`qprepr` reads the distribution ID from an integer register at runtime:
 
-    ILDI R0, 2               # dist_id = BELL (value 2)
-    QPREPR Q0, R0            # Equivalent to QPREP Q0, BELL
+    ildi r0, 2               # dist_id = bell (value 2)
+    qprepr q0, r0            # Equivalent to qprep q0, bell
 
 This enables data-driven state preparation in loops:
 
-    ILDI R5, 0               # loop counter
-    ILDI R6, 4               # limit (4 distributions)
-    ILDI R3, 1               # increment
-    LABEL: prep_loop
-    QPREPR Q0, R5            # Prepare with dist_id = R5
-    QOBSERVE H0, Q0, 0, R0, R0  # Measure and consume Q0
-    IADD R5, R5, R3          # R5 += 1
-    ILT R7, R5, R6           # R7 = (R5 < 4)
-    JIF R7, prep_loop        # re-prepare fresh state each iteration
+    ildi r5, 0               # loop counter
+    ildi r6, 4               # limit (4 distributions)
+    ildi r3, 1               # increment
+    label: prep_loop
+    qprepr q0, r5            # Prepare with dist_id = r5
+    qobserve h0, q0, 0, r0, r0  # Measure and consume q0
+    iadd r5, r5, r3          # r5 += 1
+    ilt r7, r5, r6           # r7 = (r5 < 4)
+    jif r7, prep_loop        # re-prepare fresh state each iteration
 
 ## Hybrid Instructions
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| HFORK | `HFORK` | Fork hybrid execution (set fork flags) |
-| HMERGE | `HMERGE` | Merge hybrid branches (set merge flags) |
-| JMPF | `JMPF EF, label` | Conditional jump if PSW flag EF is set |
-| JMPFN | `JMPFN QF, label` | Conditional jump if PSW flag QF is NOT set |
-| HREDUCE | `HREDUCE MODEV, H0, R2` | Reduce H0 using MODEV (mode), store result in R2 |
+| `hfork` | `hfork` | Fork hybrid execution (set fork flags) |
+| `hmerge` | `hmerge` | Merge hybrid branches (set merge flags) |
+| `jmpf` | `jmpf ef, label` | Conditional jump if PSW flag EF is set |
+| `jmpfn` | `jmpfn qf, label` | Conditional jump if PSW flag QF is NOT set |
+| `hreduce` | `hreduce modev, h0, r2` | Reduce `h0` using `modev` (mode), store result in `r2` |
 
-HREDUCE uses mnemonic-first operand order: `HREDUCE MNEM, H_src, R/F/Z_dst`.
-Five-letter reduction mnemonics: ROUND, FLOOR, CEILI, TRUNC, ABSOL, NEGAT,
-MAGNI, PHASE, REALP, IMAGP, MEANT, MODEV, ARGMX, VARNC, CONJZ, NEGTZ, EXPCT.
+`hreduce` uses mnemonic-first operand order: `hreduce mnem, h_src, r/f/z_dst`.
+Five-letter reduction mnemonics: `round`, `floor`, `ceili`, `trunc`, `absol`, `negat`,
+`magni`, `phase`, `realp`, `imagp`, `meant`, `modev`, `argmx`, `varnc`, `conjz`, `negtz`, `expct`.
 
-### Expectation value example (EXPCT)
+### Expectation value example (`expct`)
 
-The `EXPCT` function computes sum_k eigenvalue_k * p_k, reading n eigenvalues
-from CMEM starting at R[ctx]. Usage: `HREDUCE EXPCT, H_src, F_dst`. The
+The `expct` function computes sum_k eigenvalue_k * p_k, reading n eigenvalues
+from CMEM starting at R[ctx]. Usage: `hreduce expct, h_src, f_dst`. The
 instruction passes R[ctx] as context via the standard HR encoding
 (see reference/opcodes.md).
 
@@ -500,29 +500,29 @@ can use constants and the labels defined above it.
     .data
         .org 200
     diag:
-        .c64 1.0J0.0, -1.0J0.0,
-             1.0J0.0,  1.0J0.0
+        .c64 1.0j0.0, -1.0j0.0,
+             1.0j0.0,  1.0j0.0
 
         .org 1000
     msg:
         .ascii "Result = %d\n"
 
     .code
-        ILDI R0, @diag         # R0 = 200 (base address)
-        ILDI R1, @diag.len     # R1 = 4 (complex entry count)
-        QKERNEL DIAG, Q1, Q0, R0, R1
+        ildi r0, @diag         # r0 = 200 (base address)
+        ildi r1, @diag.len     # r1 = 4 (complex entry count)
+        qkernel diag, q1, q0, r0, r1
 
 ### .c64 complex literal format
 
-    .c64 1.0J0.0               # 1 + 0i
-    .c64 -1.5J2.5              # -1.5 + 2.5i
-    .c64 1.5e-3J-2.0e1         # scientific notation
-    .c64 0J1.0                 # pure imaginary
+    .c64 1.0j0.0               # 1 + 0i
+    .c64 -1.5j2.5              # -1.5 + 2.5i
+    .c64 1.5e-3j-2.0e1         # scientific notation
+    .c64 0j1.0                 # pure imaginary
 
 A trailing comma continues on the next line:
 
-    .c64 1.0J0.0,  1.0J0.0,
-         1.0J0.0, -1.0J0.0
+    .c64 1.0j0.0,  1.0j0.0,
+         1.0j0.0, -1.0j0.0
 
 Each entry occupies two consecutive CMEM cells: real part at `base + 2k`,
 imaginary part at `base + 2k + 1`, both stored as `f64::to_bits() as i64`.

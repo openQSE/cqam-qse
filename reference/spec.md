@@ -18,7 +18,7 @@ Design philosophy:
   stack, and a two-level interrupt model.
 - Programs may use `#! qubits N` pragma directives to specify the default qubit
   count for that program, and `#! threads N` to declare the default thread count
-  for HFORK parallel regions.
+  for `hfork` parallel regions.
 
 ## 2. Machine State
 
@@ -27,17 +27,17 @@ Design philosophy:
 - Type: `usize` (index into instruction memory)
 - The executor is the sole authority on PC advancement.
 - Non-jump instructions advance PC by 1 after execution.
-- Jump instructions (JMP, JIF, CALL, JMPF) set PC directly.
+- Jump instructions (`jmp`, `jif`, `call`, `jmpf`) set PC directly.
 
 ### 2.2 Register Files
 
 | File | Notation | Count | Element Type | Description |
 |------|----------|-------|--------------|-------------|
-| IntRegFile | R0-R15 | 16 | i64 | Integer arithmetic, comparisons, predicates |
-| FloatRegFile | F0-F15 | 16 | f64 | Floating-point arithmetic |
-| ComplexRegFile | Z0-Z15 | 16 | (f64, f64) | Complex number arithmetic |
-| Quantum registers | Q0-Q7 | 8 | Option\<QuantumRegister\> | Pure or mixed quantum state |
-| HybridRegFile | H0-H7 | 8 | HybridValue | Measurement results (Dist, Int, Float, Complex, Empty) |
+| IntRegFile | `r0-r15` | 16 | i64 | Integer arithmetic, comparisons, predicates |
+| FloatRegFile | `f0-f15` | 16 | f64 | Floating-point arithmetic |
+| ComplexRegFile | `z0-z15` | 16 | (f64, f64) | Complex number arithmetic |
+| Quantum registers | `q0-q7` | 8 | Option\<QuantumRegister\> | Pure or mixed quantum state |
+| HybridRegFile | `h0-h7` | 8 | HybridValue | Measurement results (Dist, Int, Float, Complex, Empty) |
 
 ### 2.3 Memory Banks
 
@@ -54,20 +54,20 @@ before and after each operation.
 
 ### 2.4 Call Stack
 
-- Type: `Vec<usize>` (hardware stack for CALL/RET)
-- CALL pushes PC+1 onto the stack and jumps to the target label.
-- RET pops the top address and jumps to it. If the stack is empty, RET acts as HALT.
-- ISR handlers also push the current PC for return via RETI.
+- Type: `Vec<usize>` (hardware stack for `call`/`ret`)
+- `call` pushes PC+1 onto the stack and jumps to the target label.
+- `ret` pops the top address and jumps to it. If the stack is empty, `ret` acts as `halt`.
+- ISR handlers also push the current PC for return via `reti`.
 
 ### 2.5 Bell Pair Budget
 
 - Type: `u32` (counter on ExecutionContext, initialized from VmConfig)
-- Each QSTORE or QLOAD consumes one Bell pair (decrements by 1).
+- Each `qstore` or `qload` consumes one Bell pair (decrements by 1).
 - Default value: 256 (one Bell pair per QMEM slot).
 - A budget of 0 means unlimited: no budget check is performed.
-- When the budget is non-zero and reaches 0, the next QSTORE or QLOAD sets
+- When the budget is non-zero and reaches 0, the next `qstore` or `qload` sets
   `psw.int_quantum_err = true` and raises `CqamError::BellPairExhausted`.
-  If a QuantumError ISR handler is registered (via `SETIV`), execution jumps
+  If a QuantumError ISR handler is registered (via `setiv`), execution jumps
   to the handler; otherwise the default action (trap_halt) applies.
 - Configurable via the `bell_pair_budget` field in `VmConfig` / TOML config.
 
@@ -86,19 +86,19 @@ before and after each operation.
 
 SF, EF, and IF are intent-based flags. They are set according to the identity of
 the kernel applied, not by dynamic state inspection: SF is set by kernels that
-create superposition (UNIT, QFFT, QIFT, DIFF, GROV, DROT, PHSH); EF is set by
-kernels that create entanglement (ENTG, GROV, CTLU) and by QPREP with BELL/GHZS
-distributions; IF is set by kernels that exploit interference (QFFT, QIFT, DIFF,
-GROV).
+create superposition (`unit`, `qfft`, `qift`, `diff`, `grov`, `drot`, `phsh`); EF is set by
+kernels that create entanglement (`entg`, `grov`, `ctlu`) and by `qprep` with `bell`/`ghzs`
+distributions; IF is set by kernels that exploit interference (`qfft`, `qift`, `diff`,
+`grov`).
 
 | Flag | ID | Description |
 |------|----|-------------|
-| QF | 4 | Quantum active: set after any QPREP/QKERNEL execution |
+| QF | 4 | Quantum active: set after any `qprep`/`qkernel` execution |
 | SF | 5 | Superposition created: set by kernels that create superposition |
 | EF | 6 | Entanglement created: set by kernels that create entanglement |
 | IF | 12 | Interference: set by kernels that exploit interference |
-| AF | 13 | Atomic section: set on the elected leader thread between HATMS and HATME |
-| NW | 14 | Normalization warning: set by QPREPS/QPREPSM when auto-correction applied |
+| AF | 13 | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
+| NW | 14 | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction applied |
 | DF | — | Decohered: set after measurement |
 | CF | — | Collapsed distribution |
 
@@ -107,15 +107,15 @@ GROV).
 | Flag | Description |
 |------|-------------|
 | HF | Hybrid mode active |
-| forked | HFORK has been executed |
-| merged | HMERGE has been executed |
-| AF (ID 13) | Atomic section active: set on the elected leader thread between HATMS and HATME; cleared at HATME and HMERGE |
+| forked | `hfork` has been executed |
+| merged | `hmerge` has been executed |
+| AF (ID 13) | Atomic section active: set on the elected leader thread between `hatms` and `hatme`; cleared at `hatme` and `hmerge` |
 
 ### 3.4 Trap/Interrupt Flags
 
 | Flag | Description |
 |------|-------------|
-| trap_halt | HALT requested (terminates execution loop) |
+| trap_halt | `halt` requested (terminates execution loop) |
 | trap_arith | Arithmetic fault (division by zero, etc.) |
 | int_quantum_err | Quantum fidelity violation |
 | int_sync_fail | Hybrid synchronization failure |
@@ -138,9 +138,9 @@ The ISR table maps trap types to handler addresses (instruction indices).
 When a trap fires and has a registered handler:
 1. The current PC is pushed onto the call stack.
 2. Execution jumps to the handler address.
-3. The handler returns via RETI to resume normal execution.
+3. The handler returns via `reti` to resume normal execution.
 
-Handlers are registered via `SETIV trap_id, label`. RETI pops the saved PC and
+Handlers are registered via `setiv trap_id, label`. `reti` pops the saved PC and
 clears all maskable trap flags before resuming.
 
 ### 4.3 Default Behavior (no handler registered)
@@ -181,8 +181,8 @@ override.
 
 | Pragma | Syntax | Effect |
 |--------|--------|--------|
-| `qubits` | `#! qubits N` | Default qubit count for `QPREP` and related instructions. Overridden by `--qubits`. |
-| `threads` | `#! threads N` | Default thread count for `HFORK` (1-256). Overridden by `--threads`. |
+| `qubits` | `#! qubits N` | Default qubit count for `qprep` and related instructions. Overridden by `--qubits`. |
+| `threads` | `#! threads N` | Default thread count for `hfork` (1-256). Overridden by `--threads`. |
 
 Thread count precedence: CLI `--threads` > `#! threads N` pragma > default (1).
 
@@ -198,17 +198,17 @@ Each quantum register slot Q[k] holds an `Option<QuantumRegister>`. The
   representation for all state preparations and kernel operations.
 - **`Mixed(DensityMatrix)`**: A 2^n x 2^n Hermitian, trace-1, positive
   semi-definite matrix rho. Gate application is O(4^n) via rho' = U rho U†.
-  Required for partial trace (QPTRACE), explicit mixing (QMIXED), and
+  Required for partial trace (`qptrace`), explicit mixing (`qmixed`), and
   purity-based fidelity monitoring.
 
 Auto-promotion rules:
-- QPTRACE always produces a Mixed result.
-- QMIXED always produces a Mixed result.
+- `qptrace` always produces a Mixed result.
+- `qmixed` always produces a Mixed result.
 - Tensor product of (Pure, Pure) produces Pure; any Mixed operand yields Mixed.
 - Kernel application: Pure uses the fast statevector path; if the kernel does
   not support statevector mode, it promotes the register to Mixed and retries.
 - The `--density-matrix` CLI flag (or `force_density_matrix = true` in config)
-  causes all QPREP/QPREPN/QPREPR/QPrepN constructions to create Mixed registers.
+  causes all `qprep`/`qprepn`/`qprepr`/QPrepN constructions to create Mixed registers.
 
 ### 6.2 Measurement
 
@@ -216,11 +216,11 @@ CQAM enforces physical realism: all observation is destructive or partial.
 Non-destructive reading of a quantum state (sampling without collapse) has no
 physical basis and is not supported by the ISA.
 
-- **Full measurement (QOBSERVE):** Stochastic; samples via the Born rule.
+- **Full measurement (`qobserve`):** Stochastic; samples via the Born rule.
   Produces a collapsed outcome and a `HybridValue::Dist` containing `[(k, 1.0)]`.
   Destructive: Q[src] is set to None and PSW.DF is set. Supports three modes
-  (DIST, PROB, AMP) controlled by the `mode` field; all modes consume Q[src].
-- **Single-qubit measurement (QMEAS):** Measures one qubit via a projective
+  (`dist`, `prob`, `amp`) controlled by the `mode` field; all modes consume Q[src].
+- **Single-qubit measurement (`qmeas`):** Measures one qubit via a projective
   measurement, stores the 0/1 outcome in an integer register. The quantum
   register is updated to the post-measurement state (projected and renormalized)
   but is not fully consumed; remaining qubits retain their coherence.
@@ -247,7 +247,7 @@ registers report purity = 1.0 by definition.
 - `concentration_metric()`: Inverse Herfindahl index on a QDist; measures
   how concentrated the measurement outcome distribution is.
 
-Purity-based fidelity monitoring: after each QKERNEL or QOBSERVE, if purity
+Purity-based fidelity monitoring: after each `qkernel` or `qobserve`, if purity
 falls below `SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`.
 
 ### 6.4 Kernels (11 implemented)
@@ -268,17 +268,17 @@ falls below `SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`.
 
 ### 6.5 Observation Modes
 
-QOBSERVE supports three extraction modes, selected by the `mode` field. All
+`qobserve` supports three extraction modes, selected by the `mode` field. All
 modes are destructive: Q[src] is consumed (set to None) and PSW.DF is marked.
 
 | Mode | ID | Output Type | Semantics |
 |------|----|-------------|-----------|
-| DIST | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution (default mode). |
-| PROB | 1 | Float(f64) | Probability of a single basis state at index R[ctx0]. Returns p_k = |alpha_k|^2 or rho_kk. |
-| AMP  | 2 | Complex(f64, f64) | Quantum register element at (row, col) where row=R[ctx0], col=R[ctx1]. |
+| `dist` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution (default mode). |
+| `prob` | 1 | Float(f64) | Probability of a single basis state at index R[ctx0]. Returns p_k = |alpha_k|^2 or rho_kk. |
+| `amp`  | 2 | Complex(f64, f64) | Quantum register element at (row, col) where row=R[ctx0], col=R[ctx1]. |
 
 When partial classical information is needed without fully consuming a quantum
-register, use QMEAS to measure individual qubits. The register is updated to
+register, use `qmeas` to measure individual qubits. The register is updated to
 the post-measurement (projected) state but is not set to None.
 
 ### 6.6 Masked Gate Operations
@@ -291,30 +291,30 @@ are silently ignored.
 
 | Instruction | Gate | Matrix |
 |-------------|------|--------|
-| QHADM | Hadamard | (1/sqrt(2)) [[1,1],[1,-1]] |
-| QFLIP | Pauli-X | [[0,1],[1,0]] |
-| QPHASE | Pauli-Z | [[1,0],[0,-1]] |
+| `qhadm` | Hadamard | (1/sqrt(2)) [[1,1],[1,-1]] |
+| `qflip` | Pauli-X | [[0,1],[1,0]] |
+| `qphase` | Pauli-Z | [[1,0],[0,-1]] |
 
 ### 6.7 Qubit-Level Gate Operations
 
 | Instruction | Description |
 |-------------|-------------|
-| QCNOT | CNOT gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. Traps if ctrl==tgt or either index >= num_qubits. |
-| QCZ | Controlled-Z gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. |
-| QSWAP | SWAP gate: swaps qubits at R[qubit_a_reg] and R[qubit_b_reg]. |
-| QROT | Parameterized single-qubit rotation R_axis(theta): axis in {X=0,Y=1,Z=2}, theta from F[angle_freg], qubit from R[qubit_reg]. |
-| QMEAS | Measure one qubit: R[dst_r] = 0 or 1; Q[src_q] updated to post-measurement state (not consumed). |
+| `qcnot` | CNOT gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. Traps if ctrl==tgt or either index >= num_qubits. |
+| `qcz` | Controlled-Z gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. |
+| `qswap` | SWAP gate: swaps qubits at R[qubit_a_reg] and R[qubit_b_reg]. |
+| `qrot` | Parameterized single-qubit rotation R_axis(theta): axis in {X=0,Y=1,Z=2}, theta from F[angle_freg], qubit from R[qubit_reg]. |
+| `qmeas` | Measure one qubit: R[dst_r] = 0 or 1; Q[src_q] updated to post-measurement state (not consumed). |
 
 ### 6.8 Mixed-State Operations
 
 | Instruction | Description |
 |-------------|-------------|
-| QMIXED | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed. |
-| QPREPN | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
-| QPTRACE | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive; always Mixed. |
-| QRESET | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[src] updated, not consumed. |
-| QTENSOR | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
-| QCUSTOM | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. |
+| `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed. |
+| `qprepn` | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
+| `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive; always Mixed. |
+| `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[src] updated, not consumed. |
+| `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
+| `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. |
 
 ## 7. Float Math Instructions
 
@@ -323,10 +323,10 @@ and classical preprocessing of quantum parameters:
 
 | Instruction | Description |
 |-------------|-------------|
-| FSIN  | F[dst] = sin(F[src]) |
-| FCOS  | F[dst] = cos(F[src]) |
-| FATAN2 | F[dst] = atan2(F[lhs], F[rhs]) (lhs=y, rhs=x, standard math convention) |
-| FSQRT | F[dst] = sqrt(F[src]); traps if F[src] < 0 |
+| `fsin`  | F[dst] = sin(F[src]) |
+| `fcos`  | F[dst] = cos(F[src]) |
+| `fatan2` | F[dst] = atan2(F[lhs], F[rhs]) (lhs=y, rhs=x, standard math convention) |
+| `fsqrt` | F[dst] = sqrt(F[src]); traps if F[src] < 0 |
 
 ## 8. Hybrid Execution Model
 
@@ -338,84 +338,84 @@ only by their thread identity. The thread count N is determined by pragma or
 CLI (see section 5.3). Thread IDs are 0-based; thread 0 is the primary thread.
 
 Programs query the execution context with two instructions:
-- `ICCFG R_dst` — loads the configured thread count into R[dst].
-- `ITID R_dst` — loads the current thread's ID (0-based) into R[dst]; returns
-  0 outside an HFORK/HMERGE block.
+- `iccfg r_dst` — loads the configured thread count into R[dst].
+- `itid r_dst` — loads the current thread's ID (0-based) into R[dst]; returns
+  0 outside an `hfork`/`hmerge` block.
 
 Both instructions encode in the RR format with the source field set to 0.
 
-### 8.2 HFORK / HMERGE
+### 8.2 `hfork` / `hmerge`
 
-`HFORK` begins a parallel execution region:
+`hfork` begins a parallel execution region:
 1. Requires that no quantum register is live (prepared and not yet consumed
-   by QOBSERVE). Otherwise HFORK raises `ForkError` naming the register:
+   by `qobserve`). Otherwise `hfork` raises `ForkError` naming the register:
    quantum registers are thread-local (section 13.3), so a live register
    cannot cross into the region. Liveness is checked on the registers
-   themselves, not on PSW.QF, which QOBSERVE clears even while other
+   themselves, not on PSW.QF, which `qobserve` clears even while other
    registers are still live.
 2. If a `.shared` section is declared, the relevant CMEM cells are copied into
    a `SharedMemory` object with snapshot-commit consistency (see section 8.4).
-3. A `ThreadBarrier` is constructed for N threads to support HATMS/HATME.
+3. A `ThreadBarrier` is constructed for N threads to support `hatms`/`hatme`.
 4. N-1 worker threads are spawned via `std::thread::Builder`. Each worker
-   receives a cloned `ExecutionContext` with PC set to HFORK+1, its thread ID
+   receives a cloned `ExecutionContext` with PC set to `hfork`+1, its thread ID
    set, its Q registers and QMEM empty, and references to the shared
    resources. It runs on its own copy of the quantum backend, with a random
    stream derived from its thread ID.
-5. All N threads (including thread 0) proceed at HFORK+1. Each thread counts
-   its own cycles, workers starting from thread 0's count at HFORK; the cycle
+5. All N threads (including thread 0) proceed at `hfork`+1. Each thread counts
+   its own cycles, workers starting from thread 0's count at `hfork`; the cycle
    limit (`max_cycles`) applies to each thread.
 
-When N=1, HFORK is a no-op aside from the register check and setting the
+When N=1, `hfork` is a no-op aside from the register check and setting the
 hybrid PSW flags, allowing single-threaded programs to execute SPMD code
 without modification.
 
-`HMERGE` ends the parallel region:
+`hmerge` ends the parallel region:
 1. Requires that the thread holds no live Q register, and for workers,
    nothing in QMEM: each thread's quantum state ends with the region, so
-   state left behind would be lost. Otherwise HMERGE raises `ForkError`
+   state left behind would be lost. Otherwise `hmerge` raises `ForkError`
    naming the thread and the register.
-2. Breaks the barrier: a thread past HMERGE never waits at HATMS/HATME again,
+2. Breaks the barrier: a thread past `hmerge` never waits at `hatms`/`hatme` again,
    so threads waiting there now or later fail with `ForkError` naming it
    instead of waiting forever.
-3. Worker threads detect HMERGE by observing `psw.merged = true` at the top
+3. Worker threads detect `hmerge` by observing `psw.merged = true` at the top
    of their execution loop and exit.
 4. Thread 0 calls `join_all()`, collecting results from all worker handles.
-   A worker's error fails HMERGE (a worker stopped by the cycle limit is
+   A worker's error fails `hmerge` (a worker stopped by the cycle limit is
    reported as such). Unhandled traps that halted workers are added to
    thread 0's list of unhandled traps.
 5. The final committed shared memory state is written back into thread 0's CMEM.
 
-A worker that leaves the region before HMERGE (an unhandled trap, HALT, an
+A worker that leaves the region before `hmerge` (an unhandled trap, `halt`, an
 error, the cycle limit) also breaks the barrier, so thread 0 and the other
 workers never wait for a thread that will not arrive.
 
-### 8.3 HATMS / HATME — Atomic Sections
+### 8.3 `hatms` / `hatme` — Atomic Sections
 
 Atomic sections provide a safe, serialized region for shared-memory updates
-inside an HFORK/HMERGE block.
+inside an `hfork`/`hmerge` block.
 
-`HATMS` (Hybrid Atomic Section Start):
+`hatms` (Hybrid Atomic Section Start):
 1. Raises `ForkError` if called outside a forked region.
 2. All N threads arrive at a full `ThreadBarrier`. The first thread to arrive
    is elected leader. All threads block until the last one arrives.
 3. The elected leader proceeds with `psw.af = true` and `in_atomic_section = true`.
 4. Non-leaders set `skip_to_hatme = true` and skip all instructions until
-   reaching HATME, where they resume normal execution.
+   reaching `hatme`, where they resume normal execution.
 
-`HATME` (Hybrid Atomic Section End):
+`hatme` (Hybrid Atomic Section End):
 1. The leader commits the current `SharedMemory` live data as the new snapshot
    (visible to all threads on their next snapshot read).
 2. The leader clears `in_atomic_section` and `psw.af`.
 3. A second full barrier synchronizes all threads: non-leaders that were
-   skipping resume here, and all threads proceed past HATME together.
+   skipping resume here, and all threads proceed past `hatme` together.
 
 The PSW flag `AF` (ID 13) is set only on the elected leader for the duration
-of the atomic section. It can be tested with `JMPF AF, label`.
+of the atomic section. It can be tested with `jmpf af, label`.
 
 Constraints enforced at runtime:
 - Writes to `.shared` CMEM cells outside an atomic section raise
   `SharedMemoryViolation`.
-- Quantum instructions (QPREP, QKERNEL, etc.) inside an atomic section raise
+- Quantum instructions (`qprep`, `qkernel`, etc.) inside an atomic section raise
   `QuantumInAtomicSection`.
 
 ### 8.4 Shared Memory Consistency
@@ -425,7 +425,7 @@ Two independent copies are maintained internally:
 - **live data** (`RwLock<Vec<i64>>`): written exclusively by the leader inside
   an atomic section.
 - **snapshot** (`RwLock<Vec<i64>>`): a frozen copy promoted from live data at
-  each `HATME`.
+  each `hatme`.
 
 Read semantics:
 - Outside atomic section: returns the snapshot value (last committed state).
@@ -434,40 +434,40 @@ Read semantics:
 This ensures non-leader threads see a consistent view of shared data between
 atomic sections and do not observe partial writes from a concurrent leader.
 
-At `HMERGE`, the final live data is written back to thread 0's CMEM via
+At `hmerge`, the final live data is written back to thread 0's CMEM via
 `write_back()`.
 
-### 8.5 JMPF and JMPFN
+### 8.5 `jmpf` and `jmpfn`
 
 Conditional execution based on PSW flags. Both instructions use flag-name syntax:
-`JMPF FLAG_NAME, target` and `JMPFN FLAG_NAME, target`. The flag name is assembled
+`jmpf flag_name, target` and `jmpfn flag_name, target`. The flag name is assembled
 to the corresponding flag ID in the binary encoding.
 
-- `JMPF`: jumps if the named flag **is set**.
-- `JMPFN`: jumps if the named flag **is not set** (negated sense).
+- `jmpf`: jumps if the named flag **is set**.
+- `jmpfn`: jumps if the named flag **is not set** (negated sense).
 
 All 15 named flags (ZF through NW, IDs 0–14) are valid operands for both instructions.
 
-The signed-comparison jumps JGT and JLE test a compound two-flag condition
-(ZF and the NF==OF relationship) and require a preceding ICMP or ICMPI to have
+The signed-comparison jumps `jgt` and `jle` test a compound two-flag condition
+(ZF and the NF==OF relationship) and require a preceding `icmp` or `icmpi` to have
 set those flags correctly. They use the J encoding format and do not take a flag
 operand.
 
-### 8.6 HREDUCE
+### 8.6 `hreduce`
 
-Syntax: `HREDUCE MNEM, H_src, R/F/Z_dst` (e.g., `HREDUCE ARGMX, H0, R2`).
+Syntax: `hreduce mnem, h_src, r/f/z_dst` (e.g., `hreduce argmx, h0, r2`).
 
 17 reduction functions in five-letter mnemonics, organized into four categories:
 
 | IDs | Category | Output | Mnemonics |
 |-----|----------|--------|-----------|
-| 0-5 | Float-to-Int | R[dst] (i64) | ROUND, FLOOR, CEILI, TRUNC, ABSOL, NEGAT |
-| 6-9 | Complex-to-Float | F[dst] (f64) | MAGNI, PHASE, REALP, IMAGP |
-| 10-13 | Distribution | F[dst] or R[dst] | MEANT (F), MODEV (R), ARGMX (R), VARNC (F) |
-| 14-15 | Complex-to-Complex | Z[dst] (f64, f64) | CONJZ, NEGTZ |
-| 16 | Expectation | F[dst] (f64) | EXPCT: sum_k eigenvalue_k * p_k |
+| 0-5 | Float-to-Int | R[dst] (i64) | `round`, `floor`, `ceili`, `trunc`, `absol`, `negat` |
+| 6-9 | Complex-to-Float | F[dst] (f64) | `magni`, `phase`, `realp`, `imagp` |
+| 10-13 | Distribution | F[dst] or R[dst] | `meant` (F), `modev` (R), `argmx` (R), `varnc` (F) |
+| 14-15 | Complex-to-Complex | Z[dst] (f64, f64) | `conjz`, `negtz` |
+| 16 | Expectation | F[dst] (f64) | `expct`: sum_k eigenvalue_k * p_k |
 
-The `EXPCT` function (ID 16) reads `n` eigenvalues as f64 from CMEM starting
+The `expct` function (ID 16) reads `n` eigenvalues as f64 from CMEM starting
 at R[ctx], where n is the distribution length, and computes the weighted sum
 against the distribution probabilities.
 
@@ -524,127 +524,127 @@ step(sigma, P) = dispatch(sigma, P[sigma.PC])
 Notation: `sigma' = sigma[field := value]` denotes a state identical to
 `sigma` except that `field` is updated to `value`.
 
-**Arithmetic (IADD):**
+**Arithmetic (`iadd`):**
 ```
                   v = R[lhs] + R[rhs]
   -------------------------------------------------------
-  sigma --IADD(dst, lhs, rhs)--> sigma[R[dst] := v,
+  sigma --iadd(dst, lhs, rhs)--> sigma[R[dst] := v,
                                        PSW := update_arith(PSW, v),
                                        PC := PC + 1]
 ```
 
-**Increment (IINC):**
+**Increment (`iinc`):**
 ```
                   v = R[src] + 1
   -------------------------------------------------------
-  sigma --IINC(dst, src)--> sigma[R[dst] := v,
+  sigma --iinc(dst, src)--> sigma[R[dst] := v,
                                    PSW := update_arith(PSW, v),
                                    PC := PC + 1]
 ```
 
-**Decrement (IDEC):**
+**Decrement (`idec`):**
 ```
                   v = R[src] - 1
   -------------------------------------------------------
-  sigma --IDEC(dst, src)--> sigma[R[dst] := v,
+  sigma --idec(dst, src)--> sigma[R[dst] := v,
                                    PSW := update_arith(PSW, v),
                                    PC := PC + 1]
 ```
 
-**Integer Register Copy (IMOV):**
+**Integer Register Copy (`imov`):**
 ```
                   v = R[src]
   -------------------------------------------------------
-  sigma --IMOV(dst, src)--> sigma[R[dst] := v,
+  sigma --imov(dst, src)--> sigma[R[dst] := v,
                                    PSW.ZF := (v == 0),
                                    PSW.SF := (v < 0),
                                    PC := PC + 1]
 ```
 
-**Float Register Copy (FMOV):**
+**Float Register Copy (`fmov`):**
 ```
                   v = F[src]
   -------------------------------------------------------
-  sigma --FMOV(dst, src)--> sigma[F[dst] := v,
+  sigma --fmov(dst, src)--> sigma[F[dst] := v,
                                    PC := PC + 1]
 ```
 
-PSW is not modified by FMOV.
+PSW is not modified by `fmov`.
 
-**Complex Register Copy (ZMOV):**
+**Complex Register Copy (`zmov`):**
 ```
                   v = Z[src]
   -------------------------------------------------------
-  sigma --ZMOV(dst, src)--> sigma[Z[dst] := v,
+  sigma --zmov(dst, src)--> sigma[Z[dst] := v,
                                    PC := PC + 1]
 ```
 
-PSW is not modified by ZMOV.
+PSW is not modified by `zmov`.
 
-**Unconditional Jump (JMP):**
+**Unconditional Jump (`jmp`):**
 ```
                   addr = labels(target)
   -------------------------------------------------------
-  sigma --JMP(target)--> sigma[PC := addr]
+  sigma --jmp(target)--> sigma[PC := addr]
 ```
 
-**Conditional Jump (JIF):**
+**Conditional Jump (`jif`):**
 ```
           R[pred] != 0       addr = labels(target)
   -------------------------------------------------------
-  sigma --JIF(pred, target)--> sigma[PC := addr]
+  sigma --jif(pred, target)--> sigma[PC := addr]
 
           R[pred] == 0
   -------------------------------------------------------
-  sigma --JIF(pred, target)--> sigma[PC := PC + 1]
+  sigma --jif(pred, target)--> sigma[PC := PC + 1]
 ```
 
-**Subroutine Call (CALL):**
+**Subroutine Call (`call`):**
 ```
                   addr = labels(target)
   -------------------------------------------------------
-  sigma --CALL(target)--> sigma[CS := (PC + 1) :: CS,
+  sigma --call(target)--> sigma[CS := (PC + 1) :: CS,
                                 PC := addr]
 ```
 
-**Interrupt Handler Setup (SETIV):**
+**Interrupt Handler Setup (`setiv`):**
 ```
                   addr = labels(target)
   -------------------------------------------------------
-  sigma --SETIV(trap_id, target)--> sigma[ISR[trap_id] := addr,
+  sigma --setiv(trap_id, target)--> sigma[ISR[trap_id] := addr,
                                           PC := PC + 1]
 ```
 
-**Interrupt Return (RETI):**
+**Interrupt Return (`reti`):**
 ```
                   addr = CS.top     CS' = CS.pop
   -------------------------------------------------------
-  sigma --RETI--> sigma[PC := addr,
+  sigma --reti--> sigma[PC := addr,
                          CS := CS',
                          PSW := clear_maskable_traps(PSW)]
 ```
 
-**Thread Count Query (ICCFG):**
+**Thread Count Query (`iccfg`):**
 ```
   -------------------------------------------------------
-  sigma --ICCFG(dst)--> sigma[R[dst] := sigma.N_threads,
+  sigma --iccfg(dst)--> sigma[R[dst] := sigma.N_threads,
                                PSW.ZF := (N_threads == 0),
                                PC := PC + 1]
 ```
 
-**Thread Identity Query (ITID):**
+**Thread Identity Query (`itid`):**
 ```
   -------------------------------------------------------
-  sigma --ITID(dst)--> sigma[R[dst] := sigma.TID,
+  sigma --itid(dst)--> sigma[R[dst] := sigma.TID,
                               PSW.ZF := (TID == 0),
                               PC := PC + 1]
 ```
 
-**Register Compare (ICMP):**
+**Register Compare (`icmp`):**
 ```
                   temp = R[ra] - R[rb]
   -------------------------------------------------------
-  sigma --ICMP(ra, rb)--> sigma[PSW.ZF := (temp == 0),
+  sigma --icmp(ra, rb)--> sigma[PSW.ZF := (temp == 0),
                                  PSW.NF := (temp < 0),
                                  PSW.OF := signed_overflow(R[ra], R[rb]),
                                  PC := PC + 1]
@@ -652,80 +652,80 @@ PSW is not modified by ZMOV.
 
 No destination register is written. The temporary difference is computed and discarded after flag update.
 
-**Immediate Compare (ICMPI):**
+**Immediate Compare (`icmpi`):**
 ```
                   v = sign_extend(imm)
                   temp = R[ra] - v
   -------------------------------------------------------
-  sigma --ICMPI(ra, imm)--> sigma[PSW.ZF := (temp == 0),
+  sigma --icmpi(ra, imm)--> sigma[PSW.ZF := (temp == 0),
                                    PSW.NF := (temp < 0),
                                    PSW.OF := signed_overflow(R[ra], v),
                                    PC := PC + 1]
 ```
 
-**Negated Flag-Conditional Jump (JMPFN):**
+**Negated Flag-Conditional Jump (`jmpfn`):**
 ```
           PSW[flag] == false     addr = labels(target)
   -------------------------------------------------------
-  sigma --JMPFN(flag, target)--> sigma[PC := addr]
+  sigma --jmpfn(flag, target)--> sigma[PC := addr]
 
           PSW[flag] == true
   -------------------------------------------------------
-  sigma --JMPFN(flag, target)--> sigma[PC := PC + 1]
+  sigma --jmpfn(flag, target)--> sigma[PC := PC + 1]
 ```
 
-This is the exact complement of JMPF: the branch is taken when the flag is **clear**.
+This is the exact complement of `jmpf`: the branch is taken when the flag is **clear**.
 
-**Signed Greater-Than Jump (JGT):**
+**Signed Greater-Than Jump (`jgt`):**
 ```
           PSW.ZF == false  AND  PSW.NF == PSW.OF
           addr = labels(target)
   -------------------------------------------------------
-  sigma --JGT(target)--> sigma[PC := addr]
+  sigma --jgt(target)--> sigma[PC := addr]
 
           PSW.ZF == true  OR  PSW.NF != PSW.OF
   -------------------------------------------------------
-  sigma --JGT(target)--> sigma[PC := PC + 1]
+  sigma --jgt(target)--> sigma[PC := PC + 1]
 ```
 
-The condition `NF == OF` ensures that signed overflow does not invert the branch direction: when both flags agree, the subtraction result was non-negative and non-zero, meaning the left operand of the preceding ICMP was strictly greater.
+The condition `NF == OF` ensures that signed overflow does not invert the branch direction: when both flags agree, the subtraction result was non-negative and non-zero, meaning the left operand of the preceding `icmp` was strictly greater.
 
-**Signed Less-or-Equal Jump (JLE):**
+**Signed Less-or-Equal Jump (`jle`):**
 ```
           PSW.ZF == true  OR  PSW.NF != PSW.OF
           addr = labels(target)
   -------------------------------------------------------
-  sigma --JLE(target)--> sigma[PC := addr]
+  sigma --jle(target)--> sigma[PC := addr]
 
           PSW.ZF == false  AND  PSW.NF == PSW.OF
   -------------------------------------------------------
-  sigma --JLE(target)--> sigma[PC := PC + 1]
+  sigma --jle(target)--> sigma[PC := PC + 1]
 ```
 
-JLE is the exact logical complement of JGT. For any machine state, exactly one of JGT and JLE will be taken.
+`jle` is the exact logical complement of `jgt`. For any machine state, exactly one of `jgt` and `jle` will be taken.
 
-**Atomic Section Start (HATMS):**
+**Atomic Section Start (`hatms`):**
 ```
     PSW.forked = true
     barrier.wait(TID) => BarrierWaitResult { is_leader }
   -------------------------------------------------------
-  sigma --HATMS-->
+  sigma --hatms-->
     sigma[PSW.af := is_leader,
           in_atomic_section := is_leader,
           skip_to_hatme := !is_leader,
           PC := PC + 1]
 ```
 
-Non-leader threads set `skip_to_hatme` and skip forward to HATME. The full
+Non-leader threads set `skip_to_hatme` and skip forward to `hatme`. The full
 barrier ensures all N threads have arrived before any proceeds.
 
-**Atomic Section End (HATME):**
+**Atomic Section End (`hatme`):**
 ```
     in_atomic_section = true (leader)
     SharedMemory.commit_snapshot()
     barrier.wait(TID)   // second full barrier
   -------------------------------------------------------
-  sigma --HATME-->
+  sigma --hatme-->
     sigma[PSW.af := false,
           in_atomic_section := false,
           skip_to_hatme := false,
@@ -733,124 +733,124 @@ barrier ensures all N threads have arrived before any proceeds.
 ```
 
 All threads (leader and non-leaders) synchronize at the second barrier inside
-HATME before any proceeds past it.
+`hatme` before any proceeds past it.
 
-**Quantum Preparation (QPREP):**
+**Quantum Preparation (`qprep`):**
 ```
                   qr = new_quantum_register(dist, default_qubits, force_dm)
   -------------------------------------------------------
-  sigma --QPREP(dst, dist)--> sigma[Q[dst] := qr,
+  sigma --qprep(dst, dist)--> sigma[Q[dst] := qr,
                                      PC := PC + 1]
 ```
 
-**Quantum Preparation with Runtime Qubit Count (QPREPN):**
+**Quantum Preparation with Runtime Qubit Count (`qprepn`):**
 ```
                   n = R[qubit_count_reg]
                   qr = new_quantum_register(dist, n, force_dm)
   -------------------------------------------------------
-  sigma --QPREPN(dst, dist, qubit_count_reg)--> sigma[Q[dst] := qr,
+  sigma --qprepn(dst, dist, qubit_count_reg)--> sigma[Q[dst] := qr,
                                                        PC := PC + 1]
 ```
 
-**Quantum Kernel (QKERNEL):**
+**Quantum Kernel (`qkernel`):**
 ```
     Q[src] != NULL     qr' = apply_kernel(Q[src], k, R[c0], R[c1])
   -------------------------------------------------------
-  sigma --QKERNEL(dst, src, k, c0, c1)--> sigma[Q[dst] := qr',
+  sigma --qkernel(dst, src, k, c0, c1)--> sigma[Q[dst] := qr',
                                                   PSW := update_qmeta(PSW, qr'),
                                                   PC := PC + 1]
 ```
 
-**Quantum Observation (QOBSERVE):**
+**Quantum Observation (`qobserve`):**
 ```
     Q[src] != NULL     (v, _) = measure_all(Q[src])
   -------------------------------------------------------
-  sigma --QOBSERVE(dst_h, src_q)--> sigma[H[dst_h] := Dist([(v, 1.0)]),
+  sigma --qobserve(dst_h, src_q)--> sigma[H[dst_h] := Dist([(v, 1.0)]),
                                            Q[src_q] := NULL,
                                            PSW.DF := true,
                                            PC := PC + 1]
 ```
 
-**Single-Qubit Measurement (QMEAS):**
+**Single-Qubit Measurement (`qmeas`):**
 ```
     Q[src_q] != NULL     (outcome, qr') = measure_qubit(Q[src_q], R[qubit_reg])
   -------------------------------------------------------
-  sigma --QMEAS(dst_r, src_q, qubit_reg)--> sigma[R[dst_r] := outcome as i64,
+  sigma --qmeas(dst_r, src_q, qubit_reg)--> sigma[R[dst_r] := outcome as i64,
                                                     Q[src_q] := qr',
                                                     PC := PC + 1]
 ```
 
-**CNOT Gate (QCNOT):**
+**CNOT Gate (`qcnot`):**
 ```
     Q[src] != NULL     ctrl = R[ctrl_qubit_reg]     tgt = R[tgt_qubit_reg]
     qr' = apply_cnot(Q[src], ctrl, tgt)
   -------------------------------------------------------
-  sigma --QCNOT(dst, src, ctrl_qubit_reg, tgt_qubit_reg)--> sigma[Q[dst] := qr',
+  sigma --qcnot(dst, src, ctrl_qubit_reg, tgt_qubit_reg)--> sigma[Q[dst] := qr',
                                                                     PC := PC + 1]
 ```
 
-**Partial Trace (QPTRACE):**
+**Partial Trace (`qptrace`):**
 ```
     Q[src] != NULL     na = R[num_qubits_a_reg]
     qr' = partial_trace_b(Q[src], na)     // always Mixed
   -------------------------------------------------------
-  sigma --QPTRACE(dst, src, num_qubits_a_reg)--> sigma[Q[dst] := qr',
+  sigma --qptrace(dst, src, num_qubits_a_reg)--> sigma[Q[dst] := qr',
                                                          PC := PC + 1]
 ```
 
 Note: Q[src] is NOT consumed.
 
-**Tensor Product (QTENSOR):**
+**Tensor Product (`qtensor`):**
 ```
     Q[src0] != NULL     Q[src1] != NULL
     qr' = tensor_product(Q[src0], Q[src1])
   -------------------------------------------------------
-  sigma --QTENSOR(dst, src0, src1)--> sigma[Q[dst] := qr',
+  sigma --qtensor(dst, src0, src1)--> sigma[Q[dst] := qr',
                                             Q[src0] := NULL,
                                             Q[src1] := NULL,
                                             PC := PC + 1]
 ```
 
-**Quantum Register Handle Exchange (QXCH):**
+**Quantum Register Handle Exchange (`qxch`):**
 ```
     Q[a] != NULL     Q[b] != NULL     a != b
     tmp = Q[a]
   -------------------------------------------------------
-  sigma --QXCH(a, b)--> sigma[Q[a] := Q[b],
+  sigma --qxch(a, b)--> sigma[Q[a] := Q[b],
                                Q[b] := tmp,
                                PC  := PC + 1]
 
     a == b
   -------------------------------------------------------
-  sigma --QXCH(a, a)--> sigma[PC := PC + 1]
+  sigma --qxch(a, a)--> sigma[PC := PC + 1]
 ```
 
-PSW is not modified by QXCH. When `a == b`, the assembler encodes NOP; the
+PSW is not modified by `qxch`. When `a == b`, the assembler encodes `nop`; the
 transition rule above states the equivalent runtime identity for completeness.
 No quantum state is evolved, no gate is applied, and the Bell pair budget is
 unchanged. The operation is total provided both handles are non-NULL; if either
 slot is NULL, the VM raises `CqamError::UninitializedRegister`.
 
-**Hybrid Reduce (HREDUCE):**
+**Hybrid Reduce (`hreduce`):**
 ```
     H[src] = val     result = reduce(val, func_mnem)
   -------------------------------------------------------
-  sigma --HREDUCE(func_mnem, src, dst)--> sigma[target_reg[dst] := result,
+  sigma --hreduce(func_mnem, src, dst)--> sigma[target_reg[dst] := result,
                                                 PC := PC + 1]
 ```
 
-**Halt (HALT):**
+**Halt (`halt`):**
 ```
   -------------------------------------------------------
-  sigma --HALT--> sigma[PSW.trap_halt := true]
+  sigma --halt--> sigma[PSW.trap_halt := true]
 ```
 
-**Quantum Store -- Teleportation (QSTORE):**
+**Quantum Store -- Teleportation (`qstore`):**
 ```
     Q[src] != NULL     BPB > 0  (or BPB = 0 meaning unlimited)
     handle = Q[src]
   -------------------------------------------------------
-  sigma --QSTORE(src_q, addr)-->
+  sigma --qstore(src_q, addr)-->
     sigma[QMEM[addr] := handle,
           Q[src_q]   := NULL,
           BPB        := if BPB > 0 then BPB - 1 else 0,
@@ -858,20 +858,20 @@ slot is NULL, the VM raises `CqamError::UninitializedRegister`.
 
     Q[src] != NULL     BPB = 1  (budget exactly exhausted)
   -------------------------------------------------------
-  sigma --QSTORE(src_q, addr)--> sigma[PSW.int_quantum_err := true]
-    => CqamError::BellPairExhausted { instruction: "QSTORE" }
+  sigma --qstore(src_q, addr)--> sigma[PSW.int_quantum_err := true]
+    => CqamError::BellPairExhausted { instruction: "qstore" }
 ```
 
 Note: Q[src_q] is consumed; the state moves to QMEM[addr]. If a noise model
 is active, a depolarizing channel proportional to `(1 - bell_pair_fidelity)`
 is applied to QMEM[addr] after the move.
 
-**Quantum Load -- Teleportation (QLOAD):**
+**Quantum Load -- Teleportation (`qload`):**
 ```
     QMEM[addr] != NULL     BPB > 0  (or BPB = 0 meaning unlimited)
     handle = QMEM[addr]
   -------------------------------------------------------
-  sigma --QLOAD(dst_q, addr)-->
+  sigma --qload(dst_q, addr)-->
     sigma[Q[dst_q]   := handle,
           QMEM[addr] := NULL,
           BPB        := if BPB > 0 then BPB - 1 else 0,
@@ -879,50 +879,50 @@ is applied to QMEM[addr] after the move.
 
     QMEM[addr] != NULL     BPB = 1  (budget exactly exhausted)
   -------------------------------------------------------
-  sigma --QLOAD(dst_q, addr)--> sigma[PSW.int_quantum_err := true]
-    => CqamError::BellPairExhausted { instruction: "QLOAD" }
+  sigma --qload(dst_q, addr)--> sigma[PSW.int_quantum_err := true]
+    => CqamError::BellPairExhausted { instruction: "qload" }
 ```
 
 Note: QMEM[addr] is consumed; the state moves to Q[dst_q]. Teleportation noise
-is applied in the same way as for QSTORE. A QSTORE followed by a QLOAD is a
+is applied in the same way as for `qstore`. A `qstore` followed by a `qload` is a
 move round-trip: the state returns to the Q register file, but two Bell pairs
 have been consumed and noise has been applied twice (once per operation).
 
-**Quantum Kernel with Float Context (QKERNELF):**
+**Quantum Kernel with Float Context (`qkernelf`):**
 ```
     Q[src] != NULL     qr' = apply_kernel(Q[src], k, F[fctx0], F[fctx1])
   -------------------------------------------------------
-  sigma --QKERNELF(dst, src, k, fctx0, fctx1)-->
+  sigma --qkernelf(dst, src, k, fctx0, fctx1)-->
     sigma[Q[dst] := qr',
           PSW := update_qmeta(PSW, qr'),
           PC := PC + 1]
 ```
 
-**Quantum Kernel with Complex Context (QKERNELZ):**
+**Quantum Kernel with Complex Context (`qkernelz`):**
 
-Same form as QKERNELF, context parameters read from Z-file: Z[zctx0], Z[zctx1].
+Same form as `qkernelf`, context parameters read from Z-file: Z[zctx0], Z[zctx1].
 
-**Register-Parameterized Preparation (QPREPR):**
+**Register-Parameterized Preparation (`qprepr`):**
 ```
                   dist_id = R[dist_reg] as u8
                   qr = new_quantum_register(dist_id, default_qubits, force_dm)
   -------------------------------------------------------
-  sigma --QPREPR(dst, dist_reg)--> sigma[Q[dst] := qr,
+  sigma --qprepr(dst, dist_reg)--> sigma[Q[dst] := qr,
                                           PC := PC + 1]
 ```
 
-**Amplitude Encoding (QENCODE):**
+**Amplitude Encoding (`qencode`):**
 ```
     psi = read_regs(file_sel, src_base, count)
     qr = Pure(normalize(psi))
   -------------------------------------------------------
-  sigma --QENCODE(dst, src_base, count, file_sel)-->
+  sigma --qencode(dst, src_base, count, file_sel)-->
     sigma[Q[dst] := qr,
           PC := PC + 1]
 ```
 
 count must be a power of 2. file_sel selects R (0), F (1), or Z (2).
-QENCODE always produces a Pure register.
+`qencode` always produces a Pure register.
 
 ### 10.4 Execution Semantics
 
@@ -975,13 +975,13 @@ Complex literals use `realJimag` format. Both parts support scientific notation.
 A trailing comma continues the directive on the next line:
 
 ```
-.c64 1.0J0.0               # 1 + 0i
-.c64 -1.5J2.5              # -1.5 + 2.5i
-.c64 1.5e-3J-2.0e1         # scientific notation
-.c64 0J1.0                 # pure imaginary
+.c64 1.0j0.0               # 1 + 0i
+.c64 -1.5j2.5              # -1.5 + 2.5i
+.c64 1.5e-3j-2.0e1         # scientific notation
+.c64 0j1.0                 # pure imaginary
 
-.c64 1.0J0.0,  1.0J0.0,
-     1.0J0.0, -1.0J0.0     # continuation across lines
+.c64 1.0j0.0,  1.0j0.0,
+     1.0j0.0, -1.0j0.0     # continuation across lines
 ```
 
 Each `.c64` entry occupies two consecutive CMEM cells: the real part as
@@ -994,17 +994,17 @@ Each `.c64` entry occupies two consecutive CMEM cells: the real part as
 .data
     .org 200
 diag:
-    .c64 1.0J0.0, -1.0J0.0,
-         1.0J0.0,  1.0J0.0
+    .c64 1.0j0.0, -1.0j0.0,
+         1.0j0.0,  1.0j0.0
 
     .org 1000
 msg:
     .ascii "Result = %d\n"
 
 .code
-    ILDI R0, @diag         # R0 = 200 (CMEM base address of diag)
-    ILDI R1, @diag.len     # R1 = 4  (complex entry count)
-    QKERNEL DIAG, Q1, Q0, R0, R1
+    ildi r0, @diag         # r0 = 200 (CMEM base address of diag)
+    ildi r1, @diag.len     # r1 = 4  (complex entry count)
+    qkernel diag, q1, q0, r0, r1
 ```
 
 ## 12. Shared and Private Memory Sections
@@ -1012,7 +1012,7 @@ msg:
 ### 12.1 `.shared` Section
 
 The `.shared` section declares a CMEM region shared across all threads in an
-HFORK/HMERGE block. It is declared at the top level alongside `.data` and
+`hfork`/`hmerge` block. It is declared at the top level alongside `.data` and
 `.code`. At most one `.shared` section may appear per program.
 
 Syntax:
@@ -1031,7 +1031,7 @@ shared_counter:
   reference syntax as `.data` labels.
 
 Consistency: snapshot-commit (see section 8.4). The initial cell values are
-copied from the program's CMEM at HFORK time. After HMERGE, the final
+copied from the program's CMEM at `hfork` time. After `hmerge`, the final
 committed state is written back to thread 0's CMEM.
 
 ### 12.2 `.private` Section
@@ -1048,11 +1048,11 @@ size 64
 
 `size` specifies the number of cells. Each thread receives an isolated copy;
 writes by one thread are never visible to another. Private memory is not
-involved in snapshot-commit consistency and is not written back at HMERGE.
+involved in snapshot-commit consistency and is not written back at `hmerge`.
 
 ### 12.3 Section Interaction Rules
 
-| Section | Visible to all threads | Needs atomic section for writes | Written back at HMERGE |
+| Section | Visible to all threads | Needs atomic section for writes | Written back at `hmerge` |
 |---------|----------------------|--------------------------------|------------------------|
 | `.data` / general CMEM | Thread-local copy | N/A (no sharing) | No (each thread independent) |
 | `.shared` | Yes (snapshot outside atomic, live inside) | Yes | Yes (from thread 0) |
@@ -1073,42 +1073,42 @@ base 0x8000
 size 4
 
 .code
-    HFORK
-    ITID  R0              # R0 = this thread's ID (0-3)
-    ICCFG R1              # R1 = total threads (4)
+    hfork
+    itid  r0              # r0 = this thread's ID (0-3)
+    iccfg r1              # r1 = total threads (4)
 
-    # ... per-thread work using R0 as lane index ...
+    # ... per-thread work using r0 as lane index ...
 
-    HMERGE
-    HALT
+    hmerge
+    halt
 ```
 
 ### 13.2 Atomic Section Pattern
 
-Use HATMS/HATME to perform serialized reductions into shared memory:
+Use `hatms`/`hatme` to perform serialized reductions into shared memory:
 
 ```
-    HFORK
-    ITID  R0
-    # ... compute per-thread result in R2 ...
+    hfork
+    itid  r0
+    # ... compute per-thread result in r2 ...
 
-    HATMS                 # all threads rendezvous; leader elected
-    JMPF AF, do_update    # only leader takes this branch
-    JMP after_update
+    hatms                 # all threads rendezvous; leader elected
+    jmpf af, do_update    # only leader takes this branch
+    jmp after_update
 
-LABEL: do_update
-    ILDM R3, @shared_counter    # R3 = current shared value (live data)
-    IADD R3, R3, R2             # accumulate
-    ISTR R3, @shared_counter
-LABEL: after_update
+label: do_update
+    ildm r3, @shared_counter    # r3 = current shared value (live data)
+    iadd r3, r3, r2             # accumulate
+    istr r3, @shared_counter
+label: after_update
 
-    HATME                 # leader commits; all threads resume
+    hatme                 # leader commits; all threads resume
 
-    HMERGE
-    HALT
+    hmerge
+    halt
 ```
 
-After HMERGE, `@shared_counter` in thread 0's CMEM holds the accumulated
+After `hmerge`, `@shared_counter` in thread 0's CMEM holds the accumulated
 result from the leader's last committed atomic section.
 
 ### 13.3 Quantum State in Parallel Regions
@@ -1116,14 +1116,14 @@ result from the leader's last committed atomic section.
 Quantum registers are thread-local within a parallel region: each thread has
 its own Q file, its own QMEM and its own quantum backend, so registers are
 never shared between threads and no locking is involved.
-- No Q register may be live at HFORK, nor in any thread at HMERGE. Workers
+- No Q register may be live at `hfork`, nor in any thread at `hmerge`. Workers
   start with an empty QMEM and must leave it empty. Violations raise
   `ForkError` naming the thread and register. The rule is the same for every
   thread count, so whether a program is valid does not depend on `--threads`.
 - Liveness is a property of each register: PSW.QF does not decide it, since
-  QOBSERVE clears QF even while other registers are still live.
-- Quantum operations (QKERNEL, QOBSERVE, etc.) are permitted in the parallel
-  region but NOT inside HATMS/HATME atomic sections.
+  `qobserve` clears QF even while other registers are still live.
+- Quantum operations (`qkernel`, `qobserve`, etc.) are permitted in the parallel
+  region but NOT inside `hatms`/`hatme` atomic sections.
 
 ### 13.4 CLI Thread Override
 
@@ -1134,5 +1134,5 @@ cqam-run myprogram.cqam --threads 8
 ```
 
 Valid range: 1-256. Specifying `--threads 1` reverts to single-threaded
-execution (HFORK/HMERGE become flag-only no-ops, HATMS/HATME become trivial
+execution (`hfork`/`hmerge` become flag-only no-ops, `hatms`/`hatme` become trivial
 single-thread atomic sections).

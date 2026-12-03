@@ -302,8 +302,8 @@ cargo test --features ibm -- --ignored test_ibm_backend_gate_set
 ## 5. Execution Pipeline
 
 When a CQAM program runs with `--backend ibm`, the following sequence executes
-on each `QOBSERVE` instruction. Each quantum section (the instructions between
-one `QPREP` and one `QOBSERVE`) constitutes one IBM job submission.
+on each `qobserve` instruction. Each quantum section (the instructions between
+one `qprep` and one `qobserve`) constitutes one IBM job submission.
 
 ### 5.1 Step-by-Step Flow
 
@@ -311,7 +311,7 @@ one `QPREP` and one `QOBSERVE`) constitutes one IBM job submission.
 
 The CQAM VM (`cqam-vm`) executes instructions normally. Classical registers
 (R, F, Z, H) and CMEM operate identically to simulation mode. Quantum
-instructions (`QPREP`, `QHADM`, `QCNOT`, `QROT`, `QPREPSM`, etc.) are
+instructions (`qprep`, `qhadm`, `qcnot`, `qrot`, `qprepsm`, etc.) are
 intercepted by the `CircuitBackend` rather than being executed against a
 statevector or density matrix.
 
@@ -325,9 +325,9 @@ are recognized against known gate matrices (H, X, Y, Z, S, Sdg, T, Tdg with
 tolerance 1e-8); unrecognized gates are decomposed to `Gate1q::U3` via ZYZ
 Euler decomposition.
 
-**Step 3 — On `QOBSERVE`: flush the circuit buffer.**
+**Step 3 — On `qobserve`: flush the circuit buffer.**
 
-When the VM executes `QOBSERVE`, the `CircuitBackend` calls
+When the VM executes `qobserve`, the `CircuitBackend` calls
 `IbmQpuBackend::submit`. At this point the accumulated `MicroProgram` is
 passed through the full compilation and submission pipeline described below.
 
@@ -348,7 +348,7 @@ The `MicroProgram` passes through the `cqam-micro` pipeline:
 1. **Decompose** (`decompose_to_standard`): kernel ops and `PrepProduct` ops
    are expanded to the standard gate set {H, X, Y, Z, S, Sdg, T, Tdg, Rx, Ry,
    Rz, CX, CZ, SWAP}. Key decompositions:
-   - `Gate1q::U3(theta, phi, lambda)` from QPREPS/QPREPSM and ZYZ decomposition
+   - `Gate1q::U3(theta, phi, lambda)` from `qpreps`/`qprepsm` and ZYZ decomposition
      passes through as-is to the native map stage.
    - MCZ (multi-controlled-Z) for n >= 4 qubits uses a relative-phase Toffoli
      V-chain (ancilla-free O(n) gate count), not the exponential diagonal/WHT
@@ -485,16 +485,16 @@ aggregates hex-encoded samples (`"0x0"`, `"0x3"`, ...) across all PUBs into a
 `RawResults` to the `CircuitBackend`, which converts it to a `HybridValue::Dist`
 (or `Hist` for multi-shot observation) and stores it in the appropriate H
 register. The CQAM program resumes execution from the instruction following
-`QOBSERVE`.
+`qobserve`.
 
 ---
 
 ## 6. New Instructions for Hardware Compatibility
 
-### 6.1 QPREPS — Register-Direct Product State Preparation
+### 6.1 `qpreps` — Register-Direct Product State Preparation
 
 ```
-QPREPS Qdst, Z_start, count
+qpreps qdst, z_start, count
 ```
 
 Prepares `count` qubits of register `Qdst` in an arbitrary product state. Each
@@ -504,8 +504,8 @@ the complex amplitudes `(alpha_i, beta_i)` from Z-register pairs:
 - Z[start + 2*i] = alpha_i
 - Z[start + 2*i + 1] = beta_i
 
-Maximum 4 qubits (consumes 8 Z-registers; Z0–Z7). Requires a prior
-`QPREP Qdst, ZERO`.
+Maximum 4 qubits (consumes 8 Z-registers; `z0–z7`). Requires a prior
+`qprep qdst, zero`.
 
 **Gate cost:** O(n) — one U3(theta, phi, lambda) per qubit, where:
 - `theta = 2 * arccos(|alpha|)`
@@ -518,10 +518,10 @@ Each U3 decomposes to 5 native gates (Rz, SX, Rz, SX, Rz).
 required normalization (auto-corrected); `trap_arith` set and execution halts
 if any (alpha, beta) = (0, 0).
 
-### 6.2 QPREPSM — CMEM-Indirect Product State Preparation
+### 6.2 `qprepsm` — CMEM-Indirect Product State Preparation
 
 ```
-QPREPSM Qdst, Rbase, Rcount
+qprepsm qdst, rbase, rcount
 ```
 
 Prepares `R[Rcount]` qubits of register `Qdst` from amplitude data stored in
@@ -534,7 +534,7 @@ classical memory. For each qubit `i`, reads four CMEM cells starting at
 - CMEM[base + 4*i + 3] = im(beta_i)
 
 Supports arbitrary qubit counts (limited only by CMEM size). Same U3
-decomposition and PSW logic as QPREPS.
+decomposition and PSW logic as `qpreps`.
 
 ### 6.3 The `.qstate` Assembler Directive
 
@@ -544,22 +544,22 @@ single-qubit amplitude data in `.data` sections:
 ```
 .data
 amps:
-    .qstate 0.707106781, 0.0, 0.707106781, 0.0   # |+>: alpha=(0.707,0), beta=(0.707,0)
+    .qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0   # |+>: alpha=(0.707,0), beta=(0.707,0)
     .qstate 1.0, 0.0, 0.0, 0.0                    # |0>: alpha=(1,0),   beta=(0,0)
     .qstate 0.0, 0.0, 1.0, 0.0                    # |1>: alpha=(0,0),   beta=(1,0)
 ```
 
 Each `.qstate` line produces 4 consecutive CMEM cells in the format expected by
-QPREPSM. The assembler validates normalization at assembly time and emits an
+`qprepsm`. The assembler validates normalization at assembly time and emits an
 error if `|alpha|^2 + |beta|^2` deviates from 1.0 by more than 1e-10.
 
-### 6.4 QENCODE Deprecation
+### 6.4 `qencode` Deprecation
 
-`QENCODE` remains in the ISA and continues to work on `SimulationBackend`.
+`qencode` remains in the ISA and continues to work on `SimulationBackend`.
 The `CircuitBackend` rejects it with `QpuUnsupportedOperation` because arbitrary
 statevector preparation has O(2^n) gate cost and cannot be efficiently executed
-on hardware. New code targeting hardware compatibility should use QPREPS or
-QPREPSM instead. ISA documentation marks QENCODE as simulation-only.
+on hardware. New code targeting hardware compatibility should use `qpreps` or
+`qprepsm` instead. ISA documentation marks `qencode` as simulation-only.
 
 ### 6.5 Reference Program
 
@@ -568,17 +568,17 @@ QPREPSM instead. ISA documentation marks QENCODE as simulation-only.
 .data
     .org 500
 amps:
-    .qstate 0.707106781, 0.0, 0.707106781, 0.0   # qubit 0: |+>
+    .qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0   # qubit 0: |+>
     .qstate 1.0, 0.0, 0.0, 0.0                    # qubit 1: |0>
     .qstate 0.0, 0.0, 1.0, 0.0                    # qubit 2: |1>
 
 .code
-    QPREP Q0, ZERO             # allocate 3-qubit zero state (ZERO = dist_id 0)
-    ILDI R0, 500               # CMEM base address
-    ILDI R1, 3                 # qubit count
-    QPREPSM Q0, R0, R1         # encode product state
-    QOBSERVE H0, Q0            # measure
-    HALT
+    qprep q0, zero             # allocate 3-qubit zero state (zero = dist_id 0)
+    ildi r0, 500               # CMEM base address
+    ildi r1, 3                 # qubit count
+    qprepsm q0, r0, r1         # encode product state
+    qobserve h0, q0            # measure
+    halt
 ```
 
 Expected: outcomes 4 (`|100>`) and 5 (`|101>`) each at approximately 50%.
@@ -909,14 +909,14 @@ correctness. They are not considered execution failures.
 All 18 programs in `examples/advanced_nothreads/` were audited and rewritten
 for hardware compatibility. The key migration patterns applied were:
 
-- **QENCODE → QPREPSM**: Arbitrary statevector prep replaced with product state
+- **`qencode` → `qprepsm`**: Arbitrary statevector prep replaced with product state
   prep for states with product structure (e.g., |+>, |0>, |1> per-qubit states).
-- **QPTRACE → full-register observation**: Partial trace (simulation-only) replaced
+- **`qptrace` → full-register observation**: Partial trace (simulation-only) replaced
   by direct observation of the full register.
-- **QOBSERVE AMP (removed) → QOBSERVE DIST + HREDUCE**: The AMP observe mode
+- **`qobserve amp` (removed) → `qobserve dist` + `hreduce`**: The `amp` observe mode
   was removed from the ISA (density matrix element extraction is not physically
-  realizable on hardware). Programs previously using AMP have been rewritten
-  using DIST or PROB mode with appropriate post-processing.
+  realizable on hardware). Programs previously using `amp` have been rewritten
+  using `dist` or `prob` mode with appropriate post-processing.
 
 Programs in the audit that are RED (noise-dominated or infeasible on current
 hardware) are documented in `design/analysis/ADVANCED_EXAMPLES_AUDIT.md`.
@@ -961,7 +961,7 @@ cqam-run (binary, optional feature: ibm)
 | Crate | Responsibility |
 |---|---|
 | `cqam-core` | ISA definition, `native_ir::Circuit` IR, error types, connectivity types |
-| `cqam-vm` | Instruction fetch-execute loop, HFORK/HMERGE, ISR dispatch |
+| `cqam-vm` | Instruction fetch-execute loop, `hfork`/`hmerge`, ISR dispatch |
 | `cqam-sim` | Statevector and density-matrix quantum simulation; `CircuitBackend` |
 | `cqam-micro` | Five-stage compilation pipeline (decompose, route, native map, optimize, cache) |
 | `cqam-qpu` | QPU backend trait (`QpuBackend`), mock backend, `BayesianEstimator`, `ConvergenceCriterion` |

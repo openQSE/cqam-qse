@@ -18,7 +18,7 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 |--------|-------------|
 | `-o <file>` | Write output to `<file>` (default: stdout) |
 | `--fragment` | Emit the circuit body only — no QASM header, no register declarations, no gate stubs |
-| `--expand` | Expand `QKERNEL` invocations to gate-level QASM templates |
+| `--expand` | Expand `qkernel` invocations to gate-level QASM templates |
 | `--no-expand` | Emit opaque kernel stub calls instead of expanding templates (default) |
 | `--doc` | Print the CQAM instruction reference and exit |
 
@@ -60,9 +60,9 @@ kernel. Templates are available for all eleven CQAM kernels.
 ## Instruction Translation
 
 CQAM instructions that have direct QASM equivalents — single-qubit gates
-(QHADM, QFLIP, QPHASE, QROT), two-qubit gates (QCNOT, QCZ, QSWAP), and
-measurement (QMEAS) — are translated literally. Classical instructions and
-hybrid control-flow constructs (HFORK, HMERGE, HREDUCE) are emitted as
+(`qhadm`, `qflip`, `qphase`, `qrot`), two-qubit gates (`qcnot`, `qcz`, `qswap`), and
+measurement (`qmeas`) — are translated literally. Classical instructions and
+hybrid control-flow constructs (`hfork`, `hmerge`, `hreduce`) are emitted as
 annotated comments; they have no QASM representation but are preserved in
 the output for traceability.
 

@@ -40,8 +40,8 @@ cp -r ftdetect syntax indent ~/.config/nvim/
 - Syntax highlighting for all 71 ISA instructions
 - Quantum operations highlighted distinctly from classical
 - Register files color-coded by type (R=integer, F=float, Z=complex, Q=quantum, H=hybrid)
-- Named constants: distribution IDs (ZERO/UNIF/BELL/GHZS), kernel IDs, reduce functions, flags
-- ECALL procedure names, observe modes, rotation axes
+- Named constants: distribution IDs (`zero`/`unif`/`bell`/`ghzs`), kernel IDs, reduce functions, flags
+- `ecall` procedure names, observe modes, rotation axes
 - String literals with escape sequences
 - Complex number literals (aJb format)
 - Label definitions and @label references
@@ -54,9 +54,9 @@ cp -r ftdetect syntax indent ~/.config/nvim/
 | Group | Color (typical) | Elements |
 |-------|----------------|----------|
 | Statement | Yellow | Integer, float, complex, conversion ops |
-| Keyword | Purple | Quantum ops, HREDUCE |
-| Conditional | Red | Control flow (JMP, JIF, HALT) |
-| Function | Cyan | ECALL, system instructions |
+| Keyword | Purple | Quantum ops, `hreduce` |
+| Conditional | Red | Control flow (`jmp`, `jif`, `halt`) |
+| Function | Cyan | `ecall`, system instructions |
 | Constant | Orange | Dist IDs, kernel IDs, flags, reduce fns |
 | Identifier | White | R-registers |
 | Type | Green | F-registers, Z-registers |

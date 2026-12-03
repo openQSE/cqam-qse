@@ -1,51 +1,51 @@
-# CQAM Printing Reference: ECALL PRINT\_STR, ECALL PRINT\_HIST, and ECALL PRINT\_CMPX
+# CQAM Printing Reference: `ecall print_str`, `ecall print_hist`, and `ecall print_cmpx`
 
 ## Overview
 
 The CQAM virtual machine provides three environment calls for producing human-readable
-output: `ECALL PRINT_STR` for formatted text output from classical memory,
-`ECALL PRINT_HIST` for structured display of hybrid register contents, and
-`ECALL PRINT_CMPX` for printing a complex number held in a Z-register.  All three are
-invoked through the `ECALL` instruction using their procedure ID names.  None of these
+output: `ecall print_str` for formatted text output from classical memory,
+`ecall print_hist` for structured display of hybrid register contents, and
+`ecall print_cmpx` for printing a complex number held in a Z-register.  All three are
+invoked through the `ecall` instruction using their procedure ID names.  None of these
 calls pushes the call stack — execution resumes at PC+1 upon return.
 
-The full set of ECALL procedure IDs is:
+The full set of `ecall` procedure IDs is:
 
 | ID | Name          | Description                                          |
 |----|---------------|------------------------------------------------------|
-|  0 | `PRINT_INT`   | Print R0 as a signed decimal integer, with newline   |
-|  1 | `PRINT_FLOAT` | Print F0 as a floating-point number, with newline    |
-|  2 | `PRINT_STR`   | Print a formatted string from CMEM                  |
-|  3 | `PRINT_CHAR`  | Print R0 as a single ASCII character (no newline)    |
-|  4 | `DUMP_REGS`   | Dump all non-zero registers to stderr (debug)        |
-|  5 | `PRINT_HIST`  | Display the contents of an H register               |
-|  6 | `PRINT_CMPX`  | Print Z[R0] as a complex number in `a + ib` form    |
+|  0 | `print_int`   | Print `r0` as a signed decimal integer, with newline   |
+|  1 | `print_float` | Print `f0` as a floating-point number, with newline    |
+|  2 | `print_str`   | Print a formatted string from CMEM                  |
+|  3 | `print_char`  | Print `r0` as a single ASCII character (no newline)    |
+|  4 | `dump_regs`   | Dump all non-zero registers to stderr (debug)        |
+|  5 | `print_hist`  | Display the contents of an H register               |
+|  6 | `print_cmpx`  | Print Z[r0] as a complex number in `a + ib` form    |
 
 ---
 
-## ECALL PRINT\_STR (ProcId 2)
+## `ecall print_str` (ProcId 2)
 
 ### Purpose
 
 Reads a NUL-terminated format string from classical memory (CMEM) beginning at
-the address in R0, processes format specifiers, and writes the result to stdout
+the address in `r0`, processes format specifiers, and writes the result to stdout
 without appending a newline unless `\n` appears in the string itself.  The format
-string is read byte-by-byte as ASCII; the `len` field (R1) tells the executor how
+string is read byte-by-byte as ASCII; the `len` field (`r1`) tells the executor how
 many bytes to consume.
 
 ### Register Convention
 
 | Register | Role                                                                           |
 |----------|--------------------------------------------------------------------------------|
-| R0       | CMEM base address of the format string                                         |
-| R1       | Length in characters, **excluding** the NUL terminator                         |
-| R2, R3, R4, ... | Integer arguments, consumed left-to-right for each `%d` specifier   |
-| F1, F2, F3, ... | Float arguments, consumed left-to-right for each `%f` specifier     |
-| Z0, Z1, Z2, ... | Complex arguments, consumed left-to-right for each `%c` specifier  |
+| `r0`       | CMEM base address of the format string                                         |
+| `r1`       | Length in characters, **excluding** the NUL terminator                         |
+| `r2`, `r3`, `r4`, ... | Integer arguments, consumed left-to-right for each `%d` specifier   |
+| `f1`, `f2`, `f3`, ... | Float arguments, consumed left-to-right for each `%f` specifier     |
+| `z0`, `z1`, `z2`, ... | Complex arguments, consumed left-to-right for each `%c` specifier  |
 
-Note that integer arguments begin at R2 (R0 and R1 are reserved for the address and
-length), float arguments begin at F1 (F0 is not consumed), and complex arguments begin
-at Z0.
+Note that integer arguments begin at `r2` (`r0` and `r1` are reserved for the address and
+length), float arguments begin at `f1` (`f0` is not consumed), and complex arguments begin
+at `z0`.
 
 ### Format Specifiers
 
@@ -83,12 +83,12 @@ base CMEM address of the string.  The `@label.len` pseudo-expression resolves to
 total number of cells including the NUL terminator, and `@label.strlen` to the
 number of cells before the NUL.
 
-The length to pass in R1 is `@label.strlen`:
+The length to pass in `r1` is `@label.strlen`:
 
 ```
-ILDI R0, @banner
-ILDI R1, @banner.strlen
-ECALL PRINT_STR
+ildi r0, @banner
+ildi r1, @banner.strlen
+ecall print_str
 ```
 
 ### Output
@@ -108,17 +108,17 @@ result_fmt:
     .ascii "Samples: %d, mean: %f\n"
 
 .code
-    ; Print banner (no arguments)
-    ILDI R0, @banner
-    ILDI R1, @banner.strlen
-    ECALL PRINT_STR
+    # Print banner (no arguments)
+    ildi r0, @banner
+    ildi r1, @banner.strlen
+    ecall print_str
 
-    ; Print formatted result: R2 = sample count, F1 = mean
-    ILDI  R2, 100          ; integer argument -> %d
-    FLDI  F1, 0            ; float argument   -> %f (placeholder; set by program logic)
-    ILDI R0, @result_fmt
-    ILDI R1, @result_fmt.strlen
-    ECALL PRINT_STR
+    # Print formatted result: r2 = sample count, f1 = mean
+    ildi  r2, 100          # integer argument -> %d
+    fldi  f1, 0            # float argument   -> %f (placeholder; set by program logic)
+    ildi r0, @result_fmt
+    ildi r1, @result_fmt.strlen
+    ecall print_str
 ```
 
 **Output:**
@@ -129,35 +129,34 @@ Samples: 100, mean: 0
 
 ### Using `%c` to Print Complex Values Inline
 
-`%c` lets a format string embed a complex number without a separate `ECALL PRINT_CMPX`
-call.  The output format is identical to `ECALL PRINT_CMPX`: `a + ib` when the
+`%c` lets a format string embed a complex number without a separate `ecall print_cmpx`
+call.  The output format is identical to `ecall print_cmpx`: `a + ib` when the
 imaginary part is non-negative, `a - ib` when negative.
 
 ```
-#! qubits 2
-
 .data
+amp:
+    .c64 0.5j0.0               # the amplitude of |00> in a uniform 2-qubit state
     .org 1000
 amp_fmt:
     .ascii "|00> amplitude: %c\n"
 
 .code
-    QPREP  Q0, UNIF
-    QAMP   Z0, Q0, 0           ; store amplitude of |00> in Z0
+    zldm z0, @amp              # %c prints z0
 
-    ILDI R0, @amp_fmt
-    ILDI R1, @amp_fmt.strlen
-    ECALL PRINT_STR
+    ildi r0, @amp_fmt
+    ildi r1, @amp_fmt.strlen
+    ecall print_str
 
-    HALT
+    halt
 ```
 
-**Output (uniform 2-qubit state):**
+**Output:**
 ```
 |00> amplitude: 0.5 + i0
 ```
 
-Multiple `%c` specifiers consume Z0, Z1, Z2, ... in order:
+Multiple `%c` specifiers consume `z0`, `z1`, `z2`, ... in order:
 
 ```
 .ascii "a0=%c  a1=%c\n"
@@ -165,8 +164,8 @@ Multiple `%c` specifiers consume Z0, Z1, Z2, ... in order:
 
 | Specifier occurrence | Source |
 |----------------------|--------|
-| First `%c`           | Z0     |
-| Second `%c`          | Z1     |
+| First `%c`           | `z0`     |
+| Second `%c`          | `z1`     |
 
 ### Multiple Specifiers of the Same Type
 
@@ -181,65 +180,65 @@ The executor maps:
 
 | Specifier occurrence | Source  |
 |----------------------|---------|
-| First `%d`           | R2      |
-| Second `%d`          | R3      |
-| First `%f`           | F1      |
-| Second `%f`          | F2      |
+| First `%d`           | `r2`      |
+| Second `%d`          | `r3`      |
+| First `%f`           | `f1`      |
+| Second `%f`          | `f2`      |
 
-So before calling `ECALL PRINT_STR`, load the arguments as:
+So before calling `ecall print_str`, load the arguments as:
 
 ```
-    ILDM R2, 103      ; sample count
-    ILDM R3, 104      ; sum
-    FLDM F1, 100      ; mean
-    FLDM F2, 102      ; squared deviation
+    ildm r2, 103      # sample count
+    ildm r3, 104      # sum
+    fldm f1, 100      # mean
+    fldm f2, 102      # squared deviation
 ```
 
 ### Edge Cases
 
-**Zero-length string.** If R1 = 0, the format loop iterates zero times and nothing
+**Zero-length string.** If `r1` = 0, the format loop iterates zero times and nothing
 is printed.
 
 **Empty format string pointing to NUL.** The NUL byte is ASCII 0, which is not `%`,
 so it is passed to `output.push(0 as char)` and then printed as a control character.
-Best practice is to always use `@label.strlen` rather than loading R1 by hand.
+Best practice is to always use `@label.strlen` rather than loading `r1` by hand.
 
 **More specifiers than available argument registers.** The `if let Ok(v)` guard
 silently omits the substitution for any specifier whose cursor has overflowed the
 register file.  The format string continues to be scanned; subsequent specifiers that
 do not overflow will still be substituted.
 
-**CMEM address out of range.** R0 is cast to u16 before indexing.  If the value in R0
+**CMEM address out of range.** `r0` is cast to u16 before indexing.  If the value in `r0`
 exceeds 65535 due to sign, the wrapping cast produces a wrapped address; the resulting
 output will be garbage characters.  Always use `.org` in the `.data` section together
 with the `@label` mechanism to ensure a valid address.
 
-**Register pressure.** `ECALL PRINT_STR` does not save or restore any registers.
-Because R0 and R1 are clobbered by the address/length arguments, callers that need to
-preserve their loop counters or results should spill them to CMEM with `ISTR` or `FSTR`
-before the call and reload them with `ILDM` or `FLDM` afterward (as done in
+**Register pressure.** `ecall print_str` does not save or restore any registers.
+Because `r0` and `r1` are clobbered by the address/length arguments, callers that need to
+preserve their loop counters or results should spill them to CMEM with `istr` or `fstr`
+before the call and reload them with `ildm` or `fldm` afterward (as done in
 `qrng.cqam`).
 
 ---
 
-## ECALL PRINT\_HIST (ProcId 5)
+## `ecall print_hist` (ProcId 5)
 
 ### Purpose
 
-Reads a hybrid register H[R0] and renders its contents to stdout as a formatted
-table, bar chart, or summary, depending on the mode in R1.  The output is followed by
+Reads a hybrid register H[r0] and renders its contents to stdout as a formatted
+table, bar chart, or summary, depending on the mode in `r1`.  The output is followed by
 a newline.  This is the primary way to inspect measurement results produced by
-`QOBSERVE` and the per-shot histograms produced by running with `--shots N`.
+`qobserve` and the per-shot histograms produced by running with `--shots N`.
 
 ### Register Convention
 
 | Register | Role                                                                          |
 |----------|-------------------------------------------------------------------------------|
-| R0       | Hybrid register index to display (0–7)                                        |
-| R1       | Display mode (0 = table, 1 = bar chart, 2 = sorted-by-state, 3 = top-K)      |
-| R2       | Top-K count (mode 3 only); if R2 ≤ 0 or unset, defaults to 5                 |
+| `r0`       | Hybrid register index to display (0–7)                                        |
+| `r1`       | Display mode (0 = table, 1 = bar chart, 2 = sorted-by-state, 3 = top-K)      |
+| `r2`       | Top-K count (mode 3 only); if `r2` ≤ 0 or unset, defaults to 5                 |
 
-R0 must be in [0, 7].  Values outside this range return
+`r0` must be in [0, 7].  Values outside this range return
 `CqamError::TypeMismatch` and terminate execution.
 
 ### Display Modes
@@ -304,7 +303,7 @@ H0 (exact, 8 outcomes):
 #### Mode 3 — Top-K
 
 Sorts by probability (or count) descending, then shows only the K highest outcomes,
-where K = R2 (defaulting to 5 if R2 ≤ 0).  A summary line reports how many outcomes
+where K = `r2` (defaulting to 5 if `r2` ≤ 0).  A summary line reports how many outcomes
 were omitted and their aggregate probability.
 
 ```
@@ -333,23 +332,23 @@ The display is determined by the concrete variant held in the register:
 | `Int(k)`            | `H{n}: \|{binary}\> (single sample)` — binary width = `num_qubits`       |
 | `Float(f)`          | `H{n}: {:.6}` — six decimal places                                        |
 | `Complex(re, im)`   | `H{n}: ({:.6} + {:.6}i)` or `H{n}: ({:.6} - {:.6}i)` depending on sign   |
-| `Dist(entries)`     | Full distribution table/bar/top-K per mode (from `QOBSERVE DIST`)         |
+| `Dist(entries)`     | Full distribution table/bar/top-K per mode (from `qobserve dist`)         |
 | `Hist(histogram)`   | Shot-count table/bar/top-K per mode (from `--shots N` runs)               |
 
 The mode and top-K parameters are only meaningful for `Dist` and `Hist` variants.
 For scalar variants (`Empty`, `Int`, `Float`, `Complex`) the mode and top-K arguments
 are read from registers but have no effect on formatting.
 
-**`Int` variant.** This is the result of `QOBSERVE` with mode `SAMPLE`, which produces
+**`Int` variant.** This is the result of `qobserve` with mode `sample`, which produces
 a single projective measurement outcome.  It is displayed as a binary state label
 rather than a number, because the value represents a computational basis state index.
 
-**`Dist` variant.** This is the result of `QOBSERVE` with mode `DIST` (the default).
+**`Dist` variant.** This is the result of `qobserve` with mode `dist` (the default).
 It holds the full diagonal of the density matrix as a vector of (state, probability)
 pairs.  Probabilities are `f64` values in [0.0, 1.0] that should sum to 1.0.
 
 **`Hist` variant.** This is produced when the program is run with `--shots N`.  In
-this mode `QOBSERVE` performs N projective measurements and accumulates integer counts.
+this mode `qobserve` performs N projective measurements and accumulates integer counts.
 The `total_shots` field records N; the `counts` map records outcomes.  Percentages
 printed by the formatter are computed as `count / total_shots * 100`.
 
@@ -367,31 +366,31 @@ through `|111>`; a 16-qubit program labels them as `|0000000000000000>` through
 #! qubits 3
 
 .code
-    QPREP Q0, UNIF
-    QOBSERVE H0, Q0, DIST, R0, R0
+    qprep q0, unif
+    qobserve h0, q0, dist, r0, r0
 
-    ; Mode 0: table, probability-descending
-    ILDI R0, 0
-    ILDI R1, 0
-    ECALL PRINT_HIST
+    # Mode 0: table, probability-descending
+    ildi r0, 0
+    ildi r1, 0
+    ecall print_hist
 
-    ; Mode 1: bar chart
-    ILDI R0, 0
-    ILDI R1, 1
-    ECALL PRINT_HIST
+    # Mode 1: bar chart
+    ildi r0, 0
+    ildi r1, 1
+    ecall print_hist
 
-    ; Mode 2: sorted by state index
-    ILDI R0, 0
-    ILDI R1, 2
-    ECALL PRINT_HIST
+    # Mode 2: sorted by state index
+    ildi r0, 0
+    ildi r1, 2
+    ecall print_hist
 
-    ; Mode 3: top 3 outcomes
-    ILDI R0, 0
-    ILDI R1, 3
-    ILDI R2, 3
-    ECALL PRINT_HIST
+    # Mode 3: top 3 outcomes
+    ildi r0, 0
+    ildi r1, 3
+    ildi r2, 3
+    ecall print_hist
 
-    HALT
+    halt
 ```
 
 ### Complete Example — GHZ Top-K
@@ -400,13 +399,13 @@ From `ghz_verify.cqam`: after observing a 16-qubit GHZ state, only the two non-z
 entries are meaningful.  Mode 3 with K = 10 makes this explicit:
 
 ```
-    QPREP Q0, GHZS
-    QOBSERVE H3, Q0
+    qprep q0, ghzs
+    qobserve h3, q0
 
-    ILDI R0, 3    ; H register index
-    ILDI R1, 3    ; Mode 3: top-K
-    ILDI R2, 10   ; show at most 10
-    ECALL PRINT_HIST
+    ildi r0, 3    # H register index
+    ildi r1, 3    # Mode 3: top-K
+    ildi r2, 10   # show at most 10
+    ecall print_hist
 ```
 
 **Output (16 qubits):**
@@ -418,14 +417,14 @@ H3 (exact, top 2 of 65536):
 
 ### Complete Example — Single Sample
 
-From `qrng.cqam`: `QOBSERVE` with mode `SAMPLE` stores an `Int` in H0, so
-`PRINT_HIST` displays it as a single-sample state label:
+From `qrng.cqam`: `qobserve` with mode `sample` stores an `Int` in `h0`, so
+`print_hist` displays it as a single-sample state label:
 
 ```
-    QOBSERVE H0, Q0, SAMPLE
-    ILDI R0, 0
-    ILDI R1, 0    ; mode has no effect on Int variant
-    ECALL PRINT_HIST
+    qobserve h0, q0, sample
+    ildi r0, 0
+    ildi r1, 0    # mode has no effect on Int variant
+    ecall print_hist
 ```
 
 **Output (8 qubits, example):**
@@ -435,40 +434,40 @@ H0: |10110011> (single sample)
 
 ### Edge Cases
 
-**Empty register.** Printing an unwritten H register (e.g., H7 before any write)
-produces `H7: (empty)`.  No error is raised.
+**Empty register.** Printing an unwritten H register (e.g., `h7` before any write)
+produces `h7: (empty)`.  No error is raised.
 
-**R2 ≤ 0 in mode 3.** The executor guards `v > 0`; any other value of R2 (including 0
-or negative) causes the top-K default of 5 to be used.  If R2 is never written, its
+**`r2` ≤ 0 in mode 3.** The executor guards `v > 0`; any other value of `r2` (including 0
+or negative) causes the top-K default of 5 to be used.  If `r2` is never written, its
 zero-initialized value triggers the default.
 
-**K larger than the number of outcomes.** If R2 exceeds the number of distinct
+**K larger than the number of outcomes.** If `r2` exceeds the number of distinct
 outcomes, all outcomes are shown and the "... N more" line is omitted.
 
-**H register index out of range.** R0 ≥ 8 returns `CqamError::TypeMismatch` and
+**H register index out of range.** `r0` ≥ 8 returns `CqamError::TypeMismatch` and
 terminates execution.  Values are not wrapped.
 
 ---
 
-## ECALL PRINT\_CMPX (ProcId 6)
+## `ecall print_cmpx` (ProcId 6)
 
 ### Purpose
 
-Reads the complex number stored in Z-register Z[R0] and writes it to stdout in
+Reads the complex number stored in Z-register Z[r0] and writes it to stdout in
 human-readable algebraic notation.  The output has the form `a + ib` when the
 imaginary part is non-negative and `a - ib` when it is negative, where `a` and `b`
 are formatted using Rust's default `{}` display for `f64` (shortest exact
 representation, no trailing zeros beyond what is needed for exactness).  No newline
 is appended; callers that need a line break must follow the call with
-`ECALL PRINT_CHAR` or embed the newline in a subsequent `ECALL PRINT_STR`.
+`ecall print_char` or embed the newline in a subsequent `ecall print_str`.
 
 ### Register Convention
 
 | Register | Role                                      |
 |----------|-------------------------------------------|
-| R0       | Z-register index to display (0–7)         |
+| `r0`       | Z-register index to display (0–7)         |
 
-No other registers are read.  R0 must be in [0, 7]; the Z-register file has eight
+No other registers are read.  `r0` must be in [0, 7]; the Z-register file has eight
 slots indexed from 0.
 
 ### Output Format Specification
@@ -508,38 +507,36 @@ than scientific notation.
 ### Complete Example
 
 ```
-#! qubits 2
-
 .data
+amp:
+    .c64 0.5j0.0           # the amplitude of |00> in a uniform 2-qubit state
     .org 1000
-label:
+prefix:
     .ascii "amplitude = "
 newline:
     .ascii "\n"
 
 .code
-    ; Prepare a 2-qubit state and extract an amplitude into Z0
-    QPREP  Q0, UNIF
-    QAMP   Z0, Q0, 0       ; store amplitude of |00> in Z0
+    zldm z0, @amp          # z0 = 0.5 + 0i
 
-    ; Print label
-    ILDI R0, @label
-    ILDI R1, @label.strlen
-    ECALL PRINT_STR
+    # Print the prefix
+    ildi r0, @prefix
+    ildi r1, @prefix.strlen
+    ecall print_str
 
-    ; Print the complex amplitude
-    ILDI R0, 0             ; Z-register index
-    ECALL PRINT_CMPX
+    # Print the complex amplitude
+    ildi r0, 0             # Z-register index
+    ecall print_cmpx
 
-    ; Print newline
-    ILDI R0, @newline
-    ILDI R1, @newline.strlen
-    ECALL PRINT_STR
+    # Print newline
+    ildi r0, @newline
+    ildi r1, @newline.strlen
+    ecall print_str
 
-    HALT
+    halt
 ```
 
-**Output (uniform 2-qubit state, amplitude of |00> = 0.5 + 0i):**
+**Output:**
 ```
 amplitude = 0.5 + i0
 ```
@@ -548,7 +545,7 @@ amplitude = 0.5 + i0
 
 **Zero imaginary part.** When `im == 0.0`, the output is `{re} + i0`, not just
 `{re}`.  The imaginary term is always present.  Programs that need to suppress it
-must test and branch before calling `ECALL PRINT_CMPX`.
+must test and branch before calling `ecall print_cmpx`.
 
 **Zero real part.** When `re == 0.0`, Rust's `{}` format renders it as `0`, so the
 output is `0 + i{im}` or `0 - i{im}`.
@@ -559,14 +556,14 @@ output is `0 + i{im}` or `0 - i{im}`.
 appears before `re` in the output, e.g. `-1 + i0`.  The `+` or `-` between the terms
 still reflects the sign of `im` only.
 
-**No newline appended.** `ECALL PRINT_CMPX` uses `print!`, not `println!`.  A
+**No newline appended.** `ecall print_cmpx` uses `print!`, not `println!`.  A
 newline will not appear unless explicitly printed afterward.
 
-**Register clobbering.** `ECALL PRINT_CMPX` reads only R0 and the Z-register it
-names.  No registers are written.  R0 is consumed as an argument and remains
+**Register clobbering.** `ecall print_cmpx` reads only `r0` and the Z-register it
+names.  No registers are written.  `r0` is consumed as an argument and remains
 unchanged after the call.
 
-**Z-register index out of range.** If R0 >= 8, the `zregs.get()` call returns
+**Z-register index out of range.** If `r0` >= 8, the `zregs.get()` call returns
 `CqamError::RegisterOutOfBounds` and execution terminates.
 
 ---
@@ -587,36 +584,36 @@ out_fmt:
     .ascii "n=%d, p=%f\n"
 
 .code
-    ; Print banner (no format args)
-    ILDI R0, @banner
-    ILDI R1, @banner.strlen
-    ECALL PRINT_STR
+    # Print banner (no format args)
+    ildi r0, @banner
+    ildi r1, @banner.strlen
+    ecall print_str
 
-    ; ... compute results into R2 and F1 ...
+    # ... compute results into r2 and f1 ...
 
-    ILDI R0, @out_fmt
-    ILDI R1, @out_fmt.strlen
-    ECALL PRINT_STR
+    ildi r0, @out_fmt
+    ildi r1, @out_fmt.strlen
+    ecall print_str
 ```
 
-### Spilling Registers Around ECALL
+### Spilling Registers Around `ecall`
 
-`ECALL PRINT_STR` overwrites R0 and R1 with the address and length arguments.  If
+`ecall print_str` overwrites `r0` and `r1` with the address and length arguments.  If
 those registers hold live loop state, spill them to CMEM first:
 
 ```
-    ; Spill loop registers
-    ISTR R0, 90       ; save loop counter
-    ISTR R1, 91       ; save constant 1
+    # Spill loop registers
+    istr r0, 90       # save loop counter
+    istr r1, 91       # save constant 1
 
-    ; Set up print arguments
-    ILDI R0, 0        ; H index
-    ILDI R1, 0        ; mode
-    ECALL PRINT_HIST
+    # Set up print arguments
+    ildi r0, 0        # H index
+    ildi r1, 0        # mode
+    ecall print_hist
 
-    ; Restore loop registers
-    ILDM R0, 90
-    ILDM R1, 91
+    # Restore loop registers
+    ildm r0, 90
+    ildm r1, 91
 ```
 
 This pattern appears verbatim in `examples/basic/qrng.cqam`.
@@ -631,33 +628,33 @@ Every `.ascii` declaration creates three assembler pseudo-symbols:
 | `@label.strlen` | Number of cells before the NUL terminator                    |
 | `@label.len`    | Total number of cells including the NUL terminator           |
 
-The PRINT_STR executor scans exactly R1 bytes, so passing `.len` would include
+The `print_str` executor scans exactly `r1` bytes, so passing `.len` would include
 the NUL in the output (appearing as a control character).  Pass `.strlen`.
 
-Because `ILDI` accepts a 16-bit signed immediate, strings whose base address or length
-exceeds 32767 must use `ILDM` with a pre-stored constant, though in practice `.data`
+Because `ildi` accepts a 16-bit signed immediate, strings whose base address or length
+exceeds 32767 must use `ildm` with a pre-stored constant, though in practice `.data`
 sections are placed well below this limit.
 
 ### Storing Results in CMEM Then Printing
 
 When results from multiple loop iterations must be passed as format arguments, a common
 approach is to compute all results first and write them to fixed CMEM slots, then load
-them into the correct argument registers immediately before the `ECALL`:
+them into the correct argument registers immediately before the `ecall`:
 
 ```
-    ; --- store results ---
-    FSTR F5, 100      ; mean  -> CMEM[100]
-    ISTR R2, 103      ; count -> CMEM[103]
-    ISTR R3, 104      ; sum   -> CMEM[104]
+    # --- store results ---
+    fstr f5, 100      # mean  -> CMEM[100]
+    istr r2, 103      # count -> CMEM[103]
+    istr r3, 104      # sum   -> CMEM[104]
 
-    ; --- load arguments into calling-convention positions ---
-    ILDM R2, 103      ; first  %d <- count
-    ILDM R3, 104      ; second %d <- sum
-    FLDM F1, 100      ; first  %f <- mean
+    # --- load arguments into calling-convention positions ---
+    ildm r2, 103      # first  %d <- count
+    ildm r3, 104      # second %d <- sum
+    fldm f1, 100      # first  %f <- mean
 
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.strlen
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.strlen
+    ecall print_str
 ```
 
 This separates the computation phase from the presentation phase and avoids register

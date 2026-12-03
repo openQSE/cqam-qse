@@ -19,8 +19,8 @@ Abstract Machine (CQAM).
 
 - [Binary Opcode Reference](./opcodes.md) — 32-bit instruction word encoding
   formats and the complete opcode table with hex assignments for all 80+
-  instructions, including QCNOT, QROT, QMEAS, QTENSOR, QCUSTOM, QCZ, QSWAP,
-  QMIXED, QPREPN, FSIN/FCOS/FATAN2/FSQRT, QPTRACE, and QRESET.
+  instructions, including `qcnot`, `qrot`, `qmeas`, `qtensor`, `qcustom`, `qcz`, `qswap`,
+  `qmixed`, `qprepn`, `fsin`/`fcos`/`fatan2`/`fsqrt`, `qptrace`, and `qreset`.
 
 - [QASM Generation Semantics](./qasm.md) — How the `cqam-codegen` crate
   translates CQAM instructions into OpenQASM 3.0 output, including the
@@ -36,14 +36,14 @@ Abstract Machine (CQAM).
 - [IBM QPU Backend](./IBM_integration.md) — How to build, configure, and
   run CQAM programs on IBM Quantum hardware. Covers the Qiskit C API
   prerequisite, IAM authentication flow, all CLI flags (including
-  `--qpu-timeout`), the 12-step execution pipeline, QPREPS/QPREPSM product
+  `--qpu-timeout`), the 12-step execution pipeline, `qpreps`/`qprepsm` product
   state instructions, decomposition optimizations (MCZ V-chain, cyclic shift
   recognition), and troubleshooting.
 
 - [Hardware Compatibility](./HARDWARE_COMPATIBILITY.md) — Quick-reference table
   of which CQAM operations, observation modes, and example programs work on
-  hardware versus simulation-only. Includes migration patterns for QENCODE,
-  QPTRACE, and AMP-mode observation, and known depth limits for current IBM
+  hardware versus simulation-only. Includes migration patterns for `qencode`,
+  `qptrace`, and `amp`-mode observation, and known depth limits for current IBM
   hardware.
 
 ---

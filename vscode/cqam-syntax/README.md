@@ -12,10 +12,10 @@ snippets. Nothing activates beyond the language contribution itself.
 
 - Highlighting for all CQAM opcode families (integer, float, complex,
   conversion, control flow, interrupts, system, quantum, hybrid).
-- Distinct scopes for kernel mnemonics (`QFFT`, `GROV`, …), reduce
-  functions (`REALP`, `MODEV`, `ARGMX`, …), ECALL procedures
-  (`PRINT_STR`, …), PSW flag names, distributions, modes, traps.
-- Register highlighting for `R/F/Z0..15` and `Q/H0..7`.
+- Distinct scopes for kernel mnemonics (`qfft`, `grov`, …), reduce
+  functions (`realp`, `modev`, `argmx`, …), `ecall` procedures
+  (`print_str`, …), PSW flag names, distributions, modes, traps.
+- Register highlighting for `r0..15`, `f0..15`, `z0..15`, `q0..7` and `h0..7`.
 - Label definitions, `.equ` constants and `@label`, `@label.len`,
   `@label.strlen` and `@name` references.
 - Keywords and registers in any letter case.
@@ -24,7 +24,7 @@ snippets. Nothing activates beyond the language contribution itself.
   placeholders.
 - `#` and `//` line comments (with `#!` pragma lines preserved).
 - Starter snippets: program skeleton, quantum pipeline, observe-|0⟩,
-  HFORK/HMERGE block, PRINT_STR boilerplate, JMPF.
+  `hfork`/`hmerge` block, `print_str` boilerplate, `jmpf`.
 
 ## Install
 
@@ -59,11 +59,11 @@ Suggested smoke-test files:
 
 | File | Exercises |
 |---|---|
-| `deutsch_jozsa.cqam` | comments, pragmas, sections, `.org`/`.ascii`, labels, `@label.len`, `ECALL PRINT_STR`, quantum+classical opcodes, `HREDUCE REALP/MODEV` |
-| `bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `IQCFG` |
-| `qft_16q.cqam` | 16-qubit `QKERNEL QFFT/QIFT/PHSH` pipeline |
-| `ecall_hello.cqam` | minimal `.ascii` + `ECALL PRINT_STR` |
-| `../intermediate/grover_16q.cqam` | `DIFF/GROV/CTLU` kernels, `HREDUCE ARGMX`, `JIF/JMP/JMPF` |
+| `deutsch_jozsa.cqam` | comments, pragmas, sections, `.org`/`.ascii`, labels, `@label.len`, `ecall print_str`, quantum+classical opcodes, `hreduce realp/modev` |
+| `bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg` |
+| `qft_16q.cqam` | 16-qubit `qkernel qfft/qift/phsh` pipeline |
+| `ecall_hello.cqam` | minimal `.ascii` + `ecall print_str` |
+| `../intermediate/grover_16q.cqam` | `diff/grov/ctlu` kernels, `hreduce argmx`, `jif/jmp/jmpf` |
 
 ## Out of scope
 
