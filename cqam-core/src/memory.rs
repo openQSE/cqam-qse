@@ -6,6 +6,7 @@
 //! concrete simulation backend in `cqam-sim`.
 
 use crate::constants::{CMEM_SIZE, QMEM_SLOTS};
+use crate::error::CqamError;
 
 /// Classical memory: 65536 cells of i64, addressed by u16.
 ///
@@ -60,10 +61,18 @@ impl CMem {
     /// Pre-load a slice of values into CMEM starting at address 0.
     ///
     /// Used by the runner to install `.data` section content before execution.
-    pub fn load_data(&mut self, data: &[i64]) {
-        for (i, &val) in data.iter().enumerate() {
-            self.cells[i] = val;
-        }
+    ///
+    /// # Errors
+    ///
+    /// [`CqamError::AddressOutOfRange`] if `data` has more cells than CMEM;
+    /// CMEM is left unchanged.
+    pub fn load_data(&mut self, data: &[i64]) -> Result<(), CqamError> {
+        let cells = self.cells.get_mut(..data.len()).ok_or_else(|| CqamError::AddressOutOfRange {
+            instruction: ".data preload".to_string(),
+            address: data.len() as i64 - 1,
+        })?;
+        cells.copy_from_slice(data);
+        Ok(())
     }
 
     /// Iterate over all non-zero (addr, value) pairs.

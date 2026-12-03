@@ -6,6 +6,7 @@
 use super::types::{DataSection, SharedSection, PrivateSection, ProgramMetadata};
 use super::helpers::{strip_comments, strip_prefix_ignore_case};
 use super::symbols::split_plain_label;
+use crate::constants::CMEM_SIZE;
 use crate::error::CqamError;
 
 /// Parse `.data` section lines into a [`DataSection`].
@@ -76,7 +77,6 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
         }
 
         // Data directives
-        let base_addr = ds.cells.len() as u16;
         let cells_before = ds.cells.len();
         let mut logical_count: Option<u16> = None;
 
@@ -91,6 +91,13 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
                 return Err(CqamError::ParseError {
                     line: line_num,
                     message: format!(".org {} is below current position {}", addr, ds.cells.len()),
+                });
+            }
+            // Checked before the zero fill allocates anything.
+            if addr > CMEM_SIZE {
+                return Err(CqamError::ParseError {
+                    line: line_num,
+                    message: format!(".org {} is past the end of CMEM ({} cells)", addr, CMEM_SIZE),
                 });
             }
             ds.cells.resize(addr, 0);
@@ -189,10 +196,33 @@ fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSecti
             });
         }
 
-        let count = logical_count.unwrap_or((ds.cells.len() - cells_before) as u16);
+        // CMEM addresses are 0..CMEM_SIZE; nothing may lie past its end.
+        if ds.cells.len() > CMEM_SIZE {
+            return Err(CqamError::ParseError {
+                line: line_num,
+                message: format!(
+                    "data at addresses {}..{} runs past the end of CMEM ({} cells)",
+                    cells_before,
+                    ds.cells.len(),
+                    CMEM_SIZE
+                ),
+            });
+        }
 
         // Register the pending label at this base address
         if let Some((name, _)) = pending_label.take() {
+            let len = ds.cells.len() - cells_before;
+            let (Ok(base_addr), Ok(count)) =
+                (u16::try_from(cells_before), u16::try_from(logical_count.map_or(len, usize::from)))
+            else {
+                return Err(CqamError::ParseError {
+                    line: line_num,
+                    message: format!(
+                        "label '{}' at address {} with {} cells does not fit 16-bit CMEM addresses",
+                        name, cells_before, len
+                    ),
+                });
+            };
             ds.labels.insert(name, (base_addr, count));
         }
     }

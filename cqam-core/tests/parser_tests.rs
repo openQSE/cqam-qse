@@ -2291,3 +2291,67 @@ fn test_shared_section_org_only_is_empty() {
     assert_eq!(parsed.shared_section.base, 50);
     assert!(parsed.shared_section.cells.is_empty());
 }
+
+// =============================================================================
+// .data / .shared must fit in CMEM (65536 cells)
+// =============================================================================
+
+/// The (line, message) of the parse error `source` must give.
+fn data_error(source: &str) -> (usize, String) {
+    match parse_program(source) {
+        Err(cqam_core::error::CqamError::ParseError { line, message }) => (line, message),
+        other => panic!("expected a parse error, got {:?}", other.map(|p| p.data_section.cells.len())),
+    }
+}
+
+#[test]
+fn test_data_org_past_cmem_is_rejected_before_allocating() {
+    // Zero-filling to 400000000 cells would take 3.2 GB.
+    let (line, message) = data_error(".data\n    .org 400000000\n.code\nhalt\n");
+    assert_eq!(line, 2);
+    assert!(message.contains("past the end of CMEM"), "{}", message);
+    let (line, _) = data_error(".data\n    .org 65537\n.code\nhalt\n");
+    assert_eq!(line, 2);
+}
+
+#[test]
+fn test_data_may_fill_cmem_exactly() {
+    let parsed = parse_program(".data\n    .org 65535\nlast:\n    .i64 7\n.code\nhalt\n").unwrap();
+    assert_eq!(parsed.data_section.cells.len(), 65536);
+    assert_eq!(parsed.data_section.labels["last"], (65535, 1));
+    let parsed = parse_program(".data\n    .org 65536\n.code\nhalt\n").unwrap();
+    assert_eq!(parsed.data_section.cells.len(), 65536);
+}
+
+#[test]
+fn test_data_past_cmem_end_is_rejected() {
+    // Before: these cells went to addresses 65535..65537 and `next` got
+    // address 65538 as u16 = 2.
+    let source = ".data\n    .org 65535\n    .i64 1, 2, 3\nnext:\n    .i64 4\n.code\nhalt\n";
+    let (line, message) = data_error(source);
+    assert_eq!(line, 3);
+    assert!(message.contains("past the end of CMEM"), "{}", message);
+
+    let (line, _) = data_error(".data\n    .org 65534\ntext: .ascii \"abc\"\n.code\nhalt\n");
+    assert_eq!(line, 3);
+    let (line, _) = data_error(".data\n    .org 65535\n    .c64 1.0J0.0\n.code\nhalt\n");
+    assert_eq!(line, 3);
+}
+
+#[test]
+fn test_data_label_at_cmem_end_is_rejected() {
+    // An empty directive at address 65536 would put the label at 0.
+    let (line, message) = data_error(".data\n    .org 65536\nend: .i64\n.code\nhalt\n");
+    assert_eq!(line, 3);
+    assert!(message.contains("'end'"), "{}", message);
+}
+
+#[test]
+fn test_shared_past_cmem_end_is_rejected() {
+    let (line, message) =
+        data_error(".shared\n    .org 65530\n    .i64 1, 2, 3, 4, 5, 6, 7\n.code\nhalt\n");
+    assert_eq!(line, 3);
+    assert!(message.contains("past the end of CMEM"), "{}", message);
+    let (line, _) = data_error(".shared\n    .org 70000\n.code\nhalt\n");
+    assert_eq!(line, 2);
+}

@@ -158,9 +158,14 @@ impl ExecutionContext {
 
     /// Load a program's `.data` section into CMEM, and its `.shared` section
     /// at its base address, marking that region as shared for HFORK.
-    pub fn load_sections(&mut self, data: Option<&DataSection>, shared: &SharedSection) {
+    ///
+    /// # Errors
+    ///
+    /// [`CqamError::AddressOutOfRange`] if the `.data` section has more
+    /// cells than CMEM.
+    pub fn load_sections(&mut self, data: Option<&DataSection>, shared: &SharedSection) -> Result<(), CqamError> {
         if let Some(ds) = data.filter(|ds| !ds.cells.is_empty()) {
-            self.cmem.load_data(&ds.cells);
+            self.cmem.load_data(&ds.cells)?;
         }
         if !shared.cells.is_empty() {
             for (i, &val) in shared.cells.iter().enumerate() {
@@ -169,6 +174,7 @@ impl ExecutionContext {
             // VM convention: (base, size).
             self.shared_region = Some((shared.base, shared.cells.len() as u16));
         }
+        Ok(())
     }
 
     /// Install the VM configuration, including the settings that are copied

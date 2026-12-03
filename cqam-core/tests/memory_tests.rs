@@ -82,6 +82,36 @@ fn test_cmem_default() {
     assert!(mem.is_empty());
 }
 
+#[test]
+fn test_cmem_load_data_fills_from_address_zero() {
+    let mut mem = CMem::new();
+    mem.load_data(&[7, 8, 9]).unwrap();
+    assert_eq!((mem.load(0), mem.load(1), mem.load(2), mem.load(3)), (7, 8, 9, 0));
+}
+
+#[test]
+fn test_cmem_load_data_fills_all_of_cmem() {
+    let mut mem = CMem::new();
+    let mut data = vec![0i64; 65536];
+    data[65535] = -1;
+    mem.load_data(&data).unwrap();
+    assert_eq!(mem.load(65535), -1);
+}
+
+#[test]
+fn test_cmem_load_data_past_the_end_is_an_error() {
+    let mut mem = CMem::new();
+    let data = vec![5i64; 65537];
+    let err = mem.load_data(&data).unwrap_err();
+    assert!(
+        matches!(err, cqam_core::error::CqamError::AddressOutOfRange { address: 65536, .. }),
+        "{:?}",
+        err
+    );
+    // Nothing was written.
+    assert!(mem.is_empty());
+}
+
 // --- QMem --------------------------------------------------------------------
 // Use a lightweight mock instead of DensityMatrix to avoid a circular
 // dev-dependency from cqam-core → cqam-sim.

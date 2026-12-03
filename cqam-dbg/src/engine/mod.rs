@@ -257,7 +257,8 @@ fn init_context(
     capture: OutputCapture,
 ) -> ExecutionContext {
     let mut ctx = ExecutionContext::new(program);
-    ctx.load_sections(data, shared.unwrap_or(&SharedSection::default()));
+    ctx.load_sections(data, shared.unwrap_or(&SharedSection::default()))
+        .expect(".data section larger than CMEM");
     ctx.apply_config(sim_config.to_vm_config(metadata));
     ctx.output_capture = Some(capture);
     ctx

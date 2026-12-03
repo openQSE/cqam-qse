@@ -196,7 +196,7 @@ fn run_sim_with_backend(
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
         let mut ctx = ExecutionContext::new(program);
-        ctx.load_sections(data, shared);
+        ctx.load_sections(data, shared)?;
         ctx.apply_config(config.to_vm_config(metadata));
 
         let mut fork_mgr = ForkManager::new();
@@ -425,7 +425,7 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     mut backend: B,
 ) -> Result<RunResult, CqamError> {
     let mut ctx = ExecutionContext::new(program);
-    ctx.load_sections(data, shared);
+    ctx.load_sections(data, shared)?;
     // Unified VmConfig from SimConfig + metadata (CLI > pragma > default)
     ctx.apply_config(config.to_vm_config(metadata));
 
