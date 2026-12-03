@@ -401,7 +401,10 @@ Used by `qobserve`. All modes are destructive: Q[src] is consumed.
 |------|-------|-------------|-------------|
 | `dist` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution |
 | `prob` | 1 | Float(f64) | Single basis-state probability at index R[ctx0] |
-| `amp` | 2 | Complex(f64, f64) | Density matrix element dm[R[ctx0], R[ctx1]] |
+| `sample` | 3 | Int(i64) | One basis-state index drawn from the Born distribution; sets ZF when it is 0 |
+
+2 is reserved (it was `amp`, a density matrix element, removed: hardware cannot
+read one out).
 
 ### 4.7 File Selector IDs (`file_sel` module, used by `qencode`)
 

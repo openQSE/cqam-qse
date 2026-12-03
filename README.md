@@ -46,9 +46,11 @@ The full lifecycle of a hybrid computation in CQAM:
    `qphase`) provide fine-grained control. `qcustom` applies a user-defined
    unitary read from classical memory. `qtensor` composes two registers via
    tensor product.
-4. **Measurement.** `qobserve` performs a projective measurement under the Born
-   rule, collapsing the state and storing the outcome in the hybrid register
-   file. Observation is always destructive: Q[src] is consumed. `qmeas`
+4. **Measurement.** `qobserve` reads a quantum register into the hybrid
+   register file under the Born rule: the whole distribution (`dist`, the
+   default), one basis-state probability (`prob`), or one sampled outcome, as a
+   projective measurement gives (`sample`). Observation is always destructive:
+   Q[src] is consumed. `qmeas`
    measures a single qubit and stores the 0/1 result in an integer register;
    the remaining qubits retain their coherence and the register is not consumed.
 5. **Structural operations.** `qptrace` computes the partial trace over

@@ -163,7 +163,7 @@ observation does not exist in the ISA.
 
 | CQAM | QASM |
 |------|------|
-| `qobserve h0, q1, 0, r0, r0` | `H0 = measure q1;` (mode=`dist`). `prob` and `amp` modes emit annotation comments. Destructive: q1 is consumed. |
+| `qobserve h0, q1, 0, r0, r0` | `H0 = measure q1;` (mode=`dist`). `prob` and `sample` modes emit annotation comments. Destructive: q1 is consumed. |
 | `qmeas r3, q0, r0` | `// @cqam.qmeas: R3 = measure_qubit(q0, R0)` |
 
 ### 4.14 Mixed-State / Structural Operations

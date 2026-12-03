@@ -233,7 +233,8 @@ Output register file depends on the function ID:
 |----|------|-------------|-------------|
 | 0  | `dist` | Dist(Vec<(u16,f64)>) | Full diagonal distribution |
 | 1  | `prob` | Float(f64) | Single probability at R[ctx0] |
-| 2  | `amp`  | Complex(f64,f64) | Density matrix element dm[R[ctx0]][R[ctx1]] |
+| 2  | —      | —          | Reserved (was `amp`, removed) |
+| 3  | `sample` | Int(i64) | One basis-state index drawn from the distribution |
 
 ## 9. File Selector IDs (`qencode` file_sel field)
 

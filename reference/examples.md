@@ -319,33 +319,33 @@ destructive measurement or `qmeas` for partial single-qubit measurement.
 ## Observation Mode Examples
 
 `qobserve` supports three modes for extracting classical information from a
-quantum register. All modes are destructive: Q[src] is consumed.
+quantum register: `dist` (0), `prob` (1) and `sample` (3). All modes are
+destructive: Q[src] is consumed. Mode 2 is reserved: it was `amp`, a density
+matrix element, removed because hardware cannot read one out.
 
 ### Mode 0 (`dist`): Full distribution (default)
 
     qprep q0, unif           # Uniform 2-qubit superposition
-    qobserve h0, q0, 0, r0, r0   # h0 = Dist([(0,0.25),(1,0.25),(2,0.25),(3,0.25)]); q0 consumed
+    qobserve h0, q0          # h0 = Dist([(0,0.25),(1,0.25),(2,0.25),(3,0.25)]); q0 consumed
 
-ctx0 and ctx1 are ignored in `dist` mode.
+`qobserve h0, q0, dist` is the same. ctx0 and ctx1 are ignored in `dist` mode.
 
 ### Mode 1 (`prob`): Single basis-state probability
 
     qprep q0, bell           # Bell state (fresh copy needed per query, since qobserve is destructive)
     ildi r0, 0               # Query basis state |0>
-    qobserve h0, q0, 1, r0, r0   # h0 = Float(0.5); q0 consumed
+    qobserve h0, q0, prob, r0    # h0 = Float(0.5); q0 consumed
 
 ctx0 selects the basis state index; ctx1 is ignored. Each `prob` query
 consumes the register; prepare a fresh state for each distinct query.
 
-### Mode 2 (`amp`): Density matrix element
+### Mode 3 (`sample`): One measurement outcome
 
-    qprep q0, bell           # Bell state (fresh copy needed per query)
-    ildi r0, 0               # row = 0
-    ildi r1, 3               # col = 3 (|11> = state 3)
-    qobserve h0, q0, 2, r0, r1   # h0 = Complex(0.5, 0.0); q0 consumed
+    qprep q0, bell           # Bell state
+    qobserve h0, q0, sample  # h0 = Int(0) or Int(3), drawn from the Born distribution
 
-ctx0 selects the row; ctx1 selects the column. Prepare a fresh state for
-each density matrix element query.
+The outcome is the measured basis-state index, as one real measurement gives.
+ZF is set when it is 0. ctx0 and ctx1 are ignored.
 
 ## Quantum Memory Instructions
 

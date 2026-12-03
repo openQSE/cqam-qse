@@ -216,10 +216,10 @@ CQAM enforces physical realism: all observation is destructive or partial.
 Non-destructive reading of a quantum state (sampling without collapse) has no
 physical basis and is not supported by the ISA.
 
-- **Full measurement (`qobserve`):** Stochastic; samples via the Born rule.
-  Produces a collapsed outcome and a `HybridValue::Dist` containing `[(k, 1.0)]`.
+- **Full measurement (`qobserve`):** Reads the register's Born distribution.
   Destructive: Q[src] is set to None and PSW.DF is set. Supports three modes
-  (`dist`, `prob`, `amp`) controlled by the `mode` field; all modes consume Q[src].
+  (`dist`, `prob`, `sample`) controlled by the `mode` field: the whole
+  distribution, one probability, or one sampled outcome. All modes consume Q[src].
 - **Single-qubit measurement (`qmeas`):** Measures one qubit via a projective
   measurement, stores the 0/1 outcome in an integer register. The quantum
   register is updated to the post-measurement state (projected and renormalized)
@@ -275,7 +275,10 @@ modes are destructive: Q[src] is consumed (set to None) and PSW.DF is marked.
 |------|----|-------------|-----------|
 | `dist` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution (default mode). |
 | `prob` | 1 | Float(f64) | Probability of a single basis state at index R[ctx0]. Returns p_k = |alpha_k|^2 or rho_kk. |
-| `amp`  | 2 | Complex(f64, f64) | Quantum register element at (row, col) where row=R[ctx0], col=R[ctx1]. |
+| `sample` | 3 | Int(i64) | One basis-state index k drawn with probability p_k, as a projective measurement gives. Sets PSW.ZF when k = 0. |
+
+Mode 2 is reserved: it was `amp`, a density matrix element at (R[ctx0], R[ctx1]),
+removed because hardware cannot read one out.
 
 When partial classical information is needed without fully consuming a quantum
 register, use `qmeas` to measure individual qubits. The register is updated to
@@ -763,12 +766,16 @@ All threads (leader and non-leaders) synchronize at the second barrier inside
 
 **Quantum Observation (`qobserve`):**
 ```
-    Q[src] != NULL     (v, _) = measure_all(Q[src])
+    Q[src] != NULL     p = diagonal_probabilities(Q[src])
   -------------------------------------------------------
-  sigma --qobserve(dst_h, src_q)--> sigma[H[dst_h] := Dist([(v, 1.0)]),
+  sigma --qobserve(dst_h, src_q, mode, ctx0, ctx1)--> sigma[H[dst_h] := obs(mode),
                                            Q[src_q] := NULL,
                                            PSW.DF := true,
                                            PC := PC + 1]
+
+  obs(dist)   = Dist([(k, p_k) for p_k > 0])
+  obs(prob)   = Float(p_{R[ctx0]})
+  obs(sample) = Int(v), v drawn with probability p_v   (and PSW.ZF := (v == 0))
 ```
 
 **Single-Qubit Measurement (`qmeas`):**
