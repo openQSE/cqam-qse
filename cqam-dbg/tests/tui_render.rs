@@ -100,6 +100,32 @@ fn pure_density_matrix_shows_amplitudes() {
     assert!(!text.contains("|1>   0.5000   --"), "amplitude column filled");
 }
 
+// qprepsm normalizes the unnormalized amplitudes and sets NW (norm_warn).
+// The STATE pane and `info psw` left NW out.
+#[test]
+fn the_normalization_warning_flag_is_shown() {
+    let src = "#! qubits 1
+.data
+    .org 50
+amps:
+    .f64 2.0, 0.0, 0.0, 0.0
+.code
+    qprep q0, zero
+    ildi r0, 50
+    ildi r1, 1
+    qprepsm q0, r0, r1
+    halt
+";
+    let mut app = app_for("norm_warn", src, SimConfig::default());
+    app.run_command("step 3");
+    assert!(screen(&app, 160, 48).contains("NW=0"));
+    app.run_command("step");
+    assert!(app.engine.ctx.psw.norm_warn);
+    assert!(screen(&app, 160, 48).contains("NW=1"));
+    app.run_command("info psw");
+    assert!(output(&app).contains("IF=0 AF=0 NW=1"), "{}", output(&app));
+}
+
 // Up/Down in the CODE pane move a cursor; F9 sets a breakpoint there and
 // F4 runs to it.
 #[test]

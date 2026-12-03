@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem};
 
+use cqam_core::instruction::FlagId;
 use cqam_vm::context::ExecutionContext;
 
 use crate::app::{AppState, PaneFocus};
@@ -199,24 +200,27 @@ fn build_qreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
     }
 }
 
+/// The PSW flags shown, grouped by resource type: (label, background,
+/// flags). Every flag is in one group.
+const FLAG_GROUPS: [(&str, ratatui::style::Color, &[FlagId]); 3] = [
+    ("Classical", theme::BG_FLAG_CLASSICAL, &[FlagId::Zf, FlagId::Nf, FlagId::Of, FlagId::Pf]),
+    ("Quantum", theme::BG_FLAG_QUANTUM, &[FlagId::Qf, FlagId::Sf, FlagId::Ef, FlagId::If, FlagId::Nw]),
+    (
+        "Hybrid",
+        theme::BG_FLAG_HYBRID,
+        &[FlagId::Hf, FlagId::Df, FlagId::Cf, FlagId::Fk, FlagId::Mg, FlagId::Af],
+    ),
+];
+
 /// Build PSW flag display lines, grouped by resource type with colored backgrounds.
 fn build_psw_lines(ctx: &ExecutionContext, snap: &RegisterSnapshot, lines: &mut Vec<ListItem<'static>>) {
-    let psw = &ctx.psw;
-
-    // Group definitions: (label, background, flag_names, flag_values, flag_ids)
-    type FlagGroup<'a> = (&'a str, ratatui::style::Color, &'a [&'a str], &'a [bool], &'a [usize]);
-    let groups: &[FlagGroup] = &[
-        ("Classical", theme::BG_FLAG_CLASSICAL, &["ZF", "NF", "OF", "PF"], &[psw.zf, psw.nf, psw.of, psw.pf], &[0, 1, 2, 3]),
-        ("Quantum", theme::BG_FLAG_QUANTUM, &["QF", "SF", "EF", "IF"], &[psw.qf, psw.sf, psw.ef, psw.inf], &[4, 5, 6, 12]),
-        ("Hybrid", theme::BG_FLAG_HYBRID, &["HF", "DF", "CF", "FK", "MG", "AF"], &[psw.hf, psw.df, psw.cf, psw.forked, psw.merged, psw.af], &[7, 8, 9, 10, 11, 13]),
-    ];
-
     let mut spans = vec![Span::styled("PSW  ", theme::style_dimmed())];
-    for &(label, bg, names, values, flag_ids) in groups {
+    for &(label, bg, flags) in &FLAG_GROUPS {
         spans.push(Span::styled(format!(" {} ", label), theme::style_sep_bg(bg)));
-        for (j, (&name, &value)) in names.iter().zip(values.iter()).enumerate() {
-            let flag_id = flag_ids[j];
-            let changed = snap.psw_flag_changed(ctx, flag_id);
+        for &flag in flags {
+            let name = flag.mnemonic();
+            let value = ctx.psw.get_flag(u8::from(flag));
+            let changed = snap.psw_flag_changed(ctx, u8::from(flag) as usize);
             let flag_str = if value { "1" } else { "0" };
             let style = if changed {
                 theme::style_flag_changed_bg(bg)
@@ -316,5 +320,20 @@ fn reg_style(changed: bool, is_zero: bool) -> ratatui::style::Style {
         theme::style_reg_zero()
     } else {
         theme::style_reg_unchanged()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cqam_vm::psw::ProgramStateWord;
+
+    // NW (norm_warn) was in no group, so the pane never showed it.
+    #[test]
+    fn every_psw_flag_is_shown_once() {
+        let mut shown: Vec<u8> =
+            FLAG_GROUPS.iter().flat_map(|(_, _, flags)| flags.iter().map(|&f| u8::from(f))).collect();
+        shown.sort();
+        assert_eq!(shown, (0..ProgramStateWord::FLAG_COUNT as u8).collect::<Vec<_>>());
     }
 }

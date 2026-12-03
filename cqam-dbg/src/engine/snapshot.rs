@@ -4,6 +4,7 @@
 //! used to detect which values changed after execution.
 
 use cqam_vm::context::ExecutionContext;
+use cqam_vm::psw::ProgramStateWord;
 
 /// A snapshot of all classical register values and PSW flags at a point in time.
 ///
@@ -17,8 +18,9 @@ pub struct RegisterSnapshot {
     pub fregs: [f64; 16],
     /// Complex register values: Z0--Z15.
     pub zregs: [(f64, f64); 16],
-    /// PSW flags in flag_id order: ZF, NF, OF, PF, QF, SF, EF, HF, DF, CF, FK, MG, IF, AF.
-    pub psw_flags: [bool; 14],
+    /// PSW flags by flag ID (`ProgramStateWord::get_flag`): ZF, NF, OF, PF,
+    /// QF, SF, EF, HF, DF, CF, FK, MG, IF, AF, NW.
+    pub psw_flags: [bool; ProgramStateWord::FLAG_COUNT],
 }
 
 impl RegisterSnapshot {
@@ -33,22 +35,7 @@ impl RegisterSnapshot {
         let mut zregs = [(0.0f64, 0.0f64); 16];
         zregs.copy_from_slice(&ctx.zregs.regs);
 
-        let psw_flags = [
-            ctx.psw.zf,
-            ctx.psw.nf,
-            ctx.psw.of,
-            ctx.psw.pf,
-            ctx.psw.qf,
-            ctx.psw.sf,
-            ctx.psw.ef,
-            ctx.psw.hf,
-            ctx.psw.df,
-            ctx.psw.cf,
-            ctx.psw.forked,
-            ctx.psw.merged,
-            ctx.psw.inf,
-            ctx.psw.af,
-        ];
+        let psw_flags = std::array::from_fn(|id| ctx.psw.get_flag(id as u8));
 
         Self {
             iregs,
@@ -80,7 +67,7 @@ impl RegisterSnapshot {
 
     /// Check if PSW flag `flag_id` changed between this snapshot and current state.
     pub fn psw_flag_changed(&self, ctx: &ExecutionContext, flag_id: usize) -> bool {
-        if flag_id >= 14 {
+        if flag_id >= ProgramStateWord::FLAG_COUNT {
             return false;
         }
         let current = ctx.psw.get_flag(flag_id as u8);
@@ -92,7 +79,7 @@ impl RegisterSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::instruction::Instruction;
+    use cqam_core::instruction::{FlagId, Instruction};
 
     fn make_ctx() -> ExecutionContext {
         ExecutionContext::new(vec![Instruction::Halt])
@@ -135,6 +122,50 @@ mod tests {
         ctx.zregs.regs[5] = (1.0, 2.0);
         assert!(snap.zreg_changed(&ctx, 5));
         assert!(!snap.zreg_changed(&ctx, 0));
+    }
+
+    /// The PSW field of each flag, set directly (not through `get_flag`).
+    fn flag_field(psw: &mut ProgramStateWord, flag: FlagId) -> &mut bool {
+        match flag {
+            FlagId::Zf => &mut psw.zf,
+            FlagId::Nf => &mut psw.nf,
+            FlagId::Of => &mut psw.of,
+            FlagId::Pf => &mut psw.pf,
+            FlagId::Qf => &mut psw.qf,
+            FlagId::Sf => &mut psw.sf,
+            FlagId::Ef => &mut psw.ef,
+            FlagId::Hf => &mut psw.hf,
+            FlagId::Df => &mut psw.df,
+            FlagId::Cf => &mut psw.cf,
+            FlagId::Fk => &mut psw.forked,
+            FlagId::Mg => &mut psw.merged,
+            FlagId::If => &mut psw.inf,
+            FlagId::Af => &mut psw.af,
+            FlagId::Nw => &mut psw.norm_warn,
+        }
+    }
+
+    // NW (norm_warn, ID 14) was left out of the snapshot, so a change to it
+    // was never shown.
+    #[test]
+    fn test_detect_each_psw_flag_change() {
+        let flags: Vec<FlagId> = (0..=u8::MAX).map_while(|id| FlagId::try_from(id).ok()).collect();
+        assert_eq!(flags.len(), 15);
+        for &flag in &flags {
+            for value in [true, false] {
+                let mut ctx = make_ctx();
+                *flag_field(&mut ctx.psw, flag) = !value;
+                let snap = RegisterSnapshot::capture(&ctx);
+                *flag_field(&mut ctx.psw, flag) = value;
+                for &other in &flags {
+                    assert_eq!(
+                        snap.psw_flag_changed(&ctx, u8::from(other) as usize),
+                        other == flag,
+                        "{} set to {}: is {} changed?", flag, value, other
+                    );
+                }
+            }
+        }
     }
 
 }

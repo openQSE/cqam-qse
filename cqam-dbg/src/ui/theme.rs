@@ -87,10 +87,10 @@ pub const BG_TRAP_HALT: Color = Color::Indexed(52);
 /// Classical flags (ZF, NF, OF, PF) background: dark blue (17).
 pub const BG_FLAG_CLASSICAL: Color = Color::Indexed(17);
 
-/// Quantum flags (QF, SF, EF) background: dark green (22).
+/// Quantum flags (QF, SF, EF, IF, NW) background: dark green (22).
 pub const BG_FLAG_QUANTUM: Color = Color::Indexed(22);
 
-/// Hybrid/measurement flags (HF, DF, CF, FK, MG) background: dark magenta (53).
+/// Hybrid/measurement flags (HF, DF, CF, FK, MG, AF) background: dark magenta (53).
 pub const BG_FLAG_HYBRID: Color = Color::Indexed(53);
 
 /// Trap flags background: dark red (52).

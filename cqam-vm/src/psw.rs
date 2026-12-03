@@ -4,6 +4,8 @@
 //! trap flags, and provides methods for updating flags from instruction results
 //! and for querying pending traps in priority order.
 
+use cqam_core::instruction::FlagId;
+
 /// Program Status Word: holds all condition, quantum, hybrid, and trap flags.
 ///
 /// Condition flags are updated by arithmetic, comparison, and quantum
@@ -75,6 +77,10 @@ pub struct ProgramStateWord {
 }
 
 impl ProgramStateWord {
+    /// Number of flags with an ID ([`FlagId`]): [`get_flag`](Self::get_flag)
+    /// reads IDs `0..FLAG_COUNT`.
+    pub const FLAG_COUNT: usize = FlagId::Nw as usize + 1;
+
     /// Create a new zero-initialised PSW with all flags cleared.
     pub fn new() -> Self {
         Self::default()
@@ -187,7 +193,9 @@ impl ProgramStateWord {
     ///   5 = SF (superposition)
     ///   6 = EF (entanglement)
     ///   7 = HF (hybrid mode)
+    ///   8..=14 = DF, CF, FK, MG, IF, AF, NW
     ///
+    /// IDs run from 0 to [`FLAG_COUNT`](Self::FLAG_COUNT) - 1.
     /// Returns `false` for any unrecognized flag ID.
     pub fn get_flag(&self, flag_id: u8) -> bool {
         match flag_id {

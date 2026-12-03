@@ -114,6 +114,18 @@ fn test_get_flag_by_id() {
 }
 
 #[test]
+fn test_flag_count_covers_every_flag_id() {
+    use cqam_core::instruction::FlagId;
+    for id in 0..ProgramStateWord::FLAG_COUNT {
+        assert!(FlagId::try_from(id as u8).is_ok(), "flag ID {}", id);
+    }
+    assert!(FlagId::try_from(ProgramStateWord::FLAG_COUNT as u8).is_err());
+
+    let psw = ProgramStateWord { norm_warn: true, ..ProgramStateWord::new() };
+    assert!(psw.get_flag(ProgramStateWord::FLAG_COUNT as u8 - 1)); // NW, the last
+}
+
+#[test]
 fn test_mark_decohered_and_collapsed() {
     let mut psw = ProgramStateWord::new();
     psw.mark_decohered();

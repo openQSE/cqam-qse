@@ -7,6 +7,7 @@
 //! - OP is ==, !=, <, >, <=, >=
 //! - LITERAL is a numeric value (integer or float)
 
+use cqam_core::instruction::FlagId;
 use cqam_vm::context::ExecutionContext;
 
 /// Comparison operator.
@@ -81,24 +82,8 @@ impl CondLhs {
 
         // PSW flags: PSW.ZF, PSW.NF, etc.
         if let Some(flag_name) = s.strip_prefix("PSW.") {
-            let flag_id = match flag_name.to_uppercase().as_str() {
-                "ZF" => 0u8,
-                "NF" => 1,
-                "OF" => 2,
-                "PF" => 3,
-                "QF" => 4,
-                "SF" => 5,
-                "EF" => 6,
-                "HF" => 7,
-                "DF" => 8,
-                "CF" => 9,
-                "FK" => 10,
-                "MG" => 11,
-                "IF" => 12,
-                "AF" => 13,
-                _ => return None,
-            };
-            return Some(Self::PswFlag(flag_id));
+            let flag = FlagId::from_mnemonic(flag_name)?;
+            return Some(Self::PswFlag(u8::from(flag)));
         }
 
         // Complex with .re/.im suffix.
@@ -151,23 +136,7 @@ impl CondLhs {
             Self::ZRegRe(idx) => format!("Z{}.re", idx),
             Self::ZRegIm(idx) => format!("Z{}.im", idx),
             Self::PswFlag(id) => {
-                let name = match id {
-                    0 => "ZF",
-                    1 => "NF",
-                    2 => "OF",
-                    3 => "PF",
-                    4 => "QF",
-                    5 => "SF",
-                    6 => "EF",
-                    7 => "HF",
-                    8 => "DF",
-                    9 => "CF",
-                    10 => "FK",
-                    11 => "MG",
-                    12 => "IF",
-                    13 => "AF",
-                    _ => "??",
-                };
+                let name = FlagId::try_from(*id).map_or("??", FlagId::mnemonic);
                 format!("PSW.{}", name)
             }
         }
@@ -312,6 +281,20 @@ mod tests {
         ctx.psw.zf = true;
         let cond = Condition::parse("PSW.ZF == 1").unwrap();
         assert!(cond.evaluate(&ctx));
+    }
+
+    // PSW.NW (norm_warn, ID 14) was not accepted.
+    #[test]
+    fn test_every_psw_flag_can_be_tested() {
+        for id in 0..cqam_vm::psw::ProgramStateWord::FLAG_COUNT as u8 {
+            let flag = FlagId::try_from(id).unwrap();
+            let cond = Condition::parse(&format!("PSW.{} == 1", flag)).unwrap();
+            assert_eq!(cond.lhs, CondLhs::PswFlag(id));
+            assert_eq!(cond.describe(), format!("PSW.{} == 1", flag));
+        }
+        let mut ctx = make_ctx();
+        ctx.psw.norm_warn = true;
+        assert!(Condition::parse("PSW.nw == 1").unwrap().evaluate(&ctx));
     }
 
     #[test]

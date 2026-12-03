@@ -597,12 +597,13 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
             let (psw_line, trap_line) = match view_ctx(app) {
                 Ok(ctx) => {
                     let psw = &ctx.psw;
+                    // Every flag, in flag ID order.
+                    let flags: Vec<String> = (0..cqam_vm::psw::ProgramStateWord::FLAG_COUNT as u8)
+                        .filter_map(|id| cqam_core::instruction::FlagId::try_from(id).ok())
+                        .map(|flag| format!("{}={}", flag, psw.get_flag(u8::from(flag)) as u8))
+                        .collect();
                     (
-                        format!(
-                            "PSW: ZF={} NF={} OF={} PF={} QF={} SF={} EF={} HF={}",
-                            psw.zf as u8, psw.nf as u8, psw.of as u8, psw.pf as u8,
-                            psw.qf as u8, psw.sf as u8, psw.ef as u8, psw.hf as u8,
-                        ),
+                        format!("PSW: {}", flags.join(" ")),
                         format!(
                             "Traps: halt={} arith={} qerr={} sync={}",
                             psw.trap_halt as u8, psw.trap_arith as u8,
