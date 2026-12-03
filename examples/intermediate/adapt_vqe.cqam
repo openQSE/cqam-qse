@@ -37,13 +37,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -70,7 +68,7 @@ res_fmt:
     ildi r9, 3           # r9 = qubit 3
 
 # === ADAPT main loop ===
-label: adapt_loop
+adapt_loop:
 
 # -------------------------------------------------------
 # Step 1: Evaluate gradient of pool operator 0 (Ry on qubit 0)
@@ -131,13 +129,13 @@ label: adapt_loop
     jif r10, select_op0
     jmp select_op1
 
-label: select_op0
+select_op0:
 # Selected operator 0 (Ry on qubit 0 + CNOT)
 # Update angle in gradient direction
     fadd f1, f1, f8      # theta += gradient_0 (gradient ascent for descent)
     jmp adapt_evaluate
 
-label: select_op1
+select_op1:
 # Selected operator 1 (Ry on qubit 1 + CNOT)
     fadd f1, f1, f11     # theta += gradient_1
     jmp adapt_evaluate
@@ -145,7 +143,7 @@ label: select_op1
 # -------------------------------------------------------
 # Step 4: Evaluate energy at updated parameters
 # -------------------------------------------------------
-label: adapt_evaluate
+adapt_evaluate:
     qprep q1, zero          # Fresh |0...0>
 
 # Apply accumulated ansatz layers
@@ -165,11 +163,11 @@ label: adapt_evaluate
     jif r11, adapt_update_best
     jmp adapt_check_convergence
 
-label: adapt_update_best
+adapt_update_best:
     fldi f14, 0
     fmov f3, f13  # best = current (f3 = f13)
 
-label: adapt_check_convergence
+adapt_check_convergence:
 # Check if gradients are small enough (convergence)
     fadd f15, f10, f12        # f15 = |grad_0|^2 + |grad_1|^2 (gradient norm^2)
 
@@ -209,8 +207,7 @@ label: adapt_check_convergence
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 15               # iterations
     ildm r3, 14               # ground state candidate
     ecall print_str

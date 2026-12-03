@@ -25,21 +25,19 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r10, 5              # target state
     imov r2, r10
     ildi r0, @param_fmt
-    ildi r1, @param_fmt.len
-    idec r1
+    ildi r1, @param_fmt.strlen
     ecall print_str
 
     ildi r11, 3              # optimal iterations for 4 qubits: floor(pi/4 * sqrt(16)) = 3
     qprep q0, unif              # uniform superposition
 
-label: grover_loop
+grover_loop:
     qkernel grov, q0, q0, r10, r14
     idec r11
     jif r11, grover_loop
@@ -51,8 +49,7 @@ label: grover_loop
     # Print result
     imov r2, r5                  # r2 = found state
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

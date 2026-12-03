@@ -27,7 +27,7 @@ them in uppercase. Label and data-label names are case-sensitive.
 | Mnemonic | Operands | Description | Encoding |
 |----------|----------|-------------|----------|
 | `NOP` | — | No operation. No side effects. | N |
-| `LABEL:` name | name | Label definition (text source only). Sets a jump target; occupies one word in unstripped binary. | L |
+| name`:` / `LABEL:` name | name | Label definition (text source only). Sets a jump target; occupies one word in unstripped binary. `name: instr` puts a label before an instruction on one line. | L |
 
 ### 1.2 Integer arithmetic (R-file: 16 x i64)
 

@@ -31,8 +31,7 @@ bit_fmt:
 
 # --- Print banner ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # --- Trigger divide-by-zero ---
@@ -42,8 +41,7 @@ bit_fmt:
 
 # --- Recovery confirmed, print trap message ---
     ildi r0, @trap_msg
-    ildi r1, @trap_msg.len
-    idec r1
+    ildi r1, @trap_msg.strlen
     ecall print_str
 
 # ============================================
@@ -52,7 +50,7 @@ bit_fmt:
     ildi r3, 1                    # K = 1
     ildi r4, 8                    # max
 
-label: main_loop
+main_loop:
     icmp r3, r4
     jgt bitwise_demo
 
@@ -74,8 +72,7 @@ label: main_loop
     imov r3, r3                  # r3 = K (second %d — reuse)
     ildx r4, r7                   # r4 = result (third %d)
     ildi r0, @row_fmt
-    ildi r1, @row_fmt.len
-    idec r1
+    ildi r1, @row_fmt.strlen
     ecall print_str
 
     # Restore r4=8 (clobbered by ecall arg)
@@ -86,7 +83,7 @@ label: main_loop
 # ============================================
 # Bitwise: (0xAA & 0xFF) | (0x55 ^ 0xFF) = 170
 # ============================================
-label: bitwise_demo
+bitwise_demo:
     ildi r0, 255                  # 0xFF
     ildi r1, 170                  # 0xAA
     ildi r2, 85                   # 0x55
@@ -101,19 +98,18 @@ label: bitwise_demo
     idec r9, r15                  # 0 → sets ZF
     jeq zf_ok
     jmp zf_ok
-label: zf_ok
+zf_ok:
 
     # NF flag test
     ildi r9, -5                   # negative
     jlt nf_ok
     jmp nf_ok
-label: nf_ok
+nf_ok:
 
     # Print bitwise result
     imov r2, r5                  # r2 = 170
     ildi r0, @bit_fmt
-    ildi r1, @bit_fmt.len
-    idec r1
+    ildi r1, @bit_fmt.strlen
     ecall print_str
 
     halt
@@ -122,22 +118,22 @@ label: nf_ok
 # Subroutine: factorial
 # Input: r0 = n   Output: r1 = n!
 # ============================================
-label: factorial
+factorial:
     ildi r1, 1
     ildi r10, 1
     ildi r11, 0
-label: fact_loop
+fact_loop:
     icmp r11, r0
     jeq fact_done
     iadd r11, r11, r10
     imul r1, r1, r11
     jmp fact_loop
-label: fact_done
+fact_done:
     ret
 
 # ============================================
 # ISR: arithmetic trap handler
 # ============================================
-label: arith_handler
+arith_handler:
     ildi r2, -1                   # sentinel
     reti

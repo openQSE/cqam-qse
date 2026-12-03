@@ -58,13 +58,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -92,7 +90,7 @@ res_fmt:
     qstore q1, 0         # Teleport reference to QMEM[0] (q1 consumed, 1 Bell pair)
 
 # === Quantum walk loop ===
-label: walk_step
+walk_step:
 
 # Step 1: Coin operation — Hadamard on coin qubit only
     qhadm q0, q0, r4     # H on qubit 0 (coin flip)
@@ -123,10 +121,10 @@ label: walk_step
     jif r11, compute_ratio
     jmp store_walk_results
 
-label: compute_ratio
+compute_ratio:
     fdiv f10, f7, f9     # f10 = final_var / initial_var
 
-label: store_walk_results
+store_walk_results:
 # === Store results ===
     fstr f6, 400         # CMEM[400] = final mean
     fstr f7, 401         # CMEM[401] = final variance
@@ -137,8 +135,7 @@ label: store_walk_results
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 403             # most probable state
     ecall print_str
 

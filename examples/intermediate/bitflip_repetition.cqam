@@ -35,13 +35,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -112,26 +110,26 @@ res_fmt:
     jif r13, correct_q2   # s1=0, s2=1 -> error on q2
     jmp verify_code       # s1=0, s2=0 -> no error
 
-label: syndrome_s1_set
+syndrome_s1_set:
     jif r13, correct_q1   # s1=1, s2=1 -> error on q1
     jmp correct_q0        # s1=1, s2=0 -> error on q0
 
-label: correct_q0
+correct_q0:
     qflip q1, q1, r6     # Flip qubit 0 to correct
     jmp verify_code
 
-label: correct_q1
+correct_q1:
     qflip q1, q1, r7     # Flip qubit 1 to correct
     jmp verify_code
 
-label: correct_q2
+correct_q2:
     qflip q1, q1, r8     # Flip qubit 2 to correct
     jmp verify_code
 
 # ===============================================
 # Step 5: Verify correction
 # ===============================================
-label: verify_code
+verify_code:
 
 # Destructive final measurement -- verifies correction
     qobserve h4, q1
@@ -156,8 +154,7 @@ label: verify_code
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 9
     ildm r3, 3
     ildm r4, 4

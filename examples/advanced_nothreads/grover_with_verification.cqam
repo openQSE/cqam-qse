@@ -26,8 +26,7 @@ ghz_fmt:
 
 # --- Banner ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # ============================================
@@ -38,13 +37,13 @@ ghz_fmt:
     # Compute 2^N via loop
     ildi r11, 1
     ildi r12, 0
-label: pow2_loop
+pow2_loop:
     icmp r12, r10
     jeq pow2_done
     iadd r11, r11, r11
     iinc r12
     jmp pow2_loop
-label: pow2_done
+pow2_done:
     # r11 = 16
 
     cvtif f0, r11                # f0 = 16.0
@@ -62,8 +61,7 @@ label: pow2_done
     imov r3, r10                 # r3 = N = 4
     imov r4, r4                  # r4 = iterations = 3
     ildi r0, @param_fmt
-    ildi r1, @param_fmt.len
-    idec r1
+    ildi r1, @param_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -73,7 +71,7 @@ label: pow2_done
     ildi r6, 0                   # iteration counter
     ildi r14, 0                  # zero ctx
 
-label: grover_loop
+grover_loop:
     icmp r6, r4
     jeq grover_done
 
@@ -82,13 +80,12 @@ label: grover_loop
     iinc r6                      # counter++
     imov r2, r6                  # r2 = iteration number
     ildi r0, @iter_fmt
-    ildi r1, @iter_fmt.len
-    idec r1
+    ildi r1, @iter_fmt.strlen
     ecall print_str
 
     jmp grover_loop
 
-label: grover_done
+grover_done:
 
 # ============================================
 # Final measurement and statistics
@@ -100,8 +97,7 @@ label: grover_done
     hreduce varnc, h0, f6
 
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     fadd f1, f5, f5
@@ -109,8 +105,7 @@ label: grover_done
     fadd f2, f6, f6
     fsub f2, f2, f6              # f2 = variance
     ildi r0, @stat_fmt
-    ildi r1, @stat_fmt.len
-    idec r1
+    ildi r1, @stat_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -120,13 +115,12 @@ label: grover_done
     jent ef_set
     ildi r2, 0
     jmp ef_print
-label: ef_set
+ef_set:
     ildi r2, 1
-label: ef_print
+ef_print:
     qobserve h1, q1             # cleanup
     ildi r0, @ghz_fmt
-    ildi r1, @ghz_fmt.len
-    idec r1
+    ildi r1, @ghz_fmt.strlen
     ecall print_str
 
     halt
@@ -134,6 +128,6 @@ label: ef_print
 # ============================================
 # Subroutine: one Grover iteration
 # ============================================
-label: grover_step
+grover_step:
     qkernel grov, q0, q0, r5, r14
     ret

@@ -29,13 +29,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -85,8 +83,7 @@ res_fmt:
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     fldm f1, 0           # f1 = mean frequency
     ecall print_str
 

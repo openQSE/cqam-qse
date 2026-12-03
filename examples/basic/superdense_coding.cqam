@@ -30,14 +30,12 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2                 # r2 = N (qubit count) for %d
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ecall print_str
 
 # --- Setup ---
@@ -122,8 +120,7 @@ res_fmt:
     ildm r4, 2               # r4 = CMEM[2] = msg2
     ildm r5, 3               # r5 = CMEM[3] = msg3
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

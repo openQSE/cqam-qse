@@ -1,10 +1,11 @@
 //! Section and pragma parsers for `.data`, `.shared`, `.private`, and `#!` directives.
 //!
-//! Also contains data directive helpers (`.ascii`, `.i64`, `.f64`, `.c64`) and
-//! label-substitution functions (`substitute_data_refs`, `substitute_shared_refs`).
+//! Also contains data directive helpers (`.ascii`, `.i64`, `.f64`, `.c64`).
+//! `@` references are resolved in `symbols`.
 
 use super::types::{DataSection, SharedSection, PrivateSection, ProgramMetadata};
 use super::helpers::{strip_comments, strip_prefix_ignore_case};
+use super::symbols::split_plain_label;
 use crate::error::CqamError;
 
 /// Parse `.data` section lines into a [`DataSection`].
@@ -17,14 +18,18 @@ use crate::error::CqamError;
 ///   - `.f64 val1, val2, ...` — stores f64 values bit-cast to i64
 ///   - `.c64 z1, z2, ...` — stores complex values (aJb format), 2 cells each;
 ///     a trailing comma continues on the next line
-pub(crate) fn parse_data_section(lines: &[(usize, &str)]) -> Result<DataSection, CqamError> {
-    parse_data_cells(lines).map(|(ds, _)| ds)
+pub(crate) fn parse_data_section(lines: &[(usize, &str)], subst: &Subst) -> Result<DataSection, CqamError> {
+    parse_data_cells(lines, subst).map(|(ds, _)| ds)
 }
+
+/// Resolves the `@` references in one data line, given the section parsed so
+/// far (so a directive can use the labels defined above it).
+pub(crate) type Subst<'a> = dyn Fn(&str, usize, &DataSection) -> Result<String, CqamError> + 'a;
 
 /// Parse data directives into a flat cell vector starting at address 0
 /// (`.org` zero-fills up to its address). Also returns the address of the
 /// first data directive, i.e. where the data begins after any leading `.org`.
-fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usize>), CqamError> {
+fn parse_data_cells(lines: &[(usize, &str)], subst: &Subst) -> Result<(DataSection, Option<usize>), CqamError> {
     let mut ds = DataSection::default();
     let mut first_data_addr: Option<usize> = None;
     let mut pending_label: Option<(String, usize)> = None; // (name, line_num)
@@ -33,14 +38,25 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
     while i < lines.len() {
         let (line_num, raw_line) = lines[i];
         i += 1;
-        let line = strip_comments(raw_line).trim();
+        let resolved = subst(raw_line, line_num, &ds)?;
+        let mut line = strip_comments(&resolved).trim();
         if line.is_empty() {
             continue;
         }
 
+        // `name: .directive` on one line: the label, then the directive.
+        let mut same_line_label = None;
+        if let Some((name, rest)) = split_plain_label(line)
+            && rest.starts_with('.')
+        {
+            same_line_label = Some(name);
+            line = rest;
+        }
+
         // Label definition: `name:`
-        if !line.starts_with('.') && line.ends_with(':') {
-            let name = line[..line.len() - 1].trim();
+        if let Some(name) = same_line_label.or_else(|| {
+            (!line.starts_with('.') && line.ends_with(':')).then(|| line[..line.len() - 1].trim())
+        }) {
             if name.is_empty() {
                 return Err(CqamError::ParseError {
                     line: line_num,
@@ -54,7 +70,9 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
                 });
             }
             pending_label = Some((name.to_string(), line_num));
-            continue;
+            if same_line_label.is_none() {
+                continue;
+            }
         }
 
         // Data directives
@@ -87,10 +105,11 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
             // .i64 supports continuation: trailing ',' continues on the next line.
             let mut combined = rest.to_string();
             while combined.trim_end().ends_with(',') && i < lines.len() {
-                let (_, next_raw) = lines[i];
-                let next = strip_comments(next_raw).trim();
+                let (next_num, next_raw) = lines[i];
+                let next_resolved = subst(next_raw, next_num, &ds)?;
+                let next = strip_comments(&next_resolved).trim();
                 if next.is_empty() { i += 1; continue; }
-                if next.starts_with('.') || next.ends_with(':') { break; }
+                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() { break; }
                 i += 1;
                 combined.push_str(", ");
                 combined.push_str(next);
@@ -100,10 +119,11 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
             // .f64 supports continuation: trailing ',' continues on the next line.
             let mut combined = rest.to_string();
             while combined.trim_end().ends_with(',') && i < lines.len() {
-                let (_, next_raw) = lines[i];
-                let next = strip_comments(next_raw).trim();
+                let (next_num, next_raw) = lines[i];
+                let next_resolved = subst(next_raw, next_num, &ds)?;
+                let next = strip_comments(&next_resolved).trim();
                 if next.is_empty() { i += 1; continue; }
-                if next.starts_with('.') || next.ends_with(':') { break; }
+                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() { break; }
                 i += 1;
                 combined.push_str(", ");
                 combined.push_str(next);
@@ -114,14 +134,15 @@ fn parse_data_cells(lines: &[(usize, &str)]) -> Result<(DataSection, Option<usiz
             // non-empty, non-comment line is a continuation of the same directive.
             let mut combined = rest.to_string();
             while combined.trim_end().ends_with(',') && i < lines.len() {
-                let (_, next_raw) = lines[i];
-                let next = strip_comments(next_raw).trim();
+                let (next_num, next_raw) = lines[i];
+                let next_resolved = subst(next_raw, next_num, &ds)?;
+                let next = strip_comments(&next_resolved).trim();
                 if next.is_empty() {
                     i += 1;
                     continue;
                 }
                 // Stop if next line is a label or another directive
-                if next.starts_with('.') || next.ends_with(':') {
+                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() {
                     break;
                 }
                 i += 1;
@@ -324,54 +345,6 @@ fn parse_c64_directive(
     Ok(value_count)
 }
 
-/// Replace `@label` with the CMEM base address and `@label.len` with the
-/// cell count for all data labels found in the line.
-pub(crate) fn substitute_data_refs(line: &str, ds: &DataSection) -> String {
-    if ds.labels.is_empty() || !line.contains('@') {
-        return line.to_string();
-    }
-
-    let mut result = line.to_string();
-
-    // Process longest labels first to avoid partial substitution
-    let mut labels: Vec<_> = ds.labels.iter().collect();
-    labels.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-
-    for (name, (base, len)) in &labels {
-        // @label.len must be replaced before @label to avoid partial match
-        let len_token = format!("@{}.len", name);
-        result = result.replace(&len_token, &len.to_string());
-        let addr_token = format!("@{}", name);
-        result = result.replace(&addr_token, &base.to_string());
-    }
-
-    result
-}
-
-/// Replace `@label` with the CMEM base address and `@label.len` with the
-/// cell count for all shared labels found in the line.
-pub(crate) fn substitute_shared_refs(line: &str, ss: &SharedSection) -> String {
-    if ss.labels.is_empty() || !line.contains('@') {
-        return line.to_string();
-    }
-
-    let mut result = line.to_string();
-
-    // Process longest labels first to avoid partial substitution
-    let mut labels: Vec<_> = ss.labels.iter().collect();
-    labels.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-
-    for (name, (base, len)) in &labels {
-        // @label.len must be replaced before @label to avoid partial match
-        let len_token = format!("@{}.len", name);
-        result = result.replace(&len_token, &len.to_string());
-        let addr_token = format!("@{}", name);
-        result = result.replace(&addr_token, &base.to_string());
-    }
-
-    result
-}
-
 /// Parse `.shared` section lines into a [`SharedSection`].
 ///
 /// Reuses the same directive syntax as `.data` (labels, `.org`, `.i64`, etc.).
@@ -380,11 +353,11 @@ pub(crate) fn substitute_shared_refs(line: &str, ss: &SharedSection) -> String {
 /// overlap (and, when preloaded, overwrite) memory below it such as `.data`.
 /// A later `.org` reserves zero-filled cells inside the region. Labels keep
 /// their absolute CMEM addresses.
-pub(crate) fn parse_shared_section(lines: &[(usize, &str)]) -> Result<SharedSection, CqamError> {
+pub(crate) fn parse_shared_section(lines: &[(usize, &str)], subst: &Subst) -> Result<SharedSection, CqamError> {
     if lines.is_empty() {
         return Ok(SharedSection::default());
     }
-    let (mut ds, first_data_addr) = parse_data_cells(lines)?;
+    let (mut ds, first_data_addr) = parse_data_cells(lines, subst)?;
     // No data at all (only `.org`): an empty region at the final position.
     let base = first_data_addr.unwrap_or(ds.cells.len());
     let base = u16::try_from(base).map_err(|_| CqamError::ParseError {

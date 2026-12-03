@@ -48,15 +48,13 @@ res:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r10            # r10 = N total qubits; m = N-1 counting qubits, 1 eigenstate qubit
 
     ildi r0, @inp
-    ildi r1, @inp.len
-    idec r1
+    ildi r1, @inp.strlen
     imov r2, r10  # r2 = r10 (qubit count for %d)
     ecall print_str
 
@@ -67,13 +65,13 @@ res:
     # Compute 2^m and 2^m - 1
     ildi r8, 1           # r8 = accumulator for 2^m
     ildi r9, 0           # r9 = loop counter
-label: eig_pow2
+eig_pow2:
     icmp r9, r10
     jeq eig_pow2_done
     iadd r8, r8, r8
     iinc r9
     jmp eig_pow2
-label: eig_pow2_done
+eig_pow2_done:
     idec r6, r8  # r6 = 2^m - 1 = Hadamard mask
     # r8 = 2^m (kept for phase normalization)
 
@@ -95,7 +93,7 @@ label: eig_pow2_done
     ildi r2, 0            # r2 = k
     imov r4, r10  # r4 = m
 
-label: eig_loop
+eig_loop:
     istr r2, @cu_power   # power = k
     qkernel ctlu, q2, q2, r2, r1   # C-PhaseShift^{2^k}
 
@@ -149,8 +147,7 @@ label: eig_loop
     ildm r2, 0           # r2 = CMEM[0] = phase index
     fldm f1, 3           # f1 = estimated eigenvalue phase (CMEM[3])
     ildi r0, @res
-    ildi r1, @res.len
-    idec r1
+    ildi r1, @res.strlen
     ecall print_str
 
     halt

@@ -52,13 +52,11 @@ ideal_fmt:
 
 # --- Print banner and expected output ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @expect
-    ildi r1, @expect.len
-    idec r1
+    ildi r1, @expect.strlen
     ecall print_str
 
 # --- Prepare Bell state |Phi+> = (|00> + |11>) / sqrt(2) ---
@@ -83,8 +81,7 @@ ideal_fmt:
     fstr f2, 2
 
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0                       # r2 = mode (%d)
     fldm f1, 1                       # f1 = mean (%f)
     fldm f2, 2                       # f2 = variance (%f)
@@ -92,8 +89,7 @@ ideal_fmt:
 
 # --- Print ideal reference for comparison ---
     ildi r0, @ideal_fmt
-    ildi r1, @ideal_fmt.len
-    idec r1
+    ildi r1, @ideal_fmt.strlen
     ecall print_str
 
     halt

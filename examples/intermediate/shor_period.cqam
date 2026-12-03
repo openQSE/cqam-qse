@@ -32,13 +32,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ildi r2, 15
     ildi r3, 7
     iqcfg r4              # r4 = qubit count from config
@@ -116,27 +114,27 @@ res_fmt:
     iqcfg r14             # r14 = n (qubit count from pragma)
     ildi r12, 1           # r12 = accumulator for 2^n
     ildi r11, 0           # r11 = loop counter
-label: shor_pow2
+shor_pow2:
     icmp r11, r14
     jeq shor_pow2_done
     iadd r12, r12, r12
     iinc r11
     jmp shor_pow2
-label: shor_pow2_done
+shor_pow2_done:
     # r12 = 2^n (Hilbert space dimension)
     cvtif f6, r12        # f6 = 2^n as float
     fdiv f7, f6, f5      # f7 = 2^n / s ~ r estimate
     cvtfi r13, f7        # r13 = estimated period (truncated)
     jmp compute_factors
 
-label: handle_zero
+handle_zero:
     ildi r13, 0          # Period unknown if s=0
     jmp store_results
 
 # ===============================================
 # Step 6: Compute candidate factors
 # ===============================================
-label: compute_factors
+compute_factors:
 
 # Candidate factors: gcd(a^(r/2) +/- 1, N)
 # For a=7, r=4: a^(r/2) = 7^2 = 49
@@ -153,7 +151,7 @@ label: compute_factors
     imod r10, r8, r0     # r10 = (a^2 + 1) mod N
     imod r11, r9, r0     # r11 = (a^2 - 1) mod N
 
-label: store_results
+store_results:
 # --- Store all results ---
     istr r13, 0          # CMEM[0] = estimated period r
     istr r10, 1          # CMEM[1] = factor candidate 1
@@ -166,8 +164,7 @@ label: store_results
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0            # CMEM[0] = period
     ildm r3, 1            # CMEM[1] = factor1
     ildm r4, 2            # CMEM[2] = factor2

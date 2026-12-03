@@ -71,7 +71,7 @@
       "patterns": [
         {
           "name": "storage.type.directive.cqam",
-          "match": "(?i)\\.(?:org|i64|f64|c64|ascii|asciiz|qstate)\\b"
+          "match": "(?i)\\.(?:org|i64|f64|c64|ascii|asciiz|qstate|equ)\\b"
         },
         {
           "name": "storage.modifier.cqam",
@@ -92,7 +92,7 @@
     "label-refs": {
       "patterns": [
         {
-          "match": "(@)([A-Za-z_][A-Za-z0-9_\\-]*)(\\.len)?",
+          "match": "(@)([A-Za-z_][A-Za-z0-9_\\-]*)((?i:\\.(?:strlen|len)))?",
           "captures": {
             "1": { "name": "punctuation.definition.variable.cqam" },
             "2": { "name": "variable.other.label.cqam" },

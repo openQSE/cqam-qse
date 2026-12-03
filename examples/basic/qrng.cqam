@@ -26,13 +26,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ildi r2, 8
     iqcfg r3              # r3 = qubit count from config
     ecall print_str
@@ -48,7 +46,7 @@ res_fmt:
     fldi f1, 0           # f1 = running sum of variances
 
 # === Random number generation loop ===
-label: rng_loop
+rng_loop:
 
 # Step 1: Prepare uniform superposition (register-level)
     qprep q0, unif
@@ -94,13 +92,13 @@ label: rng_loop
     iqcfg r9              # r9 = N (qubit count from pragma)
     ildi r10, 1           # r10 = accumulator for 2^N
     ildi r11, 0           # r11 = loop counter
-label: rng_pow2
+rng_pow2:
     icmp r11, r9
     jeq rng_pow2_done
     iadd r10, r10, r10
     iinc r11
     jmp rng_pow2
-label: rng_pow2_done
+rng_pow2_done:
     idec r9, r10          # r9 = 2^N - 1
     cvtif f6, r9          # f6 = (2^N - 1) as float
     fldi f9, 2
@@ -123,8 +121,7 @@ label: rng_pow2_done
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 103          # CMEM[103] = sample count
     ildm r3, 104          # CMEM[104] = sum
     fldm f1, 100          # f1 = empirical mean (CMEM[100])

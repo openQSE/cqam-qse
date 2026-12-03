@@ -39,25 +39,17 @@ cyc_perm:
 c_diag_data:
     .c64 1.0j0.0, -1.0j0.0, 1.0j0.0, 1.0j0.0
 
-# C-U parameter block for C-perm:
-#   [200] = sub_kernel_id = 10 (perm)
-#   [201] = power = 0
-#   [202] = permutation table CMEM address = 100
-#   [203] = unused (0)
-#   [204] = target_qubits = 2
+# C-U parameter blocks for qkernel ctlu:
+#   sub-kernel id, power, sub-kernel data address, unused, target qubits
+    .equ perm_id, 10
+    .equ diag_id, 9
     .org 200
 cperm_params:
-    .i64  10,   0, 100,   0,   2
+    .i64 @perm_id, 0, @cyc_perm, 0, 2
 
-# C-U parameter block for C-diag:
-#   [210] = sub_kernel_id = 9 (diag)
-#   [211] = power = 0
-#   [212] = diagonal data CMEM address = 110
-#   [213] = unused (0)
-#   [214] = target_qubits = 2
     .org 210
 cdiag_params:
-    .i64   9,   0, 110,   0,   2
+    .i64 @diag_id, 0, @c_diag_data, 0, 2
 
     .org 1000
 banner:
@@ -97,16 +89,14 @@ done_msg:
 # Print banner
 # ===========================================================================
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # ===========================================================================
 # Test A: Controlled-perm
 # ===========================================================================
     ildi r0, @ta_hdr
-    ildi r1, @ta_hdr.len
-    idec r1
+    ildi r1, @ta_hdr.strlen
     ecall print_str
 
 # ---------------------------------------------------------------------------
@@ -132,8 +122,7 @@ done_msg:
     hreduce realp, h0, f1
 
     ildi r0, @ta1_pre
-    ildi r1, @ta1_pre.len
-    idec r1
+    ildi r1, @ta1_pre.strlen
     ecall print_str
 
     # Check f1 == 1.0
@@ -141,16 +130,14 @@ done_msg:
     feq r10, f1, f5
     jif r10, ta1_pass
     ildi r0, @ta1_fail
-    ildi r1, @ta1_fail.len
-    idec r1
+    ildi r1, @ta1_fail.strlen
     ecall print_str
     jmp ta1_end
-label: ta1_pass
+ta1_pass:
     ildi r0, @ta1_ok
-    ildi r1, @ta1_ok.len
-    idec r1
+    ildi r1, @ta1_ok.strlen
     ecall print_str
-label: ta1_end
+ta1_end:
 
 # ---------------------------------------------------------------------------
 # Test A2: Control=|1>, target=|01> -> state |101> = index 5
@@ -176,23 +163,20 @@ label: ta1_end
     icmp r10, r11
     jeq ta2_pass
     ildi r0, @ta2_fail
-    ildi r1, @ta2_fail.len
-    idec r1
+    ildi r1, @ta2_fail.strlen
     ecall print_str
     jmp ta2_end
-label: ta2_pass
+ta2_pass:
     ildi r0, @ta2_ok
-    ildi r1, @ta2_ok.len
-    idec r1
+    ildi r1, @ta2_ok.strlen
     ecall print_str
-label: ta2_end
+ta2_end:
 
 # ===========================================================================
 # Test B: Controlled-diag
 # ===========================================================================
     ildi r0, @tb_hdr
-    ildi r1, @tb_hdr.len
-    idec r1
+    ildi r1, @tb_hdr.strlen
     ecall print_str
 
 # ---------------------------------------------------------------------------
@@ -215,8 +199,7 @@ label: ta2_end
     hreduce realp, h0, f1
 
     ildi r0, @tb1_pre
-    ildi r1, @tb1_pre.len
-    idec r1
+    ildi r1, @tb1_pre.strlen
     ecall print_str
 
     # Check f1 == 1.0
@@ -224,16 +207,14 @@ label: ta2_end
     feq r10, f1, f5
     jif r10, tb1_pass
     ildi r0, @tb1_fail
-    ildi r1, @tb1_fail.len
-    idec r1
+    ildi r1, @tb1_fail.strlen
     ecall print_str
     jmp tb1_end
-label: tb1_pass
+tb1_pass:
     ildi r0, @tb1_ok
-    ildi r1, @tb1_ok.len
-    idec r1
+    ildi r1, @tb1_ok.strlen
     ecall print_str
-label: tb1_end
+tb1_end:
 
 # ---------------------------------------------------------------------------
 # Test B2: Control=|1>, target=|01> -> state |101> = index 5
@@ -255,8 +236,7 @@ label: tb1_end
     hreduce realp, h0, f1
 
     ildi r0, @tb2_pre
-    ildi r1, @tb2_pre.len
-    idec r1
+    ildi r1, @tb2_pre.strlen
     ecall print_str
 
     # Check f1 == 1.0
@@ -264,23 +244,20 @@ label: tb1_end
     feq r10, f1, f5
     jif r10, tb2_pass
     ildi r0, @tb2_fail
-    ildi r1, @tb2_fail.len
-    idec r1
+    ildi r1, @tb2_fail.strlen
     ecall print_str
     jmp tb2_end
-label: tb2_pass
+tb2_pass:
     ildi r0, @tb2_ok
-    ildi r1, @tb2_ok.len
-    idec r1
+    ildi r1, @tb2_ok.strlen
     ecall print_str
-label: tb2_end
+tb2_end:
 
 # ===========================================================================
 # Done
 # ===========================================================================
     ildi r0, @done_msg
-    ildi r1, @done_msg.len
-    idec r1
+    ildi r1, @done_msg.strlen
     ecall print_str
 
     halt

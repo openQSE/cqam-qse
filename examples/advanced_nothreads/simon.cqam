@@ -22,8 +22,7 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # --- Setup ---
@@ -41,8 +40,7 @@ res_fmt:
     imov r2, r10
     iqcfg r3
     ildi r0, @param_fmt
-    ildi r1, @param_fmt.len
-    idec r1
+    ildi r1, @param_fmt.strlen
     ecall print_str
 
 # --- Query rounds ---
@@ -50,7 +48,7 @@ res_fmt:
     ildi r5, 0                   # round counter
     ildi r6, 100                 # CMEM pointer for y values
 
-label: query_loop
+query_loop:
     # Prepare |0>, Hadamard lower n qubits
     qprep q0, zero
     qhadm q0, q0, r9
@@ -84,8 +82,7 @@ label: query_loop
     imov r3, r7                  # r3 = y
     imov r4, r8                  # r4 = dot check
     ildi r0, @round_fmt
-    ildi r1, @round_fmt.len
-    idec r1
+    ildi r1, @round_fmt.strlen
     ecall print_str
 
     ildi r4, 4
@@ -105,8 +102,7 @@ label: query_loop
     imov r3, r10
     imov r4, r13
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt
@@ -114,25 +110,25 @@ label: query_loop
 # ============================================
 # Subroutine: pow2 — r0=exponent, r1=2^r0
 # ============================================
-label: pow2
+pow2:
     ildi r1, 1
     imov r2, r0                  # r2 = counter
-label: pow2_loop
+pow2_loop:
     icmp r2, r14
     jeq pow2_done
     iadd r1, r1, r1
     idec r2
     jmp pow2_loop
-label: pow2_done
+pow2_done:
     ret
 
 # ============================================
 # Subroutine: popcount — r0=value, r1=popcount
 # ============================================
-label: popcount
+popcount:
     ildi r1, 0
     ildm r2, 99                  # r2 = n (bit width)
-label: pop_loop
+pop_loop:
     icmp r2, r14
     jeq pop_done
     iand r3, r0, r15             # LSB
@@ -140,5 +136,5 @@ label: pop_loop
     ishr r0, r0, 1
     idec r2
     jmp pop_loop
-label: pop_done
+pop_done:
     ret

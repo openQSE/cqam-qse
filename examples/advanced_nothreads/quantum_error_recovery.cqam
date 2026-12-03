@@ -40,8 +40,7 @@ res_fmt:
 
 # --- Banner ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # ============================================
@@ -49,8 +48,7 @@ res_fmt:
 # ============================================
     qprep q0, bell                  # Bell |Phi+> = (|00> + |11>)/sqrt(2)
     ildi r0, @bell_msg
-    ildi r1, @bell_msg.len
-    idec r1
+    ildi r1, @bell_msg.strlen
     ecall print_str
 
 # ============================================
@@ -63,8 +61,7 @@ res_fmt:
     ildi r4, 1                   # qubit index 1
     qmeas r6, q0, r4             # measure qubit 1 → r6
     ildi r0, @meas_msg
-    ildi r1, @meas_msg.len
-    idec r1
+    ildi r1, @meas_msg.strlen
     ecall print_str
 
 # ============================================
@@ -75,9 +72,9 @@ res_fmt:
     jdec df_set
     ildi r8, 0
     jmp after_df
-label: df_set
+df_set:
     ildi r8, 1
-label: after_df
+after_df:
 
 # ============================================
 # Apply Hadamard via qhadm (hardware-compatible)
@@ -89,8 +86,7 @@ label: after_df
     ildi r3, 1                   # mask = qubit 0
     qhadm q2, q2, r3             # q2 = H|0> = |+>
     ildi r0, @hadamard_msg
-    ildi r1, @hadamard_msg.len
-    idec r1
+    ildi r1, @hadamard_msg.strlen
     ecall print_str
 
 # ============================================
@@ -100,16 +96,15 @@ label: after_df
     jcol cf_set
     ildi r9, 0
     jmp after_cf
-label: cf_set
+cf_set:
     ildi r9, 1
-label: after_cf
+after_cf:
 
     # Print DF and CF values
     imov r2, r8                  # r2 = DF value
     imov r3, r9                  # r3 = CF value
     ildi r0, @df_fmt
-    ildi r1, @df_fmt.len
-    idec r1
+    ildi r1, @df_fmt.strlen
     ecall print_str
 
     hreduce modev, h0, r2
@@ -118,8 +113,7 @@ label: after_cf
 
     # Print final mode
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     # Cleanup: observe the Bell state register
@@ -132,9 +126,8 @@ label: after_cf
 # Invoked when QuantumError interrupt fires
 # (e.g., purity below threshold after qmeas).
 # ============================================
-label: qerr_handler
+qerr_handler:
     ildi r0, @trap_msg
-    ildi r1, @trap_msg.len
-    idec r1
+    ildi r1, @trap_msg.strlen
     ecall print_str
     reti

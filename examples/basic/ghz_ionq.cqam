@@ -68,31 +68,28 @@ bias_fmt:
 
 # --- Print banner and circuit info ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @info
-    ildi r1, @info.len
-    idec r1
+    ildi r1, @info.strlen
     ecall print_str
 
     ildi r0, @expect
-    ildi r1, @expect.len
-    idec r1
+    ildi r1, @expect.strlen
     ecall print_str
 
 # --- Compute 2^N - 1 = |1...1> state index (parametric on qubit count) ---
     iqcfg r10                        # r10 = N (qubit count from pragma)
     ildi r11, 1                      # r11 = accumulator (2^N)
     ildi r12, 0                      # r12 = loop counter
-label: ghz_pow2
+ghz_pow2:
     ieq r13, r12, r10
     jif r13, ghz_pow2_done
     iadd r11, r11, r11               # r11 *= 2
     iinc r12
     jmp ghz_pow2
-label: ghz_pow2_done
+ghz_pow2_done:
     idec r14, r11                    # r14 = 2^N - 1 = index of |1...1>
 
 # --- Prepare GHZ state = (|0...0> + |1...1>) / sqrt(2) ---
@@ -128,8 +125,7 @@ label: ghz_pow2_done
 
 # --- Print measured results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0                       # mode (%d)
     fldm f1, 1                       # mean (%f)
     fldm f2, 2                       # variance (%f)
@@ -137,14 +133,12 @@ label: ghz_pow2_done
 
 # --- Print ideal reference ---
     ildi r0, @ideal_fmt
-    ildi r1, @ideal_fmt.len
-    idec r1
+    ildi r1, @ideal_fmt.strlen
     ecall print_str
 
 # --- Print readout bias ---
     ildi r0, @bias_fmt
-    ildi r1, @bias_fmt.len
-    idec r1
+    ildi r1, @bias_fmt.strlen
     fldm f1, 3                       # bias (%f)
     ecall print_str
 

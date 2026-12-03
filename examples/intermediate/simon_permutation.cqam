@@ -81,13 +81,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ildi r2, 2               # n = 2
     ildi r3, 3               # s = 3 (binary 11)
     ildi r4, 4               # rounds
@@ -111,7 +109,7 @@ res_fmt:
 # ===========================================================================
 # Query rounds
 # ===========================================================================
-label: simon_round
+simon_round:
 
 # Step 1: Prepare |0000>
     qprep q0, zero
@@ -158,8 +156,7 @@ label: simon_round
 
 # Print round result
     ildi r0, @round_fmt
-    ildi r1, @round_fmt.len
-    idec r1
+    ildi r1, @round_fmt.strlen
     ildm r2, 101           # round number
     imov r3, r6             # y value
     imov r4, r14            # y.s value
@@ -210,30 +207,30 @@ label: simon_round
     jeq try_single_y
     jmp have_candidate
 
-label: try_single_y
+try_single_y:
 # Use the first nonzero y value
     ildi r5, 110
     ildx r14, r5          # try y_0
     icmp r14, r15
     jeq try_y1
     jmp have_candidate
-label: try_y1
+try_y1:
     ildi r5, 111
     ildx r14, r5          # try y_1
     icmp r14, r15
     jeq try_y2
     jmp have_candidate
-label: try_y2
+try_y2:
     ildi r5, 112
     ildx r14, r5          # try y_2
     icmp r14, r15
     jeq try_y3
     jmp have_candidate
-label: try_y3
+try_y3:
     ildi r5, 113
     ildx r14, r5          # try y_3
 
-label: have_candidate
+have_candidate:
 # r14 = recovered s candidate
     ieq r10, r14, r13     # r10 = (recovered == secret)
 
@@ -243,8 +240,7 @@ label: have_candidate
     istr r10, 2           # CMEM[2] = match
 
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0
     ildm r3, 1
     ildm r4, 2

@@ -45,8 +45,7 @@ hello:
 
 # === print_str: formatted output using .data string ===
     ildi r0, @fmt             # base address of format string
-    ildi r1, @fmt.len         # length (includes NUL terminator)
-    idec r1                   # exclude NUL for print_str
+    ildi r1, @fmt.strlen         # length (includes NUL terminator)
     iqcfg r2                  # r2 = qubit count (integer arg for %d)
     # Compute pi/4 into f1
     ildi r5, 785
@@ -58,8 +57,7 @@ hello:
 
 # === print_str: print hello string (no format specifiers) ===
     ildi r0, @hello           # base address
-    ildi r1, @hello.len       # length (includes NUL)
-    idec r1                   # exclude NUL
+    ildi r1, @hello.strlen       # length (includes NUL)
     ecall print_str           # stdout: "CQAM"
 
     # Print a newline

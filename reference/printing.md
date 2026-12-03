@@ -80,19 +80,16 @@ Strings are declared with `.ascii` in the `.data` section.  Each character occup
 one CMEM cell (one i64 word), stored as its ASCII code value.  The assembler appends a
 NUL byte (value 0) as the final cell.  The `@label` pseudo-expression resolves to the
 base CMEM address of the string.  The `@label.len` pseudo-expression resolves to the
-total number of cells including the NUL terminator.
+total number of cells including the NUL terminator, and `@label.strlen` to the
+number of cells before the NUL.
 
-The correct length to pass in R1 is therefore `@label.len - 1`, which excludes the
-NUL terminator from the scan.  In practice this is written as:
+The length to pass in R1 is `@label.strlen`:
 
 ```
-ILDI R1, @banner.len
-ILDI R15, 1
-ISUB R1, R1, R15
+ILDI R0, @banner
+ILDI R1, @banner.strlen
+ECALL PRINT_STR
 ```
-
-or, using the pattern common in the example programs, the subtraction can be done with
-any scratch register before calling `ECALL PRINT_STR`.
 
 ### Output
 
@@ -113,18 +110,14 @@ result_fmt:
 .code
     ; Print banner (no arguments)
     ILDI R0, @banner
-    ILDI R1, @banner.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @banner.strlen
     ECALL PRINT_STR
 
     ; Print formatted result: R2 = sample count, F1 = mean
     ILDI  R2, 100          ; integer argument -> %d
     FLDI  F1, 0            ; float argument   -> %f (placeholder; set by program logic)
     ILDI R0, @result_fmt
-    ILDI R1, @result_fmt.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @result_fmt.strlen
     ECALL PRINT_STR
 ```
 
@@ -153,9 +146,7 @@ amp_fmt:
     QAMP   Z0, Q0, 0           ; store amplitude of |00> in Z0
 
     ILDI R0, @amp_fmt
-    ILDI R1, @amp_fmt.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @amp_fmt.strlen
     ECALL PRINT_STR
 
     HALT
@@ -211,7 +202,7 @@ is printed.
 
 **Empty format string pointing to NUL.** The NUL byte is ASCII 0, which is not `%`,
 so it is passed to `output.push(0 as char)` and then printed as a control character.
-Best practice is to always use `@label.len - 1` rather than loading R1 by hand.
+Best practice is to always use `@label.strlen` rather than loading R1 by hand.
 
 **More specifiers than available argument registers.** The `if let Ok(v)` guard
 silently omits the substitution for any specifier whose cursor has overflowed the
@@ -533,9 +524,7 @@ newline:
 
     ; Print label
     ILDI R0, @label
-    ILDI R1, @label.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @label.strlen
     ECALL PRINT_STR
 
     ; Print the complex amplitude
@@ -544,9 +533,7 @@ newline:
 
     ; Print newline
     ILDI R0, @newline
-    ILDI R1, @newline.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @newline.strlen
     ECALL PRINT_STR
 
     HALT
@@ -602,17 +589,13 @@ out_fmt:
 .code
     ; Print banner (no format args)
     ILDI R0, @banner
-    ILDI R1, @banner.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @banner.strlen
     ECALL PRINT_STR
 
     ; ... compute results into R2 and F1 ...
 
     ILDI R0, @out_fmt
-    ILDI R1, @out_fmt.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @out_fmt.strlen
     ECALL PRINT_STR
 ```
 
@@ -638,19 +621,18 @@ those registers hold live loop state, spill them to CMEM first:
 
 This pattern appears verbatim in `examples/basic/qrng.cqam`.
 
-### The `@label` / `@label.len` Mechanism
+### The `@label` / `@label.strlen` Mechanism
 
-Every `.ascii` declaration creates two assembler pseudo-symbols:
+Every `.ascii` declaration creates three assembler pseudo-symbols:
 
-| Symbol       | Value                                                           |
-|--------------|-----------------------------------------------------------------|
-| `@label`     | CMEM address of the first character cell                        |
-| `@label.len` | Total number of cells including the NUL terminator              |
+| Symbol          | Value                                                        |
+|-----------------|--------------------------------------------------------------|
+| `@label`        | CMEM address of the first character cell                     |
+| `@label.strlen` | Number of cells before the NUL terminator                    |
+| `@label.len`    | Total number of cells including the NUL terminator           |
 
-The value loaded by `ILDI R1, @banner.len` is the **total** length including NUL.
-The PRINT_STR executor scans exactly R1 bytes, so passing the raw `.len` value would
-include the NUL in the output (appearing as a control character).  The correct idiom
-always subtracts 1 before the call.
+The PRINT_STR executor scans exactly R1 bytes, so passing `.len` would include
+the NUL in the output (appearing as a control character).  Pass `.strlen`.
 
 Because `ILDI` accepts a 16-bit signed immediate, strings whose base address or length
 exceeds 32767 must use `ILDM` with a pre-stored constant, though in practice `.data`
@@ -674,9 +656,7 @@ them into the correct argument registers immediately before the `ECALL`:
     FLDM F1, 100      ; first  %f <- mean
 
     ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ILDI R15, 1
-    ISUB R1, R1, R15
+    ILDI R1, @res_fmt.strlen
     ECALL PRINT_STR
 ```
 

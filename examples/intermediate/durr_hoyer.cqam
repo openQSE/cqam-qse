@@ -35,13 +35,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -65,7 +63,7 @@ res_fmt:
     istr r0, 100         # CMEM[100] = initial threshold
 
 # === Durr-Hoyer main loop ===
-label: dh_loop
+dh_loop:
 
 # --- Step 1: Prepare uniform state ---
     qprep q0, unif          # q0 = uniform superposition
@@ -73,7 +71,7 @@ label: dh_loop
 # --- Step 2: Apply adaptive Grover iterations ---
 # Search for states below current threshold r0
     ildi r8, 0           # r8 = Grover inner counter
-label: dh_grover_inner
+dh_grover_inner:
     qkernel grov, q0, q0, r0, r1   # Grover iteration targeting r0
     iinc r8  # r8++
     icmp r8, r5                  # compare r8 with iterations_per_round
@@ -95,7 +93,7 @@ label: dh_grover_inner
     jlt dh_update_threshold
     jmp dh_no_update
 
-label: dh_update_threshold
+dh_update_threshold:
 # Found better solution -- tighten threshold
     imov r6, r11  # r6 = new best = candidate
     imov r0, r11  # r0 = new Grover target = candidate
@@ -108,7 +106,7 @@ label: dh_update_threshold
 # Adaptive step count: increase iterations as search space shrinks
     iinc r5  # iterations_per_round++ (more effort needed)
 
-label: dh_no_update
+dh_no_update:
 
 # --- Observe remaining quantum state (cleanup) ---
     qobserve h2, q0
@@ -127,7 +125,7 @@ label: dh_no_update
     qprep q1, unif
 # Apply extra Grover iterations at the found minimum target
     ildi r14, 8          # r14 = verification iterations
-label: dh_verify_loop
+dh_verify_loop:
     qkernel grov, q1, q1, r6, r1
     idec r14
     jif r14, dh_verify_loop
@@ -149,8 +147,7 @@ label: dh_verify_loop
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0               # found minimum
     ildm r3, 2               # consistency flag
     ecall print_str

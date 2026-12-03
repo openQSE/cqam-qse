@@ -66,8 +66,7 @@ edge_lowj:
 .code
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r14, 0          # r14 = overall failure count
@@ -82,21 +81,19 @@ edge_lowj:
 
     # FAIL
     ildi r0, @len_fail
-    ildi r1, @len_fail.len
-    idec r1
+    ildi r1, @len_fail.strlen
     ildi r2, @diag.len
     ecall print_str
     iinc r14             # increment failure count
     jmp len_done
 
-label: len_ok
+len_ok:
     ildi r0, @len_pass
-    ildi r1, @len_pass.len
-    idec r1
+    ildi r1, @len_pass.strlen
     ildi r2, @diag.len
     ecall print_str
 
-label: len_done
+len_done:
 
 # ===========================================================================
 # Test 2: Use .c64 data with diag
@@ -118,8 +115,7 @@ label: len_done
     qobserve h3, q0
     hreduce modev, h3, r2   # r2 = mode (basis state key with highest probability)
     ildi r0, @meas_msg
-    ildi r1, @meas_msg.len
-    idec r1
+    ildi r1, @meas_msg.strlen
     ecall print_str
 
     # Check mode == 1
@@ -129,20 +125,18 @@ label: len_done
 
     # FAIL
     ildi r0, @diag_fail
-    ildi r1, @diag_fail.len
-    idec r1
+    ildi r1, @diag_fail.strlen
     # r2 already holds the measured value for %d
     ecall print_str
     iinc r14
     jmp diag_done
 
-label: diag_ok
+diag_ok:
     ildi r0, @diag_pass
-    ildi r1, @diag_pass.len
-    idec r1
+    ildi r1, @diag_pass.strlen
     ecall print_str
 
-label: diag_done
+diag_done:
 
 # ===========================================================================
 # Test 3: Verify scientific notation parsed correctly
@@ -162,7 +156,7 @@ label: diag_done
     icmp r3, r4
     jeq sci_ok_1
     ildi r13, 1
-label: sci_ok_1
+sci_ok_1:
 
     # Load im of first entry: should be -20.0
     # @sci is the base; im is at @sci + 1
@@ -174,7 +168,7 @@ label: sci_ok_1
     icmp r3, r4
     jeq sci_ok_2
     ildi r13, 1
-label: sci_ok_2
+sci_ok_2:
 
     # Check second entry: 0.0e0 + 0.0e0*J -> re=0, im=0
     ildi r6, @sci
@@ -185,7 +179,7 @@ label: sci_ok_2
     feq r5, f0, f4
     jif r5, sci_ok_3
     ildi r13, 1
-label: sci_ok_3
+sci_ok_3:
 
     ildi r6, @sci
     ildi r7, 3
@@ -194,26 +188,24 @@ label: sci_ok_3
     feq r5, f0, f4
     jif r5, sci_ok_4
     ildi r13, 1
-label: sci_ok_4
+sci_ok_4:
 
     # Print sci result
     icmpi r13, 0           # Compare failure count with 0
     jeq sci_pass_print
 
     ildi r0, @sci_fail
-    ildi r1, @sci_fail.len
-    idec r1
+    ildi r1, @sci_fail.strlen
     ecall print_str
     iinc r14
     jmp sci_done
 
-label: sci_pass_print
+sci_pass_print:
     ildi r0, @sci_pass
-    ildi r1, @sci_pass.len
-    idec r1
+    ildi r1, @sci_pass.strlen
     ecall print_str
 
-label: sci_done
+sci_done:
 
 # ===========================================================================
 # Test 4: Edge cases -- verify CMEM contents
@@ -230,11 +222,11 @@ label: sci_done
     feq r5, f0, f4        # re == 0.0?
     jif r5, edge_pimag_ok1
     ildi r13, 1
-label: edge_pimag_ok1
+edge_pimag_ok1:
     feq r5, f1, f5        # im == 1.0?
     jif r5, edge_pimag_ok2
     ildi r13, 1
-label: edge_pimag_ok2
+edge_pimag_ok2:
 
     # Pure real: 3.14J0 -> re=3.14, im=0.0
     fldm f0, @edge_preal
@@ -245,7 +237,7 @@ label: edge_pimag_ok2
     feq r5, f1, f4        # im == 0.0?
     jif r5, edge_preal_ok1
     ildi r13, 1
-label: edge_preal_ok1
+edge_preal_ok1:
     # Check re: 3.14 * 100 = 314.0 -> int = 314
     ildi r0, 100
     cvtif f2, r0
@@ -255,7 +247,7 @@ label: edge_preal_ok1
     icmp r3, r4
     jeq edge_preal_ok2
     ildi r13, 1
-label: edge_preal_ok2
+edge_preal_ok2:
 
     # Negative both: -1.5J-2.5 -> re=-1.5, im=-2.5
     fldm f0, @edge_neg
@@ -273,12 +265,12 @@ label: edge_preal_ok2
     icmp r3, r5
     jeq edge_neg_ok1
     ildi r13, 1
-label: edge_neg_ok1
+edge_neg_ok1:
     ildi r5, 5
     icmp r4, r5
     jeq edge_neg_ok2
     ildi r13, 1
-label: edge_neg_ok2
+edge_neg_ok2:
 
     # Lowercase j: 1.0j0.0 -> re=1.0, im=0.0
     fldm f0, @edge_lowj
@@ -289,30 +281,28 @@ label: edge_neg_ok2
     feq r5, f0, f5        # re == 1.0?
     jif r5, edge_lowj_ok1
     ildi r13, 1
-label: edge_lowj_ok1
+edge_lowj_ok1:
     feq r5, f1, f4        # im == 0.0?
     jif r5, edge_lowj_ok2
     ildi r13, 1
-label: edge_lowj_ok2
+edge_lowj_ok2:
 
     # Print edge case result
     icmpi r13, 0           # Compare failure count with 0
     jeq edge_pass_print
 
     ildi r0, @edge_fail
-    ildi r1, @edge_fail.len
-    idec r1
+    ildi r1, @edge_fail.strlen
     ecall print_str
     iinc r14
     jmp edge_done
 
-label: edge_pass_print
+edge_pass_print:
     ildi r0, @edge_pass
-    ildi r1, @edge_pass.len
-    idec r1
+    ildi r1, @edge_pass.strlen
     ecall print_str
 
-label: edge_done
+edge_done:
 
 # ===========================================================================
 # Overall result
@@ -321,15 +311,13 @@ label: edge_done
     jeq all_pass
 
     ildi r0, @overall_fail
-    ildi r1, @overall_fail.len
-    idec r1
+    ildi r1, @overall_fail.strlen
     ecall print_str
     halt
 
-label: all_pass
+all_pass:
     ildi r0, @overall_pass
-    ildi r1, @overall_pass.len
-    idec r1
+    ildi r1, @overall_pass.strlen
     ecall print_str
 
     halt

@@ -35,6 +35,10 @@
 #
 #! qubits 4
 
+.equ a, 2               # base
+.equ n, 15              # modulus
+.equ period, 4          # multiplicative order of a mod n
+
 .data
 # Permutation tables for the perm kernel (one entry per basis state).
     .org 200
@@ -71,16 +75,14 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
-    ildi r2, 2               # a = 2
-    ildi r3, 15              # N = 15
-    ildi r4, 4               # expected period
+    ildi r1, @inp_fmt.strlen
+    ildi r2, @a
+    ildi r3, @n
+    ildi r4, @period
     iqcfg r5              # r5 = qubit count from config
     ecall print_str
 
@@ -91,8 +93,7 @@ res_fmt:
 # Test 1: Orbit verification — apply U four times to |1>
 # ===========================================================================
     ildi r0, @t1_hdr
-    ildi r1, @t1_hdr.len
-    idec r1
+    ildi r1, @t1_hdr.strlen
     ecall print_str
 
 # Prepare |1>: start from |0000>, flip qubit 3 (LSB).
@@ -116,16 +117,14 @@ res_fmt:
     icmp r10, r11
     jeq t1_pass
     ildi r0, @t1_fail
-    ildi r1, @t1_fail.len
-    idec r1
+    ildi r1, @t1_fail.strlen
     ecall print_str
     jmp t1_end
-label: t1_pass
+t1_pass:
     ildi r0, @t1_ok
-    ildi r1, @t1_ok.len
-    idec r1
+    ildi r1, @t1_ok.strlen
     ecall print_str
-label: t1_end
+t1_end:
 
 # ===========================================================================
 # Test 2: Precomputed U^2 as a single permutation
@@ -136,8 +135,7 @@ label: t1_end
 # U^k as a single permutation table, avoiding repeated application.
 
     ildi r0, @t2_hdr
-    ildi r1, @t2_hdr.len
-    idec r1
+    ildi r1, @t2_hdr.strlen
     ecall print_str
 
     ildi r7, @sigma2  # r7 = base address of U^2 permutation
@@ -158,28 +156,25 @@ label: t1_end
     icmp r10, r11
     jeq t2_pass
     ildi r0, @t2_fail
-    ildi r1, @t2_fail.len
-    idec r1
+    ildi r1, @t2_fail.strlen
     ecall print_str
     jmp t2_end
-label: t2_pass
+t2_pass:
     ildi r0, @t2_ok
-    ildi r1, @t2_ok.len
-    idec r1
+    ildi r1, @t2_ok.strlen
     ecall print_str
-label: t2_end
+t2_end:
 
 # ===========================================================================
 # Final results
 # ===========================================================================
-    ildi r13, 4           # r13 = period
+    ildi r13, @period     # r13 = period
     ildi r14, 1           # r14 = verified
     istr r13, 0
     istr r14, 1
 
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0
     ildm r3, 1
     ecall print_str

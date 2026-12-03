@@ -16,7 +16,9 @@ snippets. Nothing activates beyond the language contribution itself.
   functions (`REALP`, `MODEV`, `ARGMX`, …), ECALL procedures
   (`PRINT_STR`, …), PSW flag names, distributions, modes, traps.
 - Register highlighting for `R/F/Z0..15` and `Q/H0..7`.
-- Label definitions and `@label`/`@label.len` references.
+- Label definitions, `.equ` constants and `@label`, `@label.len`,
+  `@label.strlen` and `@name` references.
+- Keywords and registers in any letter case.
 - Integer, hex, binary, float, and complex (`aJb`) numeric literals.
 - String literals with `\n \t \\ \" \0` escapes and `%d %f %s %c`
   placeholders.

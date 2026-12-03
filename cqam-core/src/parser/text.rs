@@ -3,8 +3,9 @@
 //! Contains `parse_instruction()`, `parse_instruction_at()` (the giant opcode
 //! match), and `parse_program()` (the multi-pass orchestrator).
 
-use super::types::{ParseResult, ProgramMetadata, ParsedProgram};
-use super::sections::{parse_data_section, parse_shared_section, parse_private_section, parse_pragma, substitute_data_refs, substitute_shared_refs};
+use super::types::{DataSection, ParseResult, ProgramMetadata, ParsedProgram};
+use super::sections::{parse_data_section, parse_shared_section, parse_private_section, parse_pragma};
+use super::symbols::{parse_equ, split_plain_label, substitute_refs, Constants, Symbols};
 use super::helpers::*;
 use crate::error::CqamError;
 use crate::instruction::Instruction;
@@ -39,6 +40,21 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
             return Err(CqamError::ParseError {
                 line: line_num,
                 message: "LABEL requires a name".to_string(),
+            });
+        }
+        return Ok(Instruction::Label(name.to_string()));
+    }
+
+    // A plain label: `name:`. (`name: instruction` on one line is split by
+    // `parse_program`.)
+    if let Some((name, rest)) = split_plain_label(line) {
+        if !rest.is_empty() {
+            return Err(CqamError::ParseError {
+                line: line_num,
+                message: format!(
+                    "'{}:' and '{}' are two instructions; parse them separately",
+                    name, rest
+                ),
             });
         }
         return Ok(Instruction::Label(name.to_string()));
@@ -1161,8 +1177,9 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
 /// ```
 pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
     let mut metadata = ProgramMetadata::default();
+    let mut constants = Constants::new();
 
-    // --- Pass 1: Split lines into sections, extract pragmas ----------------
+    // --- Pass 1: Split lines into sections, extract pragmas and .equ ------
     #[derive(PartialEq)]
     enum Section { Code, Data, Shared, Private }
     let mut current_section = Section::Code;
@@ -1199,6 +1216,11 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
             continue;
         }
 
+        // Named constants, in any section: `.equ NAME, value`
+        if parse_equ(strip_comments(trimmed).trim(), line_num, &mut constants)? {
+            continue;
+        }
+
         match current_section {
             Section::Data => data_lines.push((line_num, line)),
             Section::Shared => shared_lines.push((line_num, line)),
@@ -1207,25 +1229,66 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
         }
     }
 
+    // Data directives may use constants and the labels defined above them
+    // (`.org @BASE`, `.i64 @N, @table`); `.shared` may use any `.data` label.
+    let in_data = |line: &str, n: usize, so_far: &DataSection| {
+        let symbols = Symbols { constants: &constants, data: None, shared: None, partial: Some(so_far) };
+        substitute_refs(line, n, &symbols)
+    };
+
     // --- Pass 2: Parse data directives, build label table ------------------
-    let data_section = parse_data_section(&data_lines)?;
+    let data_section = parse_data_section(&data_lines, &in_data)?;
 
     // --- Pass 2b: Parse .shared section (reuses data directive parser) -----
-    let shared_section = parse_shared_section(&shared_lines)?;
+    let in_shared = |line: &str, n: usize, so_far: &DataSection| {
+        let symbols =
+            Symbols { constants: &constants, data: Some(&data_section), shared: None, partial: Some(so_far) };
+        substitute_refs(line, n, &symbols)
+    };
+    let shared_section = parse_shared_section(&shared_lines, &in_shared)?;
 
     // --- Pass 2c: Parse .private section ----------------------------------
+    let only_constants = Symbols { constants: &constants, data: None, shared: None, partial: None };
+    let private_lines = private_lines
+        .iter()
+        .map(|&(n, l)| substitute_refs(l, n, &only_constants).map(|l| (n, l)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let private_lines: Vec<(usize, &str)> = private_lines.iter().map(|(n, l)| (*n, l.as_str())).collect();
     let private_section = parse_private_section(&private_lines)?;
 
-    // --- Pass 3: Substitute @label tokens, parse instructions --------------
+    // A name means one thing: a constant or a data label, not both.
+    for (name, (_, line)) in &constants {
+        if data_section.labels.contains_key(name) || shared_section.labels.contains_key(name) {
+            return Err(CqamError::ParseError {
+                line: *line,
+                message: format!(".equ {}: '{}' is also a data label", name, name),
+            });
+        }
+    }
+
+    // --- Pass 3: Substitute @ references, parse instructions ---------------
+    let symbols = Symbols {
+        constants: &constants,
+        data: Some(&data_section),
+        shared: Some(&shared_section),
+        partial: None,
+    };
     let mut instructions = Vec::new();
     let mut source_lines = Vec::new();
     for (line_num, line) in code_lines {
-        let mut substituted = substitute_data_refs(line, &data_section);
-        substituted = substitute_shared_refs(&substituted, &shared_section);
-        let instr = parse_instruction_at(&substituted, line_num)?;
-        if !matches!(instr, Instruction::Nop) {
-            instructions.push(instr);
-            source_lines.push(line_num);
+        let substituted = substitute_refs(line, line_num, &symbols)?;
+        let code = strip_comments(&substituted).trim();
+        // `name: instruction`: the label, then the instruction.
+        let (label, code) = match split_plain_label(code) {
+            Some((name, rest)) => (Some(Instruction::Label(name.to_string())), rest),
+            None => (None, code),
+        };
+        let instr = parse_instruction_at(code, line_num)?;
+        for instr in label.into_iter().chain(Some(instr)) {
+            if !matches!(instr, Instruction::Nop) {
+                instructions.push(instr);
+                source_lines.push(line_num);
+            }
         }
     }
 

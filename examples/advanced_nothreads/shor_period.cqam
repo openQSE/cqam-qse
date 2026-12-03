@@ -20,8 +20,7 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # --- Parameters: N=15, a=7 ---
@@ -32,8 +31,7 @@ res_fmt:
     imov r3, r11
     iqcfg r4
     ildi r0, @param_fmt
-    ildi r1, @param_fmt.len
-    idec r1
+    ildi r1, @param_fmt.strlen
     ecall print_str
 
 # --- Quantum phase estimation ---
@@ -69,18 +67,17 @@ res_fmt:
     imod r8, r9, r10         # (a^2-1) mod N
     jmp print_result
 
-label: zero_case
+zero_case:
     ildi r12, 0
     ildi r7, 0
     ildi r8, 0
 
-label: print_result
+print_result:
     imov r2, r12
     imov r3, r7
     imov r4, r8
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt
@@ -88,14 +85,14 @@ label: print_result
 # ============================================
 # Subroutine: pow2 — r0=exponent, r1=2^r0
 # ============================================
-label: pow2
+pow2:
     ildi r1, 1
     imov r2, r0
-label: pow2_loop
+pow2_loop:
     icmp r2, r14
     jeq pow2_done
     iadd r1, r1, r1
     idec r2
     jmp pow2_loop
-label: pow2_done
+pow2_done:
     ret

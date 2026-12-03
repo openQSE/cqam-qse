@@ -12,9 +12,7 @@
       "",
       ".code",
       "    ILDI R0, @${2:msg}",
-      "    ILDI R1, @${2:msg}.len",
-      "    ILDI R15, 1",
-      "    ISUB R1, R1, R15",
+      "    ILDI R1, @${2:msg}.strlen",
       "    ECALL PRINT_STR",
       "    HALT",
       "$0"
@@ -58,12 +56,10 @@
 
   "ECALL PRINT_STR boilerplate": {
     "prefix": "cqam-printstr",
-    "description": "Load a .data label address and length, trim the NUL, and call PRINT_STR.",
+    "description": "Load a .data string's address and length (without the NUL) and call PRINT_STR.",
     "body": [
       "    ILDI R0, @${1:label}",
-      "    ILDI R1, @${1:label}.len",
-      "    ILDI R15, 1",
-      "    ISUB R1, R1, R15",
+      "    ILDI R1, @${1:label}.strlen",
       "    ECALL PRINT_STR",
       "$0"
     ]

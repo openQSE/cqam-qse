@@ -115,13 +115,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ildi r2, 2
     iqcfg r3              # r3 = total qubit count from config
     ecall print_str
@@ -138,8 +136,7 @@ res_fmt:
 # State index: a=2, b=1 -> k = 2*4+1 = 9. Expected: 2*4+3 = 11.
 # ===========================================================================
     ildi r0, @t1_hdr
-    ildi r1, @t1_hdr.len
-    idec r1
+    ildi r1, @t1_hdr.strlen
     ecall print_str
 
 # Prepare state 9 = |1001> = flip qubits 0 and 3
@@ -160,25 +157,22 @@ res_fmt:
     icmp r10, r11
     jeq t1_pass
     ildi r0, @t1_fail
-    ildi r1, @t1_fail.len
-    idec r1
+    ildi r1, @t1_fail.strlen
     ecall print_str
     jmp t1_end
-label: t1_pass
+t1_pass:
     ildi r0, @t1_ok
-    ildi r1, @t1_ok.len
-    idec r1
+    ildi r1, @t1_ok.strlen
     ecall print_str
     iinc r14
-label: t1_end
+t1_end:
 
 # ===========================================================================
 # Test 2: |a=3>|b=3> -> |a=3>|b=2>  (3+3=6, 6 mod 4 = 2)
 # State index: k = 3*4+3 = 15. Expected: 3*4+2 = 14.
 # ===========================================================================
     ildi r0, @t2_hdr
-    ildi r1, @t2_hdr.len
-    idec r1
+    ildi r1, @t2_hdr.strlen
     ecall print_str
 
     qprep q1, zero
@@ -194,17 +188,15 @@ label: t1_end
     icmp r10, r11
     jeq t2_pass
     ildi r0, @t2_fail
-    ildi r1, @t2_fail.len
-    idec r1
+    ildi r1, @t2_fail.strlen
     ecall print_str
     jmp t2_end
-label: t2_pass
+t2_pass:
     ildi r0, @t2_ok
-    ildi r1, @t2_ok.len
-    idec r1
+    ildi r1, @t2_ok.strlen
     ecall print_str
     iinc r14
-label: t2_end
+t2_end:
 
 # ===========================================================================
 # Test 3: Superposition adder — quantum parallelism
@@ -214,13 +206,11 @@ label: t2_end
 # Each |a>|0> maps to |a>|a>, creating an entangled state!
 # ===========================================================================
     ildi r0, @t3_hdr
-    ildi r1, @t3_hdr.len
-    idec r1
+    ildi r1, @t3_hdr.strlen
     ecall print_str
 
     ildi r0, @t3_info
-    ildi r1, @t3_info.len
-    idec r1
+    ildi r1, @t3_info.strlen
     ecall print_str
 
     qprep q2, zero           # |0000>
@@ -242,25 +232,22 @@ label: t2_end
     flt r10, f6, f2       # r10 = (0 < variance) -- non-trivial superposition
     jif r10, t3_pass
     ildi r0, @t3_fail
-    ildi r1, @t3_fail.len
-    idec r1
+    ildi r1, @t3_fail.strlen
     ecall print_str
     jmp t3_end
-label: t3_pass
+t3_pass:
     ildi r0, @t3_ok
-    ildi r1, @t3_ok.len
-    idec r1
+    ildi r1, @t3_ok.strlen
     ecall print_str
     iinc r14
-label: t3_end
+t3_end:
 
 # ===========================================================================
 # Test 4: Adder then subtractor = identity
 # Start |a=2,b=1> (state 9), add -> state 11, subtract -> state 9.
 # ===========================================================================
     ildi r0, @t4_hdr
-    ildi r1, @t4_hdr.len
-    idec r1
+    ildi r1, @t4_hdr.strlen
     ecall print_str
 
     qprep q3, zero
@@ -278,17 +265,15 @@ label: t3_end
     icmp r10, r11
     jeq t4_pass
     ildi r0, @t4_fail
-    ildi r1, @t4_fail.len
-    idec r1
+    ildi r1, @t4_fail.strlen
     ecall print_str
     jmp t4_end
-label: t4_pass
+t4_pass:
     ildi r0, @t4_ok
-    ildi r1, @t4_ok.len
-    idec r1
+    ildi r1, @t4_ok.strlen
     ecall print_str
     iinc r14
-label: t4_end
+t4_end:
 
 # ===========================================================================
 # Results
@@ -298,8 +283,7 @@ label: t4_end
     istr r13, 0
 
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0
     ecall print_str
 

@@ -38,13 +38,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -82,7 +80,7 @@ res_fmt:
     qstore q1, 0         # Teleport reference to QMEM[0] (q1 consumed, 1 Bell pair)
 
 # === Trotter step loop ===
-label: trotter_loop
+trotter_loop:
 
 # -------------------------------------------------------
 # exp(-i H_ZZ dt): CNOT-Rz-CNOT sandwich for each bond
@@ -141,8 +139,7 @@ label: trotter_loop
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 2               # most probable state
     ildm r3, 3               # total Trotter steps
     ecall print_str

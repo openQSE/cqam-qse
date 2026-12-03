@@ -19,14 +19,12 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2
     ildi r0, @param_fmt
-    ildi r1, @param_fmt.len
-    idec r1
+    ildi r1, @param_fmt.strlen
     ecall print_str
 
 # --- Walk ---
@@ -35,7 +33,7 @@ res_fmt:
     qhadm q0, q0, r4         # initial coin flip
     ildi r3, 20              # walk steps
 
-label: walk_loop
+walk_loop:
     qhadm q0, q0, r4                # coin operation
     qkernel diff, q0, q0, r14, r14  # shift operation
     idec r3
@@ -48,8 +46,7 @@ label: walk_loop
     hreduce varnc, h0, f2
 
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

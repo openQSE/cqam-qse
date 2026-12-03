@@ -30,13 +30,11 @@ res:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp
-    ildi r1, @inp.len
-    idec r1
+    ildi r1, @inp.strlen
     iqcfg r2              # r2 = qubit count from config
     ildi r3, 5
     ecall print_str
@@ -53,14 +51,14 @@ res:
     ildi r6, 200         # r6 = base address for storing phase estimates
 
 # === Counting loop: try different Grover depths ===
-label: count_loop
+count_loop:
 
 # --- Prepare fresh uniform state ---
     qprep q0, unif
 
 # --- Apply r5 Grover iterations ---
     ildi r7, 0           # r7 = inner iteration counter
-label: grover_count_inner
+grover_count_inner:
     qkernel grov, q0, q0, r0, r1   # Grover iteration
     iinc r7
     icmp r7, r5          # compare r7 with r5
@@ -121,10 +119,10 @@ label: grover_count_inner
     flt r12, f6, f4      # r12 = (0 < f4) ? 1 : 0
     jif r12, do_ratio
     jmp store_results
-label: do_ratio
+do_ratio:
     fdiv f5, f3, f4      # f5 = ratio (should scale with sqrt(M))
 
-label: store_results
+store_results:
 # === Store final results ===
     istr r9, 0           # CMEM[0] = last phase index
     fstr f1, 1           # CMEM[1] = phase index as float
@@ -136,8 +134,7 @@ label: store_results
     ildm r2, 0           # r2 = CMEM[0] = phase index
     ildm r3, 4           # r3 = CMEM[4] = final Grover depth
     ildi r0, @res
-    ildi r1, @res.len
-    idec r1
+    ildi r1, @res.strlen
     ecall print_str
 
     halt

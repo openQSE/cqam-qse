@@ -34,13 +34,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -78,7 +76,7 @@ res_fmt:
     ildi r3, 0           # Reset shot counter
     ildi r5, 0           # Reset Z accumulator
     ildi r2, 8           # Reset shots
-label: tomo_z_loop
+tomo_z_loop:
 
 # Prepare the unknown state
     qprep q0, zero          # |0...0>
@@ -109,7 +107,7 @@ label: tomo_z_loop
     ildi r3, 0
     ildi r6, 0
     ildi r2, 8
-label: tomo_x_loop
+tomo_x_loop:
 
 # Prepare the unknown state
     qprep q0, zero
@@ -140,7 +138,7 @@ label: tomo_x_loop
     ildi r3, 0
     ildi r7, 0
     ildi r2, 8
-label: tomo_y_loop
+tomo_y_loop:
 
 # Prepare the unknown state
     qprep q0, zero
@@ -214,8 +212,7 @@ label: tomo_y_loop
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     fldm f1, 0               # f1 = sigma_z (%f arg 1)
     fldm f2, 1               # f2 = sigma_x (%f arg 2)
     fldm f3, 2               # f3 = sigma_y (%f arg 3)

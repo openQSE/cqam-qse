@@ -237,7 +237,8 @@ impl BackendInfo {
 /// Find the first instruction whose source line is `line` or later.
 /// Returns `(address, actual_line)`.
 fn resolve_line_in(source_lines: &[usize], line: usize) -> Option<(usize, usize)> {
-    // Source lines are strictly increasing in program order.
+    // Source lines never decrease in program order (`name: instr` puts a
+    // label and an instruction on one line; the label comes first).
     source_lines
         .iter()
         .position(|&l| l >= line)

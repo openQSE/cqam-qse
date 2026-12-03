@@ -43,13 +43,11 @@ res:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp
-    ildi r1, @inp.len
-    idec r1
+    ildi r1, @inp.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -75,7 +73,7 @@ res:
     ildi r2, 2           # r2 = k (starts at m-1)
 
 # === Iterative QPE loop ===
-label: iter_loop
+iter_loop:
 
 # --- Apply C-U^{2^k} ---
     istr r2, @cu_power   # power = k
@@ -117,8 +115,7 @@ label: iter_loop
     ildm r2, 0           # r2 = CMEM[0] = phase bits
     ildm r3, 1           # r3 = CMEM[1] = iterations
     ildi r0, @res
-    ildi r1, @res.len
-    idec r1
+    ildi r1, @res.strlen
     ecall print_str
 
     halt

@@ -50,14 +50,12 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2                 # r2 = N (qubit count) for %d
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ecall print_str
 
 # --- Parametric setup: derive m and mask from pragma ---
@@ -68,13 +66,13 @@ res_fmt:
     # Compute 2^m - 1 = counting mask
     ildi r8, 1
     ildi r9, 0
-label: hhl_pow2
+hhl_pow2:
     icmp r9, r10
     jeq hhl_pow2_done
     iadd r8, r8, r8
     iinc r9
     jmp hhl_pow2
-label: hhl_pow2_done
+hhl_pow2_done:
     idec r6, r8  # r6 = 2^m - 1 = Hadamard mask
 
 # --- Constants ---
@@ -96,7 +94,7 @@ label: hhl_pow2_done
     ildi r2, 0            # r2 = k
     imov r4, r10  # r4 = m
 
-label: hhl_qpe_fwd
+hhl_qpe_fwd:
     istr r2, @cu_power   # power = k
     qkernel ctlu, q2, q2, r2, r1   # C-U^{2^k}
     iinc r2
@@ -136,8 +134,7 @@ label: hhl_qpe_fwd
 # --- Print results ---
     ildm r2, 0               # r2 = CMEM[0] = argmax
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

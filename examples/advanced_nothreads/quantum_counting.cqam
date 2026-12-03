@@ -19,8 +19,7 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # --- Setup ---
@@ -32,11 +31,11 @@ res_fmt:
 # ============================================
 # Counting loop: try depths 1, 2, 4, 8
 # ============================================
-label: count_loop
+count_loop:
     # Prepare + apply r12 Grover iterations
     qprep q0, unif
     imov r8, r12                 # r8 = depth (inner counter)
-label: grover_inner
+grover_inner:
     qkernel grov, q0, q0, r10, r14
     idec r8
     jif r8, grover_inner
@@ -55,8 +54,7 @@ label: grover_inner
     fadd f1, f4, f4
     fsub f1, f1, f4              # f1 = mean
     ildi r0, @depth_fmt
-    ildi r1, @depth_fmt.len
-    idec r1
+    ildi r1, @depth_fmt.strlen
     ecall print_str
 
     # Double depth, advance loop
@@ -71,8 +69,7 @@ label: grover_inner
     imov r2, r6                  # r2 = last argmax
     imov r3, r12                 # r3 = final depth
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

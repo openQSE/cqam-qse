@@ -27,14 +27,12 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2                 # r2 = N (qubit count) for %d
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ecall print_str
 
 # --- Setup ---
@@ -46,24 +44,24 @@ res_fmt:
     ildi r5, 0           # r5 = inner iteration count (2^k)
 
 # === Outer loop: for each precision bit k ===
-label: ae_outer_loop
+ae_outer_loop:
 
 # Compute 2^k iterations: r5 = 1 << r4
     ildi r5, 1
     ildi r6, 0           # r6 = shift counter
-label: shift_loop
+shift_loop:
     icmp r6, r4           # compare r6 with r4
     jeq shift_done
     iadd r5, r5, r5      # r5 *= 2
     iinc r6  # r6++
     jmp shift_loop
-label: shift_done
+shift_done:
 
 # --- Prepare fresh state for this precision level ---
     qprep q0, unif          # Uniform superposition
 
 # --- Apply 2^k Grover iterations ---
-label: grover_inner
+grover_inner:
     qkernel grov, q0, q0, r0, r1   # One Grover iteration targeting r0
     idec r5  # iterations--
     jif r5, grover_inner
@@ -107,8 +105,7 @@ label: grover_inner
     ildm r2, 0               # r2 = CMEM[0] = phase index
     ildm r3, 2               # r3 = CMEM[2] = target state
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

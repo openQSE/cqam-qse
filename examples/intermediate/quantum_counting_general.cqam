@@ -48,15 +48,13 @@ res:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r10            # r10 = m = N counting qubits
 
     ildi r0, @inp
-    ildi r1, @inp.len
-    idec r1
+    ildi r1, @inp.strlen
     imov r2, r10  # r2 = r10 (qubit count for %d)
     ecall print_str
 
@@ -65,13 +63,13 @@ res:
     # Compute 2^m - 1 = counting mask
     ildi r8, 1
     ildi r9, 0
-label: qc_pow2
+qc_pow2:
     icmp r9, r10
     jeq qc_pow2_done
     iadd r8, r8, r8
     iinc r9
     jmp qc_pow2
-label: qc_pow2_done
+qc_pow2_done:
     idec r6, r8  # r6 = 2^m - 1 = Hadamard mask
 
 # --- Constants ---
@@ -92,7 +90,7 @@ label: qc_pow2_done
     ildi r2, 0           # r2 = k
     imov r4, r10  # r4 = m (remaining rounds)
 
-label: qc_loop
+qc_loop:
     istr r2, @cu_power   # power = k
     qkernel ctlu, q2, q2, r2, r1   # C-Grover^{2^k}
 
@@ -120,8 +118,7 @@ label: qc_loop
 # --- Print results ---
     ildm r2, 0           # r2 = CMEM[0] = phase index
     ildi r0, @res
-    ildi r1, @res.len
-    idec r1
+    ildi r1, @res.strlen
     ecall print_str
 
     halt

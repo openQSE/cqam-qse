@@ -27,13 +27,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -49,7 +47,7 @@ res_fmt:
     ildi r4, 0           # r4 = convergence flag
 
 # === VQE main loop ===
-label: vqe_loop
+vqe_loop:
 
 # --- Step 1: Prepare trial state ---
     qprep q0, unif          # Start with uniform superposition
@@ -70,12 +68,12 @@ label: vqe_loop
     fsub f0, f0, f2      # theta -= delta (undo the forward step + go backward)
     jmp check_convergence
 
-label: update_best
+update_best:
 # New best found — store it
     fmov f3, f4           # f3 = f4 (best = current energy)
     fadd f0, f0, f2      # theta += delta (continue in this direction)
 
-label: check_convergence
+check_convergence:
 # --- Step 4: Check convergence (variance below threshold) ---
     fldi f6, 1           # f6 = variance threshold
     flt r6, f5, f6       # r6 = (variance < threshold) ? 1 : 0
@@ -92,7 +90,7 @@ label: check_convergence
     jif r6, vqe_done     # converged
     jif r0, vqe_loop     # more iterations remain
 
-label: vqe_done
+vqe_done:
 
 # --- Final measurement at best theta ---
     qprep q1, unif
@@ -111,8 +109,7 @@ label: vqe_done
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     # r2 still holds iteration count from the loop
     fldm f1, 10          # f1 = best energy found (CMEM[10], stored via fstr)
     ecall print_str

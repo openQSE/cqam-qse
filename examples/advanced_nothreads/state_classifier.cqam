@@ -53,13 +53,11 @@ pass_fmt:
     ildi r12, 12             # total checks (6 states × 2 flags)
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @hdr_fmt
-    ildi r1, @hdr_fmt.len
-    idec r1
+    ildi r1, @hdr_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -74,8 +72,7 @@ pass_fmt:
     imov r2, r4
     imov r3, r5
     ildi r0, @zero_fmt
-    ildi r1, @zero_fmt.len
-    idec r1
+    ildi r1, @zero_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -90,8 +87,7 @@ pass_fmt:
     imov r2, r4
     imov r3, r5
     ildi r0, @unif_fmt
-    ildi r1, @unif_fmt.len
-    idec r1
+    ildi r1, @unif_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -106,8 +102,7 @@ pass_fmt:
     imov r2, r4
     imov r3, r5
     ildi r0, @bell_fmt
-    ildi r1, @bell_fmt.len
-    idec r1
+    ildi r1, @bell_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -122,16 +117,14 @@ pass_fmt:
     imov r2, r4
     imov r3, r5
     ildi r0, @ghz_fmt
-    ildi r1, @ghz_fmt.len
-    idec r1
+    ildi r1, @ghz_fmt.strlen
     ecall print_str
 
 # ============================================
 # Gate-level flag signatures
 # ============================================
     ildi r0, @gate_hdr
-    ildi r1, @gate_hdr.len
-    idec r1
+    ildi r1, @gate_hdr.strlen
     ecall print_str
 
 # Test 5: qhadm — expect SF=1, EF=0
@@ -146,8 +139,7 @@ pass_fmt:
     imov r2, r4
     imov r3, r5
     ildi r0, @hadm_fmt
-    ildi r1, @hadm_fmt.len
-    idec r1
+    ildi r1, @hadm_fmt.strlen
     ecall print_str
 
 # Test 6: qcnot — expect SF=0, EF=1
@@ -162,42 +154,38 @@ pass_fmt:
     imov r2, r4
     imov r3, r5
     ildi r0, @cnot_fmt
-    ildi r1, @cnot_fmt.len
-    idec r1
+    ildi r1, @cnot_fmt.strlen
     ecall print_str
 
 # ============================================
 # Observation flag lifecycle: CF set then cleared
 # ============================================
     ildi r0, @obs_hdr
-    ildi r1, @obs_hdr.len
-    idec r1
+    ildi r1, @obs_hdr.strlen
     ecall print_str
 
     qobserve h0, q0
     jcol cf_obs_set
     ildi r4, 0
     jmp cf_obs_done
-label: cf_obs_set
+cf_obs_set:
     ildi r4, 1
-label: cf_obs_done
+cf_obs_done:
     imov r2, r4
     ildi r0, @obs_fmt
-    ildi r1, @obs_fmt.len
-    idec r1
+    ildi r1, @obs_fmt.strlen
     ecall print_str
 
     hreduce modev, h0, r11   # CF cleared by hreduce
     jcol cf_red_set
     ildi r4, 0
     jmp cf_red_done
-label: cf_red_set
+cf_red_set:
     ildi r4, 1
-label: cf_red_done
+cf_red_done:
     imov r2, r4
     ildi r0, @red_fmt
-    ildi r1, @red_fmt.len
-    idec r1
+    ildi r1, @red_fmt.strlen
     ecall print_str
 
 # --- Consume remaining registers ---
@@ -211,8 +199,7 @@ label: cf_red_done
     imov r2, r12                 # r2 = total checks
     ieq r3, r13, r12         # r3 = all passed?
     ildi r0, @pass_fmt
-    ildi r1, @pass_fmt.len
-    idec r1
+    ildi r1, @pass_fmt.strlen
     ecall print_str
 
     halt
@@ -220,17 +207,17 @@ label: cf_red_done
 # ============================================
 # Subroutine: read_flags → r4=SF, r5=EF
 # ============================================
-label: read_flags
+read_flags:
     jsup rf_sf_set
     ildi r4, 0
     jmp rf_sf_done
-label: rf_sf_set
+rf_sf_set:
     ildi r4, 1
-label: rf_sf_done
+rf_sf_done:
     jent rf_ef_set
     ildi r5, 0
     jmp rf_ef_done
-label: rf_ef_set
+rf_ef_set:
     ildi r5, 1
-label: rf_ef_done
+rf_ef_done:
     ret

@@ -26,8 +26,7 @@ res_fmt:
     ildi r9, 4               # mask q2 (0b100)
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # --- Prepare message |1> on qubit 0 ---
@@ -40,23 +39,22 @@ res_fmt:
     jsup sf_bell
     ildi r4, 0
     jmp sf_bell_done
-label: sf_bell
+sf_bell:
     ildi r4, 1
-label: sf_bell_done
+sf_bell_done:
 
     qcnot q0, q0, r15, r8    # CNOT(ctrl=q1, tgt=q2) → EF=1 (entanglement intent)
     jent ef_bell
     ildi r5, 0
     jmp ef_bell_done
-label: ef_bell
+ef_bell:
     ildi r5, 1
-label: ef_bell_done
+ef_bell_done:
 
     imov r2, r4
     imov r3, r5
     ildi r0, @bell_fmt
-    ildi r1, @bell_fmt.len
-    idec r1
+    ildi r1, @bell_fmt.strlen
     ecall print_str
 
 # --- Bell measurement on qubits 0,1 ---
@@ -69,33 +67,32 @@ label: ef_bell_done
     jcol cf_meas
     ildi r10, 0
     jmp cf_meas_done
-label: cf_meas
+cf_meas:
     ildi r10, 1
-label: cf_meas_done
+cf_meas_done:
 
     imov r2, r6
     imov r3, r7
     imov r4, r10
     ildi r0, @meas_fmt
-    ildi r1, @meas_fmt.len
-    idec r1
+    ildi r1, @meas_fmt.strlen
     ecall print_str
 
 # --- Conditional corrections on qubit 2 ---
     # X correction if m1=1
     jif r7, do_x
     jmp check_z
-label: do_x
+do_x:
     qflip q0, q0, r9         # X on qubit 2 (mask=4)
-label: check_z
+check_z:
     # Z correction if m0=1
     jif r6, do_z
     jmp teleport_verify
-label: do_z
+do_z:
     qphase q0, q0, r9        # Z on qubit 2 (mask=4)
 
 # --- Verify teleportation ---
-label: teleport_verify
+teleport_verify:
     qobserve h0, q0
     hreduce modev, h0, r11
     iand r12, r11, r15       # success = (mode & 1) — q2 should be |1>
@@ -103,8 +100,7 @@ label: teleport_verify
     imov r2, r11
     imov r3, r12
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

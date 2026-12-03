@@ -69,8 +69,7 @@ done_msg:
 # Print banner
 # ===========================================================================
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # ===========================================================================
@@ -81,8 +80,7 @@ done_msg:
 # Expect: state index 1 after permutation (sigma(2)=1)
 # ===========================================================================
     ildi r0, @t1_hdr
-    ildi r1, @t1_hdr.len
-    idec r1
+    ildi r1, @t1_hdr.strlen
     ecall print_str
 
     # Prepare state index 2: |00> then flip qubit 0 (MSB)
@@ -102,16 +100,14 @@ done_msg:
     icmp r10, r11
     jeq t1_pass
     ildi r0, @t1_fail
-    ildi r1, @t1_fail.len
-    idec r1
+    ildi r1, @t1_fail.strlen
     ecall print_str
     jmp t1_end
-label: t1_pass
+t1_pass:
     ildi r0, @t1_ok
-    ildi r1, @t1_ok.len
-    idec r1
+    ildi r1, @t1_ok.strlen
     ecall print_str
-label: t1_end
+t1_end:
 
 # ===========================================================================
 # Test 2: Cyclic left shift on 3 qubits (dim = 8)
@@ -120,8 +116,7 @@ label: t1_end
 # Expect: state index 1 (sigma(0)=1)
 # ===========================================================================
     ildi r0, @t2_hdr
-    ildi r1, @t2_hdr.len
-    idec r1
+    ildi r1, @t2_hdr.strlen
     ecall print_str
 
     # Prepare |000> (3 qubits)
@@ -140,16 +135,14 @@ label: t1_end
     icmp r10, r11
     jeq t2_pass
     ildi r0, @t2_fail
-    ildi r1, @t2_fail.len
-    idec r1
+    ildi r1, @t2_fail.strlen
     ecall print_str
     jmp t2_end
-label: t2_pass
+t2_pass:
     ildi r0, @t2_ok
-    ildi r1, @t2_ok.len
-    idec r1
+    ildi r1, @t2_ok.strlen
     ecall print_str
-label: t2_end
+t2_end:
 
 # ===========================================================================
 # Test 3: Modular multiplication oracle (a=2, N=7) on 3 qubits
@@ -159,8 +152,7 @@ label: t2_end
 # Expect: state index sigma(4) = 1
 # ===========================================================================
     ildi r0, @t3_hdr
-    ildi r1, @t3_hdr.len
-    idec r1
+    ildi r1, @t3_hdr.strlen
     ecall print_str
 
     # Prepare state index 4 (3 qubits: flip qubit 0 -> MSB -> bit 2 -> index 4)
@@ -181,16 +173,14 @@ label: t2_end
     icmp r10, r11
     jeq t3_pass
     ildi r0, @t3_fail
-    ildi r1, @t3_fail.len
-    idec r1
+    ildi r1, @t3_fail.strlen
     ecall print_str
     jmp t3_end
-label: t3_pass
+t3_pass:
     ildi r0, @t3_ok
-    ildi r1, @t3_ok.len
-    idec r1
+    ildi r1, @t3_ok.strlen
     ecall print_str
-label: t3_end
+t3_end:
 
 # ===========================================================================
 # Test 4: Identity permutation on 2 qubits (no-op)
@@ -199,8 +189,7 @@ label: t3_end
 # Expect: state index 2 unchanged
 # ===========================================================================
     ildi r0, @t4_hdr
-    ildi r1, @t4_hdr.len
-    idec r1
+    ildi r1, @t4_hdr.strlen
     ecall print_str
 
     # Prepare state index 2 (2 qubits)
@@ -220,23 +209,20 @@ label: t3_end
     icmp r10, r11
     jeq t4_pass
     ildi r0, @t4_fail
-    ildi r1, @t4_fail.len
-    idec r1
+    ildi r1, @t4_fail.strlen
     ecall print_str
     jmp t4_end
-label: t4_pass
+t4_pass:
     ildi r0, @t4_ok
-    ildi r1, @t4_ok.len
-    idec r1
+    ildi r1, @t4_ok.strlen
     ecall print_str
-label: t4_end
+t4_end:
 
 # ===========================================================================
 # Done
 # ===========================================================================
     ildi r0, @done_msg
-    ildi r1, @done_msg.len
-    idec r1
+    ildi r1, @done_msg.strlen
     ecall print_str
 
     halt

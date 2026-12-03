@@ -28,13 +28,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -81,22 +79,22 @@ res_fmt:
     jeq correct_q2
     jmp verify_correction # No error detected
 
-label: correct_q0
+correct_q0:
     qflip q0, q0, r1    # Flip qubit 0
     jmp verify_correction
 
-label: correct_q1
+correct_q1:
     qflip q0, q0, r2    # Flip qubit 1
     jmp verify_correction
 
-label: correct_q2
+correct_q2:
     qflip q0, q0, r3    # Flip qubit 2
     jmp verify_correction
 
 # ===============================================
 # Step 5: Verify correction
 # ===============================================
-label: verify_correction
+verify_correction:
 
 # Destructive final measurement -- verifies correction
     qobserve h6, q0
@@ -112,8 +110,7 @@ label: verify_correction
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 6
     ecall print_str
 

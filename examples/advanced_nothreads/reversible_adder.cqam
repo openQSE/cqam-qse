@@ -30,8 +30,7 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r10, @adder
@@ -47,8 +46,7 @@ res_fmt:
     qobserve h0, q0
     hreduce modev, h0, r2
     ildi r0, @t1_fmt
-    ildi r1, @t1_fmt.len
-    idec r1
+    ildi r1, @t1_fmt.strlen
     ecall print_str
     ildi r3, 11
     ieq r3, r2, r3
@@ -62,8 +60,7 @@ res_fmt:
     qobserve h1, q1
     hreduce modev, h1, r2
     ildi r0, @t2_fmt
-    ildi r1, @t2_fmt.len
-    idec r1
+    ildi r1, @t2_fmt.strlen
     ecall print_str
     ildi r3, 14
     ieq r3, r2, r3
@@ -79,8 +76,7 @@ res_fmt:
     qobserve h2, q2
     hreduce modev, h2, r2
     ildi r0, @t3_fmt
-    ildi r1, @t3_fmt.len
-    idec r1
+    ildi r1, @t3_fmt.strlen
     ecall print_str
     ildi r3, 9
     ieq r3, r2, r3
@@ -89,8 +85,7 @@ res_fmt:
 # --- Result ---
     imov r2, r13
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

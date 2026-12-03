@@ -19,14 +19,12 @@ res_fmt:
     ildi r14, 0
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2
     ildi r0, @param_fmt
-    ildi r1, @param_fmt.len
-    idec r1
+    ildi r1, @param_fmt.strlen
     ecall print_str
 
 # --- QPE rotation loop ---
@@ -37,7 +35,7 @@ res_fmt:
     fldi f3, 0                   # unused ctx
     ildi r3, 4                   # QPE rounds
 
-label: qpe_loop
+qpe_loop:
     qkernelf drot, q0, q0, f2, f3
     fmul f2, f2, f1              # double angle
     idec r3
@@ -70,8 +68,7 @@ label: qpe_loop
     fadd f1, f9, f9
     fsub f1, f1, f9              # f1 = phase
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt
@@ -79,14 +76,14 @@ label: qpe_loop
 # ============================================
 # Subroutine: pow2 — r0=exponent, r1=2^r0
 # ============================================
-label: pow2
+pow2:
     ildi r1, 1
     imov r2, r0
-label: pow2_loop
+pow2_loop:
     icmp r2, r14
     jeq pow2_done
     iadd r1, r1, r1
     idec r2
     jmp pow2_loop
-label: pow2_done
+pow2_done:
     ret

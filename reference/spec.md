@@ -169,6 +169,10 @@ Each iteration:
 Labels are resolved once during `ExecutionContext` construction into a
 `HashMap<String, usize>`. All subsequent label lookups are O(1).
 
+Assembly-time names never reach the VM: the assembler replaces `@label`,
+`@label.len`, `@label.strlen` (data and shared labels) and `@name` (`.equ`
+constants) with numbers before parsing each instruction or data directive.
+
 ### 5.3 Pragma Directives
 
 The parser recognizes two `#!` pragma forms. Parsed values are stored in

@@ -39,27 +39,25 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2                 # r2 = N (qubit count) for %d
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ecall print_str
 
 # --- Parametric setup: derive 2^N - 1 = |1...1> ---
     iqcfg r15            # r15 = N (qubit count from pragma)
     ildi r11, 1          # r11 = accumulator for 2^N
     ildi r12, 0          # r12 = loop counter
-label: ghz_pow2
+ghz_pow2:
     icmp r12, r15
     jeq ghz_pow2_done
     iadd r11, r11, r11   # r11 *= 2
     iinc r12
     jmp ghz_pow2
-label: ghz_pow2_done
+ghz_pow2_done:
     idec r5, r11         # r5 = 2^N - 1 = |1...1>
 
 # --- Constants ---
@@ -123,10 +121,10 @@ label: ghz_pow2_done
     ildi r7, 0
     jmp merge_verify
 
-label: entangled_branch
+entangled_branch:
     ildi r7, 1           # Entanglement confirmed
 
-label: merge_verify
+merge_verify:
 # Cleanup q3: quantum registers are thread-local, so none may be live at hmerge
     qobserve h6, q3
     hmerge
@@ -140,8 +138,7 @@ label: merge_verify
 # --- Print results ---
     ildm r2, 4               # r2 = CMEM[4] = entanglement flag
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

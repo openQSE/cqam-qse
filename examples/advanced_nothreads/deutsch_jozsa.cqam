@@ -21,8 +21,7 @@ bal_fmt:
     ildi r14, 0                   # zero ctx
 
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # ============================================
@@ -34,8 +33,7 @@ bal_fmt:
     qobserve h0, q0
     hreduce modev, h0, r2        # mode = 0 → constant
     ildi r0, @const_fmt
-    ildi r1, @const_fmt.len
-    idec r1
+    ildi r1, @const_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -48,8 +46,7 @@ bal_fmt:
     qobserve h1, q1
     hreduce modev, h1, r2        # mode ≠ 0 → balanced
     ildi r0, @bal_fmt
-    ildi r1, @bal_fmt.len
-    idec r1
+    ildi r1, @bal_fmt.strlen
     ecall print_str
 
     halt

@@ -27,13 +27,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ildi r2, 21
     ildi r3, 5
     ecall print_str
@@ -42,13 +40,13 @@ res_fmt:
     iqcfg r10            # r10 = N (qubit count from pragma)
     ildi r11, 1          # r11 = accumulator for 2^N
     ildi r12, 0          # r12 = loop counter
-label: bv_pow2
+bv_pow2:
     icmp r12, r10
     jeq bv_pow2_done
     iadd r11, r11, r11   # r11 *= 2
     iinc r12
     jmp bv_pow2
-label: bv_pow2_done
+bv_pow2_done:
     idec r2, r11         # r2 = 2^N - 1 = all-qubits Hadamard mask
 
 # --- Classical setup: define the secret string ---
@@ -89,8 +87,7 @@ label: bv_pow2_done
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0            # CMEM[0] = secret
     ildm r3, 1            # CMEM[1] = recovered
     ildm r4, 2            # CMEM[2] = success

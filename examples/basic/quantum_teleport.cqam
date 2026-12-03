@@ -35,14 +35,12 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     iqcfg r2                 # r2 = N (qubit count) for %d
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ecall print_str
 
 # --- Setup ---
@@ -99,22 +97,22 @@ res_fmt:
     jif r5, apply_x_correction
     jmp check_z_correction
 
-label: apply_x_correction
+apply_x_correction:
     qflip q2, q2, r1    # X on qubit 0
 
-label: check_z_correction
+check_z_correction:
 # Correction 2: if bit 1 = 1, apply Z (phase-flip).
 # qphase is required: per-qubit conditional correction.
     jif r6, apply_z_correction
     jmp teleport_verify
 
-label: apply_z_correction
+apply_z_correction:
     qphase q2, q2, r1   # Z on qubit 0
 
 # ===============================================
 # Step 6: Verify teleportation
 # ===============================================
-label: teleport_verify
+teleport_verify:
 
 # Final destructive measurement of Bob's state
     qobserve h3, q2
@@ -131,18 +129,17 @@ label: teleport_verify
     jmp end_program
 
 # --- Interrupt handler ---
-label: quantum_err_handler
+quantum_err_handler:
     ildi r15, -1         # r15 = error flag
     istr r15, 999        # Store error indicator
     reti
 
-label: end_program
+end_program:
 # --- Print results ---
     ildm r2, 2               # r2 = CMEM[2] = Alice's bits
     ildm r3, 3               # r3 = CMEM[3] = Bob's measurement
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ecall print_str
 
     halt

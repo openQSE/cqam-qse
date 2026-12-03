@@ -70,13 +70,11 @@ kern_fmt:
 # Print banner and inputs
 # ===========================================================================
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -94,8 +92,7 @@ kern_fmt:
     hreduce realp, h0, f1    # f1 = P(|0>)
 
     ildi r0, @enc1_fmt
-    ildi r1, @enc1_fmt.len
-    idec r1
+    ildi r1, @enc1_fmt.strlen
     ecall print_str
 
 # ===========================================================================
@@ -112,8 +109,7 @@ kern_fmt:
 
 
     ildi r0, @enc2_fmt
-    ildi r1, @enc2_fmt.len
-    idec r1
+    ildi r1, @enc2_fmt.strlen
     ecall print_str
 
 # ===========================================================================
@@ -141,8 +137,7 @@ kern_fmt:
     hreduce realp, h2, f1    # f1 = P(|0>) = k(x,x')
 
     ildi r0, @kern_fmt
-    ildi r1, @kern_fmt.len
-    idec r1
+    ildi r1, @kern_fmt.strlen
     ecall print_str
 
     halt

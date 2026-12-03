@@ -35,13 +35,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     ildi r2, 13
     iqcfg r3              # r3 = qubit count from config
     ecall print_str
@@ -60,17 +58,17 @@ res_fmt:
     istr r13, 99          # Save n to CMEM[99] for popcount loop
     ildi r6, 1            # r6 = accumulator for 2^n
     ildi r14, 0           # r14 = loop counter
-label: simon_pow2
+simon_pow2:
     icmp r14, r13
     jeq simon_pow2_done
     iadd r6, r6, r6
     iinc r14  # r3 = 1
     jmp simon_pow2
-label: simon_pow2_done
+simon_pow2_done:
     idec r6  # r6 = 2^n - 1 = lower n bits mask
 
 # === Query rounds ===
-label: simon_round
+simon_round:
 
 # Step 1: Prepare zero state
     qprep q0, zero          # |0...0>
@@ -113,7 +111,7 @@ label: simon_round
     ildi r10, 0           # r10 = bit count accumulator
     ildi r11, 99
     ildx r11, r11         # r11 = n (from CMEM[99])
-label: simon_popcount
+simon_popcount:
     iand r12, r9, r3      # r12 = least significant bit
     iadd r10, r10, r12    # accumulate
     ishr r9, r9, 1        # shift right
@@ -153,8 +151,7 @@ label: simon_popcount
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0            # CMEM[0] = recovered period
     ildm r3, 1            # CMEM[1] = secret
     ildm r4, 2            # CMEM[2] = verified

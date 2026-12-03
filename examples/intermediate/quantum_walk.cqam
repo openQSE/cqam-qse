@@ -30,13 +30,11 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -63,7 +61,7 @@ res_fmt:
     qstore q1, 0         # Teleport reference to QMEM[0] (q1 consumed, 1 Bell pair)
 
 # === Quantum walk loop ===
-label: walk_loop
+walk_loop:
 
 # Step 1: Coin operation — Hadamard on coin qubit only.
 # Per-qubit gate required: the coin is a single-qubit subsystem.
@@ -99,8 +97,7 @@ label: walk_loop
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 202             # modal position
     ildm r3, 203             # total steps
     ecall print_str

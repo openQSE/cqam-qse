@@ -12,6 +12,8 @@
 #
 # All operations are register-level — no gate-level ops required.
 
+.equ target, 42         # the basis state to find
+
 .data
     .org 1000
 banner:
@@ -30,13 +32,13 @@ res_fmt:
     # Compute 2^n via pow2 loop
     ildi r8, 1
     ildi r9, 0
-label: grov_pow2
+grov_pow2:
     icmp r9, r15
     jeq grov_pow2_done
     iadd r8, r8, r8
     iinc r9
     jmp grov_pow2
-label: grov_pow2_done
+grov_pow2_done:
     # r8 = 2^n = N (Hilbert space dimension)
 
     # Compute floor(pi/4 * sqrt(N)) for iteration count
@@ -52,24 +54,22 @@ label: grov_pow2_done
     cvtfi r2, f13         # r2 = floor(pi/4 * sqrt(2^n)) = iteration count
 
 # --- Classical setup ---
-    ildi r0, 42          # r0 = target state to search for
+    ildi r0, @target     # r0 = target state to search for
 
 # --- Print banner and inputs ---
     istr r15, 500         # save qubit count to CMEM[500]
     istr r2, 501          # save iteration count to CMEM[501]
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
-    ildi r2, 42
+    ildi r1, @inp_fmt.strlen
+    ildi r2, @target
     ildm r3, 500
     ecall print_str
 
-    ildi r0, 42          # r0 = target state to search for (restore)
+    ildi r0, @target     # r0 = target state to search for (restore)
     ildi r1, 0           # r1 = unused ctx1 parameter
     ildm r2, 501          # r2 = iteration count (restore)
     ildi r3, 1           # r3 = constant 1 (restore)
@@ -79,7 +79,7 @@ label: grov_pow2_done
     qprep q0, unif          # q0 = |+>^n (uniform over 2^n states)
 
 # --- Grover iteration loop ---
-label: grover_loop
+grover_loop:
 
 # Apply one Grover iteration (oracle + diffusion)
     qkernel grov, q0, q0, r0, r1   # kernel=4 (grover_iter), target=r0
@@ -113,8 +113,7 @@ label: grover_loop
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     ildm r2, 0            # CMEM[0] = found state
     ildm r3, 1            # CMEM[1] = iterations
     ecall print_str

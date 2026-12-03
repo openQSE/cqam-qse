@@ -29,13 +29,11 @@ res:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp
-    ildi r1, @inp.len
-    idec r1
+    ildi r1, @inp.strlen
     iqcfg r2              # r2 = qubit count from config
     ecall print_str
 
@@ -56,7 +54,7 @@ res:
 # Each iteration doubles the rotation angle, simulating controlled-U^(2^k)
     fldi f2, 1           # f2 = theta_0 = base angle
 
-label: qpe_loop
+qpe_loop:
 
 # Apply rotation with current angle
     qkernelf drot, q0, q0, f2, f3  # q0 = Rotate(q0, angle=f2)
@@ -99,13 +97,13 @@ label: qpe_loop
     iqcfg r6             # r6 = N (qubit count from pragma)
     ildi r7, 1           # r7 = accumulator for 2^N
     ildi r8, 0           # r8 = loop counter
-label: pe_pow2
+pe_pow2:
     icmp r8, r6
     jeq pe_pow2_done
     iadd r7, r7, r7
     iinc r8              # r2 = constant 1
     jmp pe_pow2
-label: pe_pow2_done
+pe_pow2_done:
     cvtif f9, r7         # f9 = 2^N as float
     fdiv f8, f8, f9      # f8 = phase = 2*pi * argmax / 2^N
 
@@ -119,8 +117,7 @@ label: pe_pow2_done
     imov r2, r5           # r2 = argmax (first %d arg)
     fldm f1, 2           # f1 = estimated phase (CMEM[2], stored via fstr)
     ildi r0, @res
-    ildi r1, @res.len
-    idec r1
+    ildi r1, @res.strlen
     ecall print_str
 
     halt

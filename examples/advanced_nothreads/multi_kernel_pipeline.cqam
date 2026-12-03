@@ -49,8 +49,7 @@ done_msg:
 
 # --- Banner ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # ============================================
@@ -61,12 +60,11 @@ done_msg:
     jsup sf_yes
     ildi r2, 0
     jmp sf_print
-label: sf_yes
+sf_yes:
     ildi r2, 1
-label: sf_print
+sf_print:
     ildi r0, @unit_msg
-    ildi r1, @unit_msg.len
-    idec r1
+    ildi r1, @unit_msg.strlen
     ecall print_str
 
 # ============================================
@@ -77,12 +75,11 @@ label: sf_print
     jent ef_yes
     ildi r2, 0
     jmp ef_print
-label: ef_yes
+ef_yes:
     ildi r2, 1
-label: ef_print
+ef_print:
     ildi r0, @entg_msg
-    ildi r1, @entg_msg.len
-    idec r1
+    ildi r1, @entg_msg.strlen
     ecall print_str
 
 # ============================================
@@ -105,8 +102,7 @@ label: ef_print
     qobserve h0, q3
     hreduce argmx, h0, r2
     ildi r0, @grov_msg
-    ildi r1, @grov_msg.len
-    idec r1
+    ildi r1, @grov_msg.strlen
     ecall print_str
 
 # ============================================
@@ -119,8 +115,7 @@ label: ef_print
     qobserve h1, q4
     hreduce meant, h1, f1
     ildi r0, @drot_msg
-    ildi r1, @drot_msg.len
-    idec r1
+    ildi r1, @drot_msg.strlen
     ecall print_str
 
 # ============================================
@@ -191,7 +186,7 @@ label: ef_print
 
     # Check QF (should be set — Q registers active)
     jqact qf_ok
-label: qf_ok
+qf_ok:
 
     # Observe and reduce
     qobserve h6, q1
@@ -200,8 +195,7 @@ label: qf_ok
     hreduce varnc, h6, f2
 
     ildi r0, @mask_msg
-    ildi r1, @mask_msg.len
-    idec r1
+    ildi r1, @mask_msg.strlen
     ecall print_str
 
 # ============================================
@@ -214,13 +208,11 @@ label: qf_ok
     fadd f1, f2, f2
     fsub f1, f1, f2              # f1 = expectation
     ildi r0, @expct_msg
-    ildi r1, @expct_msg.len
-    idec r1
+    ildi r1, @expct_msg.strlen
     ecall print_str
 
     ildi r0, @done_msg
-    ildi r1, @done_msg.len
-    idec r1
+    ildi r1, @done_msg.strlen
     ecall print_str
 
     halt

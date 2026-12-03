@@ -634,6 +634,43 @@ label: loop
 Names keep their case: `loop` and `Loop` are different labels, and `@msg` and
 `@Msg` refer to different data labels.
 
+### Labels
+
+A jump target is a name followed by a colon, on its own line or before an
+instruction. `label: name` is the same thing:
+
+```
+loop:
+    iinc r2
+    icmp r2, r3
+    jlt loop
+done: halt
+```
+
+A name starts with a letter or `_` and continues with letters, digits and `_`.
+
+### Named constants
+
+`.equ name, value` names a number. Use it anywhere a number goes, as `@name`:
+in instructions and in data directives. It can appear in any section, before or
+after its uses.
+
+```
+.equ steps, 10
+.equ base, 200
+
+.data
+    .org @base
+table:
+    .i64 @steps, 0, 0
+
+.code
+    ildi r5, @steps
+```
+
+The value is an integer (decimal or `0x` hex, optionally signed) or a decimal
+float (for `.f64`). A name is either a constant or a data label, not both.
+
 ### Data Section
 
 CQAM programs may include a `.data` section before `.code` for declaring
@@ -652,10 +689,15 @@ msg:
     .ascii "Hello, CQAM!\n"
 
 .code
-    ILDI R0, @my_label       # R0 = 200 (CMEM base address)
-    ILDI R1, @my_label.len   # R1 = 4 (number of complex entries)
+    ildi r0, @my_label       # r0 = 200 (CMEM base address)
+    ildi r1, @my_label.len   # r1 = 4 (number of complex entries)
+    ildi r0, @msg
+    ildi r1, @msg.strlen     # r1 = 13: the text, without the NUL
+    ecall print_str
     ...
 ```
+
+A label and its directive can share a line: `msg: .ascii "Hello\n"`.
 
 #### Directives
 
@@ -693,14 +735,33 @@ next line. This avoids long lines when declaring large arrays:
      1.0J0.0, -1.0J0.0,  1.0J0.0,  1.0J0.0
 ```
 
-#### Label References
+#### `@` References
 
-Labels defined in `.data` can be referenced in `.code` with the `@` prefix:
+Labels defined in `.data` or `.shared`, and `.equ` constants, are referenced
+with the `@` prefix:
 
 | Syntax | Resolves to |
 |--------|-------------|
 | `@label` | CMEM base address of the label |
-| `@label.len` | Logical entry count (for `.c64`, the number of complex entries, not CMEM cells) |
+| `@label.len` | Logical entry count (for `.c64`, the number of complex entries, not CMEM cells; for `.ascii`, the cells including the NUL) |
+| `@label.strlen` | Cells before the first NUL: the length to pass to `print_str` |
+| `@name` | The value of the constant `name` |
+
+Code can use every label and constant. A data directive can use constants and
+the labels defined above it, so a parameter block can point at a table:
+
+```
+.data
+    .org 100
+cycle:
+    .i64 1, 2, 3, 0
+params:
+    .i64 10, 0, @cycle, 0, @cycle.len   # sub-kernel, power, table, -, qubits
+```
+
+`.shared` directives can also use every `.data` label. An unknown name is an
+error. `@` inside strings and comments is left alone, and `@N` with digits is
+an instruction address (disassembled binaries write jump targets that way).
 
 ### Pragmas
 

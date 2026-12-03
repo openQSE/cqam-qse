@@ -39,15 +39,13 @@ reduce_fmt:
 
 # --- Banner ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
 # --- iqcfg: query configured qubit count ---
     iqcfg r2
     ildi r0, @cfg_fmt
-    ildi r1, @cfg_fmt.len
-    idec r1
+    ildi r1, @cfg_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -60,8 +58,7 @@ reduce_fmt:
     qobserve h0, q1
     hreduce modev, h0, r2        # mode: 0 or 3
     ildi r0, @bell_fmt
-    ildi r1, @bell_fmt.len
-    idec r1
+    ildi r1, @bell_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -86,8 +83,7 @@ reduce_fmt:
     qrot q0, q0, r5, z, f0      # Rz on qubit 1
 
     ildi r0, @gate_fmt
-    ildi r1, @gate_fmt.len
-    idec r1
+    ildi r1, @gate_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -96,8 +92,7 @@ reduce_fmt:
     qmeas r6, q0, r4             # measure qubit 0
     imov r2, r6                  # r2 = outcome
     ildi r0, @meas_fmt
-    ildi r1, @meas_fmt.len
-    idec r1
+    ildi r1, @meas_fmt.strlen
     ecall print_str
 
 # ============================================
@@ -105,8 +100,7 @@ reduce_fmt:
 # ============================================
     qreset q0, q0, r4
     ildi r0, @reset_msg
-    ildi r1, @reset_msg.len
-    idec r1
+    ildi r1, @reset_msg.strlen
     ecall print_str
 
 # ============================================
@@ -128,8 +122,7 @@ reduce_fmt:
     qobserve h1, q3
     hreduce meant, h1, f5
     ildi r0, @tensor_msg
-    ildi r1, @tensor_msg.len
-    idec r1
+    ildi r1, @tensor_msg.strlen
     ecall print_str
 
 # ============================================
@@ -138,8 +131,7 @@ reduce_fmt:
     qprep q4, zero                  # q4 = |0> (1 qubit)
     qobserve h2, q4
     ildi r0, @subsys_msg
-    ildi r1, @subsys_msg.len
-    idec r1
+    ildi r1, @subsys_msg.strlen
     ecall print_str
 
 # ============================================
@@ -157,8 +149,7 @@ reduce_fmt:
     hreduce negat, h4, r7
 
     ildi r0, @reduce_fmt
-    ildi r1, @reduce_fmt.len
-    idec r1
+    ildi r1, @reduce_fmt.strlen
     ecall print_str
 
     halt

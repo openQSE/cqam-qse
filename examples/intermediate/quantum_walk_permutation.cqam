@@ -38,6 +38,9 @@
 #
 #! qubits 5
 
+.equ positions, 16      # nodes on the cycle (2^4)
+.equ steps, 10          # walk steps
+
 .data
 # Shift permutation for 5 qubits (dim=32, p=4): state k = (coin << 4) | pos.
 #
@@ -68,16 +71,14 @@ res_fmt:
 
 # --- Print banner and inputs ---
     ildi r0, @banner
-    ildi r1, @banner.len
-    idec r1
+    ildi r1, @banner.strlen
     ecall print_str
 
     ildi r0, @inp_fmt
-    ildi r1, @inp_fmt.len
-    idec r1
+    ildi r1, @inp_fmt.strlen
     iqcfg r2              # r2 = qubit count from config
-    ildi r3, 16              # positions (2^4)
-    ildi r4, 10              # steps
+    ildi r3, @positions
+    ildi r4, @steps
     ecall print_str
 
 # ===========================================================================
@@ -87,7 +88,7 @@ res_fmt:
     ildi r4, 1            # r4 = coin qubit mask (qubit 0 = MSB)
     ildi r8, @shift    # r8 = base address of shift permutation
     ildi r9, 0            # r9 = unused context
-    ildi r5, 10           # r5 = remaining steps
+    ildi r5, @steps       # r5 = remaining steps
 
 # ===========================================================================
 # Initialize walker at position 0, coin |0>
@@ -100,7 +101,7 @@ res_fmt:
 # ===========================================================================
 # Quantum walk loop
 # ===========================================================================
-label: walk_step
+walk_step:
 
 # Step 1: Coin flip — Hadamard on coin qubit (qubit 0 = MSB)
     qhadm q0, q0, r4
@@ -121,8 +122,7 @@ label: walk_step
 
 # --- Print results ---
     ildi r0, @res_fmt
-    ildi r1, @res_fmt.len
-    idec r1
+    ildi r1, @res_fmt.strlen
     imov r2, r7             # r2 = most probable state
     fldi f0, 0
     fmov f1, f3  # f1 = final variance (copy f3 to f1)

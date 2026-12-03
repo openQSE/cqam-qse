@@ -8,6 +8,7 @@ pub mod types;
 pub mod text;
 pub mod sections;
 pub mod helpers;
+mod symbols;
 
 pub use types::{ParseResult, ProgramMetadata, DataSection, SharedSection, PrivateSection, ParsedProgram};
 pub use text::{parse_instruction, parse_instruction_at, parse_program};

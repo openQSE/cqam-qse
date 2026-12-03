@@ -120,7 +120,7 @@ QPREP Q0, UNIF       # Prepares a 4-qubit uniform state
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| LABEL | `LABEL: my_label` | Define a jump target |
+| label | `my_label:` or `LABEL: my_label` | Define a jump target (`my_label: instr` also works) |
 | JMP | `JMP my_label` | Unconditional jump |
 | JIF | `JIF R0, my_label` | Conditional jump if R0 != 0 |
 | JMPF | `JMPF ZF, my_label` | Jump if PSW flag is set |
@@ -492,8 +492,10 @@ instruction passes R[ctx] as context via the standard HR encoding
 ## Data Section
 
 The `.data` section allows declaring initialized CMEM contents at assembly time.
-Labels in `.data` are referenced in `.code` via `@label` (base address) and
-`@label.len` (logical entry count).
+Labels in `.data` are referenced via `@label` (base address), `@label.len`
+(logical entry count) and `@label.strlen` (a string's length without the NUL).
+`.equ name, value` defines a constant, referenced as `@name`. A data directive
+can use constants and the labels defined above it.
 
     .data
         .org 200
