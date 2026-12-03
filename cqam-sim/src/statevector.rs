@@ -335,10 +335,9 @@ impl Statevector {
 
         // Compute p(0)
         let mut p0: f64 = if dim >= PAR_THRESHOLD {
-            (0..dim).into_par_iter()
-                .filter(|&k| k & mask == 0)
-                .map(|k| self.amplitudes[k].norm_sq())
-                .sum()
+            crate::par::ordered_sum(dim, 0.0, |k| {
+                if k & mask == 0 { self.amplitudes[k].norm_sq() } else { 0.0 }
+            })
         } else {
             let mut p0 = 0.0;
             for k in 0..dim {

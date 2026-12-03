@@ -111,7 +111,7 @@ impl Kernel for GroverIter {
 
         // Step 2: Diffusion - D|psi> = 2*mean - psi_k (O(dim))
         let mean = if dim >= PAR_THRESHOLD {
-            let sum = amps.par_iter().copied().reduce(|| C64::ZERO, |a, b| a + b);
+            let sum = crate::par::ordered_sum(dim, C64::ZERO, |k| amps[k]);
             sum.scale(1.0 / n_f64)
         } else {
             let mut m = C64::ZERO;

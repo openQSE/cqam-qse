@@ -12,6 +12,7 @@ use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
 use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
 use rayon::prelude::*;
+use cqam_sim::par::ordered_sum;
 
 use cqam_core::constants::PAR_THRESHOLD;
 
@@ -288,9 +289,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         }
                         HybridValue::Dist(ref entries) => {
                             let mean: f64 = if entries.len() >= PAR_THRESHOLD {
-                                entries.par_iter()
-                                    .map(|(val, prob)| *val as f64 * prob)
-                                    .sum()
+                                ordered_sum(entries.len(), 0.0, |i| {
+                                    let (val, prob) = entries[i];
+                                    val as f64 * prob
+                                })
                             } else {
                                 entries.iter()
                                     .map(|(val, prob)| *val as f64 * prob)
@@ -402,7 +404,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
                 ReduceFn::Mean => hreduce_dist_to_float!(hybrid_val, "MEAN", |e: &[(u32, f64)]| {
                     if e.len() >= PAR_THRESHOLD {
-                        e.par_iter().map(|(val, prob)| *val as f64 * prob).sum::<f64>()
+                        ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1)
                     } else {
                         e.iter().map(|(val, prob)| *val as f64 * prob).sum::<f64>()
                     }
@@ -410,8 +412,8 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
                 ReduceFn::Variance => hreduce_dist_to_float!(hybrid_val, "VARIANCE", |e: &[(u32, f64)]| {
                     if e.len() >= PAR_THRESHOLD {
-                        let mean: f64 = e.par_iter().map(|(val, prob)| *val as f64 * prob).sum();
-                        e.par_iter().map(|(val, prob)| { let d = *val as f64 - mean; d * d * prob }).sum::<f64>()
+                        let mean = ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1);
+                        ordered_sum(e.len(), 0.0, |i| { let d = e[i].0 as f64 - mean; d * d * e[i].1 })
                     } else {
                         let mean: f64 = e.iter().map(|(val, prob)| *val as f64 * prob).sum();
                         e.iter().map(|(val, prob)| { let d = *val as f64 - mean; d * d * prob }).sum::<f64>()
@@ -480,11 +482,12 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
                     let expectation = if entries_ref.len() >= PAR_THRESHOLD {
                         let cmem = &ctx.cmem;
-                        entries_ref.par_iter().map(|(val, prob)| {
-                            let eigenvalue_addr = base_addr.wrapping_add(*val as u16);
+                        ordered_sum(entries_ref.len(), 0.0, |i| {
+                            let (val, prob) = entries_ref[i];
+                            let eigenvalue_addr = base_addr.wrapping_add(val as u16);
                             let eigenvalue = f64::from_bits(cmem.load(eigenvalue_addr) as u64);
                             eigenvalue * prob
-                        }).sum::<f64>()
+                        })
                     } else {
                         let mut exp = 0.0f64;
                         for (val, prob) in entries_ref {

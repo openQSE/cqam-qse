@@ -18,7 +18,7 @@ impl DensityMatrix {
     pub fn purity(&self) -> f64 {
         let dim = self.dimension();
         if dim >= PAR_THRESHOLD {
-            self.data.par_iter().map(|z| z.norm_sq()).sum()
+            crate::par::ordered_sum(self.data.len(), 0.0, |i| self.data[i].norm_sq())
         } else {
             self.data.iter().map(|z| z.norm_sq()).sum()
         }
@@ -159,10 +159,10 @@ impl DensityMatrix {
         }
         let eigenvalues = self.eigenvalues();
         let raw_entropy: f64 = if dim >= PAR_THRESHOLD {
-            eigenvalues.par_iter()
-                .filter(|&&lam| lam > 1e-15)
-                .map(|&lam| -lam * lam.ln())
-                .sum()
+            crate::par::ordered_sum(eigenvalues.len(), 0.0, |i| {
+                let lam = eigenvalues[i];
+                if lam > 1e-15 { -lam * lam.ln() } else { 0.0 }
+            })
         } else {
             eigenvalues.iter()
                 .filter(|&&lam| lam > 1e-15)
