@@ -1,0 +1,226 @@
+//! ECALL output: rendering and delivery.
+//!
+//! [`render`] turns an `ECALL` into the text it produces, without doing any
+//! I/O. [`ExecutionContext::emit`](crate::context::ExecutionContext::emit)
+//! then either writes that text to the process's stdout/stderr (the default,
+//! used by `cqam-run`) or appends it to an [`OutputCapture`] buffer (used by
+//! front ends such as the debugger, which own the terminal).
+//!
+//! Keeping rendering here means every front end shows exactly what the VM
+//! would print, including output from HFORK worker threads: workers clone the
+//! context, so they share the same capture buffer.
+
+use std::sync::{Arc, Mutex};
+
+use cqam_core::error::CqamError;
+use cqam_core::instruction::ProcId;
+
+use crate::context::ExecutionContext;
+
+/// The stream an ECALL writes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputStream {
+    Stdout,
+    Stderr,
+}
+
+/// Text produced by one ECALL. `text` carries its own line endings: some
+/// procedures (`PRINT_INT`) end the line, others (`PRINT_CHAR`) do not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EcallOutput {
+    pub stream: OutputStream,
+    pub text: String,
+}
+
+/// Shared buffer that receives ECALL output instead of stdout/stderr.
+pub type OutputCapture = Arc<Mutex<Vec<EcallOutput>>>;
+
+/// Create an empty capture buffer.
+pub fn new_capture() -> OutputCapture {
+    Arc::new(Mutex::new(Vec::new()))
+}
+
+/// Take everything captured so far, leaving the buffer empty.
+pub fn drain_capture(capture: &OutputCapture) -> Vec<EcallOutput> {
+    let mut buf = capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::mem::take(&mut *buf)
+}
+
+/// Render the output of `ECALL proc_id` against the current machine state.
+///
+/// Performs no I/O. Errors are the same runtime errors the instruction
+/// raises (e.g. an out-of-range H register for `PRINT_HIST`).
+pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, CqamError> {
+    let stdout = |text: String| EcallOutput { stream: OutputStream::Stdout, text };
+
+    Ok(match proc_id {
+        ProcId::PrintInt => stdout(format!("{}\n", ctx.iregs.get(0)?)),
+        ProcId::PrintFloat => stdout(format!("{}\n", ctx.fregs.get(0)?)),
+        ProcId::PrintChar => stdout(((ctx.iregs.get(0)? as u8) as char).to_string()),
+        ProcId::PrintStr => stdout(render_format_string(ctx)?),
+        ProcId::DumpRegs => {
+            let mut text = String::new();
+            for r in 0..16u8 {
+                if let Some(v) = ctx.iregs.get(r).ok().filter(|v| *v != 0) {
+                    text.push_str(&format!("  R{:2} = {}\n", r, v));
+                }
+            }
+            for r in 0..16u8 {
+                if let Some(v) = ctx.fregs.get(r).ok().filter(|v| *v != 0.0) {
+                    text.push_str(&format!("  F{:2} = {}\n", r, v));
+                }
+            }
+            EcallOutput { stream: OutputStream::Stderr, text }
+        }
+        ProcId::PrintHist => {
+            let h_index = ctx.iregs.get(0)? as u8;
+            let mode = ctx.iregs.get(1)? as u32;
+            let top_k = match ctx.iregs.get(2) {
+                Ok(v) if v > 0 => v as u32,
+                _ => 5,
+            };
+
+            if h_index >= 8 {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "ECALL PRINT_HIST".to_string(),
+                    detail: format!("H register index {} out of range 0-7", h_index),
+                });
+            }
+
+            let value = ctx.hregs.get(h_index)?;
+            let output = crate::histogram_fmt::format_histogram(
+                h_index,
+                value,
+                mode,
+                top_k,
+                ctx.config.default_qubits,
+            );
+            stdout(format!("{}\n", output))
+        }
+        ProcId::PrintCmpx => {
+            let z_idx = ctx.iregs.get(0)? as u8;
+            let (re, im) = ctx.zregs.get(z_idx)?;
+            stdout(format_complex(re, im))
+        }
+    })
+}
+
+/// `PRINT_STR`: R0 = CMEM base, R1 = length. The string may contain `%d`
+/// (R2, R3, ...), `%f` (F1, F2, ...), `%c` (Z0, Z1, ...) and `%%`.
+fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
+    let base = ctx.iregs.get(0)? as u16;
+    let len = ctx.iregs.get(1)? as usize;
+    let fmt: Vec<u8> = (0..len)
+        .map(|i| ctx.cmem.load(base.wrapping_add(i as u16)) as u8)
+        .collect();
+
+    let mut int_cursor = 2u8;
+    let mut float_cursor = 1u8;
+    let mut cmpx_cursor = 0u8;
+    let mut output = String::new();
+    let mut i = 0;
+    while i < fmt.len() {
+        if fmt[i] == b'%' && i + 1 < fmt.len() {
+            match fmt[i + 1] {
+                b'd' => {
+                    if let Ok(v) = ctx.iregs.get(int_cursor) {
+                        output.push_str(&format!("{}", v));
+                    }
+                    int_cursor += 1;
+                }
+                b'f' => {
+                    if let Ok(v) = ctx.fregs.get(float_cursor) {
+                        output.push_str(&format!("{}", v));
+                    }
+                    float_cursor += 1;
+                }
+                b'c' => {
+                    if let Ok((re, im)) = ctx.zregs.get(cmpx_cursor) {
+                        output.push_str(&format_complex(re, im));
+                    }
+                    cmpx_cursor += 1;
+                }
+                b'%' => output.push('%'),
+                other => {
+                    output.push('%');
+                    output.push(other as char);
+                }
+            }
+            i += 2;
+        } else {
+            output.push(fmt[i] as char);
+            i += 1;
+        }
+    }
+    Ok(output)
+}
+
+fn format_complex(re: f64, im: f64) -> String {
+    if im >= 0.0 {
+        format!("{} + i{}", re, im)
+    } else {
+        format!("{} - i{}", re, -im)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cqam_core::instruction::Instruction;
+
+    fn ctx() -> ExecutionContext {
+        ExecutionContext::new(vec![Instruction::Halt])
+    }
+
+    #[test]
+    fn print_int_ends_the_line_print_char_does_not() {
+        let mut c = ctx();
+        c.iregs.regs[0] = 72;
+        assert_eq!(render(&c, ProcId::PrintInt).unwrap().text, "72\n");
+        assert_eq!(render(&c, ProcId::PrintChar).unwrap().text, "H");
+    }
+
+    #[test]
+    fn print_str_expands_format_specifiers() {
+        let mut c = ctx();
+        for (i, b) in b"n=%d x=%f 100%%".iter().enumerate() {
+            c.cmem.store(10 + i as u16, *b as i64);
+        }
+        c.iregs.regs[0] = 10;
+        c.iregs.regs[1] = 15;
+        c.iregs.regs[2] = 7;
+        c.fregs.regs[1] = 0.5;
+        assert_eq!(render(&c, ProcId::PrintStr).unwrap().text, "n=7 x=0.5 100%");
+    }
+
+    #[test]
+    fn dump_regs_goes_to_stderr() {
+        let mut c = ctx();
+        c.iregs.regs[3] = 9;
+        c.fregs.regs[2] = 1.5;
+        let out = render(&c, ProcId::DumpRegs).unwrap();
+        assert_eq!(out.stream, OutputStream::Stderr);
+        assert_eq!(out.text, "  R 3 = 9\n  F 2 = 1.5\n");
+    }
+
+    #[test]
+    fn print_hist_rejects_bad_register() {
+        let mut c = ctx();
+        c.iregs.regs[0] = 8;
+        assert!(render(&c, ProcId::PrintHist).is_err());
+    }
+
+    #[test]
+    fn capture_is_shared_by_clones() {
+        let mut c = ctx();
+        c.output_capture = Some(new_capture());
+        let worker = c.clone();
+        worker.emit(EcallOutput { stream: OutputStream::Stdout, text: "w".into() });
+        c.emit(EcallOutput { stream: OutputStream::Stdout, text: "m".into() });
+        let got: Vec<String> = drain_capture(c.output_capture.as_ref().unwrap())
+            .into_iter()
+            .map(|o| o.text)
+            .collect();
+        assert_eq!(got, vec!["w", "m"]);
+    }
+}

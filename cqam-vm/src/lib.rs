@@ -56,6 +56,7 @@
 //! ```
 
 pub mod context;
+pub mod ecall;
 pub mod executor;
 pub mod fork;
 pub mod resource;

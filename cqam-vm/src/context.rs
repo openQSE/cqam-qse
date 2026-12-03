@@ -19,6 +19,7 @@ use crate::resource::ResourceTracker;
 use crate::psw::ProgramStateWord;
 use cqam_core::config::VmConfig;
 use crate::thread_pool::SharedMemory;
+use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
 
 /// The complete execution state of the CQAM virtual machine.
 ///
@@ -99,6 +100,11 @@ pub struct ExecutionContext {
 
     /// Remaining Bell pairs for QSTORE/QLOAD teleportation.
     pub bell_pair_budget: u32,
+
+    /// Where ECALL output goes. `None` (the default) writes to the process's
+    /// stdout/stderr; `Some` appends it to the shared buffer instead. HFORK
+    /// workers clone the context, so their output lands in the same buffer.
+    pub output_capture: Option<OutputCapture>,
 }
 
 impl ExecutionContext {
@@ -130,10 +136,26 @@ impl ExecutionContext {
             skip_to_hatme: false,
             shared_memory: None,
             bell_pair_budget: VmConfig::default().bell_pair_budget,
+            output_capture: None,
             program,
         };
         ctx.resolve_labels();
         ctx
+    }
+
+    /// Deliver ECALL output: to the capture buffer if one is installed,
+    /// otherwise to stdout/stderr.
+    pub fn emit(&self, output: EcallOutput) {
+        match &self.output_capture {
+            Some(capture) => capture
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(output),
+            None => match output.stream {
+                OutputStream::Stdout => print!("{}", output.text),
+                OutputStream::Stderr => eprint!("{}", output.text),
+            },
+        }
     }
 
     /// Store a new handle in a Q register, releasing any previous handle via the backend.
