@@ -20,6 +20,17 @@ pub const DEFAULT_MAX_FORK_DEPTH: u8 = 4;
 /// Error message of a worker stopped by [`ForkManager::cancel`].
 pub(crate) const WORKER_CANCELLED: &str = "parallel region cancelled";
 
+/// The message a thread panicked with, from its panic payload.
+pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
+        msg.to_string()
+    } else if let Some(msg) = payload.downcast_ref::<String>() {
+        msg.clone()
+    } else {
+        "(no message)".to_string()
+    }
+}
+
 /// Manages the lifecycle of forked execution threads.
 ///
 /// Created by the runner at the top level. Passed by mutable reference
@@ -157,11 +168,12 @@ impl ForkManager {
                         });
                     }
                 }
-                Err(_panic) => {
+                Err(panic) => {
                     if first_error.is_none() {
-                        first_error = Some(CqamError::ForkError(
-                            "Fork thread panicked".to_string(),
-                        ));
+                        first_error = Some(CqamError::ForkError(format!(
+                            "Fork thread panicked: {}",
+                            panic_message(&*panic)
+                        )));
                     }
                 }
             }
@@ -200,7 +212,10 @@ impl ForkManager {
                 Ok(Err(CqamError::ForkError(msg))) if msg == WORKER_CANCELLED => {}
                 Ok(Err(e)) => errors.push(e),
                 Ok(Ok(_)) => {}
-                Err(_panic) => errors.push(CqamError::ForkError("Fork thread panicked".into())),
+                Err(panic) => errors.push(CqamError::ForkError(format!(
+                    "Fork thread panicked: {}",
+                    panic_message(&*panic)
+                ))),
             }
         }
         self.shared_mem = None;

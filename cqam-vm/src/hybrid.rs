@@ -119,7 +119,19 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         let mut fm = ForkManager::nested(depth, max_depth);
                         fm.set_shared_resources(sm, b);
                         fm.set_monitor(worker_monitor.clone());
-                        let result = run_spmd_thread(&mut worker_ctx, &mut fm, &mut worker_backend);
+                        // A panic must not skip the exit below: the barrier
+                        // would stay whole and the other threads would wait
+                        // at HATMS/HATME forever. It fails the thread instead.
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            run_spmd_thread(&mut worker_ctx, &mut fm, &mut worker_backend)
+                        }))
+                        .unwrap_or_else(|payload| {
+                            Err(CqamError::ForkError(format!(
+                                "thread {} panicked: {}",
+                                tid,
+                                crate::fork::panic_message(&*payload)
+                            )))
+                        });
                         if let Some(m) = &worker_monitor {
                             use crate::monitor::WorkerState;
                             let state = match &result {

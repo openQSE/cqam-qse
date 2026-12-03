@@ -251,3 +251,133 @@ fn a_barrier_after_the_workers_merged_fails_instead_of_hanging() {
     let err = run(&mut ctx, &mut fm).unwrap_err();
     assert!(err.contains("HATMS: thread 1 reached HMERGE"), "{}", err);
 }
+
+// ---------------------------------------------------------------------------
+// A worker that panics (a bug, not a trap).
+// ---------------------------------------------------------------------------
+
+use cqam_core::complex::C64;
+use cqam_core::error::CqamError;
+use cqam_core::instruction::{DistId, KernelId, ObserveMode};
+use cqam_core::quantum_backend::{
+    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
+};
+
+const BACKEND_BUG: &str = "backend bug in prep";
+
+/// A backend whose `prep` panics; the programs below use no other operation.
+#[derive(Clone)]
+struct PanickingBackend;
+
+type QOp = Result<(QRegHandle, QOpResult), CqamError>;
+
+impl QuantumBackend for PanickingBackend {
+    fn prep(&mut self, _: DistId, _: u8, _: bool) -> QOp { panic!("{}", BACKEND_BUG) }
+    fn prep_from_amplitudes(&mut self, _: &[C64]) -> QOp { unreachable!() }
+    fn prep_mixed(&mut self, _: &[(f64, &[C64])]) -> QOp { unreachable!() }
+    fn apply_kernel(&mut self, _: QRegHandle, _: KernelId, _: &KernelParams) -> QOp { unreachable!() }
+    fn apply_single_gate(&mut self, _: QRegHandle, _: u8, _: &[C64; 4]) -> QOp { unreachable!() }
+    fn apply_two_qubit_gate(&mut self, _: QRegHandle, _: u8, _: u8, _: &[C64; 16]) -> QOp { unreachable!() }
+    fn apply_custom_unitary(&mut self, _: QRegHandle, _: &[C64], _: usize) -> QOp { unreachable!() }
+    fn observe(&mut self, _: QRegHandle, _: ObserveMode, _: usize, _: usize) -> Result<ObserveResult, CqamError> {
+        unreachable!()
+    }
+    fn measure_qubit(&mut self, _: QRegHandle, _: u8) -> Result<(QRegHandle, MeasResult), CqamError> {
+        unreachable!()
+    }
+    fn tensor_product(&mut self, _: QRegHandle, _: QRegHandle) -> QOp { unreachable!() }
+    fn partial_trace(&mut self, _: QRegHandle, _: u8) -> QOp { unreachable!() }
+    fn reset_qubit(&mut self, _: QRegHandle, _: u8) -> QOp { unreachable!() }
+    fn clone_state(&mut self, _: QRegHandle) -> Result<QRegHandle, CqamError> { unreachable!() }
+    fn release(&mut self, _: QRegHandle) {}
+    fn num_qubits(&self, _: QRegHandle) -> Result<u8, CqamError> { unreachable!() }
+    fn dimension(&self, _: QRegHandle) -> Result<usize, CqamError> { unreachable!() }
+    fn max_qubits(&self) -> u8 { 16 }
+    fn set_rng_seed(&mut self, _: u64) {}
+    fn purity(&self, _: QRegHandle) -> Result<f64, CqamError> { unreachable!() }
+    fn is_pure(&self, _: QRegHandle) -> Result<bool, CqamError> { unreachable!() }
+    fn diagonal_probabilities(&self, _: QRegHandle) -> Result<Vec<f64>, CqamError> { unreachable!() }
+    fn get_element(&self, _: QRegHandle, _: usize, _: usize) -> Result<C64, CqamError> { unreachable!() }
+    fn amplitude(&self, _: QRegHandle, _: usize) -> Result<C64, CqamError> { unreachable!() }
+}
+
+/// Run `f` on its own thread and fail, rather than hang the suite, if it has
+/// not finished within `secs` seconds.
+fn within_seconds<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(secs)) {
+        Ok(value) => value,
+        Err(RecvTimeoutError::Timeout) => panic!("still running after {}s: the run hangs", secs),
+        Err(RecvTimeoutError::Disconnected) => panic!("the run panicked"),
+    }
+}
+
+/// Run thread 0 like [`run`], with two threads, on the panicking backend.
+fn run_panicking(src: &'static str) -> Result<(), String> {
+    within_seconds(30, move || {
+        let mut ctx = context(src, 2);
+        let mut fm = ForkManager::new();
+        let mut backend = PanickingBackend;
+        while ctx.pc < ctx.program.len() && !ctx.psw.trap_halt {
+            let pc = ctx.pc;
+            let instr = ctx.program[pc].clone();
+            execute_instruction(&mut ctx, &instr, &mut fm, &mut backend).map_err(|e| e.to_string())?;
+            dispatch_pending_traps(&mut ctx, pc);
+        }
+        Ok(())
+    })
+}
+
+// Thread 1 panics while thread 0 waits at HATMS. The panic skipped breaking
+// the barrier, so thread 0 waited forever.
+const WORKER_PANICS_BEFORE_BARRIER: &str = "\
+hfork
+itid r0
+jif r0, worker
+hatms
+hatme
+hmerge
+halt
+worker:
+qprep q0, zero
+hmerge
+halt
+";
+
+#[test]
+fn a_panicking_worker_breaks_the_barrier_instead_of_hanging() {
+    let err = run_panicking(WORKER_PANICS_BEFORE_BARRIER).unwrap_err();
+    assert!(err.contains("HATMS: thread 1 failed"), "{}", err);
+    assert!(err.contains(&format!("thread 1 panicked: {}", BACKEND_BUG)), "{}", err);
+}
+
+// Thread 0 goes straight to HMERGE: the join reports the worker's panic.
+const WORKER_PANICS_BEFORE_HMERGE: &str = "\
+hfork
+itid r0
+jif r0, worker
+hmerge
+halt
+worker:
+qprep q0, zero
+hmerge
+halt
+";
+
+#[test]
+fn a_worker_panic_is_reported_with_its_message() {
+    let err = run_panicking(WORKER_PANICS_BEFORE_HMERGE).unwrap_err();
+    assert!(err.contains(&format!("thread 1 panicked: {}", BACKEND_BUG)), "{}", err);
+
+    // A thread from spawn_fork that panics: join_all carries the message.
+    let err = within_seconds(30, || {
+        let mut fm = ForkManager::new();
+        fm.spawn_fork(context("qprep q0, zero\nhalt\n", 1), PanickingBackend).unwrap();
+        fm.join_all().unwrap_err().to_string()
+    });
+    assert!(err.contains(&format!("Fork thread panicked: {}", BACKEND_BUG)), "{}", err);
+}
