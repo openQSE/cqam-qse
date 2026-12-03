@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 use cqam_core::instruction::Instruction;
+use cqam_core::parser::RegFile;
 
 /// Format an instruction for display in the CODE pane.
 ///
@@ -213,7 +214,9 @@ pub fn format_instruction(instr: &Instruction) -> String {
         Instruction::Jgt { target } => format!("JGT {}", target),
         Instruction::Jle { target } => format!("JLE {}", target),
         Instruction::HReduce { src, dst, func } => {
-            format!("HREDUCE {}, H{}, R{}", func.mnemonic(), src, dst)
+            // The result goes to R, F or Z depending on the function.
+            let file = RegFile::from(func.output_file()).prefix();
+            format!("HREDUCE {}, H{}, {}{}", func.mnemonic(), src, file, dst)
         }
 
         // Interrupt handling
@@ -330,6 +333,15 @@ mod tests {
     fn test_format_iadd() {
         let instr = Instruction::IAdd { dst: 2, lhs: 0, rhs: 1 };
         assert_eq!(format_instruction(&instr), "IADD R2, R0, R1");
+    }
+
+    #[test]
+    fn test_format_hreduce_names_the_destination_file() {
+        use cqam_core::instruction::ReduceFn;
+        let fmt = |func| format_instruction(&Instruction::HReduce { src: 1, dst: 3, func });
+        assert_eq!(fmt(ReduceFn::Argmax), "HREDUCE ARGMX, H1, R3");
+        assert_eq!(fmt(ReduceFn::Mean), "HREDUCE MEANT, H1, F3");
+        assert_eq!(fmt(ReduceFn::ConjZ), "HREDUCE CONJZ, H1, Z3");
     }
 
     #[test]
