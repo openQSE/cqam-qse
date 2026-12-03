@@ -62,7 +62,12 @@ fn workers_start_paused_and_run_when_resumed() {
         let instr = ctx.program[ctx.pc].clone();
         execute_instruction(&mut ctx, &instr, &mut fm, &mut backend).unwrap();
     }
-    assert!(fm.workers_finished());
+    // A worker reports Finished just before its thread exits.
+    let deadline = std::time::Instant::now() + WAIT;
+    while !fm.workers_finished() {
+        assert!(std::time::Instant::now() < deadline, "worker threads did not exit");
+        std::thread::yield_now();
+    }
     let instr = ctx.program[ctx.pc].clone();
     execute_instruction(&mut ctx, &instr, &mut fm, &mut backend).unwrap();
     assert!(fm.monitor().is_none(), "the region is over");
