@@ -126,11 +126,9 @@ impl NoiseModel for PhotonicNoise {
         }
     }
 
-    fn prep_noise(&self, _state: &mut DensityMatrix) {
-        // No thermal population for photonic qubits
-    }
-
     fn bell_pair_fidelity(&self) -> f64 { self.fusion_success_prob * self.detector_efficiency }
+
+    // No kraus_prep: No thermal population for photonic qubits.
 
     fn name(&self) -> &str { "photonic" }
 

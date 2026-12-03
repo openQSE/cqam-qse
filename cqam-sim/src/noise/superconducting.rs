@@ -113,12 +113,12 @@ impl NoiseModel for SuperconductingNoise {
         );
     }
 
-    fn prep_noise(&self, state: &mut DensityMatrix) {
+    fn kraus_prep(&self) -> Vec<Vec<[C64; 4]>> {
+        // Residual thermal excitation after reset.
         if self.thermal_population > 0.0 {
-            let kraus = channels::bit_flip(self.thermal_population);
-            for q in 0..state.num_qubits() {
-                state.apply_single_qubit_channel(q, &kraus);
-            }
+            vec![channels::bit_flip(self.thermal_population)]
+        } else {
+            vec![]
         }
     }
 

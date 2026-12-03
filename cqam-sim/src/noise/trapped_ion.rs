@@ -123,11 +123,9 @@ impl NoiseModel for TrappedIonNoise {
         );
     }
 
-    fn prep_noise(&self, _state: &mut DensityMatrix) {
-        // Hyperfine qubits: T1 >> circuit time, no thermal population
-    }
-
     fn bell_pair_fidelity(&self) -> f64 { 1.0 - self.ms_gate_error }
+
+    // No kraus_prep: Hyperfine qubits: T1 >> circuit time, no thermal population.
 
     fn name(&self) -> &str { "trapped-ion" }
 

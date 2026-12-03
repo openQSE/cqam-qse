@@ -129,11 +129,9 @@ impl NoiseModel for NeutralAtomNoise {
         );
     }
 
-    fn prep_noise(&self, _state: &mut DensityMatrix) {
-        // No thermal population for neutral atoms (optical pumping)
-    }
-
     fn bell_pair_fidelity(&self) -> f64 { 1.0 - self.rydberg_error }
+
+    // No kraus_prep: No thermal population for neutral atoms (optical pumping).
 
     fn name(&self) -> &str { "neutral-atom" }
 

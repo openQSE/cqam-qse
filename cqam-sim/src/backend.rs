@@ -678,12 +678,23 @@ impl QuantumBackend for SimulationBackend {
             DistId::Bell => QuantumRegister::new_bell(force_mixed),
             DistId::Ghz => QuantumRegister::new_ghz(num_qubits, force_mixed)?,
         };
-        // Prep noise (density matrix mode only)
+        // Prep noise: exact channels on a density matrix, or one sampled
+        // trajectory of them on a statevector.
         if let Some(ref noise) = self.noise_model {
-            if self.noise_method == Some(NoiseMethod::DensityMatrix) {
-                Self::ensure_density_matrix(&mut qr);
-                let dm = Self::as_density_matrix_mut(&mut qr);
-                noise.prep_noise(dm);
+            match self.noise_method {
+                Some(NoiseMethod::DensityMatrix) => {
+                    Self::ensure_density_matrix(&mut qr);
+                    let dm = Self::as_density_matrix_mut(&mut qr);
+                    noise.prep_noise(dm);
+                }
+                Some(NoiseMethod::Trajectory) => match &mut qr {
+                    QuantumRegister::Pure(sv) => {
+                        let n = sv.num_qubits();
+                        noise.trajectory_prep(sv.amplitudes_mut(), n, &mut self.rng);
+                    }
+                    QuantumRegister::Mixed(dm) => noise.prep_noise(dm),
+                },
+                None => {}
             }
         }
         let result = Self::op_result(&qr);

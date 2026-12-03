@@ -19,8 +19,7 @@ fn identity_2q() -> [C64; 16] {
 }
 
 /// Strong depolarizing noise (single 0.75 makes one qubit maximally mixed),
-/// and no thermal population: the density-matrix method applies it as
-/// preparation noise, the trajectory method does not.
+/// and no thermal population, so preparation adds no noise.
 fn backend(method: NoiseMethod) -> SimulationBackend {
     let noise = SuperconductingNoise {
         single_gate_error: 0.75,
@@ -78,4 +77,43 @@ fn trajectory_noise_applies_to_mixed_registers() {
     let h = mixed_zero(&mut traj, 1);
     traj.apply_teleportation_noise(h).unwrap();
     assert!(traj.purity(h).unwrap() < 1.0 - 1e-6);
+}
+
+/// Superconducting noise whose only effect at preparation is thermal
+/// population (a bit flip with that probability on every qubit).
+fn thermal_backend(method: NoiseMethod, seed: u64) -> SimulationBackend {
+    let noise = SuperconductingNoise {
+        thermal_population: 0.3,
+        ..SuperconductingNoise::default()
+    };
+    let mut backend = SimulationBackend::new();
+    backend.set_rng_seed(seed);
+    backend.set_noise_model(Some(Arc::new(noise)), method);
+    backend
+}
+
+#[test]
+fn trajectory_preparation_samples_thermal_population() {
+    // The trajectory method used to skip preparation noise, so every
+    // register started in exactly |0...0>.
+    let mut traj = thermal_backend(NoiseMethod::Trajectory, 5);
+    let runs = 4000;
+    let mut excited = 0usize;
+    for _ in 0..runs {
+        let (h, _) = traj.prep(DistId::Zero, 2, false).unwrap();
+        assert!(traj.is_pure(h).unwrap(), "a trajectory stays a statevector");
+        let probs = traj.diagonal_probabilities(h).unwrap();
+        // One sampled trajectory: a basis state.
+        let state = probs.iter().position(|&p| p > 0.5).unwrap();
+        excited += (state >> 1) & 1;
+        traj.release(h);
+    }
+    let fraction = excited as f64 / runs as f64;
+    assert!((fraction - 0.3).abs() < 0.03, "qubit 0 excited in {fraction} of runs");
+
+    // The density-matrix method applies the same channel exactly.
+    let mut dm = thermal_backend(NoiseMethod::DensityMatrix, 5);
+    let (h, _) = dm.prep(DistId::Zero, 2, false).unwrap();
+    let probs = dm.diagonal_probabilities(h).unwrap();
+    assert!((probs[0] - 0.49).abs() < 1e-12, "{probs:?}");
 }

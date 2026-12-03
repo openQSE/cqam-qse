@@ -126,11 +126,9 @@ impl NoiseModel for SpinQubitNoise {
         );
     }
 
-    fn prep_noise(&self, _state: &mut DensityMatrix) {
-        // Spin qubits: initialization by measurement-based reset, no thermal population
-    }
-
     fn bell_pair_fidelity(&self) -> f64 { 1.0 - self.exchange_error }
+
+    // No kraus_prep: Spin qubits: initialization by measurement-based reset, no thermal population.
 
     fn name(&self) -> &str { "spin" }
 

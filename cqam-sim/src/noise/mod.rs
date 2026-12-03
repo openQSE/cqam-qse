@@ -87,11 +87,21 @@ pub trait NoiseModel: Send + Sync {
         qubit: u8,
     );
 
-    /// Apply state preparation errors.
-    fn prep_noise(
-        &self,
-        state: &mut DensityMatrix,
-    );
+    /// Per-qubit Kraus channels of state-preparation error, applied in
+    /// sequence to every qubit of a freshly prepared register. Default: none.
+    fn kraus_prep(&self) -> Vec<Vec<[C64; 4]>> {
+        vec![]
+    }
+
+    /// Apply state preparation errors: the [`NoiseModel::kraus_prep`]
+    /// channels on every qubit.
+    fn prep_noise(&self, state: &mut DensityMatrix) {
+        for channel in self.kraus_prep() {
+            for q in 0..state.num_qubits() {
+                state.apply_single_qubit_channel(q, &channel);
+            }
+        }
+    }
 
     /// Apply noise after a full-register kernel application.
     fn post_kernel(
@@ -213,6 +223,28 @@ pub trait NoiseModel: Send + Sync {
                 amplitudes, num_qubits, qubit_a, qubit_b, channel, rng,
             ) {
                 jumped = true;
+            }
+        }
+        jumped
+    }
+
+    /// Sample state-preparation errors on every qubit of a statevector, the
+    /// trajectory counterpart of [`NoiseModel::prep_noise`].
+    /// Returns `true` if a quantum jump occurred.
+    fn trajectory_prep(
+        &self,
+        amplitudes: &mut [C64],
+        num_qubits: u8,
+        rng: &mut ChaCha8Rng,
+    ) -> bool {
+        let mut jumped = false;
+        for channel in self.kraus_prep() {
+            for q in 0..num_qubits {
+                if trajectory::apply_kraus_to_statevector_single(
+                    amplitudes, num_qubits, q, &channel, rng,
+                ) {
+                    jumped = true;
+                }
             }
         }
         jumped
