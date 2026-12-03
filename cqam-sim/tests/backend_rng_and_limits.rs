@@ -111,3 +111,23 @@ fn kernel_errors_on_large_statevectors_are_returned() {
         Err(CqamError::AddressOutOfRange { .. })
     ));
 }
+
+#[test]
+fn partial_trace_respects_the_density_matrix_limit() {
+    let mut backend = SimulationBackend::new();
+    backend.set_density_matrix_limit(Some(density_matrix_bytes(3)));
+    let (h, _) = backend.prep(DistId::Uniform, 6, false).unwrap();
+    assert!(backend.partial_trace(h, 3).is_ok());
+    assert!(matches!(
+        backend.partial_trace(h, 4),
+        Err(CqamError::DensityMatrixTooLarge { qubits: 4, .. })
+    ));
+
+    // Default limit: a 15-qubit reduced state (16 GiB) is refused up front.
+    let mut backend = SimulationBackend::new();
+    let (h, _) = backend.prep(DistId::Zero, 20, false).unwrap();
+    assert!(matches!(
+        backend.partial_trace(h, 15),
+        Err(CqamError::DensityMatrixTooLarge { qubits: 15, .. })
+    ));
+}

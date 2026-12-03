@@ -19,7 +19,7 @@ use cqam_core::quantum_state::QuantumState;
 use rand::Rng;
 use rayon::prelude::*;
 
-use crate::constants::{PAR_THRESHOLD, EF_EPSILON, SF_EPSILON, MAX_SV_QUBITS};
+use crate::constants::{PAR_THRESHOLD, EF_EPSILON, SF_EPSILON, MAX_QUBITS, MAX_SV_QUBITS};
 
 /// Pure-state quantum register represented as a statevector.
 #[derive(Debug, Clone)]
@@ -521,6 +521,14 @@ impl Statevector {
                     "num_qubits_a must be 1..{}, got {}",
                     self.num_qubits, num_qubits_a
                 ),
+            });
+        }
+        // Refuse before allocating the dim_a^2 result, not after.
+        if num_qubits_a > MAX_QUBITS {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: "Statevector::partial_trace_b".to_string(),
+                required: num_qubits_a,
+                max: MAX_QUBITS,
             });
         }
 

@@ -447,3 +447,14 @@ fn test_entanglement_partial() {
         min_purity
     );
 }
+
+#[test]
+fn test_partial_trace_over_dm_qubit_limit_fails_before_allocating() {
+    // A 17-qubit reduced state would need 256 GiB; it must be refused
+    // before the result is allocated, not after.
+    let sv = Statevector::new_zero_state(20);
+    assert!(matches!(
+        sv.partial_trace_b(17),
+        Err(cqam_core::error::CqamError::QubitLimitExceeded { required: 17, .. })
+    ));
+}

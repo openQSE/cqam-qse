@@ -807,6 +807,10 @@ impl QuantumBackend for SimulationBackend {
         num_qubits_a: u8,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let qr = self.get_state(handle)?;
+        if num_qubits_a < qr.num_qubits() {
+            // The reduced state is a density matrix: fail before allocating it.
+            self.check_density_matrix_size("QPTRACE", num_qubits_a)?;
+        }
         let result_qr = qr.partial_trace_b(num_qubits_a)?;
         let result = Self::op_result(&result_qr);
         let new_handle = self.alloc(result_qr);
