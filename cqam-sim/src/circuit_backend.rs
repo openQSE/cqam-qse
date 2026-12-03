@@ -809,7 +809,7 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
     ///   sections that will not benefit from the parent's cached circuits).
     /// - Has `buffer: None` (quantum registers must be fully observed before HFORK).
     /// - Copies all handle bookkeeping maps (these should also be empty at fork time
-    ///   because QF=0 is required before HFORK).
+    ///   because HFORK requires that no quantum register is live).
     fn clone(&self) -> Self {
         Self {
             qpu: self.qpu.clone(),

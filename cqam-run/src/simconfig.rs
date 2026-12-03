@@ -286,6 +286,8 @@ impl SimConfig {
         }
 
         vm.enable_interrupts = self.enable_interrupts.unwrap_or(true);
+        // Worker threads stop at the same per-thread limit.
+        vm.max_cycles = Some(self.max_cycles_or_default());
 
         // Thread count precedence: CLI (SimConfig) > pragma > VmConfig default
         if let Some(threads) = self.default_threads {

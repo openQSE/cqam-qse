@@ -44,27 +44,14 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let mut lines: Vec<ListItem> = Vec::new();
     let note = |text: String| ListItem::new(Line::from(Span::styled(text, theme::style_dimmed())));
 
-    // Between HFORK and HMERGE thread 0's Q file is empty: registers
-    // prepared before the fork are parked in the shared Q file.
-    let region = app.engine.parallel_region();
-    let qreg = match (app.engine.ctx.qregs[qreg_idx as usize], region) {
-        (Some(handle), _) => Some(handle),
-        (None, Some(threads)) => {
-            let parked = app.engine.shared_qreg(qreg_idx);
-            lines.push(note(match parked {
-                Some(_) => format!(
-                    "Parallel region ({} threads): Q{} is held in the shared Q file until HMERGE",
-                    threads, qreg_idx
-                ),
-                None => format!(
-                    "Parallel region ({} threads): Q{} is not allocated in thread 0",
-                    threads, qreg_idx
-                ),
-            }));
-            parked
-        }
-        (None, None) => None,
-    };
+    // Between HFORK and HMERGE each thread has its own Q registers.
+    if let Some(threads) = app.engine.parallel_region() {
+        lines.push(note(format!(
+            "Parallel region ({} threads): Q registers are thread-local; showing thread 0's",
+            threads
+        )));
+    }
+    let qreg = app.engine.ctx.qregs[qreg_idx as usize];
 
     match qreg {
         None => {

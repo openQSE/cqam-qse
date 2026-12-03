@@ -606,24 +606,15 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
 /// probable basis states (same filter as the QUANTUM pane).
 fn quantum_report(app: &AppState, qi: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    let handle = match (app.engine.ctx.qregs[qi], app.engine.parallel_region()) {
-        (Some(handle), _) => handle,
-        (None, Some(threads)) => match app.engine.shared_qreg(qi as u8) {
-            Some(handle) => {
-                lines.push(format!(
-                    "Q{}: held in the shared Q file until HMERGE ({} threads running)",
-                    qi, threads
-                ));
-                handle
-            }
-            None => {
-                return vec![format!(
-                    "Q{}: not allocated in thread 0 ({} threads between HFORK and HMERGE)",
-                    qi, threads
-                )];
-            }
-        },
-        (None, None) => return vec![format!("Q{}: not allocated", qi)],
+    if let Some(threads) = app.engine.parallel_region() {
+        lines.push(format!(
+            "({} threads between HFORK and HMERGE: Q registers are thread-local; thread 0's)",
+            threads
+        ));
+    }
+    let Some(handle) = app.engine.ctx.qregs[qi] else {
+        lines.push(format!("Q{}: not allocated", qi));
+        return lines;
     };
     let view = app.quantum_view(handle);
     let result = view.result;

@@ -65,4 +65,5 @@ pub mod psw;
 pub mod isr;
 pub mod histogram_fmt;
 pub mod hybrid;
+pub mod monitor;
 pub mod thread_pool;

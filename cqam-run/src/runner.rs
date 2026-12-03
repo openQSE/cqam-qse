@@ -28,7 +28,10 @@ use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::isr;
 use crate::simconfig::{BackendChoice, SimConfig};
-use crate::shot::{RunResult, resample_dist};
+use crate::shot::{
+    derive_seed, resample_dist, EarlyStop, RunResult, STREAM_BACKEND, STREAM_RESAMPLE,
+    STREAM_SAMPLE,
+};
 
 /// Run a complete CQAM program to termination with simulator configuration.
 ///
@@ -201,8 +204,9 @@ fn run_sim_with_backend(
             use std::time::{SystemTime, UNIX_EPOCH};
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
         });
-        run_with_shots(&mut ctx, &mut backend, &mut fork_mgr, max_cycles, shots, base_seed)?;
-        return Ok(RunResult::Shots(ctx));
+        let stop =
+            run_with_shots(&mut ctx, &mut backend, &mut fork_mgr, max_cycles, shots, base_seed)?;
+        return Ok(RunResult { ctx, shots: Some(shots), stop });
     }
 
     // Non-shots path: delegate to the generic helper
@@ -419,6 +423,7 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     let mut fork_mgr = ForkManager::new();
     let max_cycles = config.max_cycles_or_default();
     let mut cycle_count: usize = 0;
+    let mut stop = None;
 
     // Store private section size
     let _ = private;
@@ -426,13 +431,16 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     while ctx.pc < ctx.program.len() {
         // Enforce max_cycles loop guard
         if cycle_count >= max_cycles {
-            ctx.psw.trap_halt = true;
+            stop = Some(EarlyStop::CycleLimit { thread: 0, pc: ctx.pc, limit: max_cycles, shot: None });
             break;
         }
 
         let pc = ctx.pc;
         let instr = ctx.program[pc].clone();
-        execute_instruction(&mut ctx, &instr, &mut fork_mgr, &mut backend)?;
+        if let Err(e) = execute_instruction(&mut ctx, &instr, &mut fork_mgr, &mut backend) {
+            stop = Some(cycle_limit_or(e, &mut fork_mgr)?);
+            break;
+        }
         cycle_count += 1;
 
         // ISR dispatch: route pending traps through the ISR table; an
@@ -444,7 +452,24 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         }
     }
 
-    Ok(RunResult::Exact(ctx))
+    Ok(RunResult::exact(ctx, stop))
+}
+
+/// A worker thread's cycle limit stops the run (it is reported, with exit
+/// status 4); any other error fails it. When thread 0 failed at a barrier
+/// or at HMERGE because a worker ran out of cycles, the worker's limit is
+/// the root cause and is what is reported.
+fn cycle_limit_or(error: CqamError, fork_mgr: &mut ForkManager) -> Result<EarlyStop, CqamError> {
+    let as_stop = |e: &CqamError| match e {
+        CqamError::CycleLimitExceeded { thread_id, pc, limit } => {
+            Some(EarlyStop::CycleLimit { thread: *thread_id, pc: *pc, limit: *limit, shot: None })
+        }
+        _ => None,
+    };
+    let worker_errors = fork_mgr.abort();
+    as_stop(&error)
+        .or_else(|| worker_errors.iter().find_map(as_stop))
+        .ok_or(error)
 }
 
 /// Run a complete CQAM program to termination with default configuration.
@@ -525,26 +550,29 @@ fn run_with_shots(
     max_cycles: usize,
     shots: u32,
     base_seed: u64,
-) -> Result<(), CqamError> {
+) -> Result<Option<EarlyStop>, CqamError> {
     use std::collections::BTreeMap;
     use cqam_core::shot::ShotHistogram;
 
     let mut cycle_count: usize = 0;
     let mut in_quantum_section = false;
     let mut snapshot_ctx: Option<ExecutionContext> = None;
+    // Cycles used before the current section began.
+    let mut snapshot_cycles: usize = 0;
     let mut section_index: u64 = 0;
     // Track adaptivity dynamically: set true when QMEAS is followed by
     // a quantum gate within the same section (mid-circuit measurement feedback).
     let mut section_seen_meas = false;
     let mut section_adaptive = false;
-    // Unhandled traps that halted replayed shots (the canonical run's own
-    // are recorded in ctx directly).
-    let mut replay_traps: Vec<isr::UnhandledTrap> = Vec::new();
 
     while ctx.pc < ctx.program.len() {
         if cycle_count >= max_cycles {
-            ctx.psw.trap_halt = true;
-            break;
+            return Ok(Some(EarlyStop::CycleLimit {
+                thread: 0,
+                pc: ctx.pc,
+                limit: max_cycles,
+                shot: None,
+            }));
         }
 
         let instr = ctx.program[ctx.pc].clone();
@@ -553,6 +581,7 @@ fn run_with_shots(
         // Section entry: QF is false, about to execute quantum-entry instruction
         if !in_quantum_section && !qf_before && is_quantum_entry(&instr) {
             snapshot_ctx = Some(ctx.clone());
+            snapshot_cycles = cycle_count;
             in_quantum_section = true;
             section_seen_meas = false;
             section_adaptive = false;
@@ -569,7 +598,9 @@ fn run_with_shots(
 
         // Execute the instruction
         let pc = ctx.pc;
-        execute_instruction(ctx, &instr, fork_mgr, backend)?;
+        if let Err(e) = execute_instruction(ctx, &instr, fork_mgr, backend) {
+            return cycle_limit_or(e, fork_mgr).map(Some);
+        }
         cycle_count += 1;
         isr::dispatch_pending_traps(ctx, pc);
 
@@ -591,7 +622,7 @@ fn run_with_shots(
                             HybridValue::Dist(entries) => {
                                 Some(crate::shot::sample_from_dist_seeded(
                                     entries,
-                                    base_seed.wrapping_add(section_index * 1_000_000),
+                                    derive_seed(base_seed, section_index, 0, STREAM_SAMPLE + i as u64),
                                 ))
                             }
                             HybridValue::Int(k) => Some(*k as u32),
@@ -606,15 +637,30 @@ fn run_with_shots(
                 let snap = snapshot_ctx.as_ref().unwrap();
                 for shot_idx in 1..shots {
                     *ctx = snap.clone();
-                    let shot_seed = base_seed
-                        .wrapping_add(section_index * 1_000_000)
-                        .wrapping_add(shot_idx as u64);
-                    backend.set_rng_seed(shot_seed);
+                    let shot = shot_idx as u64;
+                    backend.set_rng_seed(derive_seed(base_seed, section_index, shot, STREAM_BACKEND));
                     let mut replay_fork_mgr = ForkManager::new();
 
-                    // Replay section until QF goes false (QOBSERVE hit)
-                    // Skip ECALL to avoid duplicating I/O side effects
-                    while ctx.pc < ctx.program.len() {
+                    // Replay the section until QF goes false (QOBSERVE).
+                    // ECALLs are skipped so I/O is not repeated. A replay is
+                    // a run of the program: if it halts (an unhandled trap,
+                    // HALT, the end of the program) or runs out of cycles,
+                    // the run stops there, in this shot's state.
+                    let mut replay_cycles = snapshot_cycles;
+                    let halted =
+                        |pc, trap| Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap });
+                    loop {
+                        if ctx.pc >= ctx.program.len() {
+                            return Ok(halted(ctx.pc, None));
+                        }
+                        if replay_cycles >= max_cycles {
+                            return Ok(Some(EarlyStop::CycleLimit {
+                                thread: 0,
+                                pc: ctx.pc,
+                                limit: max_cycles,
+                                shot: Some(shot_idx),
+                            }));
+                        }
                         let replay_instr = ctx.program[ctx.pc].clone();
                         if matches!(replay_instr, Instruction::Ecall { .. }) {
                             ctx.pc += 1;
@@ -623,12 +669,13 @@ fn run_with_shots(
                         let qf_pre = ctx.psw.qf;
                         let replay_pc = ctx.pc;
                         execute_instruction(ctx, &replay_instr, &mut replay_fork_mgr, backend)?;
-                        if let Some(trap) = isr::dispatch_pending_traps(ctx, replay_pc)
-                            && !replay_traps.contains(&trap)
-                        {
-                            replay_traps.push(trap);
+                        replay_cycles += 1;
+                        if let Some(trap) = isr::dispatch_pending_traps(ctx, replay_pc) {
+                            return Ok(halted(trap.pc, Some(trap)));
                         }
-                        if ctx.psw.trap_halt { break; }
+                        if ctx.psw.trap_halt {
+                            return Ok(halted(replay_pc, None));
+                        }
                         // Section ends when QF transitions from true to false
                         if qf_pre && !ctx.psw.qf { break; }
                     }
@@ -640,7 +687,7 @@ fn run_with_shots(
                                 HybridValue::Dist(entries) => {
                                     Some(crate::shot::sample_from_dist_seeded(
                                         entries,
-                                        shot_seed.wrapping_add(i as u64 * 1000),
+                                        derive_seed(base_seed, section_index, shot, STREAM_SAMPLE + i as u64),
                                     ))
                                 }
                                 HybridValue::Int(k) => Some(*k as u32),
@@ -664,13 +711,12 @@ fn run_with_shots(
                 }
             } else {
                 // Fast path: resample exact distributions
-                let section_seed = base_seed.wrapping_add(section_index * 1_000_000);
                 for i in 0..8u8 {
                     match ctx.hregs.get(i) {
                         Ok(HybridValue::Dist(entries)) => {
                             let hist = resample_dist(
                                 entries, shots,
-                                section_seed.wrapping_add(i as u64),
+                                derive_seed(base_seed, section_index, 0, STREAM_RESAMPLE + i as u64),
                             );
                             let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
                         }
@@ -690,22 +736,15 @@ fn run_with_shots(
         }
     }
 
-    for trap in replay_traps {
-        if !ctx.unhandled_traps.contains(&trap) {
-            ctx.unhandled_traps.push(trap);
-        }
-    }
-
     // Program-exit flush: convert any remaining Dist/Int in H registers to Hist.
     // This handles programs that end without closing a quantum section (QF still true)
     // or programs where QOBSERVE results were never resampled.
     for i in 0..8u8 {
         match ctx.hregs.get(i) {
             Ok(HybridValue::Dist(entries)) => {
-                let section_seed = base_seed.wrapping_add(section_index * 1_000_000);
                 let hist = resample_dist(
                     entries, shots,
-                    section_seed.wrapping_add(i as u64),
+                    derive_seed(base_seed, section_index, 0, STREAM_RESAMPLE + i as u64),
                 );
                 let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
             }
@@ -717,7 +756,7 @@ fn run_with_shots(
             _ => {}
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 // =============================================================================

@@ -79,6 +79,9 @@ pub enum CqamError {
     /// (`max_density_matrix_gib`). `bytes` and `limit` are in bytes.
     DensityMatrixTooLarge { instruction: String, qubits: u8, bytes: u64, limit: u64 },
 
+    /// A thread reached the cycle limit (`max_cycles`).
+    CycleLimitExceeded { thread_id: u16, pc: usize, limit: usize },
+
     /// Error during fork/merge thread operations.
     ///
     /// Covers fork depth limit exceeded, thread panic, thread join failure.
@@ -221,6 +224,13 @@ impl fmt::Display for CqamError {
                      (max_density_matrix_gib). Use the trajectory noise method, the \
                      statevector backend, fewer qubits, or raise the limit",
                     instruction, qubits, gib(*bytes), gib(*limit)
+                )
+            }
+            CqamError::CycleLimitExceeded { thread_id, pc, limit } => {
+                write!(
+                    f,
+                    "thread {} reached the cycle limit ({}) at PC {}",
+                    thread_id, limit, pc
                 )
             }
             CqamError::ForkError(msg) => {

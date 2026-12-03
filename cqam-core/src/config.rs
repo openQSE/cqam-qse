@@ -44,6 +44,12 @@ pub struct VmConfig {
     /// dispatched. When `false` they are acknowledged and discarded: no
     /// handler runs and the thread does not halt. Default: `true`.
     pub enable_interrupts: bool,
+
+    /// Cycle limit per thread, counting from the start of the program (a
+    /// worker's count starts where thread 0's was at HFORK). Worker threads
+    /// that reach it stop with `CqamError::CycleLimitExceeded`; thread 0's
+    /// limit is enforced by the front end's run loop. `None` = no limit.
+    pub max_cycles: Option<usize>,
 }
 
 impl Default for VmConfig {
@@ -55,6 +61,7 @@ impl Default for VmConfig {
             default_threads: 1,
             bell_pair_budget: 256,
             enable_interrupts: true,
+            max_cycles: None,
         }
     }
 }

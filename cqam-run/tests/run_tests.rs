@@ -160,13 +160,18 @@ fn test_max_cycles_enforcement() {
     };
 
     let result = run_program_with_config(program, &config).unwrap();
-    let ctx = result.ctx();
 
-    // The program should have been halted by max_cycles enforcement
+    // Stopped by the cycle limit, which is reported as such (exit status 4
+    // in the binary), not disguised as a HALT.
     assert!(
-        ctx.psw.trap_halt,
-        "Program should halt after max_cycles exceeded"
+        matches!(
+            result.stop,
+            Some(cqam_run::shot::EarlyStop::CycleLimit { thread: 0, limit: 10, shot: None, .. })
+        ),
+        "{:?}",
+        result.stop
     );
+    assert!(!result.ctx().psw.trap_halt, "the PSW halt flag is not set by the cycle limit");
 }
 
 #[test]

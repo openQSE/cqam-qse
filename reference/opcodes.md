@@ -97,8 +97,8 @@ bits [31:24] contain the 8-bit opcode.
 | 0x35 | ILDX     | RR     | R[dst] = CMEM[R[addr_reg]] |
 | 0x36 | ISTRX    | RR     | CMEM[R[addr_reg]] = R[src] |
 | 0x37 | FLDX     | RR     | F[dst] = f64::from_bits(CMEM[R[addr_reg]]) |
-| 0x38 | HFORK    | N      | Spawn N-1 worker threads (SPMD); requires QF=0; creates SharedQuantumFile, SharedMemory, ThreadBarrier |
-| 0x39 | HMERGE   | N      | Join all worker threads; restore Q registers; write back shared memory; requires QF=0 |
+| 0x38 | HFORK    | N      | Spawn N-1 worker threads (SPMD); requires no live Q register (Q state is thread-local); creates SharedMemory, ThreadBarrier |
+| 0x39 | HMERGE   | N      | Requires no live Q register (nor QMEM state, in workers); join all worker threads; write back shared memory |
 | 0x3A | JMPF   | JR     | if PSW.flag: PC = addr16 |
 | 0x3B | HREDUCE  | HR     | dst = reduce(H[src], func) |
 | 0x3C | FSTRX    | RR     | CMEM[R[addr_reg]] = F[src].to_bits() |

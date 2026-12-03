@@ -191,8 +191,8 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `HFORK` | — | Spawn N-1 worker threads (SPMD model); requires QF=0; creates SharedQuantumFile, SharedMemory, ThreadBarrier; sets PSW.forked | N |
-| `HMERGE` | — | Join all worker threads; restore quantum registers; write back shared memory; requires QF=0; sets PSW.merged | N |
+| `HFORK` | — | Spawn N-1 worker threads (SPMD model); requires no live Q register; workers start with empty Q registers and QMEM (quantum state is thread-local); creates SharedMemory, ThreadBarrier; sets PSW.forked | N |
+| `HMERGE` | — | Requires no live Q register in the thread (nor QMEM state, in workers); breaks the barrier; join all worker threads; write back shared memory; sets PSW.merged | N |
 | `HATMS` | — | Hybrid Atomic Section Start: full barrier across all threads; elect one leader; set PSW.AF on leader | N |
 | `HATME` | — | Hybrid Atomic Section End: leader commits shared memory snapshot; full barrier resumes all threads; clear PSW.AF | N |
 | `HREDUCE` | func_mnem, src, dst | Reduce H[src] to classical value; write to R, F, or Z register | HR |

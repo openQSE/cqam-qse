@@ -29,7 +29,11 @@
 use std::process;
 use cqam_run::loader::load_program;
 use cqam_run::runner::run_program_with_data;
-use cqam_run::report::{describe_unhandled_trap, print_report, unhandled_trap_hint, EXIT_UNHANDLED_TRAP};
+use cqam_run::report::{
+    describe_early_stop, describe_unhandled_trap, print_report, unhandled_trap_hint,
+    EXIT_CYCLE_LIMIT, EXIT_UNHANDLED_TRAP,
+};
+use cqam_run::shot::EarlyStop;
 use cqam_run::simconfig::{BackendChoice, SimConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -67,7 +71,8 @@ fn print_help() {
     eprintln!("  --help                Show this help message");
     eprintln!();
     eprintln!("Exit status: 0 on success, 1 on errors, {} when a trap with no handler", EXIT_UNHANDLED_TRAP);
-    eprintln!("(QuantumError, Arithmetic, SyncFailure) halted the program.");
+    eprintln!("(QuantumError, Arithmetic, SyncFailure) halted the program, {} when the", EXIT_CYCLE_LIMIT);
+    eprintln!("cycle limit (--max-cycles) stopped it.");
 }
 
 struct CliArgs {
@@ -509,12 +514,31 @@ fn main() {
     if !ctx.unhandled_traps.is_empty() {
         let mut hinted = Vec::new();
         for trap in &ctx.unhandled_traps {
-            eprintln!("error: {}", describe_unhandled_trap(trap));
+            // In shot mode, say which shot halted.
+            let line = match &result.stop {
+                Some(stop @ EarlyStop::ShotHalted { trap: Some(t), .. }) if t == trap => {
+                    describe_early_stop(stop)
+                }
+                _ => describe_unhandled_trap(trap),
+            };
+            eprintln!("error: {}", line);
             if !hinted.contains(&trap.trap) {
                 eprintln!("  {}", unhandled_trap_hint(&trap.trap, ctx.config.min_purity));
                 hinted.push(trap.trap.clone());
             }
         }
         process::exit(EXIT_UNHANDLED_TRAP);
+    }
+
+    // Stopped before the program ended for another reason.
+    match &result.stop {
+        Some(stop @ EarlyStop::CycleLimit { .. }) => {
+            eprintln!("error: {}", describe_early_stop(stop));
+            process::exit(EXIT_CYCLE_LIMIT);
+        }
+        Some(stop @ EarlyStop::ShotHalted { trap: None, .. }) => {
+            eprintln!("note: {}", describe_early_stop(stop));
+        }
+        _ => {}
     }
 }

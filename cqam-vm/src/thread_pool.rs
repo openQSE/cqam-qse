@@ -1,62 +1,13 @@
 //! Shared state types for HFORK/HMERGE parallel execution.
 //!
-//! Three core abstractions enable multi-threaded quantum-classical execution:
+//! Two abstractions support multi-threaded execution (quantum registers are
+//! thread-local, so there is no shared quantum state):
 //!
-//! - [`SharedQuantumFile`]: per-register mutex for concurrent quantum access.
 //! - [`SharedMemory`]: snapshot-commit model for `.shared` classical memory.
 //! - [`ThreadBarrier`]: reusable barrier for HATMS/HATME synchronization.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
-
-use cqam_core::quantum_backend::QRegHandle;
-
-// =============================================================================
-// SharedQuantumFile
-// =============================================================================
-
-/// Shared quantum register file for multi-threaded execution.
-///
-/// Each Q register is independently locked. Threads block on contention
-/// for the same register but can operate on different registers concurrently.
-pub struct SharedQuantumFile {
-    registers: [Arc<Mutex<Option<QRegHandle>>>; 8],
-}
-
-impl SharedQuantumFile {
-    /// Create from an existing quantum register array (at HFORK time).
-    pub fn from_qregs(mut qregs: [Option<QRegHandle>; 8]) -> Self {
-        Self {
-            registers: std::array::from_fn(|i| {
-                Arc::new(Mutex::new(qregs[i].take()))
-            }),
-        }
-    }
-
-    /// Acquire exclusive access to Q[idx]. Blocks if another thread holds it.
-    pub fn lock(&self, idx: u8) -> MutexGuard<'_, Option<QRegHandle>> {
-        self.registers[idx as usize].lock().unwrap()
-    }
-
-    /// Get an Arc clone for sharing with worker threads.
-    pub fn arc_register(&self, idx: usize) -> Arc<Mutex<Option<QRegHandle>>> {
-        Arc::clone(&self.registers[idx])
-    }
-
-    /// Extract registers back into a plain array (at HMERGE time).
-    /// Should only be called after all threads have joined.
-    pub fn into_qregs(self) -> [Option<QRegHandle>; 8] {
-        std::array::from_fn(|i| {
-            Arc::try_unwrap(self.registers[i].clone())
-                .unwrap_or_else(|arc| {
-                    // Fallback: lock and clone if unwrap fails
-                    Mutex::new(*arc.lock().unwrap())
-                })
-                .into_inner()
-                .unwrap()
-        })
-    }
-}
+use std::sync::{Condvar, Mutex, RwLock};
 
 // =============================================================================
 // SharedMemory
@@ -222,6 +173,23 @@ impl ThreadBarrier {
     /// Whether [`ThreadBarrier::cancel`] has been called.
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// How many threads are waiting at the barrier now. A thread that finds
+    /// `thread_count - 1` waiting will not block: it completes the barrier.
+    pub fn arrived(&self) -> u16 {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).arrived
+    }
+
+    /// Whether a thread left the region, so the barrier can never complete
+    /// (waiting fails at once).
+    pub fn is_broken(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).broken.is_some()
+    }
+
+    /// Number of threads that take part.
+    pub fn thread_count(&self) -> u16 {
+        self.thread_count
     }
 
     /// Wait at the barrier. Returns whether this thread is the elected leader.

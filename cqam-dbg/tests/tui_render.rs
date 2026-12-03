@@ -178,7 +178,7 @@ fn fork_region_is_explained() {
     app.run_command("step");
     let text = screen(&app, 160, 48);
     assert!(text.contains("HFORK x2"), "status bar: {}", text);
-    assert!(text.contains("Parallel region (2 threads): Q0 is not allocated in thread 0"));
+    assert!(text.contains("Parallel region (2 threads): Q registers are thread-local"));
     app.run_command("continue");
     let text = screen(&app, 160, 48);
     assert!(!text.contains("HFORK x2"));

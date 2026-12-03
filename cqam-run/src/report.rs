@@ -5,10 +5,38 @@
 
 use cqam_core::register::HybridValue;
 use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
-use crate::shot::RunResult;
+use crate::shot::{EarlyStop, RunResult};
 
 /// Exit status of `cqam-run` when an unhandled trap halted the program.
 pub const EXIT_UNHANDLED_TRAP: i32 = 3;
+
+/// Exit status of `cqam-run` when the run reached the cycle limit.
+pub const EXIT_CYCLE_LIMIT: i32 = 4;
+
+/// One line describing an early stop, e.g. "cycle limit (50) reached at
+/// PC 2; raise it with --max-cycles (max_cycles in --config)".
+pub fn describe_early_stop(stop: &EarlyStop) -> String {
+    match stop {
+        EarlyStop::CycleLimit { thread, pc, limit, shot } => {
+            let who = if *thread == 0 { String::new() } else { format!("thread {}: ", thread) };
+            let when = shot.map_or(String::new(), |s| format!(" in shot {}", s + 1));
+            format!(
+                "{}cycle limit ({}) reached at PC {}{}; raise it with --max-cycles \
+                 (max_cycles in --config)",
+                who, limit, pc, when
+            )
+        }
+        EarlyStop::ShotHalted { shot, shots, pc, trap: None } => format!(
+            "shot {} of {} halted at PC {} before its quantum section ended; the run stops there",
+            shot + 1,
+            shots,
+            pc
+        ),
+        EarlyStop::ShotHalted { shot, shots, trap: Some(trap), .. } => {
+            format!("shot {} of {}: {}", shot + 1, shots, describe_unhandled_trap(trap))
+        }
+    }
+}
 
 /// One line saying which unhandled trap halted which thread, and where.
 pub fn describe_unhandled_trap(trap: &UnhandledTrap) -> String {
@@ -49,7 +77,7 @@ pub fn print_report(
     print_resources: bool,
 ) {
     let ctx = result.ctx();
-    let is_shots = matches!(result, RunResult::Shots(_));
+    let is_shots = result.is_shots();
 
     if print_state {
         // -- Integer registers (R0-R15) --

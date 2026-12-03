@@ -343,31 +343,47 @@ Both instructions encode in the RR format with the source field set to 0.
 ### 8.2 HFORK / HMERGE
 
 `HFORK` begins a parallel execution region:
-1. Requires QF=0. If any quantum register is occupied, HFORK raises
-   `ForkError` because live quantum state must be transferred to the
-   `SharedQuantumFile` before threading begins.
-2. The existing Q registers are moved into a `SharedQuantumFile`: an array
-   of 8 per-register mutexes (`Arc<Mutex<Option<QuantumRegister>>>`). Threads
-   block on contention for the same register slot but can access different
-   slots concurrently.
-3. If a `.shared` section is declared, the relevant CMEM cells are copied into
+1. Requires that no quantum register is live (prepared and not yet consumed
+   by QOBSERVE). Otherwise HFORK raises `ForkError` naming the register:
+   quantum registers are thread-local (section 13.3), so a live register
+   cannot cross into the region. Liveness is checked on the registers
+   themselves, not on PSW.QF, which QOBSERVE clears even while other
+   registers are still live.
+2. If a `.shared` section is declared, the relevant CMEM cells are copied into
    a `SharedMemory` object with snapshot-commit consistency (see section 8.4).
-4. A `ThreadBarrier` is constructed for N threads to support HATMS/HATME.
-5. N-1 worker threads are spawned via `std::thread::Builder`. Each worker
+3. A `ThreadBarrier` is constructed for N threads to support HATMS/HATME.
+4. N-1 worker threads are spawned via `std::thread::Builder`. Each worker
    receives a cloned `ExecutionContext` with PC set to HFORK+1, its thread ID
-   set, and references to the shared resources.
-6. All N threads (including thread 0) proceed at HFORK+1.
+   set, its Q registers and QMEM empty, and references to the shared
+   resources. It runs on its own copy of the quantum backend, with a random
+   stream derived from its thread ID.
+5. All N threads (including thread 0) proceed at HFORK+1. Each thread counts
+   its own cycles, workers starting from thread 0's count at HFORK; the cycle
+   limit (`max_cycles`) applies to each thread.
 
-When N=1, HFORK is a no-op aside from setting the hybrid PSW flags, allowing
-single-threaded programs to execute SPMD code without modification.
+When N=1, HFORK is a no-op aside from the register check and setting the
+hybrid PSW flags, allowing single-threaded programs to execute SPMD code
+without modification.
 
 `HMERGE` ends the parallel region:
-1. Requires QF=0 (all quantum work must be completed and observed).
-2. Worker threads detect HMERGE by observing `psw.merged = true` at the top
+1. Requires that the thread holds no live Q register, and for workers,
+   nothing in QMEM: each thread's quantum state ends with the region, so
+   state left behind would be lost. Otherwise HMERGE raises `ForkError`
+   naming the thread and the register.
+2. Breaks the barrier: a thread past HMERGE never waits at HATMS/HATME again,
+   so threads waiting there now or later fail with `ForkError` naming it
+   instead of waiting forever.
+3. Worker threads detect HMERGE by observing `psw.merged = true` at the top
    of their execution loop and exit.
-3. Thread 0 calls `join_all()`, collecting results from all worker handles.
-4. Quantum registers are restored from the `SharedQuantumFile`.
+4. Thread 0 calls `join_all()`, collecting results from all worker handles.
+   A worker's error fails HMERGE (a worker stopped by the cycle limit is
+   reported as such). Unhandled traps that halted workers are added to
+   thread 0's list of unhandled traps.
 5. The final committed shared memory state is written back into thread 0's CMEM.
+
+A worker that leaves the region before HMERGE (an unhandled trap, HALT, an
+error, the cycle limit) also breaks the barrier, so thread 0 and the other
+workers never wait for a thread that will not arrive.
 
 ### 8.3 HATMS / HATME — Atomic Sections
 
@@ -1093,13 +1109,17 @@ result from the leader's last committed atomic section.
 
 ### 13.3 Quantum State in Parallel Regions
 
-Quantum registers are moved to a `SharedQuantumFile` at HFORK and restored at
-HMERGE. Within the parallel region:
-- Access to Q[k] acquires the per-register mutex; concurrent access to
-  different register indices is allowed.
+Quantum registers are thread-local within a parallel region: each thread has
+its own Q file, its own QMEM and its own quantum backend, so registers are
+never shared between threads and no locking is involved.
+- No Q register may be live at HFORK, nor in any thread at HMERGE. Workers
+  start with an empty QMEM and must leave it empty. Violations raise
+  `ForkError` naming the thread and register. The rule is the same for every
+  thread count, so whether a program is valid does not depend on `--threads`.
+- Liveness is a property of each register: PSW.QF does not decide it, since
+  QOBSERVE clears QF even while other registers are still live.
 - Quantum operations (QKERNEL, QOBSERVE, etc.) are permitted in the parallel
   region but NOT inside HATMS/HATME atomic sections.
-- All Q registers must be consumed (QF=0) before HFORK and before HMERGE.
 
 ### 13.4 CLI Thread Override
 

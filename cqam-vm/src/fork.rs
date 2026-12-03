@@ -9,12 +9,16 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use crate::context::ExecutionContext;
 use crate::executor::run_program;
-use crate::thread_pool::{SharedQuantumFile, SharedMemory, ThreadBarrier};
+use crate::monitor::SpmdMonitor;
+use crate::thread_pool::{SharedMemory, ThreadBarrier};
 use cqam_core::error::CqamError;
 use cqam_core::quantum_backend::QuantumBackend;
 
 /// Maximum fork nesting depth. Prevents exponential thread spawning.
 pub const DEFAULT_MAX_FORK_DEPTH: u8 = 4;
+
+/// Error message of a worker stopped by [`ForkManager::cancel`].
+pub(crate) const WORKER_CANCELLED: &str = "parallel region cancelled";
 
 /// Manages the lifecycle of forked execution threads.
 ///
@@ -35,14 +39,18 @@ pub struct ForkManager {
     /// Maximum allowed fork nesting depth.
     max_depth: u8,
 
-    /// Shared quantum file for the current HFORK/HMERGE block.
-    shared_qfile: Option<Arc<SharedQuantumFile>>,
-
     /// Shared memory for the current HFORK/HMERGE block.
     shared_mem: Option<Arc<SharedMemory>>,
 
     /// Thread barrier for HATMS/HATME synchronization.
     barrier: Option<Arc<ThreadBarrier>>,
+
+    /// Whether HFORK gives the region a [`SpmdMonitor`] (debuggers).
+    monitoring: bool,
+
+    /// The current region's monitor (thread 0), or the one this worker
+    /// reports to.
+    monitor: Option<Arc<SpmdMonitor>>,
 }
 
 impl ForkManager {
@@ -53,9 +61,10 @@ impl ForkManager {
             completed_forks: Vec::new(),
             depth: 0,
             max_depth: DEFAULT_MAX_FORK_DEPTH,
-            shared_qfile: None,
             shared_mem: None,
             barrier: None,
+            monitoring: false,
+            monitor: None,
         }
     }
 
@@ -68,9 +77,10 @@ impl ForkManager {
             completed_forks: Vec::new(),
             depth: parent_depth.saturating_add(1),
             max_depth,
-            shared_qfile: None,
             shared_mem: None,
             barrier: None,
+            monitoring: false,
+            monitor: None,
         }
     }
 
@@ -139,10 +149,12 @@ impl ForkManager {
                 }
                 Ok(Err(e)) => {
                     if first_error.is_none() {
-                        first_error = Some(CqamError::ForkError(format!(
-                            "Fork thread returned error: {}",
-                            e
-                        )));
+                        first_error = Some(match e {
+                            // Kept as is, so front ends can report it as a
+                            // cycle limit rather than as a failure.
+                            e @ CqamError::CycleLimitExceeded { .. } => e,
+                            e => CqamError::ForkError(format!("Fork thread returned error: {}", e)),
+                        });
                     }
                 }
                 Err(_panic) => {
@@ -168,15 +180,32 @@ impl ForkManager {
     /// Front ends call this to abandon a run in the middle of HFORK..HMERGE
     /// (the debugger's restart); dropping the manager does it too.
     pub fn cancel(&mut self) {
+        let _ = self.abort();
+    }
+
+    /// Like [`cancel`](Self::cancel), but returns the errors workers had
+    /// stopped with before the cancellation, in thread order. When thread 0
+    /// fails at a barrier because a worker left the region, this is the
+    /// worker's own error (e.g. `CycleLimitExceeded`), the root cause.
+    pub fn abort(&mut self) -> Vec<CqamError> {
         if let Some(barrier) = &self.barrier {
             barrier.cancel();
         }
-        for handle in self.active_forks.drain(..) {
-            let _ = handle.join();
+        if let Some(monitor) = self.monitor.take() {
+            monitor.cancel();
         }
-        self.shared_qfile = None;
+        let mut errors = Vec::new();
+        for handle in self.active_forks.drain(..) {
+            match handle.join() {
+                Ok(Err(CqamError::ForkError(msg))) if msg == WORKER_CANCELLED => {}
+                Ok(Err(e)) => errors.push(e),
+                Ok(Ok(_)) => {}
+                Err(_panic) => errors.push(CqamError::ForkError("Fork thread panicked".into())),
+            }
+        }
         self.shared_mem = None;
         self.barrier = None;
+        errors
     }
 
     /// Number of currently active (unjoined) fork threads.
@@ -190,20 +219,9 @@ impl ForkManager {
     }
 
     /// Store shared resources for thread 0 during an HFORK/HMERGE block.
-    pub fn set_shared_resources(
-        &mut self,
-        qfile: Arc<SharedQuantumFile>,
-        mem: Arc<SharedMemory>,
-        barrier: Arc<ThreadBarrier>,
-    ) {
-        self.shared_qfile = Some(qfile);
+    pub fn set_shared_resources(&mut self, mem: Arc<SharedMemory>, barrier: Arc<ThreadBarrier>) {
         self.shared_mem = Some(mem);
         self.barrier = Some(barrier);
-    }
-
-    /// Take the shared quantum file (consumes the stored reference).
-    pub fn take_shared_qfile(&mut self) -> Option<Arc<SharedQuantumFile>> {
-        self.shared_qfile.take()
     }
 
     /// Take the shared memory (consumes the stored reference).
@@ -216,10 +234,31 @@ impl ForkManager {
         self.shared_mem.as_ref()
     }
 
-    /// The register parked in the shared Q file for Q`idx` during an
-    /// HFORK..HMERGE region (it returns to thread 0 at HMERGE), if any.
-    pub fn shared_qreg(&self, idx: u8) -> Option<cqam_core::quantum_backend::QRegHandle> {
-        self.shared_qfile.as_ref().and_then(|file| *file.lock(idx))
+    /// Give each HFORK region an [`SpmdMonitor`]: workers then report their
+    /// state, stop when the region is paused (they start paused), and check
+    /// breakpoints. Off by default; for debuggers.
+    pub fn set_monitoring(&mut self, on: bool) {
+        self.monitoring = on;
+    }
+
+    /// Whether monitoring is on.
+    pub fn monitoring(&self) -> bool {
+        self.monitoring
+    }
+
+    /// The current parallel region's monitor, if monitoring is on.
+    pub fn monitor(&self) -> Option<&Arc<SpmdMonitor>> {
+        self.monitor.as_ref()
+    }
+
+    pub(crate) fn set_monitor(&mut self, monitor: Option<Arc<SpmdMonitor>>) {
+        self.monitor = monitor;
+    }
+
+    /// Whether every worker thread of the current region has exited, so
+    /// joining them (HMERGE) will not block.
+    pub fn workers_finished(&self) -> bool {
+        self.active_forks.iter().all(|h| h.is_finished())
     }
 
     /// Get a reference to the barrier.

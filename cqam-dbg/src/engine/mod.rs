@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
-use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
+use cqam_core::quantum_backend::QuantumBackend;
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::noise::profile::{build_noise_model, density_matrix_bytes};
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
@@ -517,12 +517,6 @@ impl DebuggerEngine {
         (self.ctx.psw.forked && self.ctx.thread_count > 1).then_some(self.ctx.thread_count)
     }
 
-    /// The register HFORK parked in the shared Q file for Q`idx` (it returns
-    /// to thread 0 at HMERGE).
-    pub fn shared_qreg(&self, idx: u8) -> Option<QRegHandle> {
-        self.fork_mgr.shared_qreg(idx)
-    }
-
     /// Unhandled traps that halted worker threads, reported once each (they
     /// reach thread 0 at HMERGE). Thread 0's own arrive as stop reasons.
     pub fn take_worker_traps(&mut self) -> Vec<UnhandledTrap> {
@@ -550,6 +544,8 @@ impl DebuggerEngine {
     pub fn set_max_cycles(&mut self, max_cycles: usize) {
         self.max_cycles = max_cycles;
         self.sim_config.max_cycles = Some(max_cycles);
+        // Workers forked from now on get the new limit.
+        self.ctx.config.max_cycles = Some(max_cycles);
     }
 
     /// Set the density-matrix memory limit in GiB (0 = unlimited). Applies

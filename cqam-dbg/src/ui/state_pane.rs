@@ -170,14 +170,8 @@ fn build_qreg_lines(app: &AppState, lines: &mut Vec<ListItem<'static>>) {
         let mut spans = vec![Span::styled("Q-file  ", theme::style_dimmed())];
         let end = (chunk_start + 4).min(8);
         for i in chunk_start..end {
-            // Inside HFORK..HMERGE, registers from before the fork are held
-            // in the shared Q file until HMERGE.
-            let parked = ctx.qregs[i].is_none()
-                && app.engine.parallel_region().is_some()
-                && app.engine.shared_qreg(i as u8).is_some();
-            let summary =
-                if parked { "shared".to_string() } else { format_qreg_summary(&ctx.qregs[i]) };
-            let style = if ctx.qregs[i].is_none() && !parked {
+            let summary = format_qreg_summary(&ctx.qregs[i]);
+            let style = if ctx.qregs[i].is_none() {
                 theme::style_reg_empty()
             } else {
                 theme::style_reg_unchanged()

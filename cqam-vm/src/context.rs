@@ -111,6 +111,11 @@ pub struct ExecutionContext {
     /// in the order they happened. Thread 0 records its own; workers' are
     /// merged in at HMERGE. Empty for a program that ran normally.
     pub unhandled_traps: Vec<UnhandledTrap>,
+
+    /// Instructions this thread has executed, counting from the start of
+    /// the program: a worker starts with thread 0's count at HFORK.
+    /// Checked against `config.max_cycles` by HFORK workers.
+    pub cycle_count: usize,
 }
 
 impl ExecutionContext {
@@ -144,6 +149,7 @@ impl ExecutionContext {
             bell_pair_budget: VmConfig::default().bell_pair_budget,
             output_capture: None,
             unhandled_traps: Vec::new(),
+            cycle_count: 0,
             program,
         };
         ctx.resolve_labels();

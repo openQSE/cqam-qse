@@ -110,3 +110,144 @@ RETI
     run(&mut ctx, &mut fm).unwrap();
     assert!(ctx.unhandled_traps.is_empty(), "{:?}", ctx.unhandled_traps);
 }
+
+// ---------------------------------------------------------------------------
+// Quantum state is thread-local in a parallel region.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn hfork_refuses_live_registers_whatever_the_thread_count() {
+    // QOBSERVE of Q0 clears QF, but Q1 is still live.
+    let src = "QPREP Q1, ZERO\nQPREP Q0, ZERO\nQOBSERVE H0, Q0\nHFORK\nHMERGE\nHALT\n";
+    for threads in [1, 2] {
+        let mut ctx = context(src, threads);
+        let err = run(&mut ctx, &mut ForkManager::new()).unwrap_err();
+        assert!(err.contains("HFORK: Q1 is live"), "{} threads: {}", threads, err);
+    }
+}
+
+#[test]
+fn hmerge_refuses_registers_left_live() {
+    // Thread 0 leaves Q2 live: it used to be lost at HMERGE.
+    let src = "HFORK\nQPREP Q2, ZERO\nHMERGE\nHALT\n";
+    let err = run(&mut context(src, 2), &mut ForkManager::new()).unwrap_err();
+    assert!(err.contains("HMERGE: thread") && err.contains("still holds Q2"), "{}", err);
+
+    // Only thread 1 leaves one: its error reaches thread 0 at HMERGE.
+    let src = "HFORK\nITID R0\nJMPF ZF, merge\nQPREP Q3, ZERO\nLABEL: merge\nHMERGE\nHALT\n";
+    let err = run(&mut context(src, 2), &mut ForkManager::new()).unwrap_err();
+    assert!(err.contains("thread 1 still holds Q3"), "{}", err);
+}
+
+#[test]
+fn workers_start_with_empty_quantum_memory() {
+    // Thread 0's stored state is not copied into the workers: a worker's
+    // QLOAD finds QMEM[0] empty. Thread 0 keeps it and uses it after HMERGE.
+    let src = "\
+QPREP Q1, ZERO
+QSTORE Q1, 0
+HFORK
+ITID R0
+JMPF ZF, merge
+QLOAD Q2, 0
+LABEL: merge
+HMERGE
+QLOAD Q1, 0
+QOBSERVE H1, Q1
+HALT
+";
+    let err = run(&mut context(src, 2), &mut ForkManager::new()).unwrap_err();
+    assert!(err.contains("Uninitialized register: QMEM[0]"), "{}", err);
+
+    let single = run(&mut context(src, 1), &mut ForkManager::new());
+    assert!(single.is_ok(), "{:?}", single);
+}
+
+// ---------------------------------------------------------------------------
+// Cycle limits in worker threads.
+// ---------------------------------------------------------------------------
+
+fn limited(src: &str, threads: u16, max_cycles: usize) -> ExecutionContext {
+    let mut ctx = context(src, threads);
+    let mut config = ctx.config.clone();
+    config.max_cycles = Some(max_cycles);
+    ctx.apply_config(config);
+    ctx
+}
+
+const WORKER_SPINS: &str = "HFORK\nITID R0\nJIF R0, spin\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+
+#[test]
+fn a_looping_worker_stops_at_the_cycle_limit() {
+    // Thread 0 waits at HMERGE; it used to wait forever.
+    let mut ctx = limited(WORKER_SPINS, 2, 100);
+    let err = run(&mut ctx, &mut ForkManager::new()).unwrap_err();
+    assert!(err.contains("thread 1 reached the cycle limit (100)"), "{}", err);
+}
+
+#[test]
+fn abort_reports_the_worker_error_behind_a_broken_barrier() {
+    // Thread 0 waits at HATMS while thread 1 spins: thread 0's error is the
+    // broken barrier; abort() returns the root cause.
+    let src = "HFORK\nITID R0\nJIF R0, spin\nHATMS\nHATME\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let mut ctx = limited(src, 2, 100);
+    let mut fm = ForkManager::new();
+    let err = run(&mut ctx, &mut fm).unwrap_err();
+    assert!(err.contains("HATMS"), "{}", err);
+    let causes = fm.abort();
+    assert!(
+        matches!(causes.as_slice(), [cqam_core::error::CqamError::CycleLimitExceeded { thread_id: 1, limit: 100, .. }]),
+        "{:?}",
+        causes
+    );
+}
+
+#[test]
+fn cycles_are_counted_per_thread_from_the_start_of_the_program() {
+    let mut ctx = context("ILDI R1, 1\nILDI R2, 2\nHALT\n", 1);
+    run(&mut ctx, &mut ForkManager::new()).unwrap();
+    assert_eq!(ctx.cycle_count, 3);
+}
+
+// Only the workers take the barrier: thread 0 skips to HMERGE. It used to
+// wait there forever for workers waiting at HATMS forever.
+const THREAD0_SKIPS_THE_BARRIER: &str = "\
+HFORK
+ITID R0
+JIF R0, sync
+HMERGE
+HALT
+LABEL: sync
+HATMS
+HATME
+HMERGE
+HALT
+";
+
+#[test]
+fn reaching_hmerge_releases_threads_left_at_the_barrier() {
+    let mut ctx = context(THREAD0_SKIPS_THE_BARRIER, 3);
+    let mut fm = ForkManager::new();
+    let err = run(&mut ctx, &mut fm).unwrap_err();
+    assert!(err.contains("HATMS: thread 0 reached HMERGE, so the barrier can never complete"), "{}", err);
+}
+
+// The reverse: the workers merge at once, thread 0 then waits at HATMS.
+const WORKERS_SKIP_THE_BARRIER: &str = "\
+HFORK
+ITID R0
+JIF R0, done
+HATMS
+HATME
+LABEL: done
+HMERGE
+HALT
+";
+
+#[test]
+fn a_barrier_after_the_workers_merged_fails_instead_of_hanging() {
+    let mut ctx = context(WORKERS_SKIP_THE_BARRIER, 2);
+    let mut fm = ForkManager::new();
+    let err = run(&mut ctx, &mut fm).unwrap_err();
+    assert!(err.contains("HATMS: thread 1 reached HMERGE"), "{}", err);
+}

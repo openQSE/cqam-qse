@@ -60,7 +60,8 @@ The full lifecycle of a hybrid computation in CQAM:
    to extract a classical scalar from a measurement distribution, depositing it
    in an integer, float, or complex register.
 7. **Hybrid control flow.** `HFORK` and `HMERGE` delimit parallel execution
-   regions. `JMPF FLAG, label` provides conditional branching on named PSW flags
+   regions, in which each thread has its own quantum registers (see Parallel
+   regions). `JMPF FLAG, label` provides conditional branching on named PSW flags
    (ZF, NF, PF, QF, SF, EF, HF, IF) set by quantum and classical operations.
 8. **Interrupt-driven error handling.** A two-level interrupt model supports
    handler registration via `SETIV` and return via `RETI`, enabling the
@@ -228,7 +229,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 |--------|-------------|
 | `--config <path>` | Path to TOML simulator configuration file |
 | `--qubits <n>` | Default qubits per quantum register (1-16, overrides config) |
-| `--max-cycles <n>` | Maximum instruction cycles before forced halt (default 1000) |
+| `--max-cycles <n>` | Instruction cycles each thread may execute (default 1000); reaching it stops the run with exit status 4 |
 | `--density-matrix` | Force density-matrix backend for all quantum registers |
 | `--max-dm-gib <n>` | Largest density matrix allowed, in GiB (default 8, i.e. up to 14 qubits; 0 = unlimited) |
 | `--threads <n>` | Default thread count for HFORK parallelism (1-256) |
@@ -281,13 +282,22 @@ cargo run --bin cqam-run -- examples/basic/ghz_verify.cqam --shots 2000 --noise 
 
 | Status | Meaning |
 |--------|---------|
-| 0 | The program ran to completion (or to the cycle limit) |
+| 0 | The program ran to completion |
 | 1 | Error: bad arguments, assembly or runtime error |
 | 3 | An unhandled trap halted the program (see Traps and the fidelity check) |
+| 4 | A thread reached the cycle limit (`--max-cycles`) |
 
 When a trap with no handler halts the program, `cqam-run` prints the trap, the
 PC and thread where it was raised, and how to handle it, then exits with status
-3. Shot-mode runs report traps raised in any shot.
+3. In shot mode, the first shot halted before its quantum section ends stops
+the whole run, so no histogram mixes complete and cut-short shots: `cqam-run`
+names the shot (`shot k of N: ...`) and exits with status 3 for a trap, or
+prints a note for `HALT`.
+
+The cycle limit counts each thread's instructions from the start of the
+program (a worker starts from thread 0's count at HFORK), so a worker stuck in
+a loop is stopped too. `cqam-run` reports the thread and PC on stderr and exits
+with status 4; the program's state is left as it was, without the halt flag.
 
 ### Shot Mode
 
@@ -316,6 +326,34 @@ When `--noise-method` is not specified, the runner auto-selects the noise
 method from the register size: `density-matrix` up to 12 qubits (10 with
 `--shots`) for deterministic accuracy, `trajectory` above that to keep memory
 tractable.
+
+Adaptive circuits (a measurement followed by more gates, as in error
+correction or teleportation) cannot be resampled from one final state: each
+shot replays the quantum section from where it started. Every shot draws its
+own measurement outcomes and noise from a seed derived from `rng_seed`, the
+section and the shot number, so shots are independent of each other and a
+seeded run is reproducible.
+
+### Parallel regions
+
+`HFORK` starts the thread count's threads (`--threads`, `#! threads N`); each
+runs the code after it with its own copy of the classical registers, its own
+quantum registers and its own random-number stream, until `HMERGE`, after
+which thread 0 goes on alone. `HATMS`/`HATME` delimit an atomic section: all
+threads wait for each other there, and the first to arrive executes it.
+
+Quantum registers are thread-local, so no state may cross the region's
+boundaries:
+
+- No Q register may be live (prepared and not yet observed with `QOBSERVE`)
+  at `HFORK`, nor in any thread at `HMERGE`.
+- Worker threads start with an empty QMEM and must leave it empty.
+
+`cqam-run` reports a violation as an error naming the thread and register.
+A thread that leaves the region before `HMERGE` (a trap, `HALT`, an error, the
+cycle limit) or reaches `HMERGE` breaks the barrier: threads waiting at
+`HATMS`/`HATME`, now or later, fail with an error naming it instead of waiting
+forever.
 
 ### Noise Models
 
@@ -502,15 +540,16 @@ Changing the threshold before running, or restarting after changing it, matches
 traps; the debugger reports them after HMERGE.
 
 Other limits can be raised for a session: `set max-cycles N` (a run stopped at
-the limit can then go on) and `set dm-limit GiB` (0 = unlimited).
+the limit can then go on; worker threads get the new limit at the next HFORK)
+and `set dm-limit GiB` (0 = unlimited).
 
 Long runs (`continue`, `step N`, `next`, `finish`, `run to`) keep the interface
 responsive: panes scroll, commands can be typed, and Ctrl+C interrupts. Tab to
 the CODE pane to move a cursor with the arrow keys; F9 toggles a breakpoint at
 the cursor, F4 runs to it, and Esc returns to the PC. Between HFORK and HMERGE,
-the status bar shows `HFORK xN`, and the QUANTUM pane explains that thread 0's
-Q file is held in the shared Q file until HMERGE. Worker threads run freely
-and are not stepped; each draws its own random numbers.
+the status bar shows `HFORK xN`, and the QUANTUM pane notes that quantum
+registers are thread-local and shows thread 0's. Worker threads run freely and
+are not stepped; each draws its own random numbers.
 
 ### cqam-as: Assemble or disassemble
 

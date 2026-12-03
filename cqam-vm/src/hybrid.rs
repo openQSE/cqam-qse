@@ -10,7 +10,7 @@ use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::HybridValue;
 use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
-use crate::thread_pool::{SharedQuantumFile, SharedMemory, SharedRegionConfig, ThreadBarrier};
+use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
 use rayon::prelude::*;
 
 use cqam_core::constants::PAR_THRESHOLD;
@@ -35,6 +35,17 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ));
             }
 
+            // Quantum registers are thread-local in a parallel region: none
+            // may be live when it starts (whatever the thread count, so a
+            // program valid with 1 thread stays valid with N).
+            if let Some(q) = live_qreg(ctx) {
+                return Err(CqamError::ForkError(format!(
+                    "HFORK: Q{} is live; observe it (QOBSERVE) before the parallel region \
+                     (quantum registers are thread-local between HFORK and HMERGE)",
+                    q
+                )));
+            }
+
             let n = ctx.thread_count;
 
             if n <= 1 {
@@ -45,20 +56,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 return Ok(false);
             }
 
-            // Multi-threaded: QF must be down (all quantum registers observed)
-            // because quantum registers will be moved to SharedQuantumFile.
-            if ctx.psw.qf {
-                return Err(CqamError::ForkError(
-                    "HFORK requires QF=0: all quantum registers must be observed before forking".to_string(),
-                ));
-            }
-
-            // 1. Create SharedQuantumFile from current Q registers
-            let shared_qfile = Arc::new(SharedQuantumFile::from_qregs(
-                std::mem::take(&mut ctx.qregs),
-            ));
-
-            // 2. Create SharedMemory from .shared CMEM region
+            // 1. Create SharedMemory from .shared CMEM region
             let shared_mem = if let Some((base, size)) = ctx.shared_region {
                 let initial: Vec<i64> = (0..size)
                     .map(|i| ctx.cmem.load(base + i))
@@ -74,11 +72,15 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ))
             };
 
-            // 3. Create barrier
+            // 2. Create barrier
             let barrier = Arc::new(ThreadBarrier::new(n));
 
-            // 4. Spawn N-1 worker threads
+            // 3. Spawn N-1 worker threads
             let fork_pc = ctx.pc + 1;
+            // Debuggers watch and pause the workers (they start paused).
+            let monitor = fork_mgr
+                .monitoring()
+                .then(|| Arc::new(crate::monitor::SpmdMonitor::new(n, fork_pc, ctx.cycle_count)));
 
             for tid in 1..n {
                 let mut worker_ctx = ctx.clone();
@@ -88,15 +90,17 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 worker_ctx.psw.forked = true;
                 worker_ctx.psw.merged = false;
                 worker_ctx.skip_to_hatme = false;
-                // Workers get empty Q registers (they access via shared_qfile)
+                // Quantum state is thread-local: a worker starts with no Q
+                // registers (none are live at HFORK) and an empty QMEM.
+                // Copying thread 0's QMEM would clone its stored states.
                 worker_ctx.qregs = Default::default();
+                worker_ctx.qmem = Default::default();
                 // Workers get a reference to shared memory for load/store interception
                 worker_ctx.shared_memory = Some(Arc::clone(&shared_mem));
 
                 // Traps recorded before the fork belong to thread 0.
                 worker_ctx.unhandled_traps.clear();
 
-                let sqf = Arc::clone(&shared_qfile);
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
                 let exit_barrier = Arc::clone(&barrier);
@@ -106,13 +110,24 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 // noise trajectories); a plain clone would replay thread 0's.
                 let mut worker_backend = backend.clone();
                 worker_backend.fork_rng(tid);
+                let worker_monitor = monitor.clone();
 
                 let handle = std::thread::Builder::new()
                     .name(format!("cqam-spmd-t{}", tid))
                     .spawn(move || {
                         let mut fm = ForkManager::nested(depth, max_depth);
-                        fm.set_shared_resources(sqf, sm, b);
+                        fm.set_shared_resources(sm, b);
+                        fm.set_monitor(worker_monitor.clone());
                         let result = run_spmd_thread(&mut worker_ctx, &mut fm, &mut worker_backend);
+                        if let Some(m) = &worker_monitor {
+                            use crate::monitor::WorkerState;
+                            let state = match &result {
+                                Err(e) => WorkerState::Failed(e.to_string()),
+                                Ok(()) if worker_ctx.psw.merged => WorkerState::Finished,
+                                Ok(()) => WorkerState::Halted,
+                            };
+                            m.finished(&worker_ctx, state);
+                        }
                         if !worker_ctx.psw.merged {
                             // Leaving before HMERGE: threads waiting at
                             // HATMS/HATME would otherwise wait forever.
@@ -126,21 +141,17 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 fork_mgr.active_forks.push(handle);
             }
 
-            // 5. Configure thread 0
+            // 4. Configure thread 0
             backend.fork_rng(0);
             ctx.thread_id = 0;
             ctx.psw.hf = true;
             ctx.psw.forked = true;
             ctx.psw.merged = false;
             ctx.skip_to_hatme = false;
-            ctx.qregs = Default::default(); // Q regs moved to shared file
             ctx.shared_memory = Some(Arc::clone(&shared_mem));
 
-            fork_mgr.set_shared_resources(
-                Arc::clone(&shared_qfile),
-                Arc::clone(&shared_mem),
-                Arc::clone(&barrier),
-            );
+            fork_mgr.set_shared_resources(Arc::clone(&shared_mem), Arc::clone(&barrier));
+            fork_mgr.set_monitor(monitor);
 
             Ok(false)
         }
@@ -150,6 +161,23 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 return Err(CqamError::ForkError(
                     "HMERGE without prior HFORK".into(),
                 ));
+            }
+
+            // Each thread's quantum state ends with the region: a register
+            // left live would be lost, so it is an error.
+            if let Some(q) = live_qreg(ctx) {
+                return Err(CqamError::ForkError(format!(
+                    "HMERGE: thread {} still holds Q{}; observe it (QOBSERVE) before HMERGE",
+                    ctx.thread_id, q
+                )));
+            }
+            if ctx.thread_id != 0
+                && let Some(addr) = (0..=u8::MAX).find(|&a| ctx.qmem.is_occupied(a))
+            {
+                return Err(CqamError::ForkError(format!(
+                    "HMERGE: thread {} still holds QMEM[{}]; load and observe it before HMERGE",
+                    ctx.thread_id, addr
+                )));
             }
 
             // Set merge flags (both leader and workers)
@@ -164,27 +192,23 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 return Ok(false);
             }
 
-            // Multi-threaded: QF must be down before merging
-            if ctx.psw.qf {
-                return Err(CqamError::ForkError(
-                    "HMERGE requires QF=0".into(),
+            // A thread past HMERGE never waits at the barrier again, so
+            // threads waiting there now or later could never be released.
+            if let Some(barrier) = fork_mgr.get_barrier() {
+                barrier.break_with(format!(
+                    "thread {} reached HMERGE, so the barrier can never complete",
+                    ctx.thread_id
                 ));
             }
 
             if ctx.thread_id == 0 {
                 // Thread 0: join all workers
                 fork_mgr.join_all()?;
+                fork_mgr.set_monitor(None);
 
                 // Workers halted by unhandled traps are reported with thread 0's.
                 for worker in fork_mgr.take_completed() {
                     ctx.unhandled_traps.extend(worker.unhandled_traps);
-                }
-
-                // Restore quantum registers from shared file
-                if let Some(sqf) = fork_mgr.take_shared_qfile() {
-                    if let Ok(sqf) = Arc::try_unwrap(sqf) {
-                        ctx.qregs = sqf.into_qregs();
-                    }
                 }
 
                 // Write back shared memory to thread 0's CMEM
@@ -587,11 +611,28 @@ pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
     use crate::executor::execute_instruction;
 
     let program = Arc::clone(&ctx.program);
+    let monitor = fork_mgr.monitor().cloned();
     while ctx.pc < program.len() {
         if fork_mgr.get_barrier().is_some_and(|b| b.is_cancelled()) {
-            return Err(CqamError::ForkError("parallel region cancelled".into()));
+            return Err(CqamError::ForkError(crate::fork::WORKER_CANCELLED.into()));
+        }
+        // Debugger: wait here while the region is paused; stop at breakpoints.
+        if let Some(m) = &monitor
+            && !m.checkpoint(ctx, &*backend)
+        {
+            return Err(CqamError::ForkError(crate::fork::WORKER_CANCELLED.into()));
         }
         let pc = ctx.pc;
+        if let Some(limit) = ctx.config.max_cycles
+            && ctx.cycle_count >= limit
+        {
+            return Err(CqamError::CycleLimitExceeded { thread_id: ctx.thread_id, pc, limit });
+        }
+        if let Some(m) = &monitor
+            && let Some(name) = barrier_wait(ctx, &program[pc])
+        {
+            m.at_barrier(ctx, name);
+        }
         execute_instruction(ctx, &program[pc], fork_mgr, backend)?;
         // Workers are subject to the same trap rules as thread 0.
         crate::isr::dispatch_pending_traps(ctx, pc);
@@ -601,6 +642,25 @@ pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
         }
     }
     Ok(())
+}
+
+/// If executing `instr` makes this thread wait at the HATMS/HATME barrier,
+/// that instruction's name.
+pub fn barrier_wait(ctx: &ExecutionContext, instr: &Instruction) -> Option<&'static str> {
+    if ctx.thread_count <= 1 || !ctx.psw.forked {
+        return None;
+    }
+    match instr {
+        // Non-leaders skip ahead to HATME without stopping at anything else.
+        Instruction::HAtmS if !ctx.skip_to_hatme => Some("HATMS"),
+        Instruction::HAtmE => Some("HATME"),
+        _ => None,
+    }
+}
+
+/// The first live Q register of this thread, if any.
+fn live_qreg(ctx: &ExecutionContext) -> Option<usize> {
+    ctx.qregs.iter().position(Option::is_some)
 }
 
 /// Why a worker left the parallel region before HMERGE, for the threads

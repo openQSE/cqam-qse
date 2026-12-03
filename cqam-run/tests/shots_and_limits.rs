@@ -1,0 +1,141 @@
+//! Shot-mode replays and cycle limits: independent sampling, a trapping
+//! replay halts the run, and the cycle limit is reported (exit status 4),
+//! including for HFORK worker threads.
+
+use std::process::Command;
+
+use cqam_core::parser::{parse_program, PrivateSection, SharedSection};
+use cqam_core::register::HybridValue;
+use cqam_run::report::EXIT_CYCLE_LIMIT;
+use cqam_run::runner::run_program_with_data;
+use cqam_run::shot::{EarlyStop, RunResult};
+use cqam_run::simconfig::SimConfig;
+use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
+
+fn run(src: &str, config: &SimConfig) -> RunResult {
+    let parsed = parse_program(src).unwrap();
+    run_program_with_data(
+        parsed.instructions,
+        config,
+        &parsed.metadata,
+        &parsed.data_section,
+        &SharedSection::default(),
+        &PrivateSection::default(),
+    )
+    .unwrap()
+}
+
+fn shots(n: u32, seed: u64) -> SimConfig {
+    SimConfig { shots: Some(n), rng_seed: Some(seed), ..SimConfig::default() }
+}
+
+// Qubit 0 is measured mid-circuit, then qubit 1 is put in superposition
+// independently: all four outcomes are equally likely. Replays used to seed
+// the simulator and the sampler alike, so only 00 and 11 appeared.
+const MEASURE_THEN_INDEPENDENT_GATE: &str = "#! qubits 2
+ILDI R1, 1
+ILDI R4, 2
+QPREP Q0, ZERO
+QHADM Q0, Q0, R1
+QMEAS R2, Q0, R0
+QHADM Q0, Q0, R4
+QOBSERVE H0, Q0
+HALT
+";
+
+#[test]
+fn replays_after_a_mid_circuit_measurement_sample_independently() {
+    for seed in [2, 9, 42] {
+        let result = run(MEASURE_THEN_INDEPENDENT_GATE, &shots(4000, seed));
+        let Ok(HybridValue::Hist(hist)) = result.ctx().hregs.get(0) else {
+            panic!("H0 is not a histogram");
+        };
+        assert_eq!(hist.counts.len(), 4, "seed {}: {:?}", seed, hist.counts);
+        for (&outcome, &count) in &hist.counts {
+            let p = count as f64 / 4000.0;
+            assert!((0.2..0.3).contains(&p), "seed {}: P({}) = {}", seed, outcome, p);
+        }
+    }
+}
+
+// Shots whose mid-circuit outcome is 0 divide by zero.
+const SOME_SHOTS_DIVIDE_BY_ZERO: &str = "#! qubits 1
+ILDI R1, 1
+QPREP Q0, ZERO
+QHADM Q0, Q0, R1
+QMEAS R2, Q0, R0
+QHADM Q0, Q0, R1
+IDIV R3, R1, R2
+QOBSERVE H0, Q0
+HALT
+";
+
+#[test]
+fn a_replay_that_traps_halts_the_run() {
+    // Seed 2: shot 1 (the canonical run) measures 1; a later shot measures 0.
+    let result = run(SOME_SHOTS_DIVIDE_BY_ZERO, &shots(20, 2));
+    let trap = UnhandledTrap { trap: MaskableTrap::Arithmetic, pc: 5, thread_id: 0 };
+    match &result.stop {
+        Some(EarlyStop::ShotHalted { shot, shots: 20, pc: 5, trap: Some(t) }) => {
+            assert!(*shot >= 1, "a replay, not the canonical shot");
+            assert_eq!(t, &trap);
+        }
+        other => panic!("expected a halted shot, got {:?}", other),
+    }
+    // The final state is the halted shot's: the trap is recorded, and no
+    // histogram was built from the incomplete shots.
+    assert_eq!(result.ctx().unhandled_traps, vec![trap]);
+    assert!(result.ctx().psw.trap_halt);
+    assert!(!matches!(result.ctx().hregs.get(0), Ok(HybridValue::Hist(_))));
+}
+
+const LOOP: &str = "ILDI R1, 1\nLABEL: top\nIADD R2, R2, R1\nJMP top\n";
+
+#[test]
+fn the_cycle_limit_is_a_reported_stop_not_a_halt() {
+    let config = SimConfig { max_cycles: Some(50), ..SimConfig::default() };
+    let result = run(LOOP, &config);
+    assert!(
+        matches!(result.stop, Some(EarlyStop::CycleLimit { thread: 0, limit: 50, shot: None, .. })),
+        "{:?}",
+        result.stop
+    );
+    assert!(!result.ctx().psw.trap_halt);
+
+    let in_shot_mode = run(LOOP, &SimConfig { max_cycles: Some(50), ..shots(10, 1) });
+    assert!(matches!(in_shot_mode.stop, Some(EarlyStop::CycleLimit { thread: 0, .. })));
+}
+
+#[test]
+fn a_looping_worker_is_stopped_by_the_cycle_limit() {
+    // Thread 1 spins while thread 0 waits at HMERGE, or at HATMS. Both used
+    // to hang; the worker's limit is reported, whichever wait thread 0 is in.
+    let at_hmerge = "#! threads 2\nHFORK\nITID R0\nJIF R0, spin\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let at_hatms =
+        "#! threads 2\nHFORK\nITID R0\nJIF R0, spin\nHATMS\nHATME\nHMERGE\nHALT\nLABEL: spin\nJMP spin\n";
+    let config = SimConfig { max_cycles: Some(100), ..SimConfig::default() };
+    for src in [at_hmerge, at_hatms] {
+        let result = run(src, &config);
+        assert!(
+            matches!(result.stop, Some(EarlyStop::CycleLimit { thread: 1, limit: 100, .. })),
+            "{:?}",
+            result.stop
+        );
+    }
+}
+
+#[test]
+fn binary_exits_with_status_4_at_the_cycle_limit() {
+    let dir = std::env::temp_dir().join(format!("cqam-run-limits-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("loop.cqam");
+    std::fs::write(&path, LOOP).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cqam-run"))
+        .arg(&path)
+        .args(["--max-cycles", "50"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(EXIT_CYCLE_LIMIT));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("cycle limit (50) reached at PC 2"), "{}", stderr);
+}

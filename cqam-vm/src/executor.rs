@@ -32,6 +32,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
     fork_mgr: &mut ForkManager,
     backend: &mut B,
 ) -> Result<(), CqamError> {
+    ctx.cycle_count += 1;
+
     // SPMD skip: non-leader threads skip instructions until HATME
     if ctx.skip_to_hatme {
         if matches!(instr, Instruction::HAtmE) {

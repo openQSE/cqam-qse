@@ -127,10 +127,9 @@ LABEL: entangled_branch
     ILDI R7, 1           # Entanglement confirmed
 
 LABEL: merge_verify
-    HMERGE
-
-# Cleanup Q3
+# Cleanup Q3: quantum registers are thread-local, so none may be live at HMERGE
     QOBSERVE H6, Q3
+    HMERGE
 
 # --- Store all results ---
     FSTR F5, 0           # Mean of GHZ measurement
