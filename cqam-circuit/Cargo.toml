@@ -1,0 +1,21 @@
+[package]
+name = "cqam-circuit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "QPU-mode quantum backend: buffers CQAM quantum operations into a circuit, compiles it with cqam-micro and runs it on a QpuBackend"
+
+[dependencies]
+cqam-core.workspace = true
+cqam-micro.workspace = true
+cqam-qpu.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+
+[dev-dependencies]
+cqam-qpu = { workspace = true, features = ["mock"] }
+cqam-sim.workspace = true
+
+[lints]
+workspace = true

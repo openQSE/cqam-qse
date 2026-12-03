@@ -7,16 +7,11 @@ license.workspace = true
 
 [dependencies]
 cqam-core.workspace = true
-cqam-qpu.workspace = true
-cqam-micro.workspace = true
 serde.workspace = true
 toml.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-cqam-qpu = { workspace = true, features = ["mock"] }
 
 [lints]
 workspace = true

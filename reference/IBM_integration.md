@@ -317,7 +317,7 @@ statevector or density matrix.
 
 **Step 2 — CircuitBackend buffers quantum operations.**
 
-`CircuitBackend` (`cqam-sim/src/circuit_backend.rs`) accumulates quantum gate
+`CircuitBackend` (`cqam-circuit/src/lib.rs`) accumulates quantum gate
 operations into an intermediate `MicroProgram`. No computation is performed
 yet: gates are stored as typed IR nodes (`Op::Gate1q`, `Op::Gate2q`,
 `Op::PrepProduct`, etc.). Arbitrary 2x2 unitary matrices from `apply_single_gate`
@@ -935,9 +935,13 @@ cqam-run (binary, optional feature: ibm)
   |     |
   |     +-- cqam-core  (ISA, types, circuit_ir, native_ir, error types)
   |
-  +-- cqam-sim         (SimulationBackend, CircuitBackend, noise layer)
+  +-- cqam-sim         (SimulationBackend, noise layer)
   |     |
   |     +-- cqam-core
+  |
+  +-- cqam-circuit     (CircuitBackend: buffers, compiles and submits circuits)
+  |     |
+  |     +-- cqam-core, cqam-micro, cqam-qpu
   |
   +-- cqam-micro       (5-stage compilation pipeline: decompose, route, native
   |     |               map, optimize, cache)
@@ -962,7 +966,8 @@ cqam-run (binary, optional feature: ibm)
 |---|---|
 | `cqam-core` | ISA definition, `native_ir::Circuit` IR, error types, connectivity types |
 | `cqam-vm` | Instruction fetch-execute loop, `hfork`/`hmerge`, ISR dispatch |
-| `cqam-sim` | Statevector and density-matrix quantum simulation; `CircuitBackend` |
+| `cqam-sim` | Statevector and density-matrix quantum simulation |
+| `cqam-circuit` | `CircuitBackend`: buffers quantum operations into a circuit, compiles it with `cqam-micro`, runs it on a `QpuBackend` |
 | `cqam-micro` | Five-stage compilation pipeline (decompose, route, native map, optimize, cache) |
 | `cqam-qpu` | QPU backend trait (`QpuBackend`), mock backend, `BayesianEstimator`, `ConvergenceCriterion` |
 | `cqam-qpu-ibm` | IBM-specific: REST client, FFI bindings to `libqiskit`, transpilation, OpenQASM 2.0 emission, calibration parsing |
@@ -994,7 +999,7 @@ even when `cqam-run` is built without `--features ibm`.
 | `cqam-qpu-ibm/src/qasm.rs` | 455 | OpenQASM 2.0 emitter: `circuit_to_qasm3`, `write_f64` |
 | `cqam-qpu-ibm/src/ffi.rs` | 354 | Raw FFI bindings: `QkCircuit`, `QkTarget`, `QkGate` constants, `extern "C"` |
 | `cqam-qpu-ibm/src/transpile.rs` | 591 | `QkTarget` builders (global, calibrated, device-specific), 3 transpile entry points |
-| `cqam-sim/src/circuit_backend.rs` | 1327 | `CircuitBackend`: gate buffering, `WireAllocator`, gate recognition, ZYZ decompose |
+| `cqam-circuit/src/lib.rs` | 1327 | `CircuitBackend`: gate buffering, `WireAllocator`, gate recognition, ZYZ decompose |
 | `cqam-micro/src/decompose/mod.rs` | 1179 | Kernel decomposition dispatch, `PrepProduct` decompose, ZYZ helper |
 | `cqam-micro/src/decompose/controlled.rs` | 617 | `add_control` wrapper, Toffoli, relative-phase Toffoli chain for MCZ |
 | `cqam-micro/src/native_map.rs` | 408 | Native gate mapping (SX, X, Rz, CX), U3 decompose, depth calculation |

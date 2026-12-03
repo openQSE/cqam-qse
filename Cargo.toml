@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "cqam-as",
+    "cqam-circuit",
     "cqam-codegen",
     "cqam-core",
     "cqam-dbg",
@@ -25,6 +26,7 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 cqam-as = { path = "cqam-as" }
+cqam-circuit = { path = "cqam-circuit" }
 cqam-codegen = { path = "cqam-codegen" }
 cqam-core = { path = "cqam-core" }
 cqam-micro = { path = "cqam-micro" }

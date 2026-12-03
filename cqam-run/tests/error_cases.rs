@@ -17,7 +17,7 @@ use cqam_core::register::HybridValue;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 
-use cqam_sim::circuit_backend::CircuitBackend;
+use cqam_circuit::CircuitBackend;
 
 use cqam_run::runner::run_program_with_config;
 use cqam_run::simconfig::{BackendChoice, SimConfig};

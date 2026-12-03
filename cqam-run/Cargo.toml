@@ -15,6 +15,7 @@ iqm = ["cqam-qpu-iqm"]
 cqam-core.workspace = true
 cqam-as.workspace = true
 cqam-sim.workspace = true
+cqam-circuit.workspace = true
 cqam-vm.workspace = true
 cqam-qpu = { workspace = true, features = ["mock"] }
 cqam-micro.workspace = true

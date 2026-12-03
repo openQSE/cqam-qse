@@ -24,8 +24,8 @@ use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::native_ir::NativeGateSet;
 use cqam_core::quantum_backend::{KernelParams, ObserveResult, QuantumBackend};
 
+use cqam_circuit::CircuitBackend;
 use cqam_sim::backend::SimulationBackend;
-use cqam_sim::circuit_backend::CircuitBackend;
 
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{CircuitQuantumBackend, ConnectivityGraph, ConvergenceCriterion};

@@ -18,6 +18,7 @@ use crate::shot::{
     resample_dist,
 };
 use crate::simconfig::{BackendChoice, SimConfig};
+use cqam_circuit::CircuitBackend;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::native_ir::NativeGateSet;
@@ -27,7 +28,6 @@ use cqam_core::register::HybridValue;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 use cqam_sim::backend::SimulationBackend;
-use cqam_sim::circuit_backend::CircuitBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;

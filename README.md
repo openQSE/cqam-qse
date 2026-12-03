@@ -194,6 +194,7 @@ The CQAM toolchain is implemented as a Rust workspace comprising eight crates:
 |-------|------|-------------|
 | `cqam-core` | ISA definition | Instruction enum, text parser, pragma support, 32-bit opcode encoding and decoding, error types, register and memory abstractions, `QuantumBackend` trait |
 | `cqam-sim` | Quantum backend | Statevector and density matrix backends, `QuantumRegister` dispatch enum, complex arithmetic, the `Kernel` trait, eleven concrete kernel implementations, noise model framework |
+| `cqam-circuit` | QPU backend | `CircuitBackend`: buffers quantum operations into a circuit, compiles it with `cqam-micro`, and runs it on a `QpuBackend` (mock or hardware) |
 | `cqam-vm` | Execution engine | Instruction dispatch, program status word, fork/merge parallelism, ISR table, resource accounting, purity-based fidelity monitoring |
 | `cqam-run` | CLI runner | Program loader, execution driver, shot-mode sampling, state and resource reporting |
 | `cqam-as` | Assembler | Two-pass assembler (label resolution + encoding), binary `.cqb` format reader/writer, disassembler |
