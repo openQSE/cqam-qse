@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
 
@@ -227,10 +228,15 @@ pub fn write_cqb_file(
 /// optional CQDT/CQMD/CQSH/CQPV + optional CQDB).  Sections are identified
 /// by their 4-byte magic tags; the reader loops until EOF.
 ///
+/// Counts in the file are not trusted: memory grows with the bytes actually
+/// read, so a corrupt count cannot reserve more than the input holds.
+///
 /// # Errors
 ///
 /// - `CqamError::InvalidBinary` if the magic bytes are wrong, the version
-///   is unsupported, or the file is truncated.
+///   is unsupported, the file is truncated (1-3 bytes after the last
+///   section count as a truncated section magic), or a CQDT/CQSH section
+///   does not fit in CMEM.
 /// - `CqamError::IoError` on read failure.
 pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     // -- Read header (12 bytes) ----------------------------------------------
@@ -261,14 +267,7 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     let code_length = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
 
     // -- Read code section ---------------------------------------------------
-    let mut code = Vec::with_capacity(code_length as usize);
-    let mut word_buf = [0u8; 4];
-    for _ in 0..code_length {
-        reader.read_exact(&mut word_buf).map_err(|_| {
-            CqamError::InvalidBinary("File truncated in code section".to_string())
-        })?;
-        code.push(u32::from_le_bytes(word_buf));
-    }
+    let code = read_le(reader, code_length as usize, u32::from_le_bytes, "File truncated in code section")?;
 
     // -- Loop-based trailing-section reader ----------------------------------
     // Handles both v1 (only CQDB may follow) and v2 (CQDT/CQMD/CQSH/CQPV/CQDB).
@@ -280,11 +279,9 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     let mut debug_symbols: Option<HashMap<u16, String>> = None;
 
     loop {
-        let mut magic_buf = [0u8; 4];
-        match reader.read_exact(&mut magic_buf) {
-            Ok(()) => {}
-            Err(_) => break, // EOF — no more sections
-        }
+        let Some(magic_buf) = read_magic(reader)? else {
+            break; // clean end of input: no more sections
+        };
 
         if magic_buf == DATA_MAGIC {
             let mut count_buf = [0u8; 4];
@@ -292,14 +289,14 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
                 CqamError::InvalidBinary("CQDT section truncated at count".into())
             })?;
             let num = u32::from_le_bytes(count_buf) as usize;
-            data_cells = Vec::with_capacity(num);
-            let mut cell_buf = [0u8; 8];
-            for _ in 0..num {
-                reader.read_exact(&mut cell_buf).map_err(|_| {
-                    CqamError::InvalidBinary("CQDT section truncated in cells".into())
-                })?;
-                data_cells.push(i64::from_le_bytes(cell_buf));
+            // .data is loaded into CMEM from address 0.
+            if num > CMEM_SIZE {
+                return Err(CqamError::InvalidBinary(format!(
+                    "CQDT section has {} cells; CMEM holds {}",
+                    num, CMEM_SIZE
+                )));
             }
+            data_cells = read_le(reader, num, i64::from_le_bytes, "CQDT section truncated in cells")?;
         } else if magic_buf == METADATA_MAGIC {
             let mut qubits_buf = [0u8; 1];
             reader.read_exact(&mut qubits_buf).map_err(|_| {
@@ -324,14 +321,14 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
                 CqamError::InvalidBinary("CQSH section truncated at count".into())
             })?;
             let num = u32::from_le_bytes(count_buf) as usize;
-            shared_cells = Vec::with_capacity(num);
-            let mut cell_buf = [0u8; 8];
-            for _ in 0..num {
-                reader.read_exact(&mut cell_buf).map_err(|_| {
-                    CqamError::InvalidBinary("CQSH section truncated in cells".into())
-                })?;
-                shared_cells.push(i64::from_le_bytes(cell_buf));
+            // .shared is loaded into CMEM from its base address.
+            if shared_base as usize + num > CMEM_SIZE {
+                return Err(CqamError::InvalidBinary(format!(
+                    "CQSH section at {} with {} cells runs past the end of CMEM ({} cells)",
+                    shared_base, num, CMEM_SIZE
+                )));
             }
+            shared_cells = read_le(reader, num, i64::from_le_bytes, "CQSH section truncated in cells")?;
         } else if magic_buf == PRIVATE_MAGIC {
             let mut size_buf = [0u8; 2];
             reader.read_exact(&mut size_buf).map_err(|_| {
@@ -360,6 +357,45 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
         shared_base,
         private_size,
     })
+}
+
+/// Read the next section's 4-byte magic: `None` at a clean end of input (no
+/// bytes left), an error if the input ends partway through the magic.
+fn read_magic<R: Read>(reader: &mut R) -> Result<Option<[u8; 4]>, CqamError> {
+    let mut magic = Vec::with_capacity(4);
+    reader.by_ref().take(4).read_to_end(&mut magic)?;
+    match magic[..] {
+        [] => Ok(None),
+        [a, b, c, d] => Ok(Some([a, b, c, d])),
+        _ => Err(CqamError::InvalidBinary(format!(
+            "{} trailing byte(s) after the last section: {:?}",
+            magic.len(),
+            magic
+        ))),
+    }
+}
+
+/// Read `count` little-endian values of `N` bytes each, decoded by `from_le`.
+///
+/// The buffer grows only as bytes arrive, so a corrupt count cannot reserve
+/// more memory than the input holds. `truncated` is the error message if the
+/// input ends first.
+fn read_le<R: Read, T, const N: usize>(
+    reader: &mut R,
+    count: usize,
+    from_le: fn([u8; N]) -> T,
+    truncated: &str,
+) -> Result<Vec<T>, CqamError> {
+    let len = count as u64 * N as u64;
+    let mut bytes = Vec::new();
+    reader.by_ref().take(len).read_to_end(&mut bytes)?;
+    if (bytes.len() as u64) < len {
+        return Err(CqamError::InvalidBinary(truncated.to_string()));
+    }
+    Ok(bytes
+        .chunks_exact(N)
+        .map(|chunk| from_le(chunk.try_into().expect("chunks_exact yields N bytes")))
+        .collect())
 }
 
 /// Read the body of a debug section (after the magic has already been consumed).
