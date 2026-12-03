@@ -158,6 +158,20 @@ mod tests {
         mp
     }
 
+    #[test]
+    fn test_init_on_fresh_wires_compiles_without_resets() {
+        // INIT resets its wires; at the start of a circuit they are already
+        // |0>, so the compiled circuit must not carry the resets.
+        let mp = kernel_program(3, KernelId::Init,
+            KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] });
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting, ConnectivityGraph::all_to_all(3), 16,
+        );
+        let circuit = pipeline.synthesize(&mp, None).unwrap();
+        assert!(!circuit.ops.iter().any(|op| matches!(op, cqam_core::native_ir::Op::Reset(_))));
+        assert!(!circuit.ops.is_empty());
+    }
+
     fn kernel_program(n: u32, kernel: KernelId, params: KernelParams) -> MicroProgram {
         let mut mp = MicroProgram::new(n);
         mp.push(Op::Kernel(ApplyKernel {

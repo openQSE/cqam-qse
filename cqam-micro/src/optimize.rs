@@ -1,7 +1,8 @@
 //! Circuit optimization passes for native gate circuits.
 //!
-//! Passes: gate cancellation, Rz merging, commutation through CX controls.
-//! Applied in fixed-point iteration until no further reductions.
+//! Passes: removal of resets on qubits still in |0>, gate cancellation, Rz
+//! merging, commutation through CX controls. Cancellation and merging are
+//! applied in fixed-point iteration until no further reductions.
 
 use std::f64::consts::PI;
 use cqam_core::native_ir::{Circuit, Op, NativeGate1, NativeGate2, ApplyGate1q};
@@ -12,6 +13,7 @@ use crate::native_map::recalculate_depth;
 /// Passes are applied in order: cancellation, merging, commutation.
 /// The sequence is repeated until no further reductions are made (fixed-point).
 pub fn optimize(circuit: &mut Circuit) {
+    pass_drop_initial_resets(circuit);
     // Run cancellation+merging in a fixed-point loop.
     // After convergence, run commutation, then one more round of
     // cancellation+merging to pick up newly exposed opportunities.
@@ -34,6 +36,37 @@ pub fn optimize(circuit: &mut Circuit) {
         }
     }
     recalculate_depth(circuit);
+}
+
+/// Pass 0: remove resets of qubits that no operation has touched yet.
+///
+/// A circuit starts in |0...0>, so a reset before anything else acts on its
+/// qubit does nothing. Decompositions emit resets unconditionally (INIT resets
+/// its wires), and most land at the start of the circuit.
+fn pass_drop_initial_resets(circuit: &mut Circuit) {
+    let mut touched = vec![false; circuit.num_physical_qubits as usize];
+    let mut mark = |q: u32, touched: &mut Vec<bool>| {
+        if let Some(t) = touched.get_mut(q as usize) {
+            *t = true;
+        }
+    };
+    circuit.ops.retain(|op| match op {
+        Op::Reset(r) => touched.get(r.qubit.0 as usize).copied().unwrap_or(true),
+        Op::Gate1q(g) => {
+            mark(g.qubit.0, &mut touched);
+            true
+        }
+        Op::Gate2q(g) => {
+            mark(g.qubit_a.0, &mut touched);
+            mark(g.qubit_b.0, &mut touched);
+            true
+        }
+        Op::Measure(m) => {
+            mark(m.qubit.0, &mut touched);
+            true
+        }
+        Op::Barrier(_) => true,
+    });
 }
 
 /// Find the next gate that touches a given qubit, starting from position `start`.
@@ -265,6 +298,28 @@ mod tests {
     use super::*;
     use cqam_core::native_ir::{Circuit, Op, NativeGate1, NativeGate2,
         ApplyGate1q, ApplyGate2q, PhysicalQubit, Barrier};
+
+    fn reset_op(qubit: u32) -> Op {
+        Op::Reset(cqam_core::native_ir::QubitReset { qubit: PhysicalQubit(qubit) })
+    }
+
+    #[test]
+    fn test_resets_of_untouched_qubits_are_removed() {
+        let mut c = make_circuit(vec![
+            reset_op(0),
+            reset_op(1),
+            x_op(0),
+            reset_op(0), // after X: needed
+            reset_op(1), // qubit 1 still untouched
+            reset_op(2),
+            x_op(2),
+        ]);
+        pass_drop_initial_resets(&mut c);
+        assert_eq!(c.ops.len(), 3);
+        assert!(matches!(c.ops[0], Op::Gate1q(_)));
+        assert!(matches!(&c.ops[1], Op::Reset(r) if r.qubit.0 == 0));
+        assert!(matches!(c.ops[2], Op::Gate1q(_)));
+    }
 
     fn make_circuit(ops: Vec<Op>) -> Circuit {
         let mut c = Circuit::new(4);
