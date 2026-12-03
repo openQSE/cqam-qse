@@ -1,11 +1,12 @@
-# CQAM: Classical-Quantum Abstract Machine
+# CQAM: Classical-Quantum Abstract Machine - openQSE edition
 
 
-Santiago Núñez-Corrales, PhD - <nunezco2@illinois.edu>
+Santiago Núñez-Corrales, PhD - <nunezcorrals@ornl.gov>
+Oak Ridge National Laboratory
 
-*National Center for Supercomputing Applications*
 
-*University of Illinois Urbana-Champaign*
+
+Based on prior work performed at: *National Center for Supercomputing Applications, University of Illinois Urbana-Champaign*
 
 
 ## Overview
@@ -689,7 +690,10 @@ This repository was developed with AI coding assistance using Claude Code v2.1.6
 
 ## Acknowledgments
 
-This project was partially funded by the IBM-Illinois Discovery Accelerator Institute.
+
+Open-source contributions to this code from July 2026 and onwa4rds are supported by the Laboratory Directed Research and Development (LDRD) Program at Oak Ridge National Laboratory (ORNL). This manuscript has been authored by UT-Battelle, LLC, under contract DE-AC05-00OR22725 with the US Department of Energy (DOE). The US government retains and the publisher, by accepting the article for publication, acknowledges that the US government retains a nonexclusive, paid-up, irrevocable, worldwide license to publish or reproduce the published form of this manuscript, or allow others to do so, for US government purposes. DOE will provide public access to these results of federally sponsored research in accordance with the DOE Public Access Plan (https://www.energy.gov/doe-public-access-plan).
+
+This project was partially funded by the IBM-Illinois Discovery Accelerator Institute for the UIUC component of performance up to before July 2026.
 
 ## Related literature
 
