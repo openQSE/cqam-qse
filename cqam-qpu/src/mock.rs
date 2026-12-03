@@ -190,76 +190,8 @@ impl QpuBackend for MockQpuBackend {
         // 1. Validate
         self.compile(circuit)?;
 
-        // 2. Build statevector: 2^n amplitudes, initialized to |0...0>
-        let n = circuit.num_physical_qubits;
-        let dim = 1usize << n;
-        let mut sv = vec![C64::ZERO; dim];
-        sv[0] = C64::ONE;
-
-        // 3. Apply gates
-        for op in &circuit.ops {
-            match op {
-                Op::Gate1q(g) => {
-                    let qubit = g.qubit.0;
-                    let mat = gate1q_matrix(&g.gate);
-                    apply_gate1q(&mut sv, n, qubit, mat);
-                }
-                Op::Gate2q(g) => {
-                    let qa = g.qubit_a.0;
-                    let qb = g.qubit_b.0;
-                    let mat = gate2q_matrix(&g.gate);
-                    apply_gate2q(&mut sv, n, qa, qb, mat);
-                }
-                // Mid-circuit measure/reset/barrier: skip in Phase 3 mock
-                Op::Measure(_) | Op::Reset(_) | Op::Barrier(_) => {}
-            }
-        }
-
-        // 4. Compute probabilities over the full statevector.
-        let full_probs: Vec<f64> = sv.iter().map(|c| c.norm_sq()).collect();
-
-        // 4b. Project probabilities onto measured qubits.
-        //
-        // Collect which physical qubits are measured (and their classical bit
-        // positions) from any Measure ops in the circuit.  If there are no
-        // Measure ops, fall back to measuring all n qubits (preserving prior
-        // behaviour).  When Measure ops are present, compute the marginal
-        // distribution over only those qubits so that ancilla qubits added by
-        // the decomposition pipeline do not corrupt the classical result.
-        let measured: Vec<(u32, u32)> = circuit.ops.iter()
-            .filter_map(|op| if let Op::Measure(obs) = op {
-                Some((obs.qubit.0, obs.clbit))
-            } else {
-                None
-            })
-            .collect();
-
-        let probs: Vec<f64> = if measured.is_empty() {
-            // No Measure ops: sample the full state (legacy behaviour).
-            full_probs
-        } else {
-            // Determine the number of classical bits = max clbit + 1.
-            let n_cbits = measured.iter().map(|&(_, c)| c + 1).max().unwrap_or(0) as usize;
-            let n_states = 1usize << n_cbits;
-            let mut marginal = vec![0.0f64; n_states];
-
-            for (state_idx, &p) in full_probs.iter().enumerate() {
-                // Compute the classical bitstring for this quantum state.
-                // clbit k gets the value of the physical qubit assigned to it.
-                let mut classical = 0u64;
-                for &(phys_q, clbit) in &measured {
-                    // In big-endian convention: qubit phys_q controls bit (n-1-phys_q).
-                    let qubit_bit = (state_idx >> (n - 1 - phys_q as u32) as usize) & 1;
-                    if qubit_bit != 0 {
-                        // clbit 0 = MSB of classical register (big-endian classical).
-                        classical |= 1u64 << (n_cbits - 1 - clbit as usize);
-                    }
-                }
-                marginal[classical as usize] += p;
-            }
-
-            marginal
-        };
+        // 2-4. Evolve |0...0> and get the distribution of classical outcomes.
+        let probs = outcome_distribution(circuit)?;
 
         // 5. Adaptive shot sampling with BayesianEstimator
         let mut estimator = BayesianEstimator::new(convergence.clone());
@@ -430,6 +362,193 @@ fn apply_gate2q(sv: &mut [C64], n_qubits: u32, q0: u32, q1: u32, matrix: [[C64; 
 }
 
 // =============================================================================
+// Evolution with mid-circuit measurement and reset
+// =============================================================================
+
+/// Largest number of amplitudes held across all branches at once.
+const MAX_BRANCH_AMPLITUDES: usize = 1 << 24;
+
+/// One outcome history of the circuit's mid-circuit measurements and resets:
+/// its probability, the normalised state after it, and the classical bits it
+/// recorded.
+struct Branch {
+    weight: f64,
+    sv: Vec<C64>,
+    bits: u64,
+}
+
+/// Whether `op` acts on `qubit` (a barrier does not).
+fn acts_on(op: &Op, qubit: u32) -> bool {
+    match op {
+        Op::Gate1q(g) => g.qubit.0 == qubit,
+        Op::Gate2q(g) => g.qubit_a.0 == qubit || g.qubit_b.0 == qubit,
+        Op::Measure(m) => m.qubit.0 == qubit,
+        Op::Reset(r) => r.qubit.0 == qubit,
+        Op::Barrier(_) => false,
+    }
+}
+
+/// The exact probability of each classical outcome of `circuit`, run from
+/// |0...0>.
+///
+/// Classical bit `c` of `n_cbits` is bit `n_cbits - 1 - c` of the outcome
+/// (clbit 0 is the MSB). A circuit with no `Measure` ops reports the
+/// distribution over all qubits instead.
+///
+/// A measurement that nothing acts on afterwards is read from the final state.
+/// Any other measurement, and every reset, splits each branch by its outcome:
+/// a reset then flips a |1> outcome back to |0>, and a measurement records
+/// its outcome in the branch's classical bits.
+fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamError> {
+    let n = circuit.num_physical_qubits;
+    let dim = 1usize << n;
+    let ops = &circuit.ops;
+
+    let mut measures: Vec<(u32, u32)> = Vec::new();
+    for op in ops {
+        if let Op::Measure(m) = op {
+            if m.clbit >= 64 {
+                return Err(CqamError::QpuUnsupportedOperation {
+                    operation: "submit".to_string(),
+                    detail: format!("classical bit {} exceeds 63", m.clbit),
+                });
+            }
+            measures.push((m.qubit.0, m.clbit));
+        }
+    }
+    let n_cbits = measures.iter().map(|&(_, c)| c + 1).max().unwrap_or(0);
+    let clbit_mask = |clbit: u32| 1u64 << (n_cbits - 1 - clbit);
+    let terminal: Vec<bool> = ops.iter().enumerate().map(|(i, op)| match op {
+        Op::Measure(m) => !ops[i + 1..].iter().any(|later| acts_on(later, m.qubit.0)),
+        _ => false,
+    }).collect();
+
+    let mut initial = vec![C64::ZERO; dim];
+    initial[0] = C64::ONE;
+    let mut branches = vec![Branch { weight: 1.0, sv: initial, bits: 0 }];
+
+    for (i, op) in ops.iter().enumerate() {
+        match op {
+            Op::Gate1q(g) => {
+                let mat = gate1q_matrix(&g.gate);
+                for b in &mut branches {
+                    apply_gate1q(&mut b.sv, n, g.qubit.0, mat);
+                }
+            }
+            Op::Gate2q(g) => {
+                let mat = gate2q_matrix(&g.gate);
+                for b in &mut branches {
+                    apply_gate2q(&mut b.sv, n, g.qubit_a.0, g.qubit_b.0, mat);
+                }
+            }
+            Op::Barrier(_) => {}
+            Op::Measure(_) if terminal[i] => {}
+            Op::Measure(m) => {
+                branches = split_branches(branches, n, m.qubit.0, Some(clbit_mask(m.clbit)), false);
+            }
+            Op::Reset(r) => {
+                branches = split_branches(branches, n, r.qubit.0, None, true);
+            }
+        }
+        if branches.len().saturating_mul(dim) > MAX_BRANCH_AMPLITUDES {
+            return Err(CqamError::QpuUnsupportedOperation {
+                operation: "submit".to_string(),
+                detail: format!(
+                    "mid-circuit measurements and resets split the mock's state into {} branches of {} amplitudes (limit {} amplitudes)",
+                    branches.len(), dim, MAX_BRANCH_AMPLITUDES
+                ),
+            });
+        }
+    }
+
+    if measures.is_empty() {
+        // No Measure ops: the distribution over all qubits.
+        let mut probs = vec![0.0f64; dim];
+        for b in &branches {
+            for (p, a) in probs.iter_mut().zip(&b.sv) {
+                *p += b.weight * a.norm_sq();
+            }
+        }
+        return Ok(probs);
+    }
+
+    // The marginal over the classical bits: recorded bits from mid-circuit
+    // measurements, terminal measurements read from the final state. Only the
+    // measured qubits count, so ancillas added by decomposition do not show.
+    let terminal_measures: Vec<(u32, u32)> = ops.iter().zip(&terminal)
+        .filter_map(|(op, &t)| match op {
+            Op::Measure(m) if t => Some((m.qubit.0, m.clbit)),
+            _ => None,
+        })
+        .collect();
+    let mut probs = vec![0.0f64; 1usize << n_cbits];
+    for b in &branches {
+        for (state_idx, a) in b.sv.iter().enumerate() {
+            let p = b.weight * a.norm_sq();
+            if p == 0.0 {
+                continue;
+            }
+            let mut classical = b.bits;
+            for &(phys_q, clbit) in &terminal_measures {
+                // Big-endian: qubit phys_q is bit (n-1-phys_q) of the index.
+                let mask = clbit_mask(clbit);
+                if (state_idx >> (n - 1 - phys_q)) & 1 != 0 {
+                    classical |= mask;
+                } else {
+                    classical &= !mask;
+                }
+            }
+            probs[classical as usize] += p;
+        }
+    }
+    Ok(probs)
+}
+
+/// Split every branch by the outcome of measuring `qubit`.
+///
+/// Each outcome with nonzero probability becomes a branch with its weight
+/// multiplied by that probability and the state projected and renormalised.
+/// `record` sets or clears that classical bit to the outcome; `reset` moves a
+/// |1> outcome back to |0>.
+fn split_branches(
+    branches: Vec<Branch>,
+    n: u32,
+    qubit: u32,
+    record: Option<u64>,
+    reset: bool,
+) -> Vec<Branch> {
+    let bit = 1usize << (n - 1 - qubit);
+    let mut out = Vec::with_capacity(branches.len() * 2);
+    for b in branches {
+        let p1: f64 = b.sv.iter().enumerate()
+            .filter(|(i, _)| i & bit != 0)
+            .map(|(_, a)| a.norm_sq())
+            .sum();
+        let total: f64 = b.sv.iter().map(|a| a.norm_sq()).sum();
+        let p0 = (total - p1).max(0.0);
+        for (outcome, p) in [(false, p0), (true, p1)] {
+            if p <= 1e-15 {
+                continue;
+            }
+            let scale = 1.0 / p.sqrt();
+            let mut sv = vec![C64::ZERO; b.sv.len()];
+            for (i, a) in b.sv.iter().enumerate() {
+                if (i & bit != 0) == outcome {
+                    let target = if reset { i & !bit } else { i };
+                    sv[target] = a.scale(scale);
+                }
+            }
+            let mut bits = b.bits;
+            if let Some(mask) = record {
+                if outcome { bits |= mask } else { bits &= !mask }
+            }
+            out.push(Branch { weight: b.weight * p, sv, bits });
+        }
+    }
+    out
+}
+
+// =============================================================================
 // Shot sampling
 // =============================================================================
 
@@ -499,6 +618,82 @@ mod tests {
         }));
         c.depth = 2;
         c
+    }
+
+    fn h_ops(q: u32) -> Vec<Op> {
+        // H = Rz(pi/2) Sx Rz(pi/2), up to global phase.
+        [NativeGate1::Rz(PI / 2.0), NativeGate1::Sx, NativeGate1::Rz(PI / 2.0)]
+            .into_iter()
+            .map(|gate| Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(q), gate }))
+            .collect()
+    }
+
+    fn measure_op(q: u32, clbit: u32) -> Op {
+        Op::Measure(cqam_core::native_ir::Observe { qubit: PhysicalQubit(q), clbit })
+    }
+
+    fn reset_op(q: u32) -> Op {
+        Op::Reset(cqam_core::native_ir::QubitReset { qubit: PhysicalQubit(q) })
+    }
+
+    fn circuit_of(n: u32, ops: Vec<Op>) -> Circuit {
+        let mut c = Circuit::new(n);
+        c.ops = ops;
+        c
+    }
+
+    #[test]
+    fn test_reset_after_x_gives_zero() {
+        // The mock used to skip resets, so this measured 1.
+        let c = circuit_of(1, vec![
+            Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }),
+            reset_op(0),
+            measure_op(0, 0),
+        ]);
+        let probs = outcome_distribution(&c).unwrap();
+        assert!((probs[0] - 1.0).abs() < 1e-12, "{probs:?}");
+    }
+
+    #[test]
+    fn test_reset_of_an_entangled_qubit_leaves_its_partner_mixed() {
+        // Bell pair, then reset qubit 0: c0 is always 0, c1 is 0 or 1 at 1/2.
+        let mut ops = h_ops(0);
+        ops.push(Op::Gate2q(ApplyGate2q {
+            qubit_a: PhysicalQubit(0), qubit_b: PhysicalQubit(1), gate: NativeGate2::Cx,
+        }));
+        ops.extend([reset_op(0), measure_op(0, 0), measure_op(1, 1)]);
+        let probs = outcome_distribution(&circuit_of(2, ops)).unwrap();
+        // Outcome index: c0 is the MSB.
+        assert!((probs[0b00] - 0.5).abs() < 1e-12, "{probs:?}");
+        assert!((probs[0b01] - 0.5).abs() < 1e-12, "{probs:?}");
+        assert!(probs[0b10].abs() < 1e-12 && probs[0b11].abs() < 1e-12, "{probs:?}");
+    }
+
+    #[test]
+    fn test_mid_circuit_measurement_collapses_the_state() {
+        // H, measure into c0, H, measure into c1. The first measurement
+        // collapses the qubit, so all four outcomes have probability 1/4; the
+        // mock used to skip it, and H H = I gave c0 = c1 = 0 every time.
+        let mut ops = h_ops(0);
+        ops.push(measure_op(0, 0));
+        ops.extend(h_ops(0));
+        ops.push(measure_op(0, 1));
+        let probs = outcome_distribution(&circuit_of(1, ops)).unwrap();
+        for (k, p) in probs.iter().enumerate() {
+            assert!((p - 0.25).abs() < 1e-12, "outcome {k}: {p}");
+        }
+    }
+
+    #[test]
+    fn test_submit_samples_the_branched_distribution() {
+        let mut backend = make_backend_seeded(3);
+        let c = circuit_of(1, vec![
+            Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }),
+            reset_op(0),
+            measure_op(0, 0),
+        ]);
+        let result = backend.submit(&c, &convergence(), 500).unwrap();
+        assert_eq!(result.counts.get(&0).copied().unwrap_or(0), result.total_shots);
     }
 
     fn make_empty_circuit() -> Circuit {
