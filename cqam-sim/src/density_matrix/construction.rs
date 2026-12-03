@@ -200,7 +200,8 @@ impl DensityMatrix {
 
     /// Construct a density matrix from a pure state vector: rho = |psi><psi|.
     ///
-    /// The statevector length must be a power of 2 (2^n for some n >= 1).
+    /// The statevector length must be a power of 2 (2^n for some n >= 1),
+    /// and its norm nonzero and finite (it is normalized here).
     pub fn from_statevector(psi: &[C64]) -> Result<Self, CqamError> {
         let len = psi.len();
         if len == 0 || (len & (len - 1)) != 0 {
@@ -218,9 +219,16 @@ impl DensityMatrix {
             });
         }
 
-        // Normalize the statevector
+        // Normalize the statevector; a zero vector has no state to normalize
+        // to (dividing by its norm filled rho with NaN).
         let norm_sq: f64 = psi.iter().map(|z| z.norm_sq()).sum();
         let norm = norm_sq.sqrt();
+        if !(norm > 1e-30 && norm.is_finite()) {
+            return Err(CqamError::TypeMismatch {
+                instruction: "DensityMatrix::from_statevector".to_string(),
+                detail: format!("statevector norm {} is zero or not finite", norm),
+            });
+        }
         let psi_norm: Vec<C64> = if (norm - 1.0).abs() > 1e-12 {
             psi.iter().map(|z| z.scale(1.0 / norm)).collect()
         } else {

@@ -141,6 +141,6 @@ pub(super) fn jacobi_eigenvalues(
     let mut eigenvalues: Vec<f64> = (0..dim)
         .map(|i| matrix[i * dim + i].0.max(0.0))
         .collect();
-    eigenvalues.sort_by(|a, b| b.partial_cmp(a).unwrap());
+    eigenvalues.sort_by(|a, b| b.total_cmp(a));
     eigenvalues
 }

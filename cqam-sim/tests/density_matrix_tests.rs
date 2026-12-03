@@ -97,6 +97,16 @@ fn test_from_statevector_bad_length() {
     assert!(DensityMatrix::from_statevector(&psi).is_err());
 }
 
+#[test]
+fn test_from_statevector_zero_or_nan_norm_is_an_error() {
+    // A zero vector used to give a density matrix full of NaN.
+    assert!(DensityMatrix::from_statevector(&[C64::ZERO; 4]).is_err());
+    assert!(DensityMatrix::from_statevector(&[C64(f64::NAN, 0.0), C64::ZERO]).is_err());
+    // Unnormalized vectors are still normalized.
+    let dm = DensityMatrix::from_statevector(&[C64(3.0, 0.0), C64(0.0, 4.0)]).unwrap();
+    assert!((dm.get(0, 0).0 - 0.36).abs() < 1e-12);
+}
+
 // =============================================================================
 // Unitary application tests
 // =============================================================================
