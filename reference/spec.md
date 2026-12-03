@@ -1026,14 +1026,16 @@ Syntax:
 
 ```
 .shared
-base 0x8000
-size 16
+    .org 4096
 shared_counter:
     .i64 0
+lanes:
+    .i64 0, 0, 0, 0
 ```
 
-- `base` sets the CMEM address of the shared region (must be a u16 value).
-- `size` sets the region length in cells.
+- The section is laid out like `.data`. The region starts at the address of
+  its first directive (`.org` sets it; without one it is 0).
+- It spans the cells its directives declare: here five, 4096 to 4100.
 - Labels declared inside the section follow the same `@label` / `@label.len`
   reference syntax as `.data` labels.
 
@@ -1050,12 +1052,13 @@ Syntax:
 
 ```
 .private
-size 64
+    .size 64
 ```
 
-`size` specifies the number of cells. Each thread receives an isolated copy;
-writes by one thread are never visible to another. Private memory is not
-involved in snapshot-commit consistency and is not written back at `hmerge`.
+`.size` specifies the number of cells. The VM does not act on it yet: outside
+`.shared`, every thread already receives an isolated copy of CMEM, so writes by
+one thread are never visible to another. Private memory is not involved in
+snapshot-commit consistency and is not written back at `hmerge`.
 
 ### 12.3 Section Interaction Rules
 
@@ -1076,8 +1079,9 @@ data-parallel work:
 #! threads 4
 
 .shared
-base 0x8000
-size 4
+    .org 4096
+lanes:
+    .i64 0, 0, 0, 0       # one cell per thread
 
 .code
     hfork

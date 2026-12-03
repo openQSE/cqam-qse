@@ -457,13 +457,18 @@ an `hfork`/`hmerge` block. It is declared in the program source alongside `.data
 
 ```
 .shared
-base 0x8000
-size 16
+    .org 4096
+counter:
+    .i64 0
+lanes:
+    .i64 0, 0, 0, 0
 ```
 
-The `base` directive sets the CMEM starting address; `size` is the region
-length in cells. Labels may be defined inside `.shared` and referenced in
-`.code` with `@label` syntax (resolves to CMEM address) exactly as in `.data`.
+It is laid out like `.data`. The region starts at the address of its first
+directive (`.org` sets it; without one it is 0) and spans the cells its
+directives declare: here five cells, 4096 to 4100. Labels defined inside
+`.shared` are referenced with `@label` syntax (resolves to CMEM address)
+exactly as in `.data`.
 
 Access rules enforced at runtime:
 - Reads outside `hatms`/`hatme`: return the last-committed snapshot value.
@@ -480,12 +485,13 @@ The `.private` section declares per-thread scratch space in CMEM:
 
 ```
 .private
-size 64
+    .size 64
 ```
 
-Each thread receives an independent copy of this region. The `size` field
-specifies the number of cells. Private memory is not shared across threads and
-does not participate in snapshot-commit consistency.
+`.size` gives the number of cells of per-thread scratch space. The VM does not
+act on it yet: outside `.shared`, every thread already works on its own copy of
+CMEM, so per-thread data needs no declaration. Private memory is not shared
+across threads and does not participate in snapshot-commit consistency.
 
 ---
 
