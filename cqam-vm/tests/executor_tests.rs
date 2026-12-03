@@ -1681,16 +1681,16 @@ fn test_fmov_copies_value() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.fregs.set(1, 3.14).unwrap();
+    ctx.fregs.set(1, 2.5).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::FMov { dst: 5, src: 1 },
         &mut fm,
         &mut backend,
     ).unwrap();
-    assert_eq!(ctx.fregs.get(5).unwrap(), 3.14);
+    assert_eq!(ctx.fregs.get(5).unwrap(), 2.5);
     // Source unchanged
-    assert_eq!(ctx.fregs.get(1).unwrap(), 3.14);
+    assert_eq!(ctx.fregs.get(1).unwrap(), 2.5);
 }
 
 #[test]

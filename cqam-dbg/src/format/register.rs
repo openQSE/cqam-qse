@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn test_format_float() {
         assert_eq!(format_float(0.0), "0.0");
-        assert_eq!(format_float(3.14), "3.14");
+        assert_eq!(format_float(2.25), "2.25");
         assert_eq!(format_float(1.0), "1.0");
     }
 

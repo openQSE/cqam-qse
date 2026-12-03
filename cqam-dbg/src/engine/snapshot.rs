@@ -123,7 +123,7 @@ mod tests {
     fn test_detect_freg_change() {
         let mut ctx = make_ctx();
         let snap = RegisterSnapshot::capture(&ctx);
-        ctx.fregs.regs[1] = 3.14;
+        ctx.fregs.regs[1] = 2.5;
         assert!(snap.freg_changed(&ctx, 1));
         assert!(!snap.freg_changed(&ctx, 0));
     }

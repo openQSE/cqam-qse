@@ -285,10 +285,10 @@ mod tests {
 
     #[test]
     fn test_parse_float_condition() {
-        let cond = Condition::parse("F0 > 3.14").unwrap();
+        let cond = Condition::parse("F0 > 2.5").unwrap();
         assert_eq!(cond.lhs, CondLhs::FReg(0));
         assert_eq!(cond.op, CompOp::Gt);
-        assert!((cond.rhs - 3.14).abs() < 1e-10);
+        assert!((cond.rhs - 2.5).abs() < 1e-10);
     }
 
     #[test]

@@ -169,10 +169,10 @@ fn test_qpreps_normalization_warning() {
     let mut backend = test_backend();
     prep_zero_3q(&mut ctx, &mut backend);
 
-    // Unnormalized: |alpha|^2 + |beta|^2 = 1.5 (should be 1.0)
-    // alpha = 1.0, beta = 0.7071 → norm_sq ≈ 1.5
+    // Unnormalized: |alpha|^2 + |beta|^2 = 1.49 (should be 1.0)
+    // alpha = 1.0, beta = 0.7 → norm_sq = 1.49
     ctx.zregs.set(0, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.7071, 0.0)).unwrap();
+    ctx.zregs.set(1, (0.7, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();

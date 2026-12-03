@@ -98,9 +98,10 @@ fn test_qstate_plus_state() {
     let re_b = f64::from_bits(cells[2] as u64);
     let im_b = f64::from_bits(cells[3] as u64);
 
-    assert!((re_a - 0.707106781).abs() < 1e-9, "re_a wrong: {}", re_a);
+    use std::f64::consts::FRAC_1_SQRT_2;
+    assert!((re_a - FRAC_1_SQRT_2).abs() < 1e-9, "re_a wrong: {}", re_a);
     assert!((im_a).abs() < 1e-15, "im_a should be 0");
-    assert!((re_b - 0.707106781).abs() < 1e-9, "re_b wrong: {}", re_b);
+    assert!((re_b - FRAC_1_SQRT_2).abs() < 1e-9, "re_b wrong: {}", re_b);
     assert!((im_b).abs() < 1e-15, "im_b should be 0");
 }
 

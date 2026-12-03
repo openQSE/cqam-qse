@@ -1765,14 +1765,14 @@ fn test_c64_edge_pure_real() {
     let src = "\
 .data
 preal:
-    .c64 3.14J0
+    .c64 2.5J0
 
 .code
     HALT
 ";
     let parsed = parse_program(src).unwrap();
     let (base, _) = parsed.data_section.labels["preal"];
-    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]),     3.14);
+    assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize]),     2.5);
     assert_eq!(cell_as_f64(parsed.data_section.cells[base as usize + 1]), 0.0);
 }
 

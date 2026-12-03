@@ -450,9 +450,9 @@ mod tests {
 
     #[test]
     fn test_param_helpers() {
-        let resolved = Param::Resolved(3.14);
+        let resolved = Param::Resolved(2.5);
         assert!(resolved.is_resolved());
-        assert_eq!(resolved.value(), Some(3.14));
+        assert_eq!(resolved.value(), Some(2.5));
         assert_eq!(resolved.tier(), None);
 
         let symbolic = Param::Symbolic {

@@ -410,7 +410,7 @@ fn test_rotate_preserves_zero_state_diagonal() {
     // rho' = U|0><0|U^dagger, and since |0><0| has all weight on (0,0),
     // rho'[0][0] = |U[0][0]|^2 * 1.0 = 1.0 (since |exp(i*0)|^2 = 1).
     let input = DensityMatrix::new_zero_state(2);
-    let rotate = Rotate { theta: 2.718 }; // arbitrary angle
+    let rotate = Rotate { theta: 2.5 }; // arbitrary angle
     let output = rotate.apply(&input).unwrap();
 
     let probs = output.diagonal_probabilities();
