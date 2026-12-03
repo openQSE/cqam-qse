@@ -45,7 +45,7 @@ pub fn optimize(circuit: &mut Circuit) {
 /// its wires), and most land at the start of the circuit.
 fn pass_drop_initial_resets(circuit: &mut Circuit) {
     let mut touched = vec![false; circuit.num_physical_qubits as usize];
-    let mut mark = |q: u32, touched: &mut Vec<bool>| {
+    let mark = |q: u32, touched: &mut Vec<bool>| {
         if let Some(t) = touched.get_mut(q as usize) {
             *t = true;
         }
