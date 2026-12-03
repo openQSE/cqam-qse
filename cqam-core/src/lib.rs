@@ -9,6 +9,7 @@
 //! | Module | Key type | Purpose |
 //! |--------|----------|---------|
 //! | [`instruction`] | [`Instruction`](instruction::Instruction) | Complete ISA enum |
+//! | [`kernel_spec`] | [`KernelSpec`](kernel_spec::KernelSpec) | Kernel parameters, decoded and validated |
 //! | [`opcode`] | [`encode`](fn@opcode::encode) / [`decode`](fn@opcode::decode) | 32-bit binary encoding |
 //! | [`parser`] | [`parse_program`](parser::parse_program) | Text-format parser |
 //! | [`register`] | `IntRegFile`, `FloatRegFile`, `ComplexRegFile`, `HybridRegFile` | Register files |
@@ -40,6 +41,7 @@ pub mod config;
 pub mod constants;
 pub mod error;
 pub mod instruction;
+pub mod kernel_spec;
 pub mod memory;
 pub mod native_ir;
 pub mod opcode;
