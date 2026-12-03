@@ -1,19 +1,19 @@
 # examples/thread_identity.cqam
-# Thread Identity with ICCFG and ITID
+# Thread Identity with iccfg and itid
 #
 # Demonstrates the basic SPMD programming model by having each
-# thread identify itself. All threads load their ID (ITID) and
-# the total thread count (ICCFG). A single atomic section lets
+# thread identify itself. All threads load their ID (itid) and
+# the total thread count (iccfg). A single atomic section lets
 # the elected leader compute identity tags for all threads and
 # store them in shared memory.
 #
 # Algorithm:
-#   1. HFORK spawns 2 threads
-#   2. Each thread loads its ID via ITID and the thread count
-#      via ICCFG
-#   3. One HATMS/HATME section lets the leader compute tags for
+#   1. hfork spawns 2 threads
+#   2. Each thread loads its ID via itid and the thread count
+#      via iccfg
+#   3. One hatms/hatme section lets the leader compute tags for
 #      all threads: tag[k] = k * 1000 + thread_count
-#   4. After HMERGE, thread 0 prints the stored tags
+#   4. After hmerge, thread 0 prints the stored tags
 #
 # Expected tags:
 #   Tag[0] = 0 * 1000 + 2 = 2
@@ -39,61 +39,61 @@ done_msg:
 .code
 
 # --- Print banner ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1, r1
+    ecall print_str
 
 # --- Fork into 2 threads ---
-    HFORK
+    hfork
 
 # --- Each thread loads its identity ---
-    ITID R2                    # R2 = thread_id (0 or 1)
-    ICCFG R3                   # R3 = thread_count (2)
+    itid r2                    # r2 = thread_id (0 or 1)
+    iccfg r3                   # r3 = thread_count (2)
 
 # --- Atomic section: leader computes tags for all threads ---
-    HATMS
+    hatms
 
     # Compute tag[0] = 0 * 1000 + thread_count
-    ILDI R4, 1000
-    ILDI R5, 0                 # thread 0
-    IMUL R6, R5, R4            # R6 = 0 * 1000 = 0
-    IADD R6, R6, R3            # R6 = 0 + thread_count = 2
-    ISTR R6, 0                 # shared[0] = tag[0]
+    ildi r4, 1000
+    ildi r5, 0                 # thread 0
+    imul r6, r5, r4            # r6 = 0 * 1000 = 0
+    iadd r6, r6, r3            # r6 = 0 + thread_count = 2
+    istr r6, 0                 # shared[0] = tag[0]
 
     # Compute tag[1] = 1 * 1000 + thread_count
-    ILDI R5, 1                 # thread 1
-    IMUL R6, R5, R4            # R6 = 1 * 1000 = 1000
-    IADD R6, R6, R3            # R6 = 1000 + thread_count = 1002
-    ISTR R6, 1                 # shared[1] = tag[1]
+    ildi r5, 1                 # thread 1
+    imul r6, r5, r4            # r6 = 1 * 1000 = 1000
+    iadd r6, r6, r3            # r6 = 1000 + thread_count = 1002
+    istr r6, 1                 # shared[1] = tag[1]
 
-    HATME
+    hatme
 
 # --- Merge ---
-    HMERGE
+    hmerge
 
 # --- Print identity for thread 0 ---
-    ILDI R2, 0                 # R2 = thread index 0
-    ILDI R3, 2                 # R3 = thread_count
-    ILDM R4, 0                 # R4 = tag[0]
-    ILDI R0, @id_fmt
-    ILDI R1, @id_fmt.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r2, 0                 # r2 = thread index 0
+    ildi r3, 2                 # r3 = thread_count
+    ildm r4, 0                 # r4 = tag[0]
+    ildi r0, @id_fmt
+    ildi r1, @id_fmt.len
+    idec r1, r1
+    ecall print_str
 
 # --- Print identity for thread 1 ---
-    ILDI R2, 1                 # R2 = thread index 1
-    ILDI R3, 2                 # R3 = thread_count
-    ILDM R4, 1                 # R4 = tag[1]
-    ILDI R0, @id_fmt
-    ILDI R1, @id_fmt.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r2, 1                 # r2 = thread index 1
+    ildi r3, 2                 # r3 = thread_count
+    ildm r4, 1                 # r4 = tag[1]
+    ildi r0, @id_fmt
+    ildi r1, @id_fmt.len
+    idec r1, r1
+    ecall print_str
 
 # --- Done ---
-    ILDI R0, @done_msg
-    ILDI R1, @done_msg.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r0, @done_msg
+    ildi r1, @done_msg.len
+    idec r1, r1
+    ecall print_str
 
-    HALT
+    halt

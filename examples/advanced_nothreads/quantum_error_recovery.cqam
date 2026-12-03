@@ -1,15 +1,15 @@
-# quantum_error_recovery.cqam — Quantum error ISR, QHADM, QMEAS,
-#                                DF/CF flags, QPREPN
+# quantum_error_recovery.cqam — Quantum error ISR, qhadm, qmeas,
+#                                DF/CF flags, qprepn
 #
 # Exercises the quantum error interrupt system by:
 #   1. Preparing a Bell state (entangled, high purity)
 #   2. Mid-circuit measurement on one qubit (causes decoherence on hardware)
 #   3. Checking DF (decoherence flag) and triggering ISR if set
-#   4. Applying Hadamard via QHADM and verifying CF (collapse flag)
-#   5. Final measurement with HREDUCE statistics
+#   4. Applying Hadamard via qhadm and verifying CF (collapse flag)
+#   5. Final measurement with hreduce statistics
 #
-# Hardware-compatible: uses QMEAS instead of QPTRACE for decoherence,
-# and QHADM instead of QCUSTOM for Hadamard.
+# Hardware-compatible: uses qmeas instead of qptrace for decoherence,
+# and qhadm instead of qcustom for Hadamard.
 #
 #! qubits 2
 
@@ -31,112 +31,110 @@ res_fmt:
     .ascii "Final mode=%d\n"
 
 .code
-    ILDI R15, 1
+    ildi r15, 1
 
 # --- Register quantum error ISR ---
 # Vector 1 = QuantumError interrupt. If purity drops below threshold
-# (e.g., from QMEAS decoherence), this handler is invoked.
-    SETIV 1, qerr_handler
+# (e.g., from qmeas decoherence), this handler is invoked.
+    setiv 1, qerr_handler
 
 # --- Banner ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Prepare Bell state (entangled, purity = 1.0)
 # ============================================
-    QPREP Q0, BELL                  # Bell |Phi+> = (|00> + |11>)/sqrt(2)
-    ILDI R0, @bell_msg
-    ILDI R1, @bell_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprep q0, bell                  # Bell |Phi+> = (|00> + |11>)/sqrt(2)
+    ildi r0, @bell_msg
+    ildi r1, @bell_msg.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Mid-circuit measurement: measure qubit 1
 # On hardware, this collapses qubit 1 and partially
 # decoheres the entangled state. On the simulator,
-# QMEAS returns outcome 0 or 1 and may reduce purity.
-# This replaces QPTRACE which was simulation-only.
+# qmeas returns outcome 0 or 1 and may reduce purity.
+# This replaces qptrace which was simulation-only.
 # ============================================
-    ILDI R4, 1                   # qubit index 1
-    QMEAS R6, Q0, R4             # measure qubit 1 → R6
-    ILDI R0, @meas_msg
-    ILDI R1, @meas_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r4, 1                   # qubit index 1
+    qmeas r6, q0, r4             # measure qubit 1 → r6
+    ildi r0, @meas_msg
+    ildi r1, @meas_msg.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Check DF flag (decoherence)
 # After mid-circuit measurement, the DF flag may be set
 # if purity dropped below the configured threshold.
 # ============================================
-    JDEC df_set
-    ILDI R8, 0
-    JMP after_df
-LABEL: df_set
-    ILDI R8, 1
-LABEL: after_df
+    jdec df_set
+    ildi r8, 0
+    jmp after_df
+label: df_set
+    ildi r8, 1
+label: after_df
 
 # ============================================
-# Apply Hadamard via QHADM (hardware-compatible)
-# Previously used QCUSTOM with a stored 2x2 matrix.
-# QHADM is a native gate instruction that the circuit
+# Apply Hadamard via qhadm (hardware-compatible)
+# Previously used qcustom with a stored 2x2 matrix.
+# qhadm is a native gate instruction that the circuit
 # pipeline decomposes to SX+Rz automatically.
 # ============================================
-    QPREPN Q2, ZERO, R15            # Q2 = |0> with 1 qubit
-    ILDI R3, 1                   # mask = qubit 0
-    QHADM Q2, Q2, R3             # Q2 = H|0> = |+>
-    ILDI R0, @hadamard_msg
-    ILDI R1, @hadamard_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprepn q2, zero, r15            # q2 = |0> with 1 qubit
+    ildi r3, 1                   # mask = qubit 0
+    qhadm q2, q2, r3             # q2 = H|0> = |+>
+    ildi r0, @hadamard_msg
+    ildi r1, @hadamard_msg.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Measurement and CF flag check
 # ============================================
-    QOBSERVE H0, Q2              # destructive measurement of |+>
-    JCOL cf_set
-    ILDI R9, 0
-    JMP after_cf
-LABEL: cf_set
-    ILDI R9, 1
-LABEL: after_cf
+    qobserve h0, q2              # destructive measurement of |+>
+    jcol cf_set
+    ildi r9, 0
+    jmp after_cf
+label: cf_set
+    ildi r9, 1
+label: after_cf
 
     # Print DF and CF values
-    IADD R2, R8, R15
-    ISUB R2, R2, R15             # R2 = DF value
-    IADD R3, R9, R15
-    ISUB R3, R3, R15             # R3 = CF value
-    ILDI R0, @df_fmt
-    ILDI R1, @df_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r8                  # r2 = DF value
+    imov r3, r9                  # r3 = CF value
+    ildi r0, @df_fmt
+    ildi r1, @df_fmt.len
+    idec r1
+    ecall print_str
 
-    HREDUCE MODEV, H0, R2
-    HREDUCE ROUND, H0, R3
-    HREDUCE MEANT, H0, F0
+    hreduce modev, h0, r2
+    hreduce round, h0, r3
+    hreduce meant, h0, f0
 
     # Print final mode
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
     # Cleanup: observe the Bell state register
-    QOBSERVE H1, Q0
+    qobserve h1, q0
 
-    HALT
+    halt
 
 # ============================================
 # ISR: quantum error handler
 # Invoked when QuantumError interrupt fires
-# (e.g., purity below threshold after QMEAS).
+# (e.g., purity below threshold after qmeas).
 # ============================================
-LABEL: qerr_handler
-    ILDI R0, @trap_msg
-    ILDI R1, @trap_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
-    RETI
+label: qerr_handler
+    ildi r0, @trap_msg
+    ildi r1, @trap_msg.len
+    idec r1
+    ecall print_str
+    reti

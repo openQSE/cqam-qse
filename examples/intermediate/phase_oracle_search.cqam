@@ -1,12 +1,12 @@
 # examples/phase_oracle_search.cqam
 # Grover Search with a Multi-Target Phase Oracle
 #
-# Algorithm: Use DIAGONAL_UNITARY to mark MULTIPLE target states simultaneously,
+# Algorithm: Use diag to mark MULTIPLE target states simultaneously,
 # then amplify with Grover diffusion. This demonstrates a capability that was
-# NOT possible before DIAGONAL_UNITARY:
+# NOT possible before diag:
 #
-#   - GROVER_ITER (kernel 4) only marks a SINGLE target state |t>.
-#   - DIAGONAL_UNITARY can mark an arbitrary subset of states with phase -1,
+#   - grov (kernel 4) only marks a SINGLE target state |t>.
+#   - diag can mark an arbitrary subset of states with phase -1,
 #     enabling search for states satisfying any boolean predicate.
 #
 # Problem: Find all 3-qubit states whose popcount (number of 1-bits) equals 2.
@@ -24,16 +24,14 @@
 .data
     .org 200
 oracle:
-    .c64 1.0J0.0,  1.0J0.0,  1.0J0.0, -1.0J0.0,
-         1.0J0.0, -1.0J0.0, -1.0J0.0,  1.0J0.0
+    .c64 1.0j0.0,  1.0j0.0,  1.0j0.0, -1.0j0.0,
+         1.0j0.0, -1.0j0.0, -1.0j0.0,  1.0j0.0
 
     .org 1000
 banner:
     .ascii "=== Multi-Target Phase Oracle Search ===\n"
 inp_fmt:
     .ascii "Inputs: qubits=%d, targets=popcount(k)==2\n"
-prob_fmt:
-    .ascii "P(solutions) after %d iterations = %f\n"
 res_fmt:
     .ascii "Measured state = %d (popcount=%d)\n"
 
@@ -42,71 +40,71 @@ res_fmt:
 # ===========================================================================
 # Print banner and inputs
 # ===========================================================================
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # ===========================================================================
 # Prepare uniform superposition |+>^3
 # ===========================================================================
-    QPREP Q0, UNIF          # Q0 = uniform over 8 states
+    qprep q0, unif          # q0 = uniform over 8 states
 
 # ===========================================================================
 # Grover iteration 1: Oracle + Diffusion
 # ===========================================================================
-    # Apply multi-target oracle via DIAGONAL_UNITARY
-    ILDI R0, @oracle
-    ILDI R1, @oracle.len
-    QKERNEL DIAG, Q0, Q0, R0, R1
+    # Apply multi-target oracle via diag
+    ildi r0, @oracle
+    ildi r1, @oracle.len
+    qkernel diag, q0, q0, r0, r1
 
     # Apply Grover diffusion (kernel 3)
-    ILDI R0, 0
-    ILDI R1, 0
-    QKERNEL DIFF, Q0, Q0, R0, R1
+    ildi r0, 0
+    ildi r1, 0
+    qkernel diff, q0, q0, r0, r1
 
 # ===========================================================================
 # Final: destructive measurement
 # ===========================================================================
-    QOBSERVE H3, Q0
-    HREDUCE ARGMX, H3, R3   # R3 = argmax
+    qobserve h3, q0
+    hreduce argmx, h3, r3   # r3 = argmax
 
 # Compute popcount of result (for verification)
-# popcount(R3): count bits set in R3
-# For 3 qubits: popcount = (R3 & 1) + ((R3>>1) & 1) + ((R3>>2) & 1)
+# popcount(r3): count bits set in r3
+# For 3 qubits: popcount = (r3 & 1) + ((r3>>1) & 1) + ((r3>>2) & 1)
 # We use a simple approach: just store the known popcount table
-    ILDI R4, 0           # default popcount
-    # We'll just check: if R3 is in {3,5,6}, popcount=2
-    IEQ R5, R3, R0       # R0 still has value from earlier... not reliable
+    ildi r4, 0           # default popcount
+    # We'll just check: if r3 is in {3,5,6}, popcount=2
+    ieq r5, r3, r0       # r0 still has value from earlier... not reliable
     # Simpler: store result and look up
-    ILDI R0, 3
-    IEQ R5, R3, R0       # R5 = (result == 3)?
-    ILDI R0, 5
-    IEQ R6, R3, R0       # R6 = (result == 5)?
-    ILDI R0, 6
-    IEQ R7, R3, R0       # R7 = (result == 6)?
-    IADD R5, R5, R6
-    IADD R5, R5, R7      # R5 > 0 if result is a solution
+    ildi r0, 3
+    ieq r5, r3, r0       # r5 = (result == 3)?
+    ildi r0, 5
+    ieq r6, r3, r0       # r6 = (result == 5)?
+    ildi r0, 6
+    ieq r7, r3, r0       # r7 = (result == 6)?
+    iadd r5, r5, r6
+    iadd r5, r5, r7      # r5 > 0 if result is a solution
 
     # For display, if solution found popcount=2, else compute rough
-    ILDI R4, 2
-    JIF R5, print_result
-    ILDI R4, 0           # not a popcount=2 state
+    ildi r4, 2
+    jif r5, print_result
+    ildi r4, 0           # not a popcount=2 state
 
-LABEL: print_result
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ISTR R3, 0           # CMEM[0] = measured state
-    ISTR R4, 1           # CMEM[1] = popcount
-    ILDM R2, 0           # R2 = measured state
-    ILDM R3, 1           # R3 = popcount
-    ECALL PRINT_STR
+label: print_result
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    istr r3, 0           # CMEM[0] = measured state
+    istr r4, 1           # CMEM[1] = popcount
+    ildm r2, 0           # r2 = measured state
+    ildm r3, 1           # r3 = popcount
+    ecall print_str
 
-    HALT
+    halt

@@ -11,23 +11,33 @@
 # Hardware-compatible pipeline:
 #   1. Prepare m-qubit counting register in |+⟩^m
 #   2. Prepare 1-qubit eigenstate register in |1⟩ (= |b⟩)
-#   3. QTENSOR → (m+1)-qubit combined register Q2
+#   3. qtensor → (m+1)-qubit combined register q2
 #   4. Apply C-U^{2^k} for k=0..m-1
-#   5. Apply inverse QFT to the FULL (m+1)-qubit register (no QPTRACE needed)
-#   6. Apply DROT on the full register, then observe
+#   5. Apply inverse QFT to the FULL (m+1)-qubit register (no qptrace needed)
+#   6. Apply drot on the full register, then observe
 #
-# Note: Applying QIFT to the full (m+1)-qubit register instead of just the
+# Note: Applying qift to the full (m+1)-qubit register instead of just the
 # m counting qubits introduces a minor error. For the eigenstate case the
 # error is small because the target qubit is nearly disentangled after C-U.
 #
 # Parametric: m = N-1 counting qubits (last qubit is eigenstate target).
-# We use ROTATE(theta=0.5) as the Hamiltonian simulation
+# We use drot(theta=0.5) as the Hamiltonian simulation
 # unitary e^{iAt} on 1 qubit.
 # |b⟩ = |1⟩ (eigenstate with eigenvalue exp(i*0.5)).
 #
 #! qubits 3
 
 .data
+# C-U parameter block for qkernel ctlu
+# U = drot(theta=0.5) on 1 qubit
+    .org 100
+cu_params:
+    .i64 5              # sub-kernel: drot
+cu_power:
+    .i64 0              # power k (applies U^(2^k)), set per step
+    .f64 0.5, 0.0       # parameter (re, im): theta = 0.5
+    .i64 1              # target qubits
+
     .org 1000
 banner:
     .ascii "=== HHL Algorithm ===\n"
@@ -39,109 +49,95 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2                 # R2 = N (qubit count) for %d
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    iqcfg r2                 # r2 = N (qubit count) for %d
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Parametric setup: derive m and mask from pragma ---
-    IQCFG R10            # R10 = N total qubits
-    ILDI R3, 1           # R3 = constant 1
-    IDEC R10  # R10 = m = N - 1 counting qubits (last qubit is eigenstate)
+    iqcfg r10            # r10 = N total qubits
+    ildi r3, 1           # r3 = constant 1
+    idec r10  # r10 = m = N - 1 counting qubits (last qubit is eigenstate)
 
     # Compute 2^m - 1 = counting mask
-    ILDI R8, 1
-    ILDI R9, 0
-LABEL: hhl_pow2
-    ICMP R9, R10
-    JEQ hhl_pow2_done
-    IADD R8, R8, R8
-    IINC R9
-    JMP hhl_pow2
-LABEL: hhl_pow2_done
-    IDEC R6, R8  # R6 = 2^m - 1 = Hadamard mask
+    ildi r8, 1
+    ildi r9, 0
+label: hhl_pow2
+    icmp r9, r10
+    jeq hhl_pow2_done
+    iadd r8, r8, r8
+    iinc r9
+    jmp hhl_pow2
+label: hhl_pow2_done
+    idec r6, r8  # r6 = 2^m - 1 = Hadamard mask
 
 # --- Constants ---
-    ILDI R0, 0           # R0 = qubit 0
-    ILDI R1, 100         # R1 = CMEM base for C-U params
-
-# --- Store C-U parameter block ---
-# U = ROTATE(theta=0.5) on 1 qubit
-    ILDI R5, 5           # sub_kernel_id = ROTATE
-    ISTR R5, 100
-    ILDI R5, 0
-    ISTR R5, 101         # power (set per step)
-    FLDI F0, 0           # workspace
-    FLDI F1, 1
-    FLDI F2, 2
-    FDIV F3, F1, F2      # F3 = 0.5
-    FSTR F3, 102         # theta = 0.5
-    FSTR F0, 103         # param_im = 0.0
-    ISTR R3, 104         # target_qubits = 1
+    ildi r0, 0           # r0 = qubit 0
+    ildi r1, @cu_params  # r1 = CMEM base for C-U params
 
 # --- Prepare eigenstate register: 1 qubit in |1⟩ ---
-    QPREPN Q1, ZERO, R3     # Q1 = |0⟩ (1 qubit)
-    QFLIP Q1, Q1, R3     # Q1 = |1⟩ (eigenstate of ROTATE with eigenvalue exp(i*0.5))
+    qprepn q1, zero, r3     # q1 = |0⟩ (1 qubit)
+    qflip q1, q1, r3     # q1 = |1⟩ (eigenstate of drot with eigenvalue exp(i*0.5))
 
 # --- Prepare counting register: m qubits in |+⟩ ---
-    QPREPN Q0, ZERO, R10    # Q0 = |0⟩^m (m qubits)
-    QHADM Q0, Q0, R6     # Hadamard → |+⟩^m
+    qprepn q0, zero, r10    # q0 = |0⟩^m (m qubits)
+    qhadm q0, q0, r6     # Hadamard → |+⟩^m
 
 # --- Combine registers ---
-    QTENSOR Q2, Q0, Q1    # Q2 = |+⟩^m ⊗ |1⟩ = (m+1)-qubit register
+    qtensor q2, q0, q1    # q2 = |+⟩^m ⊗ |1⟩ = (m+1)-qubit register
 
 # === Phase 1: QPE forward ===
-    ILDI R2, 0            # R2 = k
-    IMOV R4, R10  # R4 = m
+    ildi r2, 0            # r2 = k
+    imov r4, r10  # r4 = m
 
-LABEL: hhl_qpe_fwd
-    ISTR R2, 101          # power = k
-    QKERNEL CTLU, Q2, Q2, R2, R1   # C-U^{2^k}
-    IINC R2
-    IDEC R4
-    JIF R4, hhl_qpe_fwd
+label: hhl_qpe_fwd
+    istr r2, @cu_power   # power = k
+    qkernel ctlu, q2, q2, r2, r1   # C-U^{2^k}
+    iinc r2
+    idec r4
+    jif r4, hhl_qpe_fwd
 
 # --- Inverse QFT on full (m+1)-qubit register ---
-# Hardware-compatible: apply QIFT to Q2 directly without partial trace.
+# Hardware-compatible: apply qift to q2 directly without partial trace.
 # The eigenstate qubit is nearly disentangled after C-U steps,
 # so counting-qubit measurement outcomes remain approximately correct.
-    ILDI R6, 0
-    QKERNEL QIFT, Q2, Q2, R6, R6
+    ildi r6, 0
+    qkernel qift, q2, q2, r6, r6
 
 # === Phase 2: Apply rotation (encode eigenvalue info) ===
-    FLDI F5, 1
-    FLDI F6, 0
-    QKERNELF DROT, Q2, Q2, F5, F6   # ROTATE(theta=1.0) on full register
+    fldi f5, 1
+    fldi f6, 0
+    qkernelf drot, q2, q2, f5, f6   # drot(theta=1.0) on full register
 
 # --- Measure full register ---
 # Counting-qubit bits are the high bits of each measurement outcome.
-    QOBSERVE H0, Q2
+    qobserve h0, q2
 
 # Print measurement histogram
-    ILDI R0, 0            # H0 = HHL measurement distribution
-    ILDI R1, 0            # Mode 0: table
-    ECALL PRINT_HIST
+    ildi r0, 0            # h0 = HHL measurement distribution
+    ildi r1, 0            # Mode 0: table
+    ecall print_hist
 
-    HREDUCE ARGMX, H0, R7           # argmax
-    HREDUCE MEANT, H0, F7           # mean
-    HREDUCE VARNC, H0, F8           # variance
+    hreduce argmx, h0, r7           # argmax
+    hreduce meant, h0, f7           # mean
+    hreduce varnc, h0, f8           # variance
 
 # --- Store results ---
-    ISTR R7, 0            # CMEM[0] = measurement argmax
-    FSTR F7, 1            # CMEM[1] = mean
-    FSTR F8, 2            # CMEM[2] = variance
+    istr r7, 0            # CMEM[0] = measurement argmax
+    fstr f7, 1            # CMEM[1] = mean
+    fstr f8, 2            # CMEM[2] = variance
 
 # --- Print results ---
-    ILDM R2, 0               # R2 = CMEM[0] = argmax
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 0               # r2 = CMEM[0] = argmax
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

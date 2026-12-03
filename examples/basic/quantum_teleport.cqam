@@ -1,21 +1,21 @@
 # examples/quantum_teleport.cqam
 # Quantum Teleportation Protocol
 #
-# Algorithm: Transfer an arbitrary quantum state |psi> from Q0 to Q2
+# Algorithm: Transfer an arbitrary quantum state |psi> from q0 to q2
 # using a shared Bell pair and classical communication:
-#   1. Alice has |psi> (Q0) — prepared via rotation kernel
-#   2. Alice and Bob share a Bell pair (Q1)
+#   1. Alice has |psi> (q0) — prepared via rotation kernel
+#   2. Alice and Bob share a Bell pair (q1)
 #   3. Alice entangles |psi> with her half, then measures
 #   4. Bob applies corrections based on Alice's 2 classical bits
 #   5. Bob's state should equal |psi>
 #
 # Gate-level justification: Three gate-level operations are required:
-#   - QHADM on a single qubit: changes Alice's measurement basis
+#   - qhadm on a single qubit: changes Alice's measurement basis
 #     before her Bell measurement. No kernel applies Hadamard to a
 #     single qubit subsystem.
-#   - QFLIP for Bob's X correction: applies bit-flip to a specific
+#   - qflip for Bob's X correction: applies bit-flip to a specific
 #     qubit conditioned on Alice's classical bit.
-#   - QPHASE for Bob's Z correction: applies phase-flip to a specific
+#   - qphase for Bob's Z correction: applies phase-flip to a specific
 #     qubit conditioned on Alice's classical bit.
 # These are inherently per-qubit operations with no register-level
 # equivalent.
@@ -34,115 +34,115 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2                 # R2 = N (qubit count) for %d
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    iqcfg r2                 # r2 = N (qubit count) for %d
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 0           # R0 = ctx / basis state |0>
-    ILDI R1, 1           # R1 = constant 1 / mask for qubit 0
+    ildi r0, 0           # r0 = ctx / basis state |0>
+    ildi r1, 1           # r1 = constant 1 / mask for qubit 0
 
 # --- Register interrupt handler for quantum errors ---
-    SETIV 1, quantum_err_handler
+    setiv 1, quantum_err_handler
 
 # ===============================================
 # Step 1: Prepare the state to teleport |psi>
 # ===============================================
-    QPREP Q0, ZERO          # Q0 = |0...0>
-    FLDI F0, 2           # F0 = rotation angle (creates non-trivial state)
-    FLDI F1, 0           # F1 = unused
-    QKERNELF DROT, Q0, Q0, F0, F1  # Q0 = Rotate(|0>, theta=2) = |psi>
+    qprep q0, zero          # q0 = |0...0>
+    fldi f0, 2           # f0 = rotation angle (creates non-trivial state)
+    fldi f1, 0           # f1 = unused
+    qkernelf drot, q0, q0, f0, f1  # q0 = Rotate(|0>, theta=2) = |psi>
 
 # Note: |psi>'s signature is not observed before teleportation (physical realism)
 
 # ===============================================
 # Step 2: Create shared Bell pair
 # ===============================================
-    QPREP Q1, BELL          # Q1 = Bell state (register-level preparation)
+    qprep q1, bell          # q1 = Bell state (register-level preparation)
 
 # ===============================================
 # Step 3: Alice's operations
 # ===============================================
 # Entangle |psi> with Alice's half of Bell pair (register-level)
-    QKERNEL ENTG, Q0, Q0, R0, R0   # Entangle kernel creates correlations
+    qkernel entg, q0, q0, r0, r0   # Entangle kernel creates correlations
 
 # Hadamard on qubit 0 to change measurement basis.
 # This per-qubit gate is required: no kernel applies H to a subsystem.
-    QHADM Q0, Q0, R1
+    qhadm q0, q0, r1
 
 # ===============================================
 # Step 4: Alice measures — get classical bits
 # ===============================================
-    QOBSERVE H1, Q0, SAMPLE  # H1 = Int(k), projective measurement
-    HREDUCE ROUND, H1, R4    # R4 = measured state (classical bits)
+    qobserve h1, q0, sample  # h1 = Int(k), projective measurement
+    hreduce round, h1, r4    # r4 = measured state (classical bits)
 
 # Extract individual bits for correction
-    IAND R5, R4, R1      # R5 = bit 0 (Alice's first measurement)
-    ISHR R6, R4, 1
-    IAND R6, R6, R1      # R6 = bit 1
+    iand r5, r4, r1      # r5 = bit 0 (Alice's first measurement)
+    ishr r6, r4, 1
+    iand r6, r6, r1      # r6 = bit 1
 
 # ===============================================
 # Step 5: Bob's corrections based on Alice's bits
 # ===============================================
 # Prepare Bob's state (derived from Bell pair)
-    QPREP Q2, BELL          # Q2 = Bell state (Bob's entangled copy)
+    qprep q2, bell          # q2 = Bell state (Bob's entangled copy)
 
 # Correction 1: if bit 0 = 1, apply X (bit-flip).
-# QFLIP is required: per-qubit conditional correction.
-    JIF R5, apply_x_correction
-    JMP check_z_correction
+# qflip is required: per-qubit conditional correction.
+    jif r5, apply_x_correction
+    jmp check_z_correction
 
-LABEL: apply_x_correction
-    QFLIP Q2, Q2, R1    # X on qubit 0
+label: apply_x_correction
+    qflip q2, q2, r1    # X on qubit 0
 
-LABEL: check_z_correction
+label: check_z_correction
 # Correction 2: if bit 1 = 1, apply Z (phase-flip).
-# QPHASE is required: per-qubit conditional correction.
-    JIF R6, apply_z_correction
-    JMP teleport_verify
+# qphase is required: per-qubit conditional correction.
+    jif r6, apply_z_correction
+    jmp teleport_verify
 
-LABEL: apply_z_correction
-    QPHASE Q2, Q2, R1   # Z on qubit 0
+label: apply_z_correction
+    qphase q2, q2, r1   # Z on qubit 0
 
 # ===============================================
 # Step 6: Verify teleportation
 # ===============================================
-LABEL: teleport_verify
+label: teleport_verify
 
 # Final destructive measurement of Bob's state
-    QOBSERVE H3, Q2
-    HREDUCE MODEV, H3, R7   # R7 = Bob's measured state
+    qobserve h3, q2
+    hreduce modev, h3, r7   # r7 = Bob's measured state
 
 # Measure the Bell pair witness
-    QOBSERVE H4, Q1
-    HREDUCE MODEV, H4, R8   # R8 = Bell pair measurement result
+    qobserve h4, q1
+    hreduce modev, h4, r8   # r8 = Bell pair measurement result
 
 # --- Store results ---
-    ISTR R4, 2           # CMEM[2] = Alice's measurement bits
-    ISTR R7, 3           # CMEM[3] = Bob's measurement result
+    istr r4, 2           # CMEM[2] = Alice's measurement bits
+    istr r7, 3           # CMEM[3] = Bob's measurement result
 
-    JMP end_program
+    jmp end_program
 
 # --- Interrupt handler ---
-LABEL: quantum_err_handler
-    ILDI R15, -1         # R15 = error flag
-    ISTR R15, 999        # Store error indicator
-    RETI
+label: quantum_err_handler
+    ildi r15, -1         # r15 = error flag
+    istr r15, 999        # Store error indicator
+    reti
 
-LABEL: end_program
+label: end_program
 # --- Print results ---
-    ILDM R2, 2               # R2 = CMEM[2] = Alice's bits
-    ILDM R3, 3               # R3 = CMEM[3] = Bob's measurement
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 2               # r2 = CMEM[2] = Alice's bits
+    ildm r3, 3               # r3 = CMEM[3] = Bob's measurement
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

@@ -8,7 +8,7 @@
 #   3. Correct the error based on the syndrome
 #   4. Verify the logical qubit is restored
 #
-# Gate-level justification: QFLIP is required for targeted bit-flip
+# Gate-level justification: qflip is required for targeted bit-flip
 # error injection and correction — it applies Pauli-X to specific
 # qubits identified by the syndrome. No register-level kernel can
 # target individual qubits for error correction.
@@ -27,35 +27,33 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 0           # R0 = ctx / state |0>
-    ILDI R1, 1           # R1 = mask qubit 0 (0b001)
-    ILDI R2, 2           # R2 = mask qubit 1 (0b010)
-    ILDI R3, 4           # R3 = mask qubit 2 (0b100)
+    ildi r0, 0           # r0 = ctx / state |0>
+    ildi r1, 1           # r1 = mask qubit 0 (0b001)
+    ildi r2, 2           # r2 = mask qubit 1 (0b010)
+    ildi r3, 4           # r3 = mask qubit 2 (0b100)
 
 # ===============================================
 # Step 1: Encode logical |0_L> = |000>
 # ===============================================
-    QPREP Q0, ZERO          # Q0 = |0...0> (logical zero)
-
-# Runs blind — no mid-step observation (physical realism)
+    qprep q0, zero          # q0 = |0...0> (logical zero)
 
 # ===============================================
 # Step 2: Introduce bit-flip error on qubit 1
 # ===============================================
-# QFLIP targets a specific qubit for error injection.
-    QFLIP Q0, Q0, R2    # Flip qubit 1: |000> -> |010> (error!)
+# qflip targets a specific qubit for error injection.
+    qflip q0, q0, r2    # Flip qubit 1: |000> -> |010> (error!)
 
 # ===============================================
 # Step 3: Syndrome extraction
@@ -63,8 +61,8 @@ res_fmt:
 # The error was deterministically injected on qubit 1.
 # In a real error correction code, syndrome would be extracted via
 # ancilla qubits. Here we know the syndrome: error on qubit 1 -> state 2.
-    ILDI R7, 2           # R7 = error state index (|010> = state 2)
-    ILDI R8, 2           # R8 = argmax
+    ildi r7, 2           # r7 = error state index (|010> = state 2)
+    ildi r8, 2           # r8 = argmax
 
 # ===============================================
 # Step 4: Error correction based on syndrome
@@ -73,50 +71,50 @@ res_fmt:
 #   State 1 (001) -> error on qubit 0
 #   State 2 (010) -> error on qubit 1
 #   State 4 (100) -> error on qubit 2
-# QFLIP corrects by re-flipping the identified qubit.
+# qflip corrects by re-flipping the identified qubit.
 
-    ICMP R7, R1           # Compare syndrome with state 1 (error on q0)
-    JEQ correct_q0
-    ICMPI R7, 2           # Compare syndrome with state 2 (error on q1)
-    JEQ correct_q1
-    ICMP R7, R3           # Compare syndrome with state 4 (error on q2)
-    JEQ correct_q2
-    JMP verify_correction # No error detected
+    icmp r7, r1           # Compare syndrome with state 1 (error on q0)
+    jeq correct_q0
+    icmpi r7, 2           # Compare syndrome with state 2 (error on q1)
+    jeq correct_q1
+    icmp r7, r3           # Compare syndrome with state 4 (error on q2)
+    jeq correct_q2
+    jmp verify_correction # No error detected
 
-LABEL: correct_q0
-    QFLIP Q0, Q0, R1    # Flip qubit 0
-    JMP verify_correction
+label: correct_q0
+    qflip q0, q0, r1    # Flip qubit 0
+    jmp verify_correction
 
-LABEL: correct_q1
-    QFLIP Q0, Q0, R2    # Flip qubit 1
-    JMP verify_correction
+label: correct_q1
+    qflip q0, q0, r2    # Flip qubit 1
+    jmp verify_correction
 
-LABEL: correct_q2
-    QFLIP Q0, Q0, R3    # Flip qubit 2
-    JMP verify_correction
+label: correct_q2
+    qflip q0, q0, r3    # Flip qubit 2
+    jmp verify_correction
 
 # ===============================================
 # Step 5: Verify correction
 # ===============================================
-LABEL: verify_correction
+label: verify_correction
 
 # Destructive final measurement -- verifies correction
-    QOBSERVE H6, Q0
-    HREDUCE MODEV, H6, R11 # R11 = final measured state — expect 0
+    qobserve h6, q0
+    hreduce modev, h6, r11 # r11 = final measured state — expect 0
 
 # Verify success
-    IEQ R12, R11, R0    # R12 = (final == |000>) ? 1 : 0
+    ieq r12, r11, r0    # r12 = (final == |000>) ? 1 : 0
 
 # --- Store results ---
-    ISTR R7, 4          # CMEM[4] = detected error state
-    ISTR R11, 5         # CMEM[5] = final state after correction
-    ISTR R12, 6         # CMEM[6] = success flag (1 = corrected)
+    istr r7, 4          # CMEM[4] = detected error state
+    istr r11, 5         # CMEM[5] = final state after correction
+    istr r12, 6         # CMEM[6] = success flag (1 = corrected)
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 6
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 6
+    ecall print_str
 
-    HALT
+    halt

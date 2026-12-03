@@ -10,10 +10,10 @@
 # Hamiltonian (linear in the state index), rotation kernel acts as the
 # mixer. All operations are register-level.
 #
-# LIMITATION: The PHASE_SHIFT kernel (kernel 6) applies exp(i*|z|*k) which
+# LIMITATION: The phsh kernel (kernel 6) applies exp(i*|z|*k) which
 # is linear in k. Real MaxCut cost functions depend on the graph structure
 # and are NOT linear in the state index. For a physically correct QAOA
-# implementation using DIAGONAL_UNITARY (kernel 9) with a real graph
+# implementation using diag (kernel 9) with a real graph
 # cost function, see examples/qaoa_maxcut.cqam.
 #
 #! qubits 8
@@ -30,77 +30,77 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- QAOA parameters ---
-    ILDI R0, 3           # R0 = p (number of QAOA rounds)
-    ILDI R1, 0           # R1 = ctx
+    ildi r0, 3           # r0 = p (number of QAOA rounds)
+    ildi r1, 0           # r1 = ctx
 
 # Gamma parameters (cost layer angles)
-    FLDI F0, 1           # gamma_1 = 1.0
-    FLDI F1, 2           # gamma_2 = 2.0
-    FLDI F2, 3           # gamma_3 = 3.0
+    fldi f0, 1           # gamma_1 = 1.0
+    fldi f1, 2           # gamma_2 = 2.0
+    fldi f2, 3           # gamma_3 = 3.0
 
 # Beta parameters (mixer layer angles)
-    FLDI F3, 1           # beta_1 = 1.0
-    FLDI F4, 2           # beta_2 = 2.0
-    FLDI F5, 1           # beta_3 = 1.0
+    fldi f3, 1           # beta_1 = 1.0
+    fldi f4, 2           # beta_2 = 2.0
+    fldi f5, 1           # beta_3 = 1.0
 
 # Unused context registers
-    FLDI F6, 0           # fctx1 = 0
+    fldi f6, 0           # fctx1 = 0
 
 # Complex parameters for phase_shift kernel
-    ZLDI Z1, 0, 0        # Z1 = unused zctx1
+    zldi z1, 0, 0        # z1 = unused zctx1
 
 # === Initialize: uniform superposition (register-level) ===
-    QPREP Q0, UNIF          # Q0 = uniform superposition
+    qprep q0, unif          # q0 = uniform superposition
 
 # === QAOA Round 1 ===
 # Cost layer: phase_shift kernel (register-level)
-    ZLDI Z0, 1, 0        # Z0 = (gamma_1, 0)
-    QKERNELZ PHSH, Q0, Q0, Z0, Z1
+    zldi z0, 1, 0        # z0 = (gamma_1, 0)
+    qkernelz phsh, q0, q0, z0, z1
 
 # Mixer layer: rotation kernel (register-level)
-    QKERNELF DROT, Q0, Q0, F3, F6
+    qkernelf drot, q0, q0, f3, f6
 
 # === QAOA Round 2 ===
-    ZLDI Z0, 2, 0        # Z0 = (gamma_2, 0)
-    QKERNELZ PHSH, Q0, Q0, Z0, Z1
-    QKERNELF DROT, Q0, Q0, F4, F6
+    zldi z0, 2, 0        # z0 = (gamma_2, 0)
+    qkernelz phsh, q0, q0, z0, z1
+    qkernelf drot, q0, q0, f4, f6
 
 # === QAOA Round 3 ===
-    ZLDI Z0, 3, 0        # Z0 = (gamma_3, 0)
-    QKERNELZ PHSH, Q0, Q0, Z0, Z1
-    QKERNELF DROT, Q0, Q0, F5, F6
+    zldi z0, 3, 0        # z0 = (gamma_3, 0)
+    qkernelz phsh, q0, q0, z0, z1
+    qkernelf drot, q0, q0, f5, f6
 
 # === Final destructive measurement ===
-    QOBSERVE H2, Q0
-    HREDUCE MODEV, H2, R3           # R3 = optimal solution (mode)
-    HREDUCE ARGMX, H2, R4           # R4 = argmax
-    HREDUCE MEANT, H2, F7           # F7 = expected cost (mean)
-    HREDUCE VARNC, H2, F8           # F8 = cost variance
+    qobserve h2, q0
+    hreduce modev, h2, r3           # r3 = optimal solution (mode)
+    hreduce argmx, h2, r4           # r4 = argmax
+    hreduce meant, h2, f7           # f7 = expected cost (mean)
+    hreduce varnc, h2, f8           # f8 = cost variance
 
 # === Store results ===
-    ISTR R3, 0           # CMEM[0] = best solution
-    FSTR F7, 1           # CMEM[1] = expected cost
-    FSTR F8, 2           # CMEM[2] = cost variance
-    CVTIF F9, R3         # F9 = solution as float
-    FSTR F9, 3           # CMEM[3] = solution (float)
+    istr r3, 0           # CMEM[0] = best solution
+    fstr f7, 1           # CMEM[1] = expected cost
+    fstr f8, 2           # CMEM[2] = cost variance
+    cvtif f9, r3         # f9 = solution as float
+    fstr f9, 3           # CMEM[3] = solution (float)
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 0
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 0
+    ecall print_str
 
-    HALT
+    halt

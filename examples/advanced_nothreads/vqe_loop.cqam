@@ -1,7 +1,7 @@
 # vqe_loop.cqam — Variational Quantum Eigensolver
 #
-# Iteratively minimizes <E> = HREDUCE MEANT over an ENTG + DROT
-# parameterized ansatz. Step-search optimization with CALL/RET
+# Iteratively minimizes <E> = hreduce meant over an entg + drot
+# parameterized ansatz. Step-search optimization with call/ret
 # subroutine for trial-state preparation.
 #
 #! qubits 16
@@ -16,72 +16,69 @@ res_fmt:
     .ascii "Best energy=%f iterations=%d\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
 # --- Parameters ---
-    FLDI F0, 0               # theta (current angle)
-    FLDI F6, 1               # step size (in F6 to avoid ECALL conflict)
-    FLDI F7, 100             # best energy (large initial)
-    ILDI R10, 10             # max iterations
-    ILDI R11, 0              # iteration counter
+    fldi f0, 0               # theta (current angle)
+    fldi f6, 1               # step size (in f6 to avoid ecall conflict)
+    fldi f7, 100             # best energy (large initial)
+    ildi r10, 10             # max iterations
+    ildi r11, 0              # iteration counter
 
-LABEL: vqe_loop
-    CALL trial_state          # Q0 prepared + observed, F4 = <E>
+label: vqe_loop
+    call trial_state          # q0 prepared + observed, f4 = <E>
 
     # Update: if current < best, advance; else reverse
-    FLT R5, F4, F7
-    JIF R5, vqe_improve
-    FSUB F0, F0, F6
-    FSUB F0, F0, F6           # undo forward + reverse
-    JMP vqe_print
+    flt r5, f4, f7
+    jif r5, vqe_improve
+    fsub f0, f0, f6
+    fsub f0, f0, f6           # undo forward + reverse
+    jmp vqe_print
 
-LABEL: vqe_improve
-    FADD F7, F4, F4
-    FSUB F7, F7, F4           # best = current
-    FADD F0, F0, F6           # continue forward
+label: vqe_improve
+    fadd f7, f4, f4
+    fsub f7, f7, f4           # best = current
+    fadd f0, f0, f6           # continue forward
 
-LABEL: vqe_print
-    IADD R11, R11, R15
-    IADD R2, R11, R15
-    ISUB R2, R2, R15          # R2 = iteration number
-    FADD F1, F4, F4
-    FSUB F1, F1, F4           # F1 = energy
-    FADD F2, F0, F0
-    FSUB F2, F2, F0           # F2 = theta
-    ILDI R0, @iter_fmt
-    ILDI R1, @iter_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+label: vqe_print
+    iinc r11
+    imov r2, r11                 # r2 = iteration number
+    fadd f1, f4, f4
+    fsub f1, f1, f4           # f1 = energy
+    fadd f2, f0, f0
+    fsub f2, f2, f0           # f2 = theta
+    ildi r0, @iter_fmt
+    ildi r1, @iter_fmt.len
+    idec r1
+    ecall print_str
 
-    ISUB R10, R10, R15
-    JIF R10, vqe_loop
+    idec r10
+    jif r10, vqe_loop
 
 # --- Result ---
-    FADD F1, F7, F7
-    FSUB F1, F1, F7           # F1 = best energy
-    IADD R2, R11, R15
-    ISUB R2, R2, R15
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    fadd f1, f7, f7
+    fsub f1, f1, f7           # f1 = best energy
+    imov r2, r11
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt
 
 # ============================================
-# Subroutine: trial_state — F0=theta → F4=<E>
+# Subroutine: trial_state — f0=theta → f4=<E>
 # ============================================
-LABEL: trial_state
-    QPREP Q0, UNIF
-    QKERNEL ENTG, Q0, Q0, R14, R14
-    FLDI F5, 0
-    QKERNELF DROT, Q0, Q0, F0, F5
-    QOBSERVE H0, Q0
-    HREDUCE MEANT, H0, F4
-    RET
+label: trial_state
+    qprep q0, unif
+    qkernel entg, q0, q0, r14, r14
+    fldi f5, 0
+    qkernelf drot, q0, q0, f0, f5
+    qobserve h0, q0
+    hreduce meant, h0, f4
+    ret

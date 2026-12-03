@@ -11,9 +11,9 @@
 #   10 -> Z (phase-flip)-> Bob measures |10> = 2
 #   11 -> XZ (both)     -> Bob measures |11> = 3
 #
-# Gate-level justification: QFLIP and QPHASE are required for Alice's
+# Gate-level justification: qflip and qphase are required for Alice's
 # message encoding — they apply X/Z to a specific qubit in the Bell
-# pair. QCNOT and QHADM are required for Bell measurement decoding.
+# pair. qcnot and qhadm are required for Bell measurement decoding.
 #
 #! qubits 2
 
@@ -29,101 +29,101 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2                 # R2 = N (qubit count) for %d
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    iqcfg r2                 # r2 = N (qubit count) for %d
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 0           # R0 = qubit 0 index / ctx
-    ILDI R1, 1           # R1 = qubit 1 index / mask for qubit 0
-    ILDI R2, 2           # R2 = mask for qubit 1
+    ildi r0, 0           # r0 = qubit 0 index / ctx
+    ildi r1, 1           # r1 = qubit 1 index / mask for qubit 0
+    ildi r2, 2           # r2 = mask for qubit 1
 
 # ===============================================
 # Message 00: Identity (no operation)
 # ===============================================
-    QPREP Q0, BELL          # Shared Bell pair |Phi+> = (|00>+|11>)/sqrt(2)
+    qprep q0, bell          # Shared Bell pair |Phi+> = (|00>+|11>)/sqrt(2)
 # Alice does nothing (identity encoding)
-    NOP
+    nop
 # Bob decodes: Bell measurement = CNOT(q0,q1) + H(q0)
-    QCNOT Q0, Q0, R0, R1    # CNOT ctrl=q0, tgt=q1
-    QHADM Q0, Q0, R1        # Hadamard on qubit 0 (mask=1)
-    QOBSERVE H0, Q0
-    HREDUCE MODEV, H0, R3      # R3 = decoded message for 00 (expect 0)
+    qcnot q0, q0, r0, r1    # CNOT ctrl=q0, tgt=q1
+    qhadm q0, q0, r1        # Hadamard on qubit 0 (mask=1)
+    qobserve h0, q0
+    hreduce modev, h0, r3      # r3 = decoded message for 00 (expect 0)
 
 # ===============================================
 # Message 01: Bit-flip (X on Alice's qubit = q0)
 # ===============================================
-    QPREP Q1, BELL          # Fresh Bell pair
+    qprep q1, bell          # Fresh Bell pair
 # Alice applies X to her qubit (q0)
-    QFLIP Q1, Q1, R1     # X on qubit 0 (mask=1)
+    qflip q1, q1, r1     # X on qubit 0 (mask=1)
 # Bob decodes: Bell measurement
-    QCNOT Q1, Q1, R0, R1
-    QHADM Q1, Q1, R1
-    QOBSERVE H1, Q1
-    HREDUCE MODEV, H1, R4      # R4 = decoded message for 01 (expect 1)
+    qcnot q1, q1, r0, r1
+    qhadm q1, q1, r1
+    qobserve h1, q1
+    hreduce modev, h1, r4      # r4 = decoded message for 01 (expect 1)
 
 # ===============================================
 # Message 10: Phase-flip (Z on Alice's qubit = q0)
 # ===============================================
-    QPREP Q2, BELL          # Fresh Bell pair
+    qprep q2, bell          # Fresh Bell pair
 # Alice applies Z to her qubit (q0)
-    QPHASE Q2, Q2, R1    # Z on qubit 0 (mask=1)
+    qphase q2, q2, r1    # Z on qubit 0 (mask=1)
 # Bob decodes: Bell measurement
-    QCNOT Q2, Q2, R0, R1
-    QHADM Q2, Q2, R1
-    QOBSERVE H2, Q2
-    HREDUCE MODEV, H2, R5      # R5 = decoded message for 10 (expect 2)
+    qcnot q2, q2, r0, r1
+    qhadm q2, q2, r1
+    qobserve h2, q2
+    hreduce modev, h2, r5      # r5 = decoded message for 10 (expect 2)
 
 # ===============================================
 # Message 11: XZ (bit-flip + phase-flip on q0)
 # ===============================================
-    QPREP Q3, BELL          # Fresh Bell pair
+    qprep q3, bell          # Fresh Bell pair
 # Alice applies both X and Z to her qubit (q0)
-    QFLIP Q3, Q3, R1
-    QPHASE Q3, Q3, R1
+    qflip q3, q3, r1
+    qphase q3, q3, r1
 # Bob decodes: Bell measurement
-    QCNOT Q3, Q3, R0, R1
-    QHADM Q3, Q3, R1
-    QOBSERVE H3, Q3
-    HREDUCE MODEV, H3, R6      # R6 = decoded message for 11 (expect 3)
+    qcnot q3, q3, r0, r1
+    qhadm q3, q3, r1
+    qobserve h3, q3
+    hreduce modev, h3, r6      # r6 = decoded message for 11 (expect 3)
 
 # ===============================================
 # Verify all messages decoded correctly
 # ===============================================
-    ILDI R7, 0
-    IEQ R8, R3, R7       # Message 00: should decode to 0
-    ILDI R7, 1
-    IEQ R9, R4, R7       # Message 01: should decode to 1
-    ILDI R7, 2
-    IEQ R10, R5, R7      # Message 10: should decode to 2
-    ILDI R7, 3
-    IEQ R11, R6, R7      # Message 11: should decode to 3
+    ildi r7, 0
+    ieq r8, r3, r7       # Message 00: should decode to 0
+    ildi r7, 1
+    ieq r9, r4, r7       # Message 01: should decode to 1
+    ildi r7, 2
+    ieq r10, r5, r7      # Message 10: should decode to 2
+    ildi r7, 3
+    ieq r11, r6, r7      # Message 11: should decode to 3
 
 # --- Store all decoded messages ---
-    ISTR R3, 0           # CMEM[0] = decoded 00 (expect 0)
-    ISTR R4, 1           # CMEM[1] = decoded 01 (expect 1)
-    ISTR R5, 2           # CMEM[2] = decoded 10 (expect 2)
-    ISTR R6, 3           # CMEM[3] = decoded 11 (expect 3)
-    ISTR R8, 4           # CMEM[4] = verification flag for msg 00
-    ISTR R9, 5           # CMEM[5] = verification flag for msg 01
-    ISTR R10, 6          # CMEM[6] = verification flag for msg 10
-    ISTR R11, 7          # CMEM[7] = verification flag for msg 11
+    istr r3, 0           # CMEM[0] = decoded 00 (expect 0)
+    istr r4, 1           # CMEM[1] = decoded 01 (expect 1)
+    istr r5, 2           # CMEM[2] = decoded 10 (expect 2)
+    istr r6, 3           # CMEM[3] = decoded 11 (expect 3)
+    istr r8, 4           # CMEM[4] = verification flag for msg 00
+    istr r9, 5           # CMEM[5] = verification flag for msg 01
+    istr r10, 6          # CMEM[6] = verification flag for msg 10
+    istr r11, 7          # CMEM[7] = verification flag for msg 11
 
 # --- Print results ---
-    ILDM R2, 0               # R2 = CMEM[0] = msg0
-    ILDM R3, 1               # R3 = CMEM[1] = msg1
-    ILDM R4, 2               # R4 = CMEM[2] = msg2
-    ILDM R5, 3               # R5 = CMEM[3] = msg3
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 0               # r2 = CMEM[0] = msg0
+    ildm r3, 1               # r3 = CMEM[1] = msg1
+    ildm r4, 2               # r4 = CMEM[2] = msg2
+    ildm r5, 3               # r5 = CMEM[3] = msg3
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

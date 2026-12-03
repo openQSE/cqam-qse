@@ -2,7 +2,7 @@
 #
 # Estimates eigenphase by applying U^{2^k} (simulated via doubling
 # rotation angle) then QFT to extract phase bits. Uses pow2
-# subroutine and FATAN2 for exact pi/4.
+# subroutine and fatan2 for exact pi/4.
 #
 #! qubits 16
 
@@ -16,81 +16,77 @@ res_fmt:
     .ascii "Phase bin=%d estimated=%f\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2
-    ILDI R0, @param_fmt
-    ILDI R1, @param_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    iqcfg r2
+    ildi r0, @param_fmt
+    ildi r1, @param_fmt.len
+    idec r1
+    ecall print_str
 
 # --- QPE rotation loop ---
-    QPREP Q0, UNIF                  # uniform superposition
-    FLDI F0, 1                   # base angle theta = 1.0 rad
-    FLDI F1, 2                   # doubling factor
-    FLDI F2, 1                   # current angle (starts at theta)
-    FLDI F3, 0                   # unused ctx
-    ILDI R3, 4                   # QPE rounds
+    qprep q0, unif                  # uniform superposition
+    fldi f0, 1                   # base angle theta = 1.0 rad
+    fldi f1, 2                   # doubling factor
+    fldi f2, 1                   # current angle (starts at theta)
+    fldi f3, 0                   # unused ctx
+    ildi r3, 4                   # QPE rounds
 
-LABEL: qpe_loop
-    QKERNELF DROT, Q0, Q0, F2, F3
-    FMUL F2, F2, F1              # double angle
-    ISUB R3, R3, R15
-    JIF R3, qpe_loop
+label: qpe_loop
+    qkernelf drot, q0, q0, f2, f3
+    fmul f2, f2, f1              # double angle
+    idec r3
+    jif r3, qpe_loop
 
 # --- QFT to extract phase ---
-    QKERNEL QFFT, Q0, Q0, R14, R14
+    qkernel qfft, q0, q0, r14, r14
 
 # --- Measure ---
-    QOBSERVE H0, Q0
-    HREDUCE ARGMX, H0, R5        # peak frequency bin
-    HREDUCE MEANT, H0, F4
+    qobserve h0, q0
+    hreduce argmx, h0, r5        # peak frequency bin
+    hreduce meant, h0, f4
 
 # --- Convert to phase: phase = 2*pi * argmax / 2^N ---
-    CVTIF F5, R5
-    FLDI F6, 1
-    FATAN2 F7, F6, F6            # F7 = pi/4
-    FLDI F8, 8
-    FMUL F7, F7, F8              # F7 = 2*pi
+    cvtif f5, r5
+    fldi f6, 1
+    fatan2 f7, f6, f6            # f7 = pi/4
+    fldi f8, 8
+    fmul f7, f7, f8              # f7 = 2*pi
 
-    IQCFG R6
-    IADD R0, R6, R15
-    ISUB R0, R0, R15             # R0 = N
-    CALL pow2                    # R1 = 2^N
-    CVTIF F8, R1
-    FMUL F9, F5, F7              # argmax * 2*pi
-    FDIV F9, F9, F8              # phase = argmax * 2*pi / 2^N
+    iqcfg r6
+    imov r0, r6                  # r0 = N
+    call pow2                    # r1 = 2^N
+    cvtif f8, r1
+    fmul f9, f5, f7              # argmax * 2*pi
+    fdiv f9, f9, f8              # phase = argmax * 2*pi / 2^N
 
     # Print
-    IADD R2, R5, R15
-    ISUB R2, R2, R15
-    FADD F1, F9, F9
-    FSUB F1, F1, F9              # F1 = phase
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r5
+    fadd f1, f9, f9
+    fsub f1, f1, f9              # f1 = phase
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt
 
 # ============================================
-# Subroutine: pow2 — R0=exponent, R1=2^R0
+# Subroutine: pow2 — r0=exponent, r1=2^r0
 # ============================================
-LABEL: pow2
-    ILDI R1, 1
-    IADD R2, R0, R15
-    ISUB R2, R2, R15
-LABEL: pow2_loop
-    ICMP R2, R14
-    JEQ pow2_done
-    IADD R1, R1, R1
-    ISUB R2, R2, R15
-    JMP pow2_loop
-LABEL: pow2_done
-    RET
+label: pow2
+    ildi r1, 1
+    imov r2, r0
+label: pow2_loop
+    icmp r2, r14
+    jeq pow2_done
+    iadd r1, r1, r1
+    idec r2
+    jmp pow2_loop
+label: pow2_done
+    ret

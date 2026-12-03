@@ -14,9 +14,9 @@
 #
 # Note: this example uses a phase-shift oracle to encode the period
 # structure. For a correct 2-to-1 function oracle implemented as a
-# PERMUTATION, see examples/simon_permutation.cqam.
+# perm, see examples/simon_permutation.cqam.
 #
-# Gate-level justification: QHADM with a partial mask (lower n qubits)
+# Gate-level justification: qhadm with a partial mask (lower n qubits)
 # is required because the algorithm needs superposition on only the
 # query register, not the response register.
 #
@@ -34,130 +34,130 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ILDI R2, 13
-    IQCFG R3              # R3 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ildi r2, 13
+    iqcfg r3              # r3 = qubit count from config
+    ecall print_str
 
 # --- Setup: define the secret period ---
-    ILDI R0, 13          # R0 = secret period s = 13 (binary: 1101)
-    ILDI R1, 0           # R1 = ctx
-    ILDI R2, 4           # R2 = number of query rounds (collect 4 equations)
-    ILDI R3, 1           # R3 = constant 1
-    ILDI R4, 0           # R4 = round counter
-    ILDI R5, 100         # R5 = memory pointer for storing y values
+    ildi r0, 13          # r0 = secret period s = 13 (binary: 1101)
+    ildi r1, 0           # r1 = ctx
+    ildi r2, 4           # r2 = number of query rounds (collect 4 equations)
+    ildi r3, 1           # r3 = constant 1
+    ildi r4, 0           # r4 = round counter
+    ildi r5, 100         # r5 = memory pointer for storing y values
 
 # Derive n = N_total / 2 and compute mask = 2^n - 1
-    IQCFG R13             # R13 = N_total (qubit count from pragma)
-    ISHR R13, R13, 1      # R13 = n = N_total / 2
-    ISTR R13, 99          # Save n to CMEM[99] for popcount loop
-    ILDI R6, 1            # R6 = accumulator for 2^n
-    ILDI R14, 0           # R14 = loop counter
-LABEL: simon_pow2
-    ICMP R14, R13
-    JEQ simon_pow2_done
-    IADD R6, R6, R6
-    IINC R14  # R3 = 1
-    JMP simon_pow2
-LABEL: simon_pow2_done
-    IDEC R6  # R6 = 2^n - 1 = lower n bits mask
+    iqcfg r13             # r13 = N_total (qubit count from pragma)
+    ishr r13, r13, 1      # r13 = n = N_total / 2
+    istr r13, 99          # Save n to CMEM[99] for popcount loop
+    ildi r6, 1            # r6 = accumulator for 2^n
+    ildi r14, 0           # r14 = loop counter
+label: simon_pow2
+    icmp r14, r13
+    jeq simon_pow2_done
+    iadd r6, r6, r6
+    iinc r14  # r3 = 1
+    jmp simon_pow2
+label: simon_pow2_done
+    idec r6  # r6 = 2^n - 1 = lower n bits mask
 
 # === Query rounds ===
-LABEL: simon_round
+label: simon_round
 
 # Step 1: Prepare zero state
-    QPREP Q0, ZERO          # |0...0>
+    qprep q0, zero          # |0...0>
 
 # Step 2: Superpose query register (lower 8 qubits only).
-# QHADM with partial mask — no register-level alternative.
-    QHADM Q0, Q0, R6
+# qhadm with partial mask — no register-level alternative.
+    qhadm q0, q0, r6
 
 # Step 3: Oracle — encode period structure via phase_shift kernel
-    CVTIF F0, R0         # F0 = s as float
-    CVTFZ Z0, F0         # Z0 = (s, 0) as complex
-    ZLDI Z1, 0, 0        # Z1 = unused
-    QKERNELZ PHSH, Q0, Q0, Z0, Z1  # Phase shift encodes period (register-level)
+    cvtif f0, r0         # f0 = s as float
+    cvtfz z0, f0         # z0 = (s, 0) as complex
+    zldi z1, 0, 0        # z1 = unused
+    qkernelz phsh, q0, q0, z0, z1  # Phase shift encodes period (register-level)
 
 # Step 4: Superpose query register again (partial mask).
-    QHADM Q0, Q0, R6
+    qhadm q0, q0, r6
 
 # Step 5: Projective measurement -> y such that y . s = 0 (mod 2)
-    QOBSERVE H0, Q0, SAMPLE  # H0 = Int(y), a single random outcome
+    qobserve h0, q0, sample  # h0 = Int(y), a single random outcome
 
 # Print measurement histogram for Simon's query result
-    ISTR R0, 90           # Save R0 (secret) to CMEM[90]
-    ISTR R1, 91           # Save R1 (ctx) to CMEM[91]
-    ILDI R0, 0            # H0 = Simon's measurement
-    ILDI R1, 0            # Mode 0: table
-    ECALL PRINT_HIST
-    ILDM R0, 90           # Restore R0
-    ILDM R1, 91           # Restore R1
+    istr r0, 90           # Save r0 (secret) to CMEM[90]
+    istr r1, 91           # Save r1 (ctx) to CMEM[91]
+    ildi r0, 0            # h0 = Simon's measurement
+    ildi r1, 0            # Mode 0: table
+    ecall print_hist
+    ildm r0, 90           # Restore r0
+    ildm r1, 91           # Restore r1
 
-    HREDUCE ROUND, H0, R7    # R7 = measured y value (ROUND, identity on Int)
+    hreduce round, h0, r7    # r7 = measured y value (round, identity on Int)
 
 # Step 6: Store y value
-    ISTRX R7, R5         # CMEM[R5] = y
-    IINC R5  # R5++ advance pointer
+    istrx r7, r5         # CMEM[r5] = y
+    iinc r5  # r5++ advance pointer
 
 # --- Classical verification: check y . s = 0 (mod 2) ---
-    IAND R9, R7, R0      # R9 = y AND s
+    iand r9, r7, r0      # r9 = y AND s
 
-# Popcount of R9 (loop over n bits, parametric)
-    ILDI R10, 0           # R10 = bit count accumulator
-    ILDI R11, 99
-    ILDX R11, R11         # R11 = n (from CMEM[99])
-LABEL: simon_popcount
-    IAND R12, R9, R3      # R12 = least significant bit
-    IADD R10, R10, R12    # accumulate
-    ISHR R9, R9, 1        # shift right
-    IDEC R11  # n--
-    JIF R11, simon_popcount
-# R10 = popcount of (y AND s) — should be even for y . s = 0 mod 2
-    ILDI R13, 2
-    IMOD R12, R10, R13   # R12 = popcount mod 2 — should be 0
+# Popcount of r9 (loop over n bits, parametric)
+    ildi r10, 0           # r10 = bit count accumulator
+    ildi r11, 99
+    ildx r11, r11         # r11 = n (from CMEM[99])
+label: simon_popcount
+    iand r12, r9, r3      # r12 = least significant bit
+    iadd r10, r10, r12    # accumulate
+    ishr r9, r9, 1        # shift right
+    idec r11  # n--
+    jif r11, simon_popcount
+# r10 = popcount of (y AND s) — should be even for y . s = 0 mod 2
+    ildi r13, 2
+    imod r12, r10, r13   # r12 = popcount mod 2 — should be 0
 
 # --- Advance round ---
-    IINC R4
-    IDEC R2
-    JIF R2, simon_round
+    iinc r4
+    idec r2
+    jif r2, simon_round
 
 # === Classical post-processing ===
 # Load collected y values (Gaussian elimination over GF(2) in full version)
-    ILDI R14, 100
-    ILDX R7, R14         # Load y_0
-    IINC R14
-    ILDX R8, R14         # Load y_1
-    IINC R14
-    ILDX R9, R14         # Load y_2
-    IINC R14
-    ILDX R10, R14        # Load y_3
+    ildi r14, 100
+    ildx r7, r14         # Load y_0
+    iinc r14
+    ildx r8, r14         # Load y_1
+    iinc r14
+    ildx r9, r14         # Load y_2
+    iinc r14
+    ildx r10, r14        # Load y_3
 
 # Simple XOR-based recovery attempt: s = y_0 XOR y_1 (heuristic)
-    IXOR R15, R7, R8     # R15 = y_0 XOR y_1 (candidate for s)
+    ixor r15, r7, r8     # r15 = y_0 XOR y_1 (candidate for s)
 
 # Verify: does candidate match the secret?
-    IEQ R11, R15, R0     # R11 = (candidate == secret) ? 1 : 0
+    ieq r11, r15, r0     # r11 = (candidate == secret) ? 1 : 0
 
 # --- Store results ---
-    ISTR R15, 0          # CMEM[0] = recovered period candidate
-    ISTR R0, 1           # CMEM[1] = actual secret period
-    ISTR R11, 2          # CMEM[2] = verification (1=success)
-    ISTR R4, 3           # CMEM[3] = total rounds performed
+    istr r15, 0          # CMEM[0] = recovered period candidate
+    istr r0, 1           # CMEM[1] = actual secret period
+    istr r11, 2          # CMEM[2] = verification (1=success)
+    istr r4, 3           # CMEM[3] = total rounds performed
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 0            # CMEM[0] = recovered period
-    ILDM R3, 1            # CMEM[1] = secret
-    ILDM R4, 2            # CMEM[2] = verified
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 0            # CMEM[0] = recovered period
+    ildm r3, 1            # CMEM[1] = secret
+    ildm r4, 2            # CMEM[2] = verified
+    ecall print_str
 
-    HALT
+    halt

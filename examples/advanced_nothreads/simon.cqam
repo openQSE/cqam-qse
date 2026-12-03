@@ -2,7 +2,7 @@
 #
 # Parametric N qubits, 4 query rounds collecting y s.t. y·s = 0.
 # Uses subroutines for pow2 and popcount, phase-shift oracle,
-# partial Hadamard (QHADM on lower n qubits only).
+# partial Hadamard (qhadm on lower n qubits only).
 #
 #! qubits 16
 
@@ -18,136 +18,127 @@ res_fmt:
     .ascii "Recovered=%d secret=%d match=%d\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r15, 1
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
 # --- Setup ---
-    ILDI R10, 13                 # secret period s = 13 (1101₂)
-    IQCFG R11                    # N_total qubits
-    ISHR R11, R11, 1             # n = N_total / 2
-    ISTR R11, 99                 # save n
+    ildi r10, 13                 # secret period s = 13 (1101₂)
+    iqcfg r11                    # N_total qubits
+    ishr r11, r11, 1             # n = N_total / 2
+    istr r11, 99                 # save n
 
     # Compute mask = 2^n - 1 via pow2 subroutine
-    IADD R0, R11, R15
-    ISUB R0, R0, R15             # R0 = n (arg for pow2)
-    CALL pow2                    # R1 = 2^n
-    ISUB R9, R1, R15             # R9 = mask (lower n bits)
+    imov r0, r11                 # r0 = n (arg for pow2)
+    call pow2                    # r1 = 2^n
+    idec r9, r1                  # r9 = mask (lower n bits)
 
     # Print params
-    IADD R2, R10, R15
-    ISUB R2, R2, R15
-    IQCFG R3
-    ILDI R0, @param_fmt
-    ILDI R1, @param_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r10
+    iqcfg r3
+    ildi r0, @param_fmt
+    ildi r1, @param_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Query rounds ---
-    ILDI R4, 4                   # rounds remaining
-    ILDI R5, 0                   # round counter
-    ILDI R6, 100                 # CMEM pointer for y values
+    ildi r4, 4                   # rounds remaining
+    ildi r5, 0                   # round counter
+    ildi r6, 100                 # CMEM pointer for y values
 
-LABEL: query_loop
+label: query_loop
     # Prepare |0>, Hadamard lower n qubits
-    QPREP Q0, ZERO
-    QHADM Q0, Q0, R9
+    qprep q0, zero
+    qhadm q0, q0, r9
 
     # Oracle: phase-shift encodes period
-    CVTIF F0, R10
-    CVTFZ Z0, F0
-    ZLDI Z1, 0, 0
-    QKERNELZ PHSH, Q0, Q0, Z0, Z1
+    cvtif f0, r10
+    cvtfz z0, f0
+    zldi z1, 0, 0
+    qkernelz phsh, q0, q0, z0, z1
 
     # Second Hadamard on lower n qubits
-    QHADM Q0, Q0, R9
+    qhadm q0, q0, r9
 
     # Projective measurement → y
-    QOBSERVE H0, Q0, SAMPLE
-    HREDUCE ROUND, H0, R7        # R7 = y
+    qobserve h0, q0, sample
+    hreduce round, h0, r7        # r7 = y
 
     # Store y
-    ISTRX R7, R6
-    IADD R6, R6, R15
+    istrx r7, r6
+    iinc r6
 
     # Verify y·s = 0 mod 2 via popcount subroutine
-    IAND R0, R7, R10             # R0 = y AND s (arg for popcount)
-    CALL popcount                # R1 = popcount
-    ILDI R8, 2
-    IMOD R8, R1, R8              # R8 = popcount mod 2 (should be 0)
+    iand r0, r7, r10             # r0 = y AND s (arg for popcount)
+    call popcount                # r1 = popcount
+    ildi r8, 2
+    imod r8, r1, r8              # r8 = popcount mod 2 (should be 0)
 
     # Print round
-    IADD R5, R5, R15
-    IADD R2, R5, R15
-    ISUB R2, R2, R15             # R2 = round number
-    IADD R3, R7, R15
-    ISUB R3, R3, R15             # R3 = y
-    IADD R4, R8, R15
-    ISUB R4, R4, R15             # R4 = dot check
-    ILDI R0, @round_fmt
-    ILDI R1, @round_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    iinc r5
+    imov r2, r5                  # r2 = round number
+    imov r3, r7                  # r3 = y
+    imov r4, r8                  # r4 = dot check
+    ildi r0, @round_fmt
+    ildi r1, @round_fmt.len
+    idec r1
+    ecall print_str
 
-    ILDI R4, 4
-    ISUB R4, R4, R5              # rounds remaining
-    JIF R4, query_loop
+    ildi r4, 4
+    isub r4, r4, r5              # rounds remaining
+    jif r4, query_loop
 
 # --- Classical recovery: XOR heuristic ---
-    ILDI R6, 100
-    ILDX R7, R6                  # y_0
-    IADD R6, R6, R15
-    ILDX R8, R6                  # y_1
-    IXOR R12, R7, R8             # candidate = y_0 XOR y_1
+    ildi r6, 100
+    ildx r7, r6                  # y_0
+    iinc r6
+    ildx r8, r6                  # y_1
+    ixor r12, r7, r8             # candidate = y_0 XOR y_1
 
-    IEQ R13, R12, R10            # match?
+    ieq r13, r12, r10            # match?
 
-    IADD R2, R12, R15
-    ISUB R2, R2, R15
-    IADD R3, R10, R15
-    ISUB R3, R3, R15
-    IADD R4, R13, R15
-    ISUB R4, R4, R15
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r12
+    imov r3, r10
+    imov r4, r13
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt
 
 # ============================================
-# Subroutine: pow2 — R0=exponent, R1=2^R0
+# Subroutine: pow2 — r0=exponent, r1=2^r0
 # ============================================
-LABEL: pow2
-    ILDI R1, 1
-    IADD R2, R0, R15
-    ISUB R2, R2, R15             # R2 = counter
-LABEL: pow2_loop
-    ICMP R2, R14
-    JEQ pow2_done
-    IADD R1, R1, R1
-    ISUB R2, R2, R15
-    JMP pow2_loop
-LABEL: pow2_done
-    RET
+label: pow2
+    ildi r1, 1
+    imov r2, r0                  # r2 = counter
+label: pow2_loop
+    icmp r2, r14
+    jeq pow2_done
+    iadd r1, r1, r1
+    idec r2
+    jmp pow2_loop
+label: pow2_done
+    ret
 
 # ============================================
-# Subroutine: popcount — R0=value, R1=popcount
+# Subroutine: popcount — r0=value, r1=popcount
 # ============================================
-LABEL: popcount
-    ILDI R1, 0
-    ILDM R2, 99                  # R2 = n (bit width)
-LABEL: pop_loop
-    ICMP R2, R14
-    JEQ pop_done
-    IAND R3, R0, R15             # LSB
-    IADD R1, R1, R3
-    ISHR R0, R0, 1
-    ISUB R2, R2, R15
-    JMP pop_loop
-LABEL: pop_done
-    RET
+label: popcount
+    ildi r1, 0
+    ildm r2, 99                  # r2 = n (bit width)
+label: pop_loop
+    icmp r2, r14
+    jeq pop_done
+    iand r3, r0, r15             # LSB
+    iadd r1, r1, r3
+    ishr r0, r0, 1
+    idec r2
+    jmp pop_loop
+label: pop_done
+    ret

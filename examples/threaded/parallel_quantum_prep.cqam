@@ -3,24 +3,24 @@
 #
 # Demonstrates hybrid quantum-classical parallelism. Quantum
 # registers are prepared and measured sequentially (QF must be 0
-# at HFORK). Then two threads fork, each reads the measurement
+# at hfork). Then two threads fork, each reads the measurement
 # results from shared memory, and a single atomic section
 # computes derived values from both measurements.
 #
 # Algorithm:
-#   1. Prepare Q0 in Hadamard superposition (2 qubits, H on qubit 0)
-#   2. Prepare Q1 as Bell state (2 qubits, entangled pair)
+#   1. Prepare q0 in Hadamard superposition (2 qubits, H on qubit 0)
+#   2. Prepare q1 as Bell state (2 qubits, entangled pair)
 #   3. Observe both registers, store results in shared memory
-#   4. HFORK spawns 2 threads
-#   5. Each thread uses ITID to identify itself
+#   4. hfork spawns 2 threads
+#   5. Each thread uses itid to identify itself
 #   6. One atomic section lets the leader compute derived values:
 #        result_0 = Q0_meas * 100 + 1
 #        result_1 = Q1_meas * 100 + 2
-#   7. After HMERGE, thread 0 prints all results
+#   7. After hmerge, thread 0 prints all results
 #
 # Quantum results are nondeterministic:
-#   Q0 (H on qubit 0): collapses to 0 or 2 (qubit 0 = MSB)
-#   Q1 (Bell state):   collapses to 0 or 3
+#   q0 (H on qubit 0): collapses to 0 or 2 (qubit 0 = MSB)
+#   q1 (Bell state):   collapses to 0 or 3
 #
 #! qubits 2
 #! threads 2
@@ -41,102 +41,102 @@ done_msg:
     .ascii "=== Done ===\n"
 
 .shared
-    # CMEM[0] = Q0 measurement result
-    # CMEM[1] = Q1 measurement result
-    # CMEM[2] = derived value from Q0
-    # CMEM[3] = derived value from Q1
+    # CMEM[0] = q0 measurement result
+    # CMEM[1] = q1 measurement result
+    # CMEM[2] = derived value from q0
+    # CMEM[3] = derived value from q1
     .i64 0, 0, 0, 0
 
 .code
 
 # --- Print banner ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1, r1
+    ecall print_str
 
 # ===================================================================
 # Step 1: Prepare and measure quantum registers (single-threaded)
 # ===================================================================
 
-# Q0: Hadamard superposition on qubit 0
-    QPREP Q0, ZERO               # Q0 = |00>
-    ILDI R6, 1
-    QHADM Q0, Q0, R6          # Apply H to qubit 0 -> (|00> + |10>) / sqrt(2)
+# q0: Hadamard superposition on qubit 0
+    qprep q0, zero               # q0 = |00>
+    ildi r6, 1
+    qhadm q0, q0, r6          # Apply H to qubit 0 -> (|00> + |10>) / sqrt(2)
 
-    QOBSERVE H0, Q0
-    HREDUCE MODEV, H0, R3      # R3 = Q0 measurement (0 or 2)
-    ISTR R3, 0                 # shared CMEM[0] = Q0 result
+    qobserve h0, q0
+    hreduce modev, h0, r3      # r3 = q0 measurement (0 or 2)
+    istr r3, 0                 # shared CMEM[0] = q0 result
 
-    IMOV R2, R3                # R2 = R3 (for %d)
-    ILDI R0, @q0_msg
-    ILDI R1, @q0_msg.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    imov r2, r3                # r2 = r3 (for %d)
+    ildi r0, @q0_msg
+    ildi r1, @q0_msg.len
+    idec r1, r1
+    ecall print_str
 
-# Q1: Bell state (entangled 2-qubit pair)
-    QPREP Q1, BELL               # Q1 = (|00> + |11>) / sqrt(2)
+# q1: Bell state (entangled 2-qubit pair)
+    qprep q1, bell               # q1 = (|00> + |11>) / sqrt(2)
 
-    QOBSERVE H1, Q1
-    HREDUCE MODEV, H1, R3      # R3 = Q1 measurement (0 or 3)
-    ISTR R3, 1                 # shared CMEM[1] = Q1 result
+    qobserve h1, q1
+    hreduce modev, h1, r3      # r3 = q1 measurement (0 or 3)
+    istr r3, 1                 # shared CMEM[1] = q1 result
 
-    IMOV R2, R3                # R2 = R3 (for %d)
-    ILDI R0, @q1_msg
-    ILDI R1, @q1_msg.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    imov r2, r3                # r2 = r3 (for %d)
+    ildi r0, @q1_msg
+    ildi r1, @q1_msg.len
+    idec r1, r1
+    ecall print_str
 
 # ===================================================================
 # Step 2: Fork for parallel post-processing
 # ===================================================================
-    HFORK
+    hfork
 
-    ITID R7                    # R7 = thread_id (0 or 1)
-    ICCFG R8                   # R8 = thread_count (2)
+    itid r7                    # r7 = thread_id (0 or 1)
+    iccfg r8                   # r8 = thread_count (2)
 
 # ===================================================================
 # Atomic section: leader computes derived values from measurements
 # ===================================================================
-    HATMS
+    hatms
 
-    # Read Q0 measurement and compute derived value
-    ILDM R9, 0                 # R9 = Q0 measurement
-    ILDI R10, 100
-    IMUL R9, R9, R10           # R9 = Q0_meas * 100
-    IINC R9, R9                # R9 = Q0_meas * 100 + 1
-    ISTR R9, 2                 # shared[2] = derived from Q0
+    # Read q0 measurement and compute derived value
+    ildm r9, 0                 # r9 = q0 measurement
+    ildi r10, 100
+    imul r9, r9, r10           # r9 = Q0_meas * 100
+    iinc r9, r9                # r9 = Q0_meas * 100 + 1
+    istr r9, 2                 # shared[2] = derived from q0
 
-    # Read Q1 measurement and compute derived value
-    ILDM R9, 1                 # R9 = Q1 measurement
-    ILDI R10, 100
-    IMUL R9, R9, R10           # R9 = Q1_meas * 100
-    ILDI R10, 2
-    IADD R9, R9, R10           # R9 = Q1_meas * 100 + 2
-    ISTR R9, 3                 # shared[3] = derived from Q1
+    # Read q1 measurement and compute derived value
+    ildm r9, 1                 # r9 = q1 measurement
+    ildi r10, 100
+    imul r9, r9, r10           # r9 = Q1_meas * 100
+    ildi r10, 2
+    iadd r9, r9, r10           # r9 = Q1_meas * 100 + 2
+    istr r9, 3                 # shared[3] = derived from q1
 
-    HATME
+    hatme
 
 # ===================================================================
 # Step 3: Merge and report
 # ===================================================================
-    HMERGE
+    hmerge
 
-    ILDM R2, 2
-    ILDI R0, @r0_msg
-    ILDI R1, @r0_msg.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildm r2, 2
+    ildi r0, @r0_msg
+    ildi r1, @r0_msg.len
+    idec r1, r1
+    ecall print_str
 
-    ILDM R2, 3
-    ILDI R0, @r1_msg
-    ILDI R1, @r1_msg.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildm r2, 3
+    ildi r0, @r1_msg
+    ildi r1, @r1_msg.len
+    idec r1, r1
+    ecall print_str
 
-    ILDI R0, @done_msg
-    ILDI R1, @done_msg.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r0, @done_msg
+    ildi r1, @done_msg.len
+    idec r1, r1
+    ecall print_str
 
-    HALT
+    halt

@@ -16,9 +16,9 @@
 # M can be recovered.
 #
 # Privileged kernels used:
-#   - GROVER_ITER (kernel 4): Grover oracle + diffusion operator
-#   - FOURIER_INV (kernel 7): inverse QFT for phase extraction
-#   - HREDUCE: classical post-processing (ARGMAX, MEAN, VARIANCE)
+#   - grov (kernel 4): Grover oracle + diffusion operator
+#   - qift (kernel 7): inverse QFT for phase extraction
+#   - hreduce: classical post-processing (ARGMAX, MEAN, VARIANCE)
 #
 #! qubits 8
 
@@ -36,142 +36,142 @@ res_fmt:
 # All operations are register-level -- no gate-level ops required.
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2                 # R2 = N (qubit count) for %d
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    iqcfg r2                 # r2 = N (qubit count) for %d
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 5           # R0 = target state for Grover oracle
-    ILDI R1, 0           # R1 = unused ctx1
-    ILDI R2, 5           # R2 = number of precision levels K (k = 0..4)
-    ILDI R4, 0           # R4 = precision level counter k
-    ILDI R5, 1           # R5 = current Grover depth (2^k, starts at 1)
-    ILDI R6, 200         # R6 = CMEM storage pointer for phase estimates
+    ildi r0, 5           # r0 = target state for Grover oracle
+    ildi r1, 0           # r1 = unused ctx1
+    ildi r2, 5           # r2 = number of precision levels K (k = 0..4)
+    ildi r4, 0           # r4 = precision level counter k
+    ildi r5, 1           # r5 = current Grover depth (2^k, starts at 1)
+    ildi r6, 200         # r6 = CMEM storage pointer for phase estimates
 
 # === Precision loop: for each k, apply 2^k Grover iters + IQFT ===
-LABEL: count_outer
+label: count_outer
 
 # --- Prepare uniform superposition ---
-    QPREP Q0, UNIF          # Q0 = |+>^n (uniform)
+    qprep q0, unif          # q0 = |+>^n (uniform)
 
 # --- Apply 2^k Grover iterations ---
-    ILDI R7, 0           # R7 = inner iteration counter
-LABEL: grover_inner_count
-    QKERNEL GROV, Q0, Q0, R0, R1   # One Grover iteration (kernel 4)
-    IINC R7  # R7++
-    ICMP R7, R5                  # compare R7 with 2^k
-    JLT grover_inner_count
+    ildi r7, 0           # r7 = inner iteration counter
+label: grover_inner_count
+    qkernel grov, q0, q0, r0, r1   # One Grover iteration (kernel 4)
+    iinc r7  # r7++
+    icmp r7, r5                  # compare r7 with 2^k
+    jlt grover_inner_count
 
 # --- Apply inverse QFT to extract phase ---
-    QKERNEL QIFT, Q1, Q0, R1, R1   # Q1 = IQFT(Grover^{2^k} |+>) (kernel 7)
+    qkernel qift, q1, q0, r1, r1   # q1 = IQFT(Grover^{2^k} |+>) (kernel 7)
 
 # --- Measure the IQFT output ---
-    QOBSERVE H0, Q1             # H0 = full distribution (destructive)
+    qobserve h0, q1             # h0 = full distribution (destructive)
 
 # Print measurement histogram
-    ISTR R0, 90                 # Save R0 (target state) to CMEM[90]
-    ISTR R1, 91                 # Save R1 (ctx) to CMEM[91]
-    ISTR R2, 92                 # Save R2 (remaining levels) to CMEM[92]
-    ILDI R0, 0                  # H0 = approx counting distribution
-    ILDI R1, 0                  # Mode 0: table
-    ECALL PRINT_HIST
-    ILDM R0, 90                 # Restore R0
-    ILDM R1, 91                 # Restore R1
-    ILDM R2, 92                 # Restore R2
+    istr r0, 90                 # Save r0 (target state) to CMEM[90]
+    istr r1, 91                 # Save r1 (ctx) to CMEM[91]
+    istr r2, 92                 # Save r2 (remaining levels) to CMEM[92]
+    ildi r0, 0                  # h0 = approx counting distribution
+    ildi r1, 0                  # Mode 0: table
+    ecall print_hist
+    ildm r0, 90                 # Restore r0
+    ildm r1, 91                 # Restore r1
+    ildm r2, 92                 # Restore r2
 
-    HREDUCE ARGMX, H0, R9          # R9 = argmax (peak frequency bin)
-    HREDUCE MEANT, H0, F0          # F0 = mean frequency
-    HREDUCE VARNC, H0, F1          # F1 = variance
+    hreduce argmx, h0, r9          # r9 = argmax (peak frequency bin)
+    hreduce meant, h0, f0          # f0 = mean frequency
+    hreduce varnc, h0, f1          # f1 = variance
 
 # --- Store phase estimate for this depth ---
-    ISTRX R9, R6                # CMEM[R6] = phase index for depth 2^k
-    IINC R6  # Advance storage pointer
+    istrx r9, r6                # CMEM[r6] = phase index for depth 2^k
+    iinc r6  # Advance storage pointer
 
 # --- Store mean to track convergence ---
-    ILDI R10, 300
-    IADD R10, R10, R4           # Address = 300 + k
-    CVTIF F2, R9                # F2 = argmax as float
-    FSTRX F2, R10               # CMEM[300+k] = phase estimate (float)
+    ildi r10, 300
+    iadd r10, r10, r4           # Address = 300 + k
+    cvtif f2, r9                # f2 = argmax as float
+    fstrx f2, r10               # CMEM[300+k] = phase estimate (float)
 
 # --- Double the Grover depth for next precision level ---
-    IADD R5, R5, R5             # R5 *= 2
+    iadd r5, r5, r5             # r5 *= 2
 
 # --- Advance outer loop ---
-    IINC R4  # k++
-    IDEC R2  # remaining--
-    JIF R2, count_outer
+    iinc r4  # k++
+    idec r2  # remaining--
+    jif r2, count_outer
 
 # === Classical post-processing ===
 # Estimate M from the phase indices collected across precision levels
 
 # Load the last measured phase index
-    CVTIF F3, R9                # F3 = last phase index as float
+    cvtif f3, r9                # f3 = last phase index as float
 
 # Compute theta estimate: theta ~ 2*pi * argmax / 2^N
-    FLDI F4, 6                  # F4 ~ 2*pi (limited by i16 range)
-    FMUL F5, F3, F4             # F5 = argmax * 2*pi
+    fldi f4, 6                  # f4 ~ 2*pi (limited by i16 range)
+    fmul f5, f3, f4             # f5 = argmax * 2*pi
 
     # Compute 2^N dynamically from pragma
-    IQCFG R12                   # R12 = N (qubit count from pragma)
-    ILDI R11, 1                 # R11 = accumulator for 2^N
-    ILDI R13, 0                 # R13 = loop counter
-LABEL: qac_pow2
-    ICMP R13, R12
-    JEQ qac_pow2_done
-    IADD R11, R11, R11
-    IINC R13
-    JMP qac_pow2
-LABEL: qac_pow2_done
-    # R11 = 2^N (Hilbert space dimension)
-    CVTIF F6, R11               # F6 = 2^N as float
-    FDIV F7, F5, F6             # F7 = theta estimate = 2*pi*argmax/N
+    iqcfg r12                   # r12 = N (qubit count from pragma)
+    ildi r11, 1                 # r11 = accumulator for 2^N
+    ildi r13, 0                 # r13 = loop counter
+label: qac_pow2
+    icmp r13, r12
+    jeq qac_pow2_done
+    iadd r11, r11, r11
+    iinc r13
+    jmp qac_pow2
+label: qac_pow2_done
+    # r11 = 2^N (Hilbert space dimension)
+    cvtif f6, r11               # f6 = 2^N as float
+    fdiv f7, f5, f6             # f7 = theta estimate = 2*pi*argmax/N
 
 # Compute sin(theta/2) for M estimate
-    FLDI F8, 2                  # F8 = 2.0
-    FDIV F9, F7, F8             # F9 = theta/2
-    FSIN F10, F9                # F10 = sin(theta/2)
-    FMUL F11, F10, F10          # F11 = sin^2(theta/2)
+    fldi f8, 2                  # f8 = 2.0
+    fdiv f9, f7, f8             # f9 = theta/2
+    fsin f10, f9                # f10 = sin(theta/2)
+    fmul f11, f10, f10          # f11 = sin^2(theta/2)
 
 # M = N * sin^2(theta/2)
-    FMUL F12, F6, F11           # F12 = estimated M
+    fmul f12, f6, f11           # f12 = estimated M
 
 # Load first phase index for comparison
-    ILDI R12, 200
-    ILDX R13, R12               # R13 = phase index from depth 2^0
-    CVTIF F13, R13              # F13 = first phase index as float
+    ildi r12, 200
+    ildx r13, r12               # r13 = phase index from depth 2^0
+    cvtif f13, r13              # f13 = first phase index as float
 
 # Compute consistency ratio between first and last estimates
-    FLDI F14, 0                 # F14 = 0 (default)
-    FLT R14, F14, F13           # R14 = (0 < first_phase)
-    JIF R14, do_count_ratio
-    JMP store_count_results
-LABEL: do_count_ratio
-    FDIV F14, F3, F13           # F14 = last/first ratio (convergence check)
+    fldi f14, 0                 # f14 = 0 (default)
+    flt r14, f14, f13           # r14 = (0 < first_phase)
+    jif r14, do_count_ratio
+    jmp store_count_results
+label: do_count_ratio
+    fdiv f14, f3, f13           # f14 = last/first ratio (convergence check)
 
-LABEL: store_count_results
+label: store_count_results
 # === Store final results ===
-    ISTR R9, 0                  # CMEM[0] = last phase index
-    FSTR F7, 1                  # CMEM[1] = theta estimate
-    FSTR F12, 2                 # CMEM[2] = estimated M (solution count)
-    FSTR F14, 3                 # CMEM[3] = phase ratio (consistency)
-    ISTR R0, 4                  # CMEM[4] = target state
-    FSTR F11, 5                 # CMEM[5] = sin^2(theta/2)
-    ISTR R5, 6                  # CMEM[6] = final Grover depth
+    istr r9, 0                  # CMEM[0] = last phase index
+    fstr f7, 1                  # CMEM[1] = theta estimate
+    fstr f12, 2                 # CMEM[2] = estimated M (solution count)
+    fstr f14, 3                 # CMEM[3] = phase ratio (consistency)
+    istr r0, 4                  # CMEM[4] = target state
+    fstr f11, 5                 # CMEM[5] = sin^2(theta/2)
+    istr r5, 6                  # CMEM[6] = final Grover depth
 
 # --- Print results ---
-    ILDM R2, 0               # R2 = CMEM[0] = phase index
-    FLDM F1, 1               # F1 = theta estimate (CMEM[1])
-    FLDM F2, 2               # F2 = estimated M (CMEM[2])
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 0               # r2 = CMEM[0] = phase index
+    fldm f1, 1               # f1 = theta estimate (CMEM[1])
+    fldm f2, 2               # f2 = estimated M (CMEM[2])
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

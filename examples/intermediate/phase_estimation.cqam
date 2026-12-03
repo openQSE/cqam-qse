@@ -28,99 +28,99 @@ res:
 # All operations are register-level — no gate-level ops required.
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp
-    ILDI R1, @inp.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp
+    ildi r1, @inp.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- Classical setup: define the target phase ---
-    FLDI F0, 1           # F0 = base angle theta = 1.0 radian
-    FLDI F1, 2           # F1 = multiplier for doubling
-    FLDI F2, 0           # F2 = accumulated angle (workspace)
-    FLDI F3, 0           # F3 = unused fctx1
-    ILDI R0, 0           # R0 = loop counter
-    ILDI R1, 4           # R1 = number of QPE rounds (power-of-2 applications)
-    ILDI R2, 1           # R2 = constant 1
-    ILDI R3, 0           # R3 = unused ctx
+    fldi f0, 1           # f0 = base angle theta = 1.0 radian
+    fldi f1, 2           # f1 = multiplier for doubling
+    fldi f2, 0           # f2 = accumulated angle (workspace)
+    fldi f3, 0           # f3 = unused fctx1
+    ildi r0, 0           # r0 = loop counter
+    ildi r1, 4           # r1 = number of QPE rounds (power-of-2 applications)
+    ildi r2, 1           # r2 = constant 1
+    ildi r3, 0           # r3 = unused ctx
 
 # --- Prepare initial state: uniform superposition ---
-    QPREP Q0, UNIF          # Q0 = uniform superposition
+    qprep q0, unif          # q0 = uniform superposition
 
-# --- QPE rotation loop: apply U^(2^k) for k = 0, 1, ..., R1-1 ---
+# --- QPE rotation loop: apply U^(2^k) for k = 0, 1, ..., r1-1 ---
 # Each iteration doubles the rotation angle, simulating controlled-U^(2^k)
-    FLDI F2, 1           # F2 = theta_0 = base angle
+    fldi f2, 1           # f2 = theta_0 = base angle
 
-LABEL: qpe_loop
+label: qpe_loop
 
 # Apply rotation with current angle
-    QKERNELF DROT, Q0, Q0, F2, F3  # Q0 = Rotate(Q0, angle=F2)
+    qkernelf drot, q0, q0, f2, f3  # q0 = Rotate(q0, angle=f2)
 
-# Double the angle for next iteration: F2 = F2 * 2
-    FMUL F2, F2, F1
+# Double the angle for next iteration: f2 = f2 * 2
+    fmul f2, f2, f1
 
 # Increment counter
-    IINC R0
-    IDEC R1
+    iinc r0
+    idec r1
 
-# Continue if R1 > 0
-    JIF R1, qpe_loop
+# Continue if r1 > 0
+    jif r1, qpe_loop
 
 # --- Apply QFT to extract phase information ---
-    QKERNEL QFFT, Q1, Q0, R3, R3   # Q1 = QFT(rotated state)
+    qkernel qfft, q1, q0, r3, r3   # q1 = QFT(rotated state)
 
 # --- Destructive measurement for full distribution ---
-    QOBSERVE H1, Q1              # H1 = full distribution (destructive)
+    qobserve h1, q1              # h1 = full distribution (destructive)
 
 # Print measurement histogram (top-10 for 16-qubit state)
-    ISTR R2, 999          # Save R2 (qubit count) to CMEM[999]
-    ILDI R0, 1            # H1 = phase estimation distribution
-    ILDI R1, 3            # Mode 3: top-K
-    ILDI R2, 10           # Show top 10
-    ECALL PRINT_HIST
-    ILDM R2, 999          # Restore R2 from CMEM[999]
+    istr r2, 999          # Save r2 (qubit count) to CMEM[999]
+    ildi r0, 1            # h1 = phase estimation distribution
+    ildi r1, 3            # Mode 3: top-K
+    ildi r2, 10           # Show top 10
+    ecall print_hist
+    ildm r2, 999          # Restore r2 from CMEM[999]
 
 # --- Extract phase estimate ---
-    HREDUCE MEANT, H1, F4  # F4 = mean of distribution (approximate phase index)
-    HREDUCE VARNC, H1, F5  # F5 = variance (uncertainty in phase estimate)
-    HREDUCE ARGMX, H1, R5  # R5 = argmax (peak frequency bin)
+    hreduce meant, h1, f4  # f4 = mean of distribution (approximate phase index)
+    hreduce varnc, h1, f5  # f5 = variance (uncertainty in phase estimate)
+    hreduce argmx, h1, r5  # r5 = argmax (peak frequency bin)
 
 # --- Convert argmax to phase: phase = 2*pi * argmax / 2^N ---
-    CVTIF F6, R5        # F6 = argmax as float
-    FLDI F7, 6          # F7 ~ 2*pi (approximate, limited by FLDI i16 range)
-    FMUL F8, F6, F7     # F8 = argmax * 2*pi
+    cvtif f6, r5        # f6 = argmax as float
+    fldi f7, 6          # f7 ~ 2*pi (approximate, limited by fldi i16 range)
+    fmul f8, f6, f7     # f8 = argmax * 2*pi
 
     # Compute 2^N dynamically from pragma
-    IQCFG R6             # R6 = N (qubit count from pragma)
-    ILDI R7, 1           # R7 = accumulator for 2^N
-    ILDI R8, 0           # R8 = loop counter
-LABEL: pe_pow2
-    ICMP R8, R6
-    JEQ pe_pow2_done
-    IADD R7, R7, R7
-    IINC R8              # R2 = constant 1
-    JMP pe_pow2
-LABEL: pe_pow2_done
-    CVTIF F9, R7         # F9 = 2^N as float
-    FDIV F8, F8, F9      # F8 = phase = 2*pi * argmax / 2^N
+    iqcfg r6             # r6 = N (qubit count from pragma)
+    ildi r7, 1           # r7 = accumulator for 2^N
+    ildi r8, 0           # r8 = loop counter
+label: pe_pow2
+    icmp r8, r6
+    jeq pe_pow2_done
+    iadd r7, r7, r7
+    iinc r8              # r2 = constant 1
+    jmp pe_pow2
+label: pe_pow2_done
+    cvtif f9, r7         # f9 = 2^N as float
+    fdiv f8, f8, f9      # f8 = phase = 2*pi * argmax / 2^N
 
 # --- Store results ---
-    FSTR F4, 0           # CMEM[0] = mean phase index
-    FSTR F5, 1           # CMEM[1] = phase variance
-    FSTR F8, 2           # CMEM[2] = estimated phase (scaled)
+    fstr f4, 0           # CMEM[0] = mean phase index
+    fstr f5, 1           # CMEM[1] = phase variance
+    fstr f8, 2           # CMEM[2] = estimated phase (scaled)
 
 # --- Print results ---
-    # R5 still holds argmax (integer peak bin index)
-    IMOV R2, R5           # R2 = argmax (first %d arg)
-    FLDM F1, 2           # F1 = estimated phase (CMEM[2], stored via FSTR)
-    ILDI R0, @res
-    ILDI R1, @res.len
-    IDEC R1
-    ECALL PRINT_STR
+    # r5 still holds argmax (integer peak bin index)
+    imov r2, r5           # r2 = argmax (first %d arg)
+    fldm f1, 2           # f1 = estimated phase (CMEM[2], stored via fstr)
+    ildi r0, @res
+    ildi r1, @res.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

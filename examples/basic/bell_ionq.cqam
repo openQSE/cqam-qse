@@ -51,49 +51,49 @@ ideal_fmt:
 .code
 
 # --- Print banner and expected output ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @expect
-    ILDI R1, @expect.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @expect
+    ildi r1, @expect.len
+    idec r1
+    ecall print_str
 
 # --- Prepare Bell state |Phi+> = (|00> + |11>) / sqrt(2) ---
-    QPREP Q0, GHZS                   # Q0 = (|00> + |11>) / sqrt(2)
+    qprep q0, ghzs                   # q0 = (|00> + |11>) / sqrt(2)
 
 # --- Measure — only |00> (state 0) and |11> (state 3) should appear ---
-    QOBSERVE H0, Q0
+    qobserve h0, q0
 
 # --- Bar chart: two equal bars at |00> and |11> ---
-    ILDI R0, 0                       # H0
-    ILDI R1, 1                       # mode 1: bar chart
-    ECALL PRINT_HIST
+    ildi r0, 0                       # h0
+    ildi r1, 1                       # mode 1: bar chart
+    ecall print_hist
 
 # --- Statistics ---
-    HREDUCE MODEV, H0, R5            # R5 = most-seen state (0 or 3)
-    HREDUCE MEANT, H0, F1            # F1 = mean  (ideal: 1.5)
-    HREDUCE VARNC, H0, F2            # F2 = variance (ideal: 2.25)
+    hreduce modev, h0, r5            # r5 = most-seen state (0 or 3)
+    hreduce meant, h0, f1            # f1 = mean  (ideal: 1.5)
+    hreduce varnc, h0, f2            # f2 = variance (ideal: 2.25)
 
 # --- Print measured results ---
-    ISTR R5, 0
-    FSTR F1, 1
-    FSTR F2, 2
+    istr r5, 0
+    fstr f1, 1
+    fstr f2, 2
 
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 0                       # R2 = mode (%d)
-    FLDM F1, 1                       # F1 = mean (%f)
-    FLDM F2, 2                       # F2 = variance (%f)
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 0                       # r2 = mode (%d)
+    fldm f1, 1                       # f1 = mean (%f)
+    fldm f2, 2                       # f2 = variance (%f)
+    ecall print_str
 
 # --- Print ideal reference for comparison ---
-    ILDI R0, @ideal_fmt
-    ILDI R1, @ideal_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @ideal_fmt
+    ildi r1, @ideal_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

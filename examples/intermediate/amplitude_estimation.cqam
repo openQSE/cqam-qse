@@ -6,7 +6,7 @@
 #   1. Grover iterations of increasing depth (2^k iterations for k-th bit)
 #   2. QFT to extract the phase encoding the amplitude
 #
-# Hardware-compatible: uses DIST mode instead of AMP mode.
+# Hardware-compatible: uses dist mode instead of amp mode.
 # Characterizes phase via distribution statistics rather than
 # density matrix off-diagonal elements.
 #
@@ -26,89 +26,89 @@ res_fmt:
 # All operations are register-level — no gate-level ops required.
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2                 # R2 = N (qubit count) for %d
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    iqcfg r2                 # r2 = N (qubit count) for %d
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 7           # R0 = target state for Grover oracle
-    ILDI R1, 0           # R1 = unused ctx1
-    ILDI R2, 4           # R2 = number of precision bits (k = 0..3)
-    ILDI R3, 1           # R3 = constant 1
-    ILDI R4, 0           # R4 = outer loop counter (k)
-    ILDI R5, 0           # R5 = inner iteration count (2^k)
+    ildi r0, 7           # r0 = target state for Grover oracle
+    ildi r1, 0           # r1 = unused ctx1
+    ildi r2, 4           # r2 = number of precision bits (k = 0..3)
+    ildi r3, 1           # r3 = constant 1
+    ildi r4, 0           # r4 = outer loop counter (k)
+    ildi r5, 0           # r5 = inner iteration count (2^k)
 
 # === Outer loop: for each precision bit k ===
-LABEL: ae_outer_loop
+label: ae_outer_loop
 
-# Compute 2^k iterations: R5 = 1 << R4
-    ILDI R5, 1
-    ILDI R6, 0           # R6 = shift counter
-LABEL: shift_loop
-    ICMP R6, R4           # compare R6 with R4
-    JEQ shift_done
-    IADD R5, R5, R5      # R5 *= 2
-    IINC R6  # R6++
-    JMP shift_loop
-LABEL: shift_done
+# Compute 2^k iterations: r5 = 1 << r4
+    ildi r5, 1
+    ildi r6, 0           # r6 = shift counter
+label: shift_loop
+    icmp r6, r4           # compare r6 with r4
+    jeq shift_done
+    iadd r5, r5, r5      # r5 *= 2
+    iinc r6  # r6++
+    jmp shift_loop
+label: shift_done
 
 # --- Prepare fresh state for this precision level ---
-    QPREP Q0, UNIF          # Uniform superposition
+    qprep q0, unif          # Uniform superposition
 
 # --- Apply 2^k Grover iterations ---
-LABEL: grover_inner
-    QKERNEL GROV, Q0, Q0, R0, R1   # One Grover iteration targeting R0
-    IDEC R5  # iterations--
-    JIF R5, grover_inner
+label: grover_inner
+    qkernel grov, q0, q0, r0, r1   # One Grover iteration targeting r0
+    idec r5  # iterations--
+    jif r5, grover_inner
 
-    ISTR R4, 100                 # CMEM[100+?] = k
+    istr r4, 100                 # CMEM[100+?] = k
 
 # --- Apply QFT to extract phase information ---
-    QKERNEL QFFT, Q1, Q0, R1, R1   # QFT of Grover-amplified state
+    qkernel qfft, q1, q0, r1, r1   # QFT of Grover-amplified state
 
 # --- Observe distribution (hardware-compatible) ---
-# Previously used AMP mode for rho[0][1] coherence. Replaced with
-# DIST mode: the phase is encoded in the distribution peak.
-    QOBSERVE H2, Q1
-    HREDUCE ARGMX, H2, R9       # R9 = peak frequency bin
-    HREDUCE MEANT, H2, F2       # F2 = mean frequency
+# Previously used amp mode for rho[0][1] coherence. Replaced with
+# dist mode: the phase is encoded in the distribution peak.
+    qobserve h2, q1
+    hreduce argmx, h2, r9       # r9 = peak frequency bin
+    hreduce meant, h2, f2       # f2 = mean frequency
 
 # Store phase information
-    FSTR F2, 120         # Mean frequency at depth k
+    fstr f2, 120         # Mean frequency at depth k
 
 # --- Advance outer loop ---
-    IINC R4  # k++
-    IDEC R2  # remaining bits--
-    JIF R2, ae_outer_loop
+    iinc r4  # k++
+    idec r2  # remaining bits--
+    jif r2, ae_outer_loop
 
 # === Final amplitude estimate ===
 # The amplitude is encoded in the phase: a = sin^2(theta_est / 2)
 # theta_est is derived from the argmax of the QFT output
 
-# Apply QFT to the last Grover-amplified state (Q0 from final iteration)
-    QKERNEL QFFT, Q3, Q0, R1, R1   # Final QFT
-    QOBSERVE H3, Q3              # Full distribution
-    HREDUCE ARGMX, H3, R11          # R11 = argmax (phase index)
-    HREDUCE MEANT, H3, F4           # F4 = mean phase index
+# Apply QFT to the last Grover-amplified state (q0 from final iteration)
+    qkernel qfft, q3, q0, r1, r1   # Final QFT
+    qobserve h3, q3              # Full distribution
+    hreduce argmx, h3, r11          # r11 = argmax (phase index)
+    hreduce meant, h3, f4           # f4 = mean phase index
 
 # --- Store final results ---
-    ISTR R11, 0          # CMEM[0] = phase index (encodes amplitude)
-    FSTR F4, 1           # CMEM[1] = mean phase index
-    ISTR R0, 2           # CMEM[2] = target state used
+    istr r11, 0          # CMEM[0] = phase index (encodes amplitude)
+    fstr f4, 1           # CMEM[1] = mean phase index
+    istr r0, 2           # CMEM[2] = target state used
 
 # --- Print results ---
-    ILDM R2, 0               # R2 = CMEM[0] = phase index
-    ILDM R3, 2               # R3 = CMEM[2] = target state
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 0               # r2 = CMEM[0] = phase index
+    ildm r3, 2               # r3 = CMEM[2] = target state
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

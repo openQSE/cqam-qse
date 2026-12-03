@@ -8,12 +8,12 @@
 # Hardware-compatible pipeline:
 #   1. Prepare m-qubit counting register in |+⟩^m
 #   2. Prepare t-qubit search register in uniform superposition |s⟩
-#   3. QTENSOR → (m+t)-qubit combined register Q2
+#   3. qtensor → (m+t)-qubit combined register q2
 #   4. Apply C-G^{2^k} for k=0..m-1, targeting search qubits only
-#   5. Apply inverse QFT to the FULL (m+t)-qubit register (no QPTRACE needed)
+#   5. Apply inverse QFT to the FULL (m+t)-qubit register (no qptrace needed)
 #   6. Observe the full register; counting-qubit bits are extracted classically
 #
-# Note: Applying QIFT to the full (m+t)-qubit register instead of just the
+# Note: Applying qift to the full (m+t)-qubit register instead of just the
 # m counting qubits introduces a minor error because the QFT entangles the
 # search qubits with the counting qubits. For the Grover eigenstate case the
 # error is small because the search register is nearly disentangled after C-G.
@@ -26,6 +26,16 @@
 #! qubits 4
 
 .data
+# C-U parameter block for qkernel ctlu
+# Sub-kernel = grov (id=4), target = state 1 (within 2-qubit space)
+    .org 100
+cu_params:
+    .i64 4              # sub-kernel: grov
+cu_power:
+    .i64 0              # power k (applies U^(2^k)), set per step
+    .f64 1.0, 0.0       # parameter (re, im): target state 1 (in the 2-qubit register)
+    .i64 2              # target qubits
+
     .org 1000
 banner:
     .ascii "=== Quantum Counting (General) ===\n"
@@ -37,93 +47,81 @@ res:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R10            # R10 = m = N counting qubits
+    iqcfg r10            # r10 = m = N counting qubits
 
-    ILDI R0, @inp
-    ILDI R1, @inp.len
-    IDEC R1
-    IMOV R2, R10  # R2 = R10 (qubit count for %d)
-    ECALL PRINT_STR
+    ildi r0, @inp
+    ildi r1, @inp.len
+    idec r1
+    imov r2, r10  # r2 = r10 (qubit count for %d)
+    ecall print_str
 
 # --- Parametric setup: derive m and mask from pragma ---
 
     # Compute 2^m - 1 = counting mask
-    ILDI R8, 1
-    ILDI R9, 0
-LABEL: qc_pow2
-    ICMP R9, R10
-    JEQ qc_pow2_done
-    IADD R8, R8, R8
-    IINC R9
-    JMP qc_pow2
-LABEL: qc_pow2_done
-    IDEC R6, R8  # R6 = 2^m - 1 = Hadamard mask
+    ildi r8, 1
+    ildi r9, 0
+label: qc_pow2
+    icmp r9, r10
+    jeq qc_pow2_done
+    iadd r8, r8, r8
+    iinc r9
+    jmp qc_pow2
+label: qc_pow2_done
+    idec r6, r8  # r6 = 2^m - 1 = Hadamard mask
 
 # --- Constants ---
-    ILDI R1, 100         # R1 = CMEM base
-    ILDI R11, 2          # R11 = t = 2 search qubits
-
-# --- Store C-U parameter block ---
-# Sub-kernel = GROVER_ITER (id=4), target = state 1 (within 2-qubit space)
-    ILDI R5, 4
-    ISTR R5, 100         # sub_kernel_id = GROVER_ITER
-    ILDI R5, 0
-    ISTR R5, 101         # power (set per step)
-    FLDI F0, 1           # target state = 1 (in 2-qubit register)
-    FSTR F0, 102
-    FLDI F1, 0
-    FSTR F1, 103         # param_im = 0.0
-    ISTR R11, 104        # target_qubits = 2 (search register size)
+    ildi r1, @cu_params  # r1 = CMEM base
+    ildi r11, 2          # r11 = t = 2 search qubits
 
 # --- Prepare counting register: m qubits in |+⟩ ---
-    QPREPN Q0, ZERO, R10   # Q0 = |0⟩^m (zero state, m qubits)
-    QHADM Q0, Q0, R6    # Hadamard → |+⟩^m
+    qprepn q0, zero, r10   # q0 = |0⟩^m (zero state, m qubits)
+    qhadm q0, q0, r6    # Hadamard → |+⟩^m
 
 # --- Prepare search register: t qubits in uniform superposition ---
-    QPREPN Q1, UNIF, R11   # Q1 = |+⟩^t (uniform superposition, 2 qubits)
+    qprepn q1, unif, r11   # q1 = |+⟩^t (uniform superposition, 2 qubits)
 
 # --- Combine ---
-    QTENSOR Q2, Q0, Q1   # Q2 = |+⟩^m ⊗ |+⟩^t = (m+t)-qubit register
+    qtensor q2, q0, q1   # q2 = |+⟩^m ⊗ |+⟩^t = (m+t)-qubit register
 
 # --- QPE with Controlled-Grover ---
-    ILDI R2, 0           # R2 = k
-    IMOV R4, R10  # R4 = m (remaining rounds)
+    ildi r2, 0           # r2 = k
+    imov r4, r10  # r4 = m (remaining rounds)
 
-LABEL: qc_loop
-    ISTR R2, 101         # CMEM[101] = power = k
-    QKERNEL CTLU, Q2, Q2, R2, R1   # C-Grover^{2^k}
+label: qc_loop
+    istr r2, @cu_power   # power = k
+    qkernel ctlu, q2, q2, r2, r1   # C-Grover^{2^k}
 
-    IINC R2
-    IDEC R4
-    JIF R4, qc_loop
+    iinc r2
+    idec r4
+    jif r4, qc_loop
 
 # --- Inverse QFT on full (m+t)-qubit register ---
-# Hardware-compatible: apply QIFT to Q2 directly without partial trace.
+# Hardware-compatible: apply qift to q2 directly without partial trace.
 # The search register is nearly disentangled after C-G steps,
 # so counting-qubit measurement outcomes remain approximately correct.
-    ILDI R6, 0
-    QKERNEL QIFT, Q2, Q2, R6, R6
+    ildi r6, 0
+    qkernel qift, q2, q2, r6, r6
 
 # --- Measure full register ---
 # Counting-qubit bits are the high bits of each measurement outcome.
-    QOBSERVE H0, Q2
-    HREDUCE ARGMX, H0, R7          # argmax
-    HREDUCE MEANT, H0, F2          # mean
+    qobserve h0, q2
+    hreduce argmx, h0, r7          # argmax
+    hreduce meant, h0, f2          # mean
 
 # --- Store results ---
-    ISTR R7, 0           # CMEM[0] = phase index
-    FSTR F2, 1           # CMEM[1] = mean phase
+    istr r7, 0           # CMEM[0] = phase index
+    fstr f2, 1           # CMEM[1] = mean phase
 
 # --- Print results ---
-    ILDM R2, 0           # R2 = CMEM[0] = phase index
-    ILDI R0, @res
-    ILDI R1, @res.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 0           # r2 = CMEM[0] = phase index
+    ildi r0, @res
+    ildi r1, @res.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

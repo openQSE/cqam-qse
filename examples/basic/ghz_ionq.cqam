@@ -6,7 +6,7 @@
 #
 # IonQ trapped-ion advantage:
 #   All qubits are directly connected — the GHZ circuit compiles to
-#   exactly 1 Hadamard + (N-1) CNOT gates with ZERO SWAP gates inserted
+#   exactly 1 Hadamard + (N-1) CNOT gates with zero SWAP gates inserted
 #   by the cqam-micro routing stage.
 #   A superconducting QPU with ring or grid connectivity would require
 #   additional SWAP gates for the fan-out CNOTs, increasing depth and
@@ -67,85 +67,85 @@ bias_fmt:
 .code
 
 # --- Print banner and circuit info ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @info
-    ILDI R1, @info.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @info
+    ildi r1, @info.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @expect
-    ILDI R1, @expect.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @expect
+    ildi r1, @expect.len
+    idec r1
+    ecall print_str
 
 # --- Compute 2^N - 1 = |1...1> state index (parametric on qubit count) ---
-    IQCFG R10                        # R10 = N (qubit count from pragma)
-    ILDI R11, 1                      # R11 = accumulator (2^N)
-    ILDI R12, 0                      # R12 = loop counter
-LABEL: ghz_pow2
-    IEQ R13, R12, R10
-    JIF R13, ghz_pow2_done
-    IADD R11, R11, R11               # R11 *= 2
-    IINC R12
-    JMP ghz_pow2
-LABEL: ghz_pow2_done
-    IDEC R14, R11                    # R14 = 2^N - 1 = index of |1...1>
+    iqcfg r10                        # r10 = N (qubit count from pragma)
+    ildi r11, 1                      # r11 = accumulator (2^N)
+    ildi r12, 0                      # r12 = loop counter
+label: ghz_pow2
+    ieq r13, r12, r10
+    jif r13, ghz_pow2_done
+    iadd r11, r11, r11               # r11 *= 2
+    iinc r12
+    jmp ghz_pow2
+label: ghz_pow2_done
+    idec r14, r11                    # r14 = 2^N - 1 = index of |1...1>
 
 # --- Prepare GHZ state = (|0...0> + |1...1>) / sqrt(2) ---
-    QPREP Q0, GHZS                   # Q0 = (|0...0> + |1...1>) / sqrt(2)
+    qprep q0, ghzs                   # q0 = (|0...0> + |1...1>) / sqrt(2)
 
 # --- Measure: only state 0 and state (2^N - 1) should appear ---
-    QOBSERVE H0, Q0
+    qobserve h0, q0
 
 # --- Top-4 histogram: ideal shows 2 entries; errors appear as 3rd/4th ---
-    ILDI R0, 0                       # H0
-    ILDI R1, 3                       # mode 3: top-K
-    ILDI R2, 4                       # show top 4 outcomes
-    ECALL PRINT_HIST
+    ildi r0, 0                       # h0
+    ildi r1, 3                       # mode 3: top-K
+    ildi r2, 4                       # show top 4 outcomes
+    ecall print_hist
 
 # --- Statistics ---
-    HREDUCE MODEV, H0, R5            # R5 = most-seen state (should be 0 or 2^N-1)
-    HREDUCE MEANT, H0, F1            # F1 = empirical mean (ideal: (2^N-1)/2 = 15.5)
-    HREDUCE VARNC, H0, F2            # F2 = variance (ideal: ~240.25)
+    hreduce modev, h0, r5            # r5 = most-seen state (should be 0 or 2^N-1)
+    hreduce meant, h0, f1            # f1 = empirical mean (ideal: (2^N-1)/2 = 15.5)
+    hreduce varnc, h0, f2            # f2 = variance (ideal: ~240.25)
 
 # --- Compute ideal mean = (2^N - 1) / 2.0 ---
-    CVTIF F3, R14                    # F3 = (2^N - 1) as float
-    FLDI F4, 2                       # F4 = 2.0
-    FDIV F5, F3, F4                  # F5 = ideal mean = 15.5
+    cvtif f3, r14                    # f3 = (2^N - 1) as float
+    fldi f4, 2                       # f4 = 2.0
+    fdiv f5, f3, f4                  # f5 = ideal mean = 15.5
 
 # --- Compute readout bias = empirical mean - ideal mean ---
-    FSUB F6, F1, F5                  # F6 = bias (negative = |0> favored)
+    fsub f6, f1, f5                  # f6 = bias (negative = |0> favored)
 
 # --- Store results ---
-    ISTR R5, 0
-    FSTR F1, 1
-    FSTR F2, 2
-    FSTR F6, 3
+    istr r5, 0
+    fstr f1, 1
+    fstr f2, 2
+    fstr f6, 3
 
 # --- Print measured results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 0                       # mode (%d)
-    FLDM F1, 1                       # mean (%f)
-    FLDM F2, 2                       # variance (%f)
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 0                       # mode (%d)
+    fldm f1, 1                       # mean (%f)
+    fldm f2, 2                       # variance (%f)
+    ecall print_str
 
 # --- Print ideal reference ---
-    ILDI R0, @ideal_fmt
-    ILDI R1, @ideal_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @ideal_fmt
+    ildi r1, @ideal_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Print readout bias ---
-    ILDI R0, @bias_fmt
-    ILDI R1, @bias_fmt.len
-    IDEC R1
-    FLDM F1, 3                       # bias (%f)
-    ECALL PRINT_STR
+    ildi r0, @bias_fmt
+    ildi r1, @bias_fmt.len
+    idec r1
+    fldm f1, 3                       # bias (%f)
+    ecall print_str
 
-    HALT
+    halt

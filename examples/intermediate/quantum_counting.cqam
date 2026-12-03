@@ -29,115 +29,115 @@ res:
 # All operations are register-level — no gate-level ops required.
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp
-    ILDI R1, @inp.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ILDI R3, 5
-    ECALL PRINT_STR
+    ildi r0, @inp
+    ildi r1, @inp.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ildi r3, 5
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 5           # R0 = target state for oracle (search for state 5)
-    ILDI R1, 0           # R1 = unused ctx1
-    ILDI R2, 4           # R2 = number of different Grover depths to test
-    ILDI R3, 1           # R3 = constant 1
-    ILDI R4, 0           # R4 = depth counter
-    ILDI R5, 1           # R5 = current iteration count (starts at 1)
+    ildi r0, 5           # r0 = target state for oracle (search for state 5)
+    ildi r1, 0           # r1 = unused ctx1
+    ildi r2, 4           # r2 = number of different Grover depths to test
+    ildi r3, 1           # r3 = constant 1
+    ildi r4, 0           # r4 = depth counter
+    ildi r5, 1           # r5 = current iteration count (starts at 1)
 
 # --- Phase estimates storage base address ---
-    ILDI R6, 200         # R6 = base address for storing phase estimates
+    ildi r6, 200         # r6 = base address for storing phase estimates
 
 # === Counting loop: try different Grover depths ===
-LABEL: count_loop
+label: count_loop
 
 # --- Prepare fresh uniform state ---
-    QPREP Q0, UNIF
+    qprep q0, unif
 
-# --- Apply R5 Grover iterations ---
-    ILDI R7, 0           # R7 = inner iteration counter
-LABEL: grover_count_inner
-    QKERNEL GROV, Q0, Q0, R0, R1   # Grover iteration
-    IINC R7
-    ICMP R7, R5          # compare R7 with R5
-    JLT grover_count_inner
+# --- Apply r5 Grover iterations ---
+    ildi r7, 0           # r7 = inner iteration counter
+label: grover_count_inner
+    qkernel grov, q0, q0, r0, r1   # Grover iteration
+    iinc r7
+    icmp r7, r5          # compare r7 with r5
+    jlt grover_count_inner
 
 # --- Apply QFT to extract phase ---
-    QKERNEL QFFT, Q1, Q0, R1, R1   # Q1 = QFT(Grover^k state)
+    qkernel qfft, q1, q0, r1, r1   # q1 = QFT(Grover^k state)
 
 # --- Measure the QFT output ---
-    QOBSERVE H0, Q1      # Full distribution
+    qobserve h0, q1      # Full distribution
 
 # Print measurement histogram (top-10 for 16-qubit state)
-    ISTR R0, 90           # Save R0 (target state) to CMEM[90]
-    ISTR R1, 91           # Save R1 (ctx) to CMEM[91]
-    ISTR R2, 92           # Save R2 (remaining iterations) to CMEM[92]
-    ILDI R0, 0            # H0 = quantum counting distribution
-    ILDI R1, 3            # Mode 3: top-K
-    ILDI R2, 10           # Show top 10
-    ECALL PRINT_HIST
-    ILDM R0, 90           # Restore R0
-    ILDM R1, 91           # Restore R1
-    ILDM R2, 92           # Restore R2
+    istr r0, 90           # Save r0 (target state) to CMEM[90]
+    istr r1, 91           # Save r1 (ctx) to CMEM[91]
+    istr r2, 92           # Save r2 (remaining iterations) to CMEM[92]
+    ildi r0, 0            # h0 = quantum counting distribution
+    ildi r1, 3            # Mode 3: top-K
+    ildi r2, 10           # Show top 10
+    ecall print_hist
+    ildm r0, 90           # Restore r0
+    ildm r1, 91           # Restore r1
+    ildm r2, 92           # Restore r2
 
-    HREDUCE ARGMX, H0, R9   # R9 = argmax (peak frequency bin)
-    HREDUCE MEANT, H0, F0   # F0 = mean frequency
+    hreduce argmx, h0, r9   # r9 = argmax (peak frequency bin)
+    hreduce meant, h0, f0   # f0 = mean frequency
 
 # --- Store phase estimate ---
-    ISTRX R9, R6         # CMEM[R6] = phase index for this depth
-    IINC R6  # Advance storage pointer
-    FSTR F0, 300         # Store mean (fixed address, overwritten each iteration)
+    istrx r9, r6         # CMEM[r6] = phase index for this depth
+    iinc r6  # Advance storage pointer
+    fstr f0, 300         # Store mean (fixed address, overwritten each iteration)
 
 # --- Double the Grover depth for next trial ---
-    IADD R5, R5, R5      # R5 *= 2
+    iadd r5, r5, r5      # r5 *= 2
 
 # --- Advance outer loop ---
-    IINC R4
-    IDEC R2
-    JIF R2, count_loop
+    iinc r4
+    idec r2
+    jif r2, count_loop
 
 # === Classical post-processing ===
 # Estimate M from the measured phase indices
 # theta = 2*pi * argmax / N, M = N * sin^2(theta/2)
 # We approximate using the last measured phase
 
-    CVTIF F1, R9         # F1 = last phase index as float
-    FLDI F2, 6           # F2 ~ 2*pi (approximation)
-    FMUL F3, F1, F2     # F3 = argmax * 2*pi
+    cvtif f1, r9         # f1 = last phase index as float
+    fldi f2, 6           # f2 ~ 2*pi (approximation)
+    fmul f3, f1, f2     # f3 = argmax * 2*pi
 
 # Load stored phase index from first trial
-    ILDI R10, 200
-    ILDX R11, R10        # R11 = phase index from depth=1
-    CVTIF F4, R11        # F4 = first phase index as float
+    ildi r10, 200
+    ildx r11, r10        # r11 = phase index from depth=1
+    cvtif f4, r11        # f4 = first phase index as float
 
 # Compute ratio of phase indices (indicates consistency)
 # Guard: if first phase index is zero, skip division (ratio = 0)
-    FLDI F5, 0           # F5 = 0 (default ratio)
-    FLDI F6, 0           # F6 = 0 for comparison
-    FLT R12, F6, F4      # R12 = (0 < F4) ? 1 : 0
-    JIF R12, do_ratio
-    JMP store_results
-LABEL: do_ratio
-    FDIV F5, F3, F4      # F5 = ratio (should scale with sqrt(M))
+    fldi f5, 0           # f5 = 0 (default ratio)
+    fldi f6, 0           # f6 = 0 for comparison
+    flt r12, f6, f4      # r12 = (0 < f4) ? 1 : 0
+    jif r12, do_ratio
+    jmp store_results
+label: do_ratio
+    fdiv f5, f3, f4      # f5 = ratio (should scale with sqrt(M))
 
-LABEL: store_results
+label: store_results
 # === Store final results ===
-    ISTR R9, 0           # CMEM[0] = last phase index
-    FSTR F1, 1           # CMEM[1] = phase index as float
-    FSTR F5, 2           # CMEM[2] = phase ratio
-    ISTR R0, 3           # CMEM[3] = target state
-    ISTR R5, 4           # CMEM[4] = final Grover depth used
+    istr r9, 0           # CMEM[0] = last phase index
+    fstr f1, 1           # CMEM[1] = phase index as float
+    fstr f5, 2           # CMEM[2] = phase ratio
+    istr r0, 3           # CMEM[3] = target state
+    istr r5, 4           # CMEM[4] = final Grover depth used
 
 # --- Print results ---
-    ILDM R2, 0           # R2 = CMEM[0] = phase index
-    ILDM R3, 4           # R3 = CMEM[4] = final Grover depth
-    ILDI R0, @res
-    ILDI R1, @res.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 0           # r2 = CMEM[0] = phase index
+    ildm r3, 4           # r3 = CMEM[4] = final Grover depth
+    ildi r0, @res
+    ildi r1, @res.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

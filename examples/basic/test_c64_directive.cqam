@@ -2,11 +2,11 @@
 # Test the .c64 directive for storing complex number literals in .data
 #
 # This test verifies:
-#   1. .c64 with basic complex values works with DIAGONAL_UNITARY (kernel 9)
+#   1. .c64 with basic complex values works with diag (kernel 9)
 #   2. @label.len resolves to the number of complex ENTRIES, not cells
 #   3. Scientific notation parses correctly
 #   4. Edge cases: pure real, pure imaginary, negative both parts, lowercase j
-#   5. Results match the existing test_diagonal.cqam (which uses manual FSTR)
+#   5. Results match the existing test_diagonal.cqam (which uses manual fstr)
 #
 # For 2 qubits (4 states), the diagonal unitary flips phase of |1>:
 #   d = [(1,0), (-1,0), (1,0), (1,0)]
@@ -26,12 +26,6 @@ len_pass:
     .ascii "LEN CHECK: PASS (@diag.len = %d)\n"
 len_fail:
     .ascii "LEN CHECK: FAIL (@diag.len = %d, expected 4)\n"
-pre_msg:
-    .ascii "Pre-oracle  P(|1>) = %f\n"
-post_msg:
-    .ascii "Post-oracle P(|1>) = %f\n"
-grv_msg:
-    .ascii "Grover iter P(|1>) = %f\n"
 meas_msg:
     .ascii "Measured mode = %d\n"
 diag_pass:
@@ -53,292 +47,289 @@ overall_fail:
 
 # Phase-flip oracle: d_k = (1,0) except d_1 = (-1,0)
 diag:
-    .c64 1.0J0.0, -1.0J0.0, 1.0J0.0, 1.0J0.0
+    .c64 1.0j0.0, -1.0j0.0, 1.0j0.0, 1.0j0.0
 
 # Scientific notation test values
 sci:
-    .c64 1.5e-3J-2.0e1, 0.0e0J0.0e0
+    .c64 1.5e-3j-2.0e1, 0.0e0j0.0e0
 
 # Edge cases: pure imaginary, pure real, negative both, lowercase j
 edge_pimag:
-    .c64 0J1.0
+    .c64 0j1.0
 edge_preal:
-    .c64 3.14J0
+    .c64 3.14j0
 edge_neg:
-    .c64 -1.5J-2.5
+    .c64 -1.5j-2.5
 edge_lowj:
     .c64 1.0j0.0
 
 .code
 
-    ILDI R14, 0          # R14 = overall failure count
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
+
+    ildi r14, 0          # r14 = overall failure count
 
 # ===========================================================================
 # Test 1: Verify @diag.len = 4 (number of complex entries, not 8 cells)
 # ===========================================================================
-    ILDI R0, @diag.len
-    ILDI R1, 4
-    ICMP R0, R1           # Compare @diag.len with 4
-    JEQ len_ok
+    ildi r0, @diag.len
+    ildi r1, 4
+    icmp r0, r1           # Compare @diag.len with 4
+    jeq len_ok
 
     # FAIL
-    ILDI R0, @len_fail
-    ILDI R1, @len_fail.len
-    IDEC R1
-    ILDI R2, @diag.len
-    ECALL PRINT_STR
-    IINC R14             # increment failure count
-    JMP len_done
+    ildi r0, @len_fail
+    ildi r1, @len_fail.len
+    idec r1
+    ildi r2, @diag.len
+    ecall print_str
+    iinc r14             # increment failure count
+    jmp len_done
 
-LABEL: len_ok
-    ILDI R0, @len_pass
-    ILDI R1, @len_pass.len
-    IDEC R1
-    ILDI R2, @diag.len
-    ECALL PRINT_STR
+label: len_ok
+    ildi r0, @len_pass
+    ildi r1, @len_pass.len
+    idec r1
+    ildi r2, @diag.len
+    ecall print_str
 
-LABEL: len_done
+label: len_done
 
 # ===========================================================================
-# Test 2: Use .c64 data with DIAGONAL_UNITARY
+# Test 2: Use .c64 data with diag
 # ===========================================================================
-    IQCFG R8              # R8 = qubit count from config
-    QPREPN Q0, UNIF, R8     # uniform superposition over R8 qubits
-
-    # P(|1>) before oracle (should be 0.25)
-    ILDI R9, 1
-        # Runs blind — no mid-step observation (physical realism)
+    iqcfg r8              # r8 = qubit count from config
+    qprepn q0, unif, r8     # uniform superposition over r8 qubits
 
     # Apply diagonal oracle from .c64 data
-    ILDI R0, @diag
-    ILDI R1, @diag.len
-    QKERNEL DIAG, Q0, Q0, R0, R1
-
-    # Runs blind — no mid-step observation (physical realism)
+    ildi r0, @diag
+    ildi r1, @diag.len
+    qkernel diag, q0, q0, r0, r1
 
     # Apply Grover diffusion (kernel 3)
-    ILDI R0, 0
-    ILDI R1, 0
-    QKERNEL DIFF, Q0, Q0, R0, R1
-
-    # Runs blind — no mid-step observation (physical realism)
+    ildi r0, 0
+    ildi r1, 0
+    qkernel diff, q0, q0, r0, r1
 
     # Final measurement -- use MODE (func=11) to get basis state with max prob
-    QOBSERVE H3, Q0
-    HREDUCE MODEV, H3, R2   # R2 = mode (basis state key with highest probability)
-    ILDI R0, @meas_msg
-    ILDI R1, @meas_msg.len
-    IDEC R1
-    ECALL PRINT_STR
+    qobserve h3, q0
+    hreduce modev, h3, r2   # r2 = mode (basis state key with highest probability)
+    ildi r0, @meas_msg
+    ildi r1, @meas_msg.len
+    idec r1
+    ecall print_str
 
     # Check mode == 1
-    ILDI R3, 1
-    ICMP R2, R3
-    JEQ diag_ok
+    ildi r3, 1
+    icmp r2, r3
+    jeq diag_ok
 
     # FAIL
-    ILDI R0, @diag_fail
-    ILDI R1, @diag_fail.len
-    IDEC R1
-    # R2 already holds the measured value for %d
-    ECALL PRINT_STR
-    IINC R14
-    JMP diag_done
+    ildi r0, @diag_fail
+    ildi r1, @diag_fail.len
+    idec r1
+    # r2 already holds the measured value for %d
+    ecall print_str
+    iinc r14
+    jmp diag_done
 
-LABEL: diag_ok
-    ILDI R0, @diag_pass
-    ILDI R1, @diag_pass.len
-    IDEC R1
-    ECALL PRINT_STR
+label: diag_ok
+    ildi r0, @diag_pass
+    ildi r1, @diag_pass.len
+    idec r1
+    ecall print_str
 
-LABEL: diag_done
+label: diag_done
 
 # ===========================================================================
 # Test 3: Verify scientific notation parsed correctly
 # Verify CMEM at @sci contains the right bit patterns by loading and comparing
 # ===========================================================================
-    ILDI R13, 0          # R13 = local failure flag for sci test
+    ildi r13, 0          # r13 = local failure flag for sci test
 
     # Load re of first entry: should be 1.5e-3 = 0.0015
-    FLDM F0, @sci         # F0 = re(first) = 1.5e-3
+    fldm f0, @sci         # f0 = re(first) = 1.5e-3
 
     # Test: 1.5e-3 * 10000 = 15.0 -> truncate to int = 15
-    ILDI R0, 10000
-    CVTIF F2, R0           # F2 = 10000.0
-    FMUL F3, F0, F2        # F3 = 1.5e-3 * 10000 = 15.0
-    CVTFI R3, F3           # R3 should be 15
-    ILDI R4, 15
-    ICMP R3, R4
-    JEQ sci_ok_1
-    ILDI R13, 1
-LABEL: sci_ok_1
+    ildi r0, 10000
+    cvtif f2, r0           # f2 = 10000.0
+    fmul f3, f0, f2        # f3 = 1.5e-3 * 10000 = 15.0
+    cvtfi r3, f3           # r3 should be 15
+    ildi r4, 15
+    icmp r3, r4
+    jeq sci_ok_1
+    ildi r13, 1
+label: sci_ok_1
 
     # Load im of first entry: should be -20.0
     # @sci is the base; im is at @sci + 1
-    ILDI R6, @sci
-    IINC R6      # R6 = @sci + 1
-    FLDX F0, R6           # F0 = im(first) = -20.0
-    CVTFI R3, F0           # R3 = -20
-    ILDI R4, -20
-    ICMP R3, R4
-    JEQ sci_ok_2
-    ILDI R13, 1
-LABEL: sci_ok_2
+    ildi r6, @sci
+    iinc r6      # r6 = @sci + 1
+    fldx f0, r6           # f0 = im(first) = -20.0
+    cvtfi r3, f0           # r3 = -20
+    ildi r4, -20
+    icmp r3, r4
+    jeq sci_ok_2
+    ildi r13, 1
+label: sci_ok_2
 
     # Check second entry: 0.0e0 + 0.0e0*J -> re=0, im=0
-    ILDI R6, @sci
-    ILDI R7, 2
-    IADD R6, R6, R7       # R6 = @sci + 2 (re of second entry)
-    FLDX F0, R6           # F0 = re(second) = 0.0
-    FLDI F4, 0
-    FEQ R5, F0, F4
-    JIF R5, sci_ok_3
-    ILDI R13, 1
-LABEL: sci_ok_3
+    ildi r6, @sci
+    ildi r7, 2
+    iadd r6, r6, r7       # r6 = @sci + 2 (re of second entry)
+    fldx f0, r6           # f0 = re(second) = 0.0
+    fldi f4, 0
+    feq r5, f0, f4
+    jif r5, sci_ok_3
+    ildi r13, 1
+label: sci_ok_3
 
-    ILDI R6, @sci
-    ILDI R7, 3
-    IADD R6, R6, R7       # R6 = @sci + 3 (im of second entry)
-    FLDX F0, R6
-    FEQ R5, F0, F4
-    JIF R5, sci_ok_4
-    ILDI R13, 1
-LABEL: sci_ok_4
+    ildi r6, @sci
+    ildi r7, 3
+    iadd r6, r6, r7       # r6 = @sci + 3 (im of second entry)
+    fldx f0, r6
+    feq r5, f0, f4
+    jif r5, sci_ok_4
+    ildi r13, 1
+label: sci_ok_4
 
     # Print sci result
-    ICMPI R13, 0           # Compare failure count with 0
-    JEQ sci_pass_print
+    icmpi r13, 0           # Compare failure count with 0
+    jeq sci_pass_print
 
-    ILDI R0, @sci_fail
-    ILDI R1, @sci_fail.len
-    IDEC R1
-    ECALL PRINT_STR
-    IINC R14
-    JMP sci_done
+    ildi r0, @sci_fail
+    ildi r1, @sci_fail.len
+    idec r1
+    ecall print_str
+    iinc r14
+    jmp sci_done
 
-LABEL: sci_pass_print
-    ILDI R0, @sci_pass
-    ILDI R1, @sci_pass.len
-    IDEC R1
-    ECALL PRINT_STR
+label: sci_pass_print
+    ildi r0, @sci_pass
+    ildi r1, @sci_pass.len
+    idec r1
+    ecall print_str
 
-LABEL: sci_done
+label: sci_done
 
 # ===========================================================================
 # Test 4: Edge cases -- verify CMEM contents
 # ===========================================================================
-    ILDI R13, 0          # R13 = local failure flag for edge test
+    ildi r13, 0          # r13 = local failure flag for edge test
 
     # Pure imaginary: 0J1.0 -> re=0.0, im=1.0
-    FLDM F0, @edge_pimag
-    ILDI R6, @edge_pimag
-    IINC R6
-    FLDX F1, R6
-    FLDI F4, 0
-    FLDI F5, 1
-    FEQ R5, F0, F4        # re == 0.0?
-    JIF R5, edge_pimag_ok1
-    ILDI R13, 1
-LABEL: edge_pimag_ok1
-    FEQ R5, F1, F5        # im == 1.0?
-    JIF R5, edge_pimag_ok2
-    ILDI R13, 1
-LABEL: edge_pimag_ok2
+    fldm f0, @edge_pimag
+    ildi r6, @edge_pimag
+    iinc r6
+    fldx f1, r6
+    fldi f4, 0
+    fldi f5, 1
+    feq r5, f0, f4        # re == 0.0?
+    jif r5, edge_pimag_ok1
+    ildi r13, 1
+label: edge_pimag_ok1
+    feq r5, f1, f5        # im == 1.0?
+    jif r5, edge_pimag_ok2
+    ildi r13, 1
+label: edge_pimag_ok2
 
     # Pure real: 3.14J0 -> re=3.14, im=0.0
-    FLDM F0, @edge_preal
-    ILDI R6, @edge_preal
-    IINC R6
-    FLDX F1, R6
+    fldm f0, @edge_preal
+    ildi r6, @edge_preal
+    iinc r6
+    fldx f1, r6
     # Check im == 0.0
-    FEQ R5, F1, F4        # im == 0.0?
-    JIF R5, edge_preal_ok1
-    ILDI R13, 1
-LABEL: edge_preal_ok1
+    feq r5, f1, f4        # im == 0.0?
+    jif r5, edge_preal_ok1
+    ildi r13, 1
+label: edge_preal_ok1
     # Check re: 3.14 * 100 = 314.0 -> int = 314
-    ILDI R0, 100
-    CVTIF F2, R0
-    FMUL F3, F0, F2
-    CVTFI R3, F3
-    ILDI R4, 314
-    ICMP R3, R4
-    JEQ edge_preal_ok2
-    ILDI R13, 1
-LABEL: edge_preal_ok2
+    ildi r0, 100
+    cvtif f2, r0
+    fmul f3, f0, f2
+    cvtfi r3, f3
+    ildi r4, 314
+    icmp r3, r4
+    jeq edge_preal_ok2
+    ildi r13, 1
+label: edge_preal_ok2
 
     # Negative both: -1.5J-2.5 -> re=-1.5, im=-2.5
-    FLDM F0, @edge_neg
-    ILDI R6, @edge_neg
-    IINC R6
-    FLDX F1, R6
+    fldm f0, @edge_neg
+    ildi r6, @edge_neg
+    iinc r6
+    fldx f1, r6
     # Check re: -1.5 * -2 = 3.0 -> int = 3
-    ILDI R0, -2
-    CVTIF F6, R0
-    FMUL F0, F0, F6       # -1.5 * -2 = 3.0
-    FMUL F1, F1, F6       # -2.5 * -2 = 5.0
-    CVTFI R3, F0
-    CVTFI R4, F1
-    ILDI R5, 3
-    ICMP R3, R5
-    JEQ edge_neg_ok1
-    ILDI R13, 1
-LABEL: edge_neg_ok1
-    ILDI R5, 5
-    ICMP R4, R5
-    JEQ edge_neg_ok2
-    ILDI R13, 1
-LABEL: edge_neg_ok2
+    ildi r0, -2
+    cvtif f6, r0
+    fmul f0, f0, f6       # -1.5 * -2 = 3.0
+    fmul f1, f1, f6       # -2.5 * -2 = 5.0
+    cvtfi r3, f0
+    cvtfi r4, f1
+    ildi r5, 3
+    icmp r3, r5
+    jeq edge_neg_ok1
+    ildi r13, 1
+label: edge_neg_ok1
+    ildi r5, 5
+    icmp r4, r5
+    jeq edge_neg_ok2
+    ildi r13, 1
+label: edge_neg_ok2
 
     # Lowercase j: 1.0j0.0 -> re=1.0, im=0.0
-    FLDM F0, @edge_lowj
-    ILDI R6, @edge_lowj
-    IINC R6
-    FLDX F1, R6
-    FLDI F5, 1
-    FEQ R5, F0, F5        # re == 1.0?
-    JIF R5, edge_lowj_ok1
-    ILDI R13, 1
-LABEL: edge_lowj_ok1
-    FEQ R5, F1, F4        # im == 0.0?
-    JIF R5, edge_lowj_ok2
-    ILDI R13, 1
-LABEL: edge_lowj_ok2
+    fldm f0, @edge_lowj
+    ildi r6, @edge_lowj
+    iinc r6
+    fldx f1, r6
+    fldi f5, 1
+    feq r5, f0, f5        # re == 1.0?
+    jif r5, edge_lowj_ok1
+    ildi r13, 1
+label: edge_lowj_ok1
+    feq r5, f1, f4        # im == 0.0?
+    jif r5, edge_lowj_ok2
+    ildi r13, 1
+label: edge_lowj_ok2
 
     # Print edge case result
-    ICMPI R13, 0           # Compare failure count with 0
-    JEQ edge_pass_print
+    icmpi r13, 0           # Compare failure count with 0
+    jeq edge_pass_print
 
-    ILDI R0, @edge_fail
-    ILDI R1, @edge_fail.len
-    IDEC R1
-    ECALL PRINT_STR
-    IINC R14
-    JMP edge_done
+    ildi r0, @edge_fail
+    ildi r1, @edge_fail.len
+    idec r1
+    ecall print_str
+    iinc r14
+    jmp edge_done
 
-LABEL: edge_pass_print
-    ILDI R0, @edge_pass
-    ILDI R1, @edge_pass.len
-    IDEC R1
-    ECALL PRINT_STR
+label: edge_pass_print
+    ildi r0, @edge_pass
+    ildi r1, @edge_pass.len
+    idec r1
+    ecall print_str
 
-LABEL: edge_done
+label: edge_done
 
 # ===========================================================================
 # Overall result
 # ===========================================================================
-    ICMPI R14, 0           # Compare overall failure count with 0
-    JEQ all_pass
+    icmpi r14, 0           # Compare overall failure count with 0
+    jeq all_pass
 
-    ILDI R0, @overall_fail
-    ILDI R1, @overall_fail.len
-    IDEC R1
-    ECALL PRINT_STR
-    HALT
+    ildi r0, @overall_fail
+    ildi r1, @overall_fail.len
+    idec r1
+    ecall print_str
+    halt
 
-LABEL: all_pass
-    ILDI R0, @overall_pass
-    ILDI R1, @overall_pass.len
-    IDEC R1
-    ECALL PRINT_STR
+label: all_pass
+    ildi r0, @overall_pass
+    ildi r1, @overall_pass.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

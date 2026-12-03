@@ -15,10 +15,10 @@
 #     (s1, s2) = (0,1) -> error on qubit 2
 #
 # Gate-level justification:
-#   - QCNOT is required for encoding (spreading logical qubit to physical)
-#   - QMEAS is required for syndrome extraction (per-qubit measurement)
-#   - QFLIP is required for targeted error injection and correction
-#   - JIF/conditional jumps implement classical syndrome decoding logic
+#   - qcnot is required for encoding (spreading logical qubit to physical)
+#   - qmeas is required for syndrome extraction (per-qubit measurement)
+#   - qflip is required for targeted error injection and correction
+#   - jif/conditional jumps implement classical syndrome decoding logic
 #
 #! qubits 3
 
@@ -34,137 +34,133 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 0           # R0 = qubit 0 index
-    ILDI R1, 1           # R1 = qubit 1 index
-    ILDI R2, 2           # R2 = qubit 2 index
-    ILDI R3, 1           # R3 = constant 1
-    ILDI R4, 0           # R4 = ctx / zero
-    ILDI R5, 2           # R5 = mask for qubit 1 (0b010)
+    ildi r0, 0           # r0 = qubit 0 index
+    ildi r1, 1           # r1 = qubit 1 index
+    ildi r2, 2           # r2 = qubit 2 index
+    ildi r3, 1           # r3 = constant 1
+    ildi r4, 0           # r4 = ctx / zero
+    ildi r5, 2           # r5 = mask for qubit 1 (0b010)
 
-# Bitmasks for QFLIP
-    ILDI R6, 1           # R6 = mask qubit 0 (0b001)
-    ILDI R7, 2           # R7 = mask qubit 1 (0b010)
-    ILDI R8, 4           # R8 = mask qubit 2 (0b100)
+# Bitmasks for qflip
+    ildi r6, 1           # r6 = mask qubit 0 (0b001)
+    ildi r7, 2           # r7 = mask qubit 1 (0b010)
+    ildi r8, 4           # r8 = mask qubit 2 (0b100)
 
 # ===============================================
 # Step 1: Prepare logical |0_L> via repetition encoding
 # ===============================================
 # Start with |000>
-    QPREP Q0, ZERO          # Q0 = |000>
+    qprep q0, zero          # q0 = |000>
 
 # Encode: CNOT from data qubit (q0) to ancilla qubits (q1, q2)
 # |psi>|0>|0> -> |psi>|psi>|psi>
-    QCNOT Q0, Q0, R0, R1  # CNOT(q0, q1): |000> -> |000> (data=0)
-    QCNOT Q0, Q0, R0, R2  # CNOT(q0, q2): |000> -> |000>
-
-# Runs blind — no mid-step observation (physical realism)
+    qcnot q0, q0, r0, r1  # CNOT(q0, q1): |000> -> |000> (data=0)
+    qcnot q0, q0, r0, r2  # CNOT(q0, q2): |000> -> |000>
 
 # ===============================================
 # Step 2: Introduce bit-flip error on qubit 1
 # ===============================================
 # Simulate a single-qubit X error on the middle qubit
-    QFLIP Q0, Q0, R7    # Flip qubit 1: |000> -> |010>
-
-# Runs blind — no mid-step observation (physical realism)
+    qflip q0, q0, r7    # Flip qubit 1: |000> -> |010>
 
 # ===============================================
-# Step 3: Syndrome extraction via QMEAS
+# Step 3: Syndrome extraction via qmeas
 # ===============================================
 # Measure each qubit to extract syndrome bits
-# In a real code we would use ancilla + CNOT, but QMEAS gives
+# In a real code we would use ancilla + CNOT, but qmeas gives
 # the same information for a classical error on a pure codeword.
 
-    QMEAS R9, Q0, R0    # R9 = measurement of qubit 0 (expect 0)
-    QMEAS R10, Q0, R1   # R10 = measurement of qubit 1 (expect 1, error here)
-    QMEAS R11, Q0, R2   # R11 = measurement of qubit 2 (expect 0)
+    qmeas r9, q0, r0    # r9 = measurement of qubit 0 (expect 0)
+    qmeas r10, q0, r1   # r10 = measurement of qubit 1 (expect 1, error here)
+    qmeas r11, q0, r2   # r11 = measurement of qubit 2 (expect 0)
 
 # Compute syndrome bits
 # s1 = q0 XOR q1, s2 = q1 XOR q2
-    IXOR R12, R9, R10   # R12 = s1 = q0 XOR q1
-    IXOR R13, R10, R11  # R13 = s2 = q1 XOR q2
+    ixor r12, r9, r10   # r12 = s1 = q0 XOR q1
+    ixor r13, r10, r11  # r13 = s2 = q1 XOR q2
 
 # ===============================================
 # Step 4: Syndrome decoding and correction via conditional jumps
 # ===============================================
 # Syndrome lookup table:
 #   s1=0, s2=0 -> no error
-#   s1=1, s2=0 -> error on q0 -> QFLIP mask 0b001
-#   s1=1, s2=1 -> error on q1 -> QFLIP mask 0b010
-#   s1=0, s2=1 -> error on q2 -> QFLIP mask 0b100
+#   s1=1, s2=0 -> error on q0 -> qflip mask 0b001
+#   s1=1, s2=1 -> error on q1 -> qflip mask 0b010
+#   s1=0, s2=1 -> error on q2 -> qflip mask 0b100
 
 # First, prepare a fresh encoded state with the error for correction
-# (since QMEAS collapsed the state, re-prepare)
-    QPREP Q1, ZERO          # |000>
-    QCNOT Q1, Q1, R0, R1 # Encode
-    QCNOT Q1, Q1, R0, R2
-    QFLIP Q1, Q1, R7     # Re-inject same error on q1
+# (since qmeas collapsed the state, re-prepare)
+    qprep q1, zero          # |000>
+    qcnot q1, q1, r0, r1 # Encode
+    qcnot q1, q1, r0, r2
+    qflip q1, q1, r7     # Re-inject same error on q1
 
 # Now apply correction based on syndrome
-    JIF R12, syndrome_s1_set
-    JIF R13, correct_q2   # s1=0, s2=1 -> error on q2
-    JMP verify_code       # s1=0, s2=0 -> no error
+    jif r12, syndrome_s1_set
+    jif r13, correct_q2   # s1=0, s2=1 -> error on q2
+    jmp verify_code       # s1=0, s2=0 -> no error
 
-LABEL: syndrome_s1_set
-    JIF R13, correct_q1   # s1=1, s2=1 -> error on q1
-    JMP correct_q0        # s1=1, s2=0 -> error on q0
+label: syndrome_s1_set
+    jif r13, correct_q1   # s1=1, s2=1 -> error on q1
+    jmp correct_q0        # s1=1, s2=0 -> error on q0
 
-LABEL: correct_q0
-    QFLIP Q1, Q1, R6     # Flip qubit 0 to correct
-    JMP verify_code
+label: correct_q0
+    qflip q1, q1, r6     # Flip qubit 0 to correct
+    jmp verify_code
 
-LABEL: correct_q1
-    QFLIP Q1, Q1, R7     # Flip qubit 1 to correct
-    JMP verify_code
+label: correct_q1
+    qflip q1, q1, r7     # Flip qubit 1 to correct
+    jmp verify_code
 
-LABEL: correct_q2
-    QFLIP Q1, Q1, R8     # Flip qubit 2 to correct
-    JMP verify_code
+label: correct_q2
+    qflip q1, q1, r8     # Flip qubit 2 to correct
+    jmp verify_code
 
 # ===============================================
 # Step 5: Verify correction
 # ===============================================
-LABEL: verify_code
+label: verify_code
 
 # Destructive final measurement -- verifies correction
-    QOBSERVE H4, Q1
-    HREDUCE MODEV, H4, R15  # R15 = final state -- expect 0
+    qobserve h4, q1
+    hreduce modev, h4, r15  # r15 = final state -- expect 0
 
 # Verify success
-    HREDUCE MODEV, H4, R14  # R14 = mode of final measurement
-    IEQ R14, R15, R4     # R14 = (final == |000>)
+    hreduce modev, h4, r14  # r14 = mode of final measurement
+    ieq r14, r15, r4     # r14 = (final == |000>)
 
 # Consume remaining quantum register
-    QOBSERVE H5, Q0
+    qobserve h5, q0
 
 # === Store results ===
-    ISTR R15, 0          # CMEM[0] = final corrected state
-    ISTR R12, 3          # CMEM[3] = syndrome s1
-    ISTR R13, 4          # CMEM[4] = syndrome s2
-    ISTR R9, 5           # CMEM[5] = qubit 0 measurement
-    ISTR R10, 6          # CMEM[6] = qubit 1 measurement
-    ISTR R11, 7          # CMEM[7] = qubit 2 measurement
-    ISTR R15, 8          # CMEM[8] = final corrected state
-    ISTR R14, 9          # CMEM[9] = correction success flag
+    istr r15, 0          # CMEM[0] = final corrected state
+    istr r12, 3          # CMEM[3] = syndrome s1
+    istr r13, 4          # CMEM[4] = syndrome s2
+    istr r9, 5           # CMEM[5] = qubit 0 measurement
+    istr r10, 6          # CMEM[6] = qubit 1 measurement
+    istr r11, 7          # CMEM[7] = qubit 2 measurement
+    istr r15, 8          # CMEM[8] = final corrected state
+    istr r14, 9          # CMEM[9] = correction success flag
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 9
-    ILDM R3, 3
-    ILDM R4, 4
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 9
+    ildm r3, 3
+    ildm r4, 4
+    ecall print_str
 
-    HALT
+    halt

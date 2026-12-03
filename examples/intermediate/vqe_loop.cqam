@@ -26,95 +26,95 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- VQE parameters ---
-    FLDI F0, 0           # F0 = theta (current angle parameter)
-    FLDI F1, 0           # F1 = unused fctx1
-    FLDI F2, 1           # F2 = step size delta_theta
-    FLDI F3, 100         # F3 = best energy so far (large initial value)
-    ILDI R0, 10          # R0 = max iterations
-    ILDI R1, 1           # R1 = constant 1
-    ILDI R2, 0           # R2 = iteration counter
-    ILDI R3, 0           # R3 = ctx0 for probability queries
-    ILDI R4, 0           # R4 = convergence flag
+    fldi f0, 0           # f0 = theta (current angle parameter)
+    fldi f1, 0           # f1 = unused fctx1
+    fldi f2, 1           # f2 = step size delta_theta
+    fldi f3, 100         # f3 = best energy so far (large initial value)
+    ildi r0, 10          # r0 = max iterations
+    ildi r1, 1           # r1 = constant 1
+    ildi r2, 0           # r2 = iteration counter
+    ildi r3, 0           # r3 = ctx0 for probability queries
+    ildi r4, 0           # r4 = convergence flag
 
 # === VQE main loop ===
-LABEL: vqe_loop
+label: vqe_loop
 
 # --- Step 1: Prepare trial state ---
-    QPREP Q0, UNIF          # Start with uniform superposition
-    QKERNEL ENTG, Q0, Q0, R3, R3   # Entangle (create correlations)
-    QKERNELF DROT, Q0, Q0, F0, F1  # Apply rotation with angle theta=F0
+    qprep q0, unif          # Start with uniform superposition
+    qkernel entg, q0, q0, r3, r3   # Entangle (create correlations)
+    qkernelf drot, q0, q0, f0, f1  # Apply rotation with angle theta=f0
 
 # --- Step 2: Measure energy (mean of distribution) ---
-    QOBSERVE H0, Q0      # H0 = full distribution
-    HREDUCE MEANT, H0, F4   # F4 = <E> = mean of distribution (energy estimate)
-    HREDUCE VARNC, H0, F5   # F5 = Var(E) = variance (uncertainty)
+    qobserve h0, q0      # h0 = full distribution
+    hreduce meant, h0, f4   # f4 = <E> = mean of distribution (energy estimate)
+    hreduce varnc, h0, f5   # f5 = Var(E) = variance (uncertainty)
 
 # --- Step 3: Compare with best energy ---
-    FLT R5, F4, F3       # R5 = (current < best) ? 1 : 0
-    JIF R5, update_best
+    flt r5, f4, f3       # r5 = (current < best) ? 1 : 0
+    jif r5, update_best
 
 # Energy did not improve — try negative step
-    FSUB F0, F0, F2      # theta -= delta
-    FSUB F0, F0, F2      # theta -= delta (undo the forward step + go backward)
-    JMP check_convergence
+    fsub f0, f0, f2      # theta -= delta
+    fsub f0, f0, f2      # theta -= delta (undo the forward step + go backward)
+    jmp check_convergence
 
-LABEL: update_best
+label: update_best
 # New best found — store it
-    FMOV F3, F4           # F3 = F4 (best = current energy)
-    FADD F0, F0, F2      # theta += delta (continue in this direction)
+    fmov f3, f4           # f3 = f4 (best = current energy)
+    fadd f0, f0, f2      # theta += delta (continue in this direction)
 
-LABEL: check_convergence
+label: check_convergence
 # --- Step 4: Check convergence (variance below threshold) ---
-    FLDI F6, 1           # F6 = variance threshold
-    FLT R6, F5, F6       # R6 = (variance < threshold) ? 1 : 0
+    fldi f6, 1           # f6 = variance threshold
+    flt r6, f5, f6       # r6 = (variance < threshold) ? 1 : 0
 
 # Store intermediate results
-    IINC R2  # iteration++
-    FSTR F4, 0           # CMEM[0] = current energy
-    FSTR F0, 1           # CMEM[1] = current theta
+    iinc r2  # iteration++
+    fstr f4, 0           # CMEM[0] = current energy
+    fstr f0, 1           # CMEM[1] = current theta
 
 # Decrement remaining iterations
-    IDEC R0
+    idec r0
 
 # Exit if converged or max iterations reached
-    JIF R6, vqe_done     # converged
-    JIF R0, vqe_loop     # more iterations remain
+    jif r6, vqe_done     # converged
+    jif r0, vqe_loop     # more iterations remain
 
-LABEL: vqe_done
+label: vqe_done
 
 # --- Final measurement at best theta ---
-    QPREP Q1, UNIF
-    QKERNEL ENTG, Q1, Q1, R3, R3
-    QKERNELF DROT, Q1, Q1, F0, F1
-    QOBSERVE H1, Q1
-    HREDUCE MEANT, H1, F7   # F7 = final energy estimate
-    HREDUCE MODEV, H1, R7   # R7 = most probable state at optimum
+    qprep q1, unif
+    qkernel entg, q1, q1, r3, r3
+    qkernelf drot, q1, q1, f0, f1
+    qobserve h1, q1
+    hreduce meant, h1, f7   # f7 = final energy estimate
+    hreduce modev, h1, r7   # r7 = most probable state at optimum
 
 # --- Store final results ---
-    FSTR F3, 10          # CMEM[10] = best energy found
-    FSTR F7, 11          # CMEM[11] = final energy measurement
-    CVTIF F8, R2         # F8 = iterations performed as float
-    FSTR F8, 12          # CMEM[12] = iteration count
-    ISTR R7, 13          # CMEM[13] = ground state candidate
+    fstr f3, 10          # CMEM[10] = best energy found
+    fstr f7, 11          # CMEM[11] = final energy measurement
+    cvtif f8, r2         # f8 = iterations performed as float
+    fstr f8, 12          # CMEM[12] = iteration count
+    istr r7, 13          # CMEM[13] = ground state candidate
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    # R2 still holds iteration count from the loop
-    FLDM F1, 10          # F1 = best energy found (CMEM[10], stored via FSTR)
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    # r2 still holds iteration count from the loop
+    fldm f1, 10          # f1 = best energy found (CMEM[10], stored via fstr)
+    ecall print_str
 
-    HALT
+    halt

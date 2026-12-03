@@ -9,7 +9,7 @@
 # The quantum walk exhibits ballistic spreading (variance ~ t^2)
 # compared to classical random walk (variance ~ t).
 #
-# Gate-level justification: QHADM with a partial mask (qubit 0 only)
+# Gate-level justification: qhadm with a partial mask (qubit 0 only)
 # is required for the coin operation. The coin must apply Hadamard to
 # a single qubit (the coin degree of freedom) without disturbing the
 # position register. No register-level kernel can target a single
@@ -29,82 +29,80 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- Walk parameters ---
-    ILDI R0, 20          # R0 = number of walk steps
-    ILDI R1, 1           # R1 = constant 1
-    ILDI R2, 0           # R2 = step counter
-    ILDI R3, 0           # R3 = unused ctx
+    ildi r0, 20          # r0 = number of walk steps
+    ildi r1, 1           # r1 = constant 1
+    ildi r2, 0           # r2 = step counter
+    ildi r3, 0           # r3 = unused ctx
 
 # Coin qubit mask: qubit 0 (LSB) is the coin
-    ILDI R4, 1           # R4 = mask 0b01 (coin qubit)
+    ildi r4, 1           # r4 = mask 0b01 (coin qubit)
 
 # --- Initialize walker at position |0> ---
-    QPREP Q0, ZERO          # Q0 = |0...0> (walker starts at origin)
+    qprep q0, zero          # q0 = |0...0> (walker starts at origin)
 
 # --- Apply initial coin flip ---
-# QHADM on the coin qubit creates the initial superposition
+# qhadm on the coin qubit creates the initial superposition
 # for the walker's direction. This per-qubit gate is required.
-    QHADM Q0, Q0, R4
+    qhadm q0, q0, r4
 
 # Park initial state in QMEM for variance comparison at end
-    QPREP Q1, ZERO          # Q1 = |0...0> (reference copy)
-    QHADM Q1, Q1, R4     # Same initial coin flip
-    QSTORE Q1, 0         # Teleport reference to QMEM[0] (Q1 consumed, 1 Bell pair)
+    qprep q1, zero          # q1 = |0...0> (reference copy)
+    qhadm q1, q1, r4     # Same initial coin flip
+    qstore q1, 0         # Teleport reference to QMEM[0] (q1 consumed, 1 Bell pair)
 
 # === Quantum walk loop ===
-LABEL: walk_loop
+label: walk_loop
 
 # Step 1: Coin operation — Hadamard on coin qubit only.
 # Per-qubit gate required: the coin is a single-qubit subsystem.
-    QHADM Q0, Q0, R4
+    qhadm q0, q0, r4
 
 # Step 2: Shift operation — diffusion mixes position states (register-level)
-    QKERNEL DIFF, Q0, Q0, R3, R3   # Diffuse kernel acts as shift analog
-
-# Runs blind — no mid-step observation (physical realism)
+    qkernel diff, q0, q0, r3, r3   # Diffuse kernel acts as shift analog
 
 # Increment step, decrement remaining
-    IINC R2
-    IDEC R0
+    iinc r2
+    idec r0
 
 # Continue if steps remain
-    JIF R0, walk_loop
+    jif r0, walk_loop
 
 # === Final measurement ===
-    QOBSERVE H2, Q0      # H2 = final distribution (destructive)
-    HREDUCE MEANT, H2, F3   # F3 = final mean
-    HREDUCE VARNC, H2, F4   # F4 = final variance
-    HREDUCE MODEV, H2, R7   # R7 = mode (most probable position)
-    HREDUCE ARGMX, H2, R8   # R8 = argmax
+    qobserve h2, q0      # h2 = final distribution (destructive)
+    hreduce meant, h2, f3   # f3 = final mean
+    hreduce varnc, h2, f4   # f4 = final variance
+    hreduce modev, h2, r7   # r7 = mode (most probable position)
+    hreduce argmx, h2, r8   # r8 = argmax
 
 # Retrieve reference state from QMEM (teleport back, 1 Bell pair)
-    QLOAD Q1, 0          # QMEM[0] consumed — single load completes round-trip
-    QOBSERVE H3, Q1
-    HREDUCE VARNC, H3, F5   # F5 = initial variance (for comparison)
+    qload q1, 0          # QMEM[0] consumed — single load completes round-trip
+    qobserve h3, q1
+    hreduce varnc, h3, f5   # f5 = initial variance (for comparison)
 
 # === Store final results ===
-    FSTR F3, 200         # CMEM[200] = final mean
-    FSTR F4, 201         # CMEM[201] = final variance
-    ISTR R7, 202         # CMEM[202] = modal position
-    ISTR R2, 203         # CMEM[203] = total steps taken
+    fstr f3, 200         # CMEM[200] = final mean
+    fstr f4, 201         # CMEM[201] = final variance
+    istr r7, 202         # CMEM[202] = modal position
+    istr r2, 203         # CMEM[203] = total steps taken
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 202             # modal position
-    ILDM R3, 203             # total steps
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 202             # modal position
+    ildm r3, 203             # total steps
+    ecall print_str
 
-    HALT
+    halt

@@ -5,9 +5,9 @@
 # On real hardware you cannot peek at the quantum state mid-algorithm.
 #
 # Flag usage:
-#   SF after GROV    — superposition intent maintained
-#   EF after GROV    — entanglement intent (Grover: EF=0)
-#   CF after QOBSERVE — collapse confirmed
+#   SF after grov    — superposition intent maintained
+#   EF after grov    — entanglement intent (Grover: EF=0)
+#   CF after qobserve — collapse confirmed
 #   QF throughout    — quantum register active
 #
 #! qubits 4
@@ -22,40 +22,37 @@ res_fmt:
     .ascii "Result: found=%d\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R10, 5              # target state
-    IADD R2, R10, R15
-    ISUB R2, R2, R15
-    ILDI R0, @param_fmt
-    ILDI R1, @param_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r10, 5              # target state
+    imov r2, r10
+    ildi r0, @param_fmt
+    ildi r1, @param_fmt.len
+    idec r1
+    ecall print_str
 
-    ILDI R11, 3              # optimal iterations for 4 qubits: floor(pi/4 * sqrt(16)) = 3
-    QPREP Q0, UNIF              # uniform superposition
+    ildi r11, 3              # optimal iterations for 4 qubits: floor(pi/4 * sqrt(16)) = 3
+    qprep q0, unif              # uniform superposition
 
-LABEL: grover_loop
-    QKERNEL GROV, Q0, Q0, R10, R14
-    ISUB R11, R11, R15
-    JIF R11, grover_loop
+label: grover_loop
+    qkernel grov, q0, q0, r10, r14
+    idec r11
+    jif r11, grover_loop
 
     # Single final measurement
-    QOBSERVE H0, Q0
-    HREDUCE MODEV, H0, R5    # mode of distribution
+    qobserve h0, q0
+    hreduce modev, h0, r5    # mode of distribution
 
     # Print result
-    IADD R2, R5, R15
-    ISUB R2, R2, R15         # R2 = found state
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r5                  # r2 = found state
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

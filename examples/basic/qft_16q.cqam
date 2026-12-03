@@ -8,7 +8,7 @@
 # Pipeline: Prepare -> Entangle -> QFT ->
 #           Phase-shift -> QFT again -> Observe -> Reduce
 #
-# Hardware-compatible: uses DIST mode instead of AMP mode.
+# Hardware-compatible: uses dist mode instead of amp mode.
 # Characterizes the frequency-domain state via distribution statistics
 # (mean, variance, mode) rather than density matrix elements.
 #
@@ -28,66 +28,66 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- Classical setup ---
-    ILDI R0, 0           # R0 = basis state index 0
-    ILDI R1, 1           # R1 = basis state index 1
-    ILDI R2, 0           # R2 = unused ctx
+    ildi r0, 0           # r0 = basis state index 0
+    ildi r1, 1           # r1 = basis state index 1
+    ildi r2, 0           # r2 = unused ctx
 
 # --- Stage 1: Prepare zero state and entangle ---
-    QPREP Q0, ZERO          # Q0 = |0...0> (zero state)
-    QKERNEL ENTG, Q0, Q0, R0, R2   # Apply entangle kernel
+    qprep q0, zero          # q0 = |0...0> (zero state)
+    qkernel entg, q0, q0, r0, r2   # Apply entangle kernel
 
 # --- Stage 2: Apply QFT ---
-    QKERNEL QFFT, Q1, Q0, R0, R2   # Q1 = QFT(Q0)
+    qkernel qfft, q1, q0, r0, r2   # q1 = QFT(q0)
 
 # --- Stage 3: Apply phase shift and re-transform ---
-    ZLDI Z0, 1, 1        # Z0 = (1, 1) -> |Z0| = sqrt(2)
-    ZLDI Z1, 0, 0        # Z1 = (0, 0) unused
-    QKERNELZ PHSH, Q2, Q1, Z0, Z1  # Q2 = phase_shift(QFT(Q0))
+    zldi z0, 1, 1        # z0 = (1, 1) -> |z0| = sqrt(2)
+    zldi z1, 0, 0        # z1 = (0, 0) unused
+    qkernelz phsh, q2, q1, z0, z1  # q2 = phase_shift(QFT(q0))
 
 # Second QFT (inverse-like behavior with phase)
-    QKERNEL QFFT, Q3, Q2, R0, R2   # Q3 = QFT(phase_shift(QFT(Q0)))
+    qkernel qfft, q3, q2, r0, r2   # q3 = QFT(phase_shift(QFT(q0)))
 
 # --- Stage 4: Observe full distribution (hardware-compatible) ---
-# Previously used AMP mode to extract rho[0][1]. Replaced with DIST
+# Previously used amp mode to extract rho[0][1]. Replaced with dist
 # mode which returns the measurement distribution — compatible with
 # shot-based hardware backends.
-    QOBSERVE H2, Q3
+    qobserve h2, q3
 
 # Print measurement histogram (top-10 for 16-qubit state)
-    ILDI R0, 2            # H2 = QFT distribution
-    ILDI R1, 3            # Mode 3: top-K
-    ILDI R2, 10           # Show top 10
-    ECALL PRINT_HIST
+    ildi r0, 2            # h2 = QFT distribution
+    ildi r1, 3            # Mode 3: top-K
+    ildi r2, 10           # Show top 10
+    ecall print_hist
 
 # --- Stage 5: Distribution reductions (hardware-compatible) ---
-# Replace complex reductions (MAGNI, PHASE, etc.) with distribution
+# Replace complex reductions (magni, phase, etc.) with distribution
 # statistics that characterize the frequency-domain state.
-    HREDUCE MEANT, H2, F2    # F2 = mean frequency index
-    HREDUCE VARNC, H2, F3    # F3 = variance of distribution
-    HREDUCE MODEV, H2, R7    # R7 = mode (most probable frequency bin)
-    HREDUCE ARGMX, H2, R8    # R8 = argmax (peak bin)
+    hreduce meant, h2, f2    # f2 = mean frequency index
+    hreduce varnc, h2, f3    # f3 = variance of distribution
+    hreduce modev, h2, r7    # r7 = mode (most probable frequency bin)
+    hreduce argmx, h2, r8    # r8 = argmax (peak bin)
 
 # --- Store frequency-domain metrics ---
-    FSTR F2, 0            # CMEM[0] = mean frequency
-    FSTR F3, 1            # CMEM[1] = variance
+    fstr f2, 0            # CMEM[0] = mean frequency
+    fstr f3, 1            # CMEM[1] = variance
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    FLDM F1, 0           # F1 = mean frequency
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    fldm f1, 0           # f1 = mean frequency
+    ecall print_str
 
-    HALT
+    halt

@@ -25,110 +25,110 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ILDI R2, 8
-    IQCFG R3              # R3 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ildi r2, 8
+    iqcfg r3              # r3 = qubit count from config
+    ecall print_str
 
 # --- Setup ---
-    ILDI R0, 8           # R0 = number of random samples to generate
-    ILDI R2, 0           # R2 = sample counter
-    ILDI R3, 0           # R3 = sum of random values (for computing mean)
-    ILDI R4, 0           # R4 = memory write pointer (starts at address 0)
+    ildi r0, 8           # r0 = number of random samples to generate
+    ildi r2, 0           # r2 = sample counter
+    ildi r3, 0           # r3 = sum of random values (for computing mean)
+    ildi r4, 0           # r4 = memory write pointer (starts at address 0)
 
 # Accumulator for average
-    FLDI F0, 0           # F0 = running sum of means
-    FLDI F1, 0           # F1 = running sum of variances
+    fldi f0, 0           # f0 = running sum of means
+    fldi f1, 0           # f1 = running sum of variances
 
 # === Random number generation loop ===
-LABEL: rng_loop
+label: rng_loop
 
 # Step 1: Prepare uniform superposition (register-level)
-    QPREP Q0, UNIF
+    qprep q0, unif
 
 # Step 2: Projective measurement (collapse to random basis state)
-    QOBSERVE H0, Q0, SAMPLE  # H0 = Int(k), a single random outcome
+    qobserve h0, q0, sample  # h0 = Int(k), a single random outcome
 
 # Print measurement histogram for random sample
-    ISTR R0, 90           # Save R0 (loop counter) to CMEM[90]
-    ISTR R1, 91           # Save R1 to CMEM[91]
-    ILDI R0, 0            # H0 = random sample
-    ILDI R1, 0            # Mode 0: table
-    ECALL PRINT_HIST
-    ILDM R0, 90           # Restore R0
-    ILDM R1, 91           # Restore R1
+    istr r0, 90           # Save r0 (loop counter) to CMEM[90]
+    istr r1, 91           # Save r1 to CMEM[91]
+    ildi r0, 0            # h0 = random sample
+    ildi r1, 0            # Mode 0: table
+    ecall print_hist
+    ildm r0, 90           # Restore r0
+    ildm r1, 91           # Restore r1
 
 # Step 3: Extract the random number
-    HREDUCE ROUND, H0, R8    # R8 = sampled random number (ROUND, identity on Int)
-    CVTIF F2, R8          # F2 = random number as float
+    hreduce round, h0, r8    # r8 = sampled random number (round, identity on Int)
+    cvtif f2, r8          # f2 = random number as float
 
 # Step 4: Store random number to memory using indirect addressing
-    ISTRX R8, R4         # CMEM[R4] = random number
-    IINC R4              # R4++ (advance memory pointer)
+    istrx r8, r4         # CMEM[r4] = random number
+    iinc r4              # r4++ (advance memory pointer)
 
 # Accumulate statistics
-    IADD R3, R3, R8      # Sum of random values
-    FADD F0, F0, F2      # Sum of means
+    iadd r3, r3, r8      # Sum of random values
+    fadd f0, f0, f2      # Sum of means
 
 # Increment counter
-    IINC R2
-    IDEC R0
+    iinc r2
+    idec r0
 
 # Continue if more samples needed
-    JIF R0, rng_loop
+    jif r0, rng_loop
 
 # === Compute statistics ===
-# Mean of random values: F3 = sum / count
-    CVTIF F3, R3         # F3 = sum as float
-    CVTIF F4, R2         # F4 = count as float
-    FDIV F5, F3, F4      # F5 = empirical mean
+# Mean of random values: f3 = sum / count
+    cvtif f3, r3         # f3 = sum as float
+    cvtif f4, r2         # f4 = count as float
+    fdiv f5, f3, f4      # f5 = empirical mean
 
 # Expected mean for uniform distribution: (2^N - 1) / 2
-    IQCFG R9              # R9 = N (qubit count from pragma)
-    ILDI R10, 1           # R10 = accumulator for 2^N
-    ILDI R11, 0           # R11 = loop counter
-LABEL: rng_pow2
-    ICMP R11, R9
-    JEQ rng_pow2_done
-    IADD R10, R10, R10
-    IINC R11
-    JMP rng_pow2
-LABEL: rng_pow2_done
-    IDEC R9, R10          # R9 = 2^N - 1
-    CVTIF F6, R9          # F6 = (2^N - 1) as float
-    FLDI F9, 2
-    FDIV F6, F6, F9       # F6 = (2^N - 1) / 2 = expected mean
+    iqcfg r9              # r9 = N (qubit count from pragma)
+    ildi r10, 1           # r10 = accumulator for 2^N
+    ildi r11, 0           # r11 = loop counter
+label: rng_pow2
+    icmp r11, r9
+    jeq rng_pow2_done
+    iadd r10, r10, r10
+    iinc r11
+    jmp rng_pow2
+label: rng_pow2_done
+    idec r9, r10          # r9 = 2^N - 1
+    cvtif f6, r9          # f6 = (2^N - 1) as float
+    fldi f9, 2
+    fdiv f6, f6, f9       # f6 = (2^N - 1) / 2 = expected mean
 
 # Deviation from expected
-    FSUB F7, F5, F6      # F7 = empirical - expected
-    FMUL F8, F7, F7      # F8 = squared deviation
+    fsub f7, f5, f6      # f7 = empirical - expected
+    fmul f8, f7, f7      # f8 = squared deviation
 
 # === Store results ===
-    FSTR F5, 100         # CMEM[100] = empirical mean
-    FSTR F6, 101         # CMEM[101] = expected mean
-    FSTR F8, 102         # CMEM[102] = squared deviation
-    ISTR R2, 103         # CMEM[103] = number of samples generated
-    ISTR R3, 104         # CMEM[104] = sum of all random values
+    fstr f5, 100         # CMEM[100] = empirical mean
+    fstr f6, 101         # CMEM[101] = expected mean
+    fstr f8, 102         # CMEM[102] = squared deviation
+    istr r2, 103         # CMEM[103] = number of samples generated
+    istr r3, 104         # CMEM[104] = sum of all random values
 
 # Load back first random number for verification
-    ILDI R10, 0
-    ILDX R11, R10        # R11 = CMEM[0] = first random number generated
+    ildi r10, 0
+    ildx r11, r10        # r11 = CMEM[0] = first random number generated
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 103          # CMEM[103] = sample count
-    ILDM R3, 104          # CMEM[104] = sum
-    FLDM F1, 100          # F1 = empirical mean (CMEM[100])
-    FLDM F2, 102          # F2 = squared deviation (CMEM[102])
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 103          # CMEM[103] = sample count
+    ildm r3, 104          # CMEM[104] = sum
+    fldm f1, 100          # f1 = empirical mean (CMEM[100])
+    fldm f2, 102          # f2 = squared deviation (CMEM[102])
+    ecall print_str
 
-    HALT
+    halt

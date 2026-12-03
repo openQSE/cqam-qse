@@ -1,11 +1,11 @@
 # examples/ecall_hello.cqam
-# ECALL demonstration — built-in I/O procedures
+# ecall demonstration — built-in I/O procedures
 #
-# Demonstrates all ECALL print procedures:
-#   - PRINT_INT: print an integer
-#   - PRINT_FLOAT: print a float
-#   - PRINT_CHAR: print ASCII characters
-#   - PRINT_STR: printf-style formatted output
+# Demonstrates all ecall print procedures:
+#   - print_int: print an integer
+#   - print_float: print a float
+#   - print_char: print ASCII characters
+#   - print_str: printf-style formatted output
 #
 # Also demonstrates .data section for string literals.
 #
@@ -19,51 +19,51 @@ hello:
 
 .code
 
-# === PRINT_INT: print the number 42 ===
-    ILDI R0, 42
-    ECALL PRINT_INT           # stdout: "42\n"
+# === print_int: print the number 42 ===
+    ildi r0, 42
+    ecall print_int           # stdout: "42\n"
 
-# === PRINT_FLOAT: print pi/4 ≈ 0.785 ===
-    ILDI R0, 785
-    CVTIF F0, R0
-    ILDI R0, 1000
-    CVTIF F1, R0
-    FDIV F0, F0, F1           # F0 = 0.785
-    ECALL PRINT_FLOAT         # stdout: "0.785\n"
+# === print_float: print pi/4 ≈ 0.785 ===
+    ildi r0, 785
+    cvtif f0, r0
+    ildi r0, 1000
+    cvtif f1, r0
+    fdiv f0, f0, f1           # f0 = 0.785
+    ecall print_float         # stdout: "0.785\n"
 
-# === PRINT_CHAR: spell out "CQAM" + newline ===
-    ILDI R0, 67
-    ECALL PRINT_CHAR          # 'C'
-    ILDI R0, 81
-    ECALL PRINT_CHAR          # 'Q'
-    ILDI R0, 65
-    ECALL PRINT_CHAR          # 'A'
-    ILDI R0, 77
-    ECALL PRINT_CHAR          # 'M'
-    ILDI R0, 10
-    ECALL PRINT_CHAR          # '\n'
+# === print_char: spell out "CQAM" + newline ===
+    ildi r0, 67
+    ecall print_char          # 'C'
+    ildi r0, 81
+    ecall print_char          # 'Q'
+    ildi r0, 65
+    ecall print_char          # 'A'
+    ildi r0, 77
+    ecall print_char          # 'M'
+    ildi r0, 10
+    ecall print_char          # '\n'
 
-# === PRINT_STR: formatted output using .data string ===
-    ILDI R0, @fmt             # base address of format string
-    ILDI R1, @fmt.len         # length (includes NUL terminator)
-    IDEC R1                   # exclude NUL for PRINT_STR
-    IQCFG R2                  # R2 = qubit count (integer arg for %d)
-    # Compute pi/4 into F1
-    ILDI R5, 785
-    CVTIF F1, R5
-    ILDI R5, 1000
-    CVTIF F2, R5
-    FDIV F1, F1, F2           # F1 = 0.785 (float arg for %f)
-    ECALL PRINT_STR           # stdout: "qubits=4, pi/4=0.785\n"
+# === print_str: formatted output using .data string ===
+    ildi r0, @fmt             # base address of format string
+    ildi r1, @fmt.len         # length (includes NUL terminator)
+    idec r1                   # exclude NUL for print_str
+    iqcfg r2                  # r2 = qubit count (integer arg for %d)
+    # Compute pi/4 into f1
+    ildi r5, 785
+    cvtif f1, r5
+    ildi r5, 1000
+    cvtif f2, r5
+    fdiv f1, f1, f2           # f1 = 0.785 (float arg for %f)
+    ecall print_str           # stdout: "qubits=4, pi/4=0.785\n"
 
-# === PRINT_STR: print hello string (no format specifiers) ===
-    ILDI R0, @hello           # base address
-    ILDI R1, @hello.len       # length (includes NUL)
-    IDEC R1                   # exclude NUL
-    ECALL PRINT_STR           # stdout: "CQAM"
+# === print_str: print hello string (no format specifiers) ===
+    ildi r0, @hello           # base address
+    ildi r1, @hello.len       # length (includes NUL)
+    idec r1                   # exclude NUL
+    ecall print_str           # stdout: "CQAM"
 
     # Print a newline
-    ILDI R0, 10
-    ECALL PRINT_CHAR          # '\n'
+    ildi r0, 10
+    ecall print_char          # '\n'
 
-    HALT
+    halt

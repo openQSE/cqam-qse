@@ -9,18 +9,18 @@
 #   3. Entanglement entropy is maximal for bipartite cut
 #
 # Also demonstrates multiple preparation methods:
-#   - Direct via QPREP with GHZ dist_id
+#   - Direct via qprep with GHZ dist_id
 #   - Via entangle kernel on zero state
-#   - Via QPREPSM with explicit amplitudes (hardware-compatible)
+#   - Via qprepsm with explicit amplitudes (hardware-compatible)
 #
-# Parametric: scales to any qubit count via IQCFG.
+# Parametric: scales to any qubit count via iqcfg.
 # |1...1> = 2^N - 1 is computed dynamically.
 #
 #! qubits 16
 
 .data
     .org 500
-# QPREPSM amplitude data for Method 3: 1-qubit |+> state
+# qprepsm amplitude data for Method 3: 1-qubit |+> state
 # .qstate format: alpha_re, alpha_im, beta_re, beta_im (must be normalized)
 qprepsm_amps_m3:
     .qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0  # qubit 0: |+>
@@ -38,110 +38,110 @@ res_fmt:
 # All operations are register-level — no gate-level ops required.
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2                 # R2 = N (qubit count) for %d
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    iqcfg r2                 # r2 = N (qubit count) for %d
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Parametric setup: derive 2^N - 1 = |1...1> ---
-    IQCFG R15            # R15 = N (qubit count from pragma)
-    ILDI R11, 1          # R11 = accumulator for 2^N
-    ILDI R12, 0          # R12 = loop counter
-LABEL: ghz_pow2
-    ICMP R12, R15
-    JEQ ghz_pow2_done
-    IADD R11, R11, R11   # R11 *= 2
-    IINC R12
-    JMP ghz_pow2
-LABEL: ghz_pow2_done
-    IDEC R5, R11         # R5 = 2^N - 1 = |1...1>
+    iqcfg r15            # r15 = N (qubit count from pragma)
+    ildi r11, 1          # r11 = accumulator for 2^N
+    ildi r12, 0          # r12 = loop counter
+label: ghz_pow2
+    icmp r12, r15
+    jeq ghz_pow2_done
+    iadd r11, r11, r11   # r11 *= 2
+    iinc r12
+    jmp ghz_pow2
+label: ghz_pow2_done
+    idec r5, r11         # r5 = 2^N - 1 = |1...1>
 
 # --- Constants ---
-    ILDI R0, 0           # R0 = state |0...0> index = 0
-    ILDI R2, 0           # R2 = ctx
+    ildi r0, 0           # r0 = state |0...0> index = 0
+    ildi r2, 0           # r2 = ctx
 
 # ===============================================
 # Method 1: Direct GHZ preparation
 # ===============================================
-    QPREP Q0, GHZS          # Q0 = GHZ state (GHZS)
+    qprep q0, ghzs          # q0 = GHZ state (ghzs)
 
 # Full distribution measurement (captures P(|0...0>) and P(|1...1>))
-    QOBSERVE H3, Q0              # Destructive measurement
+    qobserve h3, q0              # Destructive measurement
 
 # Print measurement histogram (top-10 for 16-qubit state)
-    ILDI R0, 3            # H3 = GHZ measurement distribution
-    ILDI R1, 3            # Mode 3: top-K
-    ILDI R2, 10           # Show top 10
-    ECALL PRINT_HIST
+    ildi r0, 3            # h3 = GHZ measurement distribution
+    ildi r1, 3            # Mode 3: top-K
+    ildi r2, 10           # Show top 10
+    ecall print_hist
 
-    HREDUCE MODEV, H3, R6           # R6 = mode (should be 0 or 2^N-1)
-    HREDUCE VARNC, H3, F4           # F4 = variance (large for GHZ)
-    HREDUCE MEANT, H3, F5           # F5 = mean
+    hreduce modev, h3, r6           # r6 = mode (should be 0 or 2^N-1)
+    hreduce varnc, h3, f4           # f4 = variance (large for GHZ)
+    hreduce meant, h3, f5           # f5 = mean
 
 # ===============================================
 # Method 2: Build GHZ via entangle kernel
 # ===============================================
-    QPREP Q1, ZERO          # Q1 = |0...0>
-    QKERNEL ENTG, Q1, Q1, R2, R2   # Entangle kernel
+    qprep q1, zero          # q1 = |0...0>
+    qkernel entg, q1, q1, r2, r2   # Entangle kernel
 
 # Observe to compare with direct GHZ
-    QOBSERVE H4, Q1               # H4 = distribution from entangle kernel
-    HREDUCE MEANT, H4, F6           # F6 = mean
-    HREDUCE VARNC, H4, F7           # F7 = variance
+    qobserve h4, q1               # h4 = distribution from entangle kernel
+    hreduce meant, h4, f6           # f6 = mean
+    hreduce varnc, h4, f7           # f7 = variance
 
 # ===============================================
-# Method 3: Build |+> state via QPREPSM (hardware-compatible)
+# Method 3: Build |+> state via qprepsm (hardware-compatible)
 # ===============================================
-# Previously used QENCODE (simulation-only). Replaced with QPREPSM because
+# Previously used qencode (simulation-only). Replaced with qprepsm because
 # the target state |+> = (|0>+|1>)/sqrt(2) is a 1-qubit product state.
 # .qstate alpha_re, alpha_im, beta_re, beta_im:
 #   qubit 0: alpha=(1/sqrt(2), 0), beta=(1/sqrt(2), 0) → |+>
-# QENCODE Q2, F8, 2, 1 was: normalized [1,1]/sqrt(2) = |+> (1 qubit)
-    QPREP Q2, ZERO                  # allocate 1-qubit zero state
-    ILDI R8, @qprepsm_amps_m3    # CMEM base address of amplitude data
-    ILDI R9, 1                   # qubit count
-    QPREPSM Q2, R8, R9           # Q2 = |+> = (|0>+|1>)/sqrt(2)
-    QOBSERVE H5, Q2              # H5 = distribution of encoded state
-    HREDUCE MEANT, H5, F10  # F10 = mean of encoded state
+# qencode q2, f8, 2, 1 was: normalized [1,1]/sqrt(2) = |+> (1 qubit)
+    qprep q2, zero                  # allocate 1-qubit zero state
+    ildi r8, @qprepsm_amps_m3    # CMEM base address of amplitude data
+    ildi r9, 1                   # qubit count
+    qprepsm q2, r8, r9           # q2 = |+> = (|0>+|1>)/sqrt(2)
+    qobserve h5, q2              # h5 = distribution of encoded state
+    hreduce meant, h5, f10  # f10 = mean of encoded state
 
 # ===============================================
-# Entanglement verification via JENT alias
+# Entanglement verification via jent alias
 # ===============================================
-    HFORK
+    hfork
 # Check if entanglement flag (EF) is set
-    QPREP Q3, GHZS          # GHZ should set EF
-    QKERNEL ENTG, Q3, Q3, R2, R2   # Entangle (should set SF and EF)
-    JENT entangled_branch        # Jump if entangled (EF set)
+    qprep q3, ghzs          # GHZ should set EF
+    qkernel entg, q3, q3, r2, r2   # Entangle (should set SF and EF)
+    jent entangled_branch        # Jump if entangled (EF set)
 
 # Not entangled path
-    ILDI R7, 0
-    JMP merge_verify
+    ildi r7, 0
+    jmp merge_verify
 
-LABEL: entangled_branch
-    ILDI R7, 1           # Entanglement confirmed
+label: entangled_branch
+    ildi r7, 1           # Entanglement confirmed
 
-LABEL: merge_verify
-# Cleanup Q3: quantum registers are thread-local, so none may be live at HMERGE
-    QOBSERVE H6, Q3
-    HMERGE
+label: merge_verify
+# Cleanup q3: quantum registers are thread-local, so none may be live at hmerge
+    qobserve h6, q3
+    hmerge
 
 # --- Store all results ---
-    FSTR F5, 0           # Mean of GHZ measurement
-    FSTR F4, 1           # Variance of GHZ measurement
-    ISTR R6, 3           # Mode of GHZ measurement
-    ISTR R7, 4           # Entanglement verification flag
+    fstr f5, 0           # Mean of GHZ measurement
+    fstr f4, 1           # Variance of GHZ measurement
+    istr r6, 3           # Mode of GHZ measurement
+    istr r7, 4           # Entanglement verification flag
 
 # --- Print results ---
-    ILDM R2, 4               # R2 = CMEM[4] = entanglement flag
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildm r2, 4               # r2 = CMEM[4] = entanglement flag
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

@@ -6,14 +6,14 @@
 # last quantum operation intends, not a measured state property.
 #
 # Expected flag signatures:
-#   QPREP ZERO:    SF=0 EF=0 — basis state preparation
-#   QPREP UNIFORM: SF=1 EF=0 — superposition intent
-#   QPREP BELL:    SF=1 EF=1 — superposition + entanglement
-#   QPREP GHZ:     SF=1 EF=1 — superposition + entanglement
-#   QHADM:         SF=1 EF=0 — superposition gate
-#   QCNOT:         SF=0 EF=1 — entangling gate
-# After QOBSERVE:  CF=1       — collapse confirmed
-# After HREDUCE:   CF=0       — collapse consumed
+#   qprep zero:    SF=0 EF=0 — basis state preparation
+#   qprep uniform: SF=1 EF=0 — superposition intent
+#   qprep bell:    SF=1 EF=1 — superposition + entanglement
+#   qprep GHZ:     SF=1 EF=1 — superposition + entanglement
+#   qhadm:         SF=1 EF=0 — superposition gate
+#   qcnot:         SF=0 EF=1 — entangling gate
+# After qobserve:  CF=1       — collapse confirmed
+# After hreduce:   CF=0       — collapse consumed
 #
 #! qubits 4
 
@@ -47,205 +47,190 @@ pass_fmt:
     .ascii "All %d checks passed=%d\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
-    ILDI R13, 0              # pass counter
-    ILDI R12, 12             # total checks (6 states × 2 flags)
+    ildi r15, 1
+    ildi r14, 0
+    ildi r13, 0              # pass counter
+    ildi r12, 12             # total checks (6 states × 2 flags)
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @hdr_fmt
-    ILDI R1, @hdr_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
-
-# ============================================
-# Test 1: QPREP ZERO — expect SF=0, EF=0
-# ============================================
-    QPREP Q0, ZERO
-    CALL read_flags           # R4=SF, R5=EF
-    IEQ R6, R4, R14          # SF==0?
-    IADD R13, R13, R6
-    IEQ R6, R5, R14          # EF==0?
-    IADD R13, R13, R6
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    IADD R3, R5, R15
-    ISUB R3, R3, R15
-    ILDI R0, @zero_fmt
-    ILDI R1, @zero_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @hdr_fmt
+    ildi r1, @hdr_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# Test 2: QPREP UNIFORM — expect SF=1, EF=0
+# Test 1: qprep zero — expect SF=0, EF=0
 # ============================================
-    QPREP Q1, UNIF
-    CALL read_flags
-    IEQ R6, R4, R15          # SF==1?
-    IADD R13, R13, R6
-    IEQ R6, R5, R14          # EF==0?
-    IADD R13, R13, R6
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    IADD R3, R5, R15
-    ISUB R3, R3, R15
-    ILDI R0, @unif_fmt
-    ILDI R1, @unif_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprep q0, zero
+    call read_flags           # r4=SF, r5=EF
+    ieq r6, r4, r14          # SF==0?
+    iadd r13, r13, r6
+    ieq r6, r5, r14          # EF==0?
+    iadd r13, r13, r6
+    imov r2, r4
+    imov r3, r5
+    ildi r0, @zero_fmt
+    ildi r1, @zero_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# Test 3: QPREP BELL — expect SF=1, EF=1
+# Test 2: qprep uniform — expect SF=1, EF=0
 # ============================================
-    QPREP Q2, BELL
-    CALL read_flags
-    IEQ R6, R4, R15          # SF==1?
-    IADD R13, R13, R6
-    IEQ R6, R5, R15          # EF==1?
-    IADD R13, R13, R6
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    IADD R3, R5, R15
-    ISUB R3, R3, R15
-    ILDI R0, @bell_fmt
-    ILDI R1, @bell_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprep q1, unif
+    call read_flags
+    ieq r6, r4, r15          # SF==1?
+    iadd r13, r13, r6
+    ieq r6, r5, r14          # EF==0?
+    iadd r13, r13, r6
+    imov r2, r4
+    imov r3, r5
+    ildi r0, @unif_fmt
+    ildi r1, @unif_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# Test 4: QPREP GHZ — expect SF=1, EF=1
+# Test 3: qprep bell — expect SF=1, EF=1
 # ============================================
-    QPREP Q3, GHZS
-    CALL read_flags
-    IEQ R6, R4, R15          # SF==1?
-    IADD R13, R13, R6
-    IEQ R6, R5, R15          # EF==1?
-    IADD R13, R13, R6
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    IADD R3, R5, R15
-    ISUB R3, R3, R15
-    ILDI R0, @ghz_fmt
-    ILDI R1, @ghz_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprep q2, bell
+    call read_flags
+    ieq r6, r4, r15          # SF==1?
+    iadd r13, r13, r6
+    ieq r6, r5, r15          # EF==1?
+    iadd r13, r13, r6
+    imov r2, r4
+    imov r3, r5
+    ildi r0, @bell_fmt
+    ildi r1, @bell_fmt.len
+    idec r1
+    ecall print_str
+
+# ============================================
+# Test 4: qprep GHZ — expect SF=1, EF=1
+# ============================================
+    qprep q3, ghzs
+    call read_flags
+    ieq r6, r4, r15          # SF==1?
+    iadd r13, r13, r6
+    ieq r6, r5, r15          # EF==1?
+    iadd r13, r13, r6
+    imov r2, r4
+    imov r3, r5
+    ildi r0, @ghz_fmt
+    ildi r1, @ghz_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Gate-level flag signatures
 # ============================================
-    ILDI R0, @gate_hdr
-    ILDI R1, @gate_hdr.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @gate_hdr
+    ildi r1, @gate_hdr.len
+    idec r1
+    ecall print_str
 
-# Test 5: QHADM — expect SF=1, EF=0
-    QPREP Q4, ZERO
-    ILDI R7, 15              # mask all qubits
-    QHADM Q4, Q4, R7         # H on all qubits → SF=1
-    CALL read_flags
-    IEQ R6, R4, R15          # SF==1?
-    IADD R13, R13, R6
-    IEQ R6, R5, R14          # EF==0?
-    IADD R13, R13, R6
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    IADD R3, R5, R15
-    ISUB R3, R3, R15
-    ILDI R0, @hadm_fmt
-    ILDI R1, @hadm_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+# Test 5: qhadm — expect SF=1, EF=0
+    qprep q4, zero
+    ildi r7, 15              # mask all qubits
+    qhadm q4, q4, r7         # H on all qubits → SF=1
+    call read_flags
+    ieq r6, r4, r15          # SF==1?
+    iadd r13, r13, r6
+    ieq r6, r5, r14          # EF==0?
+    iadd r13, r13, r6
+    imov r2, r4
+    imov r3, r5
+    ildi r0, @hadm_fmt
+    ildi r1, @hadm_fmt.len
+    idec r1
+    ecall print_str
 
-# Test 6: QCNOT — expect SF=0, EF=1
-    QPREP Q5, ZERO
-    QFLIP Q5, Q5, R15        # put q0 in |1> for meaningful CNOT
-    QCNOT Q5, Q5, R14, R15   # CNOT(q0, q1) → EF=1
-    CALL read_flags
-    IEQ R6, R4, R14          # SF==0?
-    IADD R13, R13, R6
-    IEQ R6, R5, R15          # EF==1?
-    IADD R13, R13, R6
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    IADD R3, R5, R15
-    ISUB R3, R3, R15
-    ILDI R0, @cnot_fmt
-    ILDI R1, @cnot_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+# Test 6: qcnot — expect SF=0, EF=1
+    qprep q5, zero
+    qflip q5, q5, r15        # put q0 in |1> for meaningful CNOT
+    qcnot q5, q5, r14, r15   # CNOT(q0, q1) → EF=1
+    call read_flags
+    ieq r6, r4, r14          # SF==0?
+    iadd r13, r13, r6
+    ieq r6, r5, r15          # EF==1?
+    iadd r13, r13, r6
+    imov r2, r4
+    imov r3, r5
+    ildi r0, @cnot_fmt
+    ildi r1, @cnot_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Observation flag lifecycle: CF set then cleared
 # ============================================
-    ILDI R0, @obs_hdr
-    ILDI R1, @obs_hdr.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @obs_hdr
+    ildi r1, @obs_hdr.len
+    idec r1
+    ecall print_str
 
-    QOBSERVE H0, Q0
-    JCOL cf_obs_set
-    ILDI R4, 0
-    JMP cf_obs_done
-LABEL: cf_obs_set
-    ILDI R4, 1
-LABEL: cf_obs_done
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    ILDI R0, @obs_fmt
-    ILDI R1, @obs_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qobserve h0, q0
+    jcol cf_obs_set
+    ildi r4, 0
+    jmp cf_obs_done
+label: cf_obs_set
+    ildi r4, 1
+label: cf_obs_done
+    imov r2, r4
+    ildi r0, @obs_fmt
+    ildi r1, @obs_fmt.len
+    idec r1
+    ecall print_str
 
-    HREDUCE MODEV, H0, R11   # CF cleared by HREDUCE
-    JCOL cf_red_set
-    ILDI R4, 0
-    JMP cf_red_done
-LABEL: cf_red_set
-    ILDI R4, 1
-LABEL: cf_red_done
-    IADD R2, R4, R15
-    ISUB R2, R2, R15
-    ILDI R0, @red_fmt
-    ILDI R1, @red_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    hreduce modev, h0, r11   # CF cleared by hreduce
+    jcol cf_red_set
+    ildi r4, 0
+    jmp cf_red_done
+label: cf_red_set
+    ildi r4, 1
+label: cf_red_done
+    imov r2, r4
+    ildi r0, @red_fmt
+    ildi r1, @red_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Consume remaining registers ---
-    QOBSERVE H1, Q1
-    QOBSERVE H2, Q2
-    QOBSERVE H3, Q3
-    QOBSERVE H4, Q4
-    QOBSERVE H5, Q5
+    qobserve h1, q1
+    qobserve h2, q2
+    qobserve h3, q3
+    qobserve h4, q4
+    qobserve h5, q5
 
 # --- Summary ---
-    IADD R2, R12, R15
-    ISUB R2, R2, R15         # R2 = total checks
-    IEQ R3, R13, R12         # R3 = all passed?
-    ILDI R0, @pass_fmt
-    ILDI R1, @pass_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r12                 # r2 = total checks
+    ieq r3, r13, r12         # r3 = all passed?
+    ildi r0, @pass_fmt
+    ildi r1, @pass_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt
 
 # ============================================
-# Subroutine: read_flags → R4=SF, R5=EF
+# Subroutine: read_flags → r4=SF, r5=EF
 # ============================================
-LABEL: read_flags
-    JSUP rf_sf_set
-    ILDI R4, 0
-    JMP rf_sf_done
-LABEL: rf_sf_set
-    ILDI R4, 1
-LABEL: rf_sf_done
-    JENT rf_ef_set
-    ILDI R5, 0
-    JMP rf_ef_done
-LABEL: rf_ef_set
-    ILDI R5, 1
-LABEL: rf_ef_done
-    RET
+label: read_flags
+    jsup rf_sf_set
+    ildi r4, 0
+    jmp rf_sf_done
+label: rf_sf_set
+    ildi r4, 1
+label: rf_sf_done
+    jent rf_ef_set
+    ildi r5, 0
+    jmp rf_ef_done
+label: rf_ef_set
+    ildi r5, 1
+label: rf_ef_done
+    ret

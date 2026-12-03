@@ -1,7 +1,7 @@
 # shor_period.cqam — Shor's period-finding subroutine
 #
 # Approximates modular exponentiation oracle f(x) = a^x mod N via
-# DROT + PHSH phase encoding, then QFT to extract period.
+# drot + phsh phase encoding, then QFT to extract period.
 # Classical post-processing: r ≈ 2^n / s. Uses pow2 subroutine.
 # Parameters: N=15, a=7 (true period r=4).
 #
@@ -17,92 +17,85 @@ res_fmt:
     .ascii "Period=%d factor1=%d factor2=%d\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
 # --- Parameters: N=15, a=7 ---
-    ILDI R10, 15             # N
-    ILDI R11, 7              # a
+    ildi r10, 15             # N
+    ildi r11, 7              # a
 
-    IADD R2, R10, R15
-    ISUB R2, R2, R15
-    IADD R3, R11, R15
-    ISUB R3, R3, R15
-    IQCFG R4
-    ILDI R0, @param_fmt
-    ILDI R1, @param_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r10
+    imov r3, r11
+    iqcfg r4
+    ildi r0, @param_fmt
+    ildi r1, @param_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Quantum phase estimation ---
-    QPREP Q0, UNIF                      # uniform superposition
-    FLDI F0, 1
-    FLDI F1, 0
-    QKERNELF DROT, Q0, Q0, F0, F1    # encode period via rotation
-    ZLDI Z0, 1, 1
-    ZLDI Z1, 0, 0
-    QKERNELZ PHSH, Q0, Q0, Z0, Z1   # phase structure
-    QKERNEL QFFT, Q0, Q0, R14, R14  # extract phase
+    qprep q0, unif                      # uniform superposition
+    fldi f0, 1
+    fldi f1, 0
+    qkernelf drot, q0, q0, f0, f1    # encode period via rotation
+    zldi z0, 1, 1
+    zldi z1, 0, 0
+    qkernelz phsh, q0, q0, z0, z1   # phase structure
+    qkernel qfft, q0, q0, r14, r14  # extract phase
 
 # --- Measure ---
-    QOBSERVE H0, Q0
-    HREDUCE ARGMX, H0, R5           # R5 = s (peak frequency)
+    qobserve h0, q0
+    hreduce argmx, h0, r5           # r5 = s (peak frequency)
 
 # --- Classical: r ≈ 2^n / s ---
-    ICMP R5, R14
-    JEQ zero_case
+    icmp r5, r14
+    jeq zero_case
 
-    IQCFG R0                 # R0 = n (exponent for pow2)
-    CALL pow2                # R1 = 2^n
-    CVTIF F2, R1
-    CVTIF F3, R5
-    FDIV F4, F2, F3          # 2^n / s
-    CVTFI R12, F4            # R12 = estimated period
+    iqcfg r0                 # r0 = n (exponent for pow2)
+    call pow2                # r1 = 2^n
+    cvtif f2, r1
+    cvtif f3, r5
+    fdiv f4, f2, f3          # 2^n / s
+    cvtfi r12, f4            # r12 = estimated period
 
     # Factors: gcd(a^(r/2) ± 1, N) — compute a^2
-    IMUL R7, R11, R11        # a^2
-    IADD R8, R7, R15         # a^2 + 1
-    ISUB R9, R7, R15         # a^2 - 1
-    IMOD R7, R8, R10         # (a^2+1) mod N
-    IMOD R8, R9, R10         # (a^2-1) mod N
-    JMP print_result
+    imul r7, r11, r11        # a^2
+    iinc r8, r7              # a^2 + 1
+    idec r9, r7              # a^2 - 1
+    imod r7, r8, r10         # (a^2+1) mod N
+    imod r8, r9, r10         # (a^2-1) mod N
+    jmp print_result
 
-LABEL: zero_case
-    ILDI R12, 0
-    ILDI R7, 0
-    ILDI R8, 0
+label: zero_case
+    ildi r12, 0
+    ildi r7, 0
+    ildi r8, 0
 
-LABEL: print_result
-    IADD R2, R12, R15
-    ISUB R2, R2, R15
-    IADD R3, R7, R15
-    ISUB R3, R3, R15
-    IADD R4, R8, R15
-    ISUB R4, R4, R15
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+label: print_result
+    imov r2, r12
+    imov r3, r7
+    imov r4, r8
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt
 
 # ============================================
-# Subroutine: pow2 — R0=exponent, R1=2^R0
+# Subroutine: pow2 — r0=exponent, r1=2^r0
 # ============================================
-LABEL: pow2
-    ILDI R1, 1
-    IADD R2, R0, R15
-    ISUB R2, R2, R15
-LABEL: pow2_loop
-    ICMP R2, R14
-    JEQ pow2_done
-    IADD R1, R1, R1
-    ISUB R2, R2, R15
-    JMP pow2_loop
-LABEL: pow2_done
-    RET
+label: pow2
+    ildi r1, 1
+    imov r2, r0
+label: pow2_loop
+    icmp r2, r14
+    jeq pow2_done
+    iadd r1, r1, r1
+    idec r2
+    jmp pow2_loop
+label: pow2_done
+    ret

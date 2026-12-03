@@ -1,6 +1,6 @@
-# quantum_state_engineering.cqam — Gate-level quantum ops, QTENSOR,
-#                                  QPREPSM (product state), QPREPN,
-#                                  QMEAS, QRESET, all HREDUCE float-to-int
+# quantum_state_engineering.cqam — Gate-level quantum ops, qtensor,
+#                                  qprepsm (product state), qprepn,
+#                                  qmeas, qreset, all hreduce float-to-int
 #
 # Builds quantum states through multiple methods, manipulates them
 # with gate-level operations, and characterizes results.
@@ -11,7 +11,7 @@
 
 .data
     .org 500
-# QPREPSM amplitude data for the |+> state preparation
+# qprepsm amplitude data for the |+> state preparation
 qprepsm_amps:
     .qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0  # qubit 0: |+>
 
@@ -36,131 +36,129 @@ reduce_fmt:
     .ascii "ROUND=%d FLOOR=%d CEILI=%d TRUNC=%d ABSOL=%d NEGAT=%d\n"
 
 .code
-    ILDI R15, 1
 
 # --- Banner ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-# --- IQCFG: query configured qubit count ---
-    IQCFG R2
-    ILDI R0, @cfg_fmt
-    ILDI R1, @cfg_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+# --- iqcfg: query configured qubit count ---
+    iqcfg r2
+    ildi r0, @cfg_fmt
+    ildi r1, @cfg_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
 # Bell state: prepare and observe FIRST
 # (This flushes the circuit buffer, so do it
-#  before prepping Q0 to keep Q0+Q2 in the
-#  same circuit epoch for QTENSOR.)
+#  before prepping q0 to keep q0+q2 in the
+#  same circuit epoch for qtensor.)
 # ============================================
-    QPREP Q1, BELL                  # Q1 = Bell |Phi+>
-    QOBSERVE H0, Q1
-    HREDUCE MODEV, H0, R2        # mode: 0 or 3
-    ILDI R0, @bell_fmt
-    ILDI R1, @bell_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprep q1, bell                  # q1 = Bell |Phi+>
+    qobserve h0, q1
+    hreduce modev, h0, r2        # mode: 0 or 3
+    ildi r0, @bell_fmt
+    ildi r1, @bell_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# QPREPN: runtime qubit count (Q0 = |00>)
+# qprepn: runtime qubit count (q0 = |00>)
 # ============================================
-    ILDI R3, 2
-    QPREPN Q0, ZERO, R3             # Q0 = |00> with 2 qubits
+    ildi r3, 2
+    qprepn q0, zero, r3             # q0 = |00> with 2 qubits
 
 # ============================================
-# Gate-level operations on Q0
+# Gate-level operations on q0
 # ============================================
-    ILDI R4, 0                   # qubit 0
-    ILDI R5, 1                   # qubit 1
+    ildi r4, 0                   # qubit 0
+    ildi r5, 1                   # qubit 1
 
-    QCNOT Q0, Q0, R4, R5        # CNOT(ctrl=0, tgt=1)
-    QSWAP Q0, Q0, R4, R5        # SWAP qubits 0,1
-    QCZ Q0, Q0, R4, R5          # CZ
+    qcnot q0, q0, r4, r5        # CNOT(ctrl=0, tgt=1)
+    qswap q0, q0, r4, r5        # SWAP qubits 0,1
+    qcz q0, q0, r4, r5          # CZ
 
-    FLDI F0, 1                  # angle = 1.0 rad
-    QROT Q0, Q0, R4, X, F0      # Rx on qubit 0
-    QROT Q0, Q0, R5, Y, F0      # Ry on qubit 1
-    QROT Q0, Q0, R5, Z, F0      # Rz on qubit 1
+    fldi f0, 1                  # angle = 1.0 rad
+    qrot q0, q0, r4, x, f0      # Rx on qubit 0
+    qrot q0, q0, r5, y, f0      # Ry on qubit 1
+    qrot q0, q0, r5, z, f0      # Rz on qubit 1
 
-    ILDI R0, @gate_fmt
-    ILDI R1, @gate_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
-
-# ============================================
-# QMEAS: non-destructive single-qubit measurement
-# ============================================
-    QMEAS R6, Q0, R4             # measure qubit 0
-    IADD R2, R6, R15
-    ISUB R2, R2, R15             # R2 = outcome
-    ILDI R0, @meas_fmt
-    ILDI R1, @meas_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @gate_fmt
+    ildi r1, @gate_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# QRESET: reset qubit 0 to |0>
+# qmeas: non-destructive single-qubit measurement
 # ============================================
-    QRESET Q0, Q0, R4
-    ILDI R0, @reset_msg
-    ILDI R1, @reset_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qmeas r6, q0, r4             # measure qubit 0
+    imov r2, r6                  # r2 = outcome
+    ildi r0, @meas_fmt
+    ildi r1, @meas_fmt.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# Product state prep via QPREPSM (hardware-compatible)
-# Q2 is prepped in the SAME circuit epoch as Q0,
-# so QTENSOR can merge their wires without collision.
+# qreset: reset qubit 0 to |0>
 # ============================================
-    QPREP Q2, ZERO                  # allocate 1-qubit zero state
-    ILDI R8, @qprepsm_amps       # CMEM base address of amplitude data
-    ILDI R9, 1                   # qubit count
-    QPREPSM Q2, R8, R9           # Q2 = |+> = (|0>+|1>)/sqrt(2)
+    qreset q0, q0, r4
+    ildi r0, @reset_msg
+    ildi r1, @reset_msg.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# QTENSOR: compose subsystems
-# Q0 (2 wires) and Q2 (1 wire) are in the same
+# Product state prep via qprepsm (hardware-compatible)
+# q2 is prepped in the SAME circuit epoch as q0,
+# so qtensor can merge their wires without collision.
+# ============================================
+    qprep q2, zero                  # allocate 1-qubit zero state
+    ildi r8, @qprepsm_amps       # CMEM base address of amplitude data
+    ildi r9, 1                   # qubit count
+    qprepsm q2, r8, r9           # q2 = |+> = (|0>+|1>)/sqrt(2)
+
+# ============================================
+# qtensor: compose subsystems
+# q0 (2 wires) and q2 (1 wire) are in the same
 # epoch — no wire collision.
 # ============================================
-    QTENSOR Q3, Q0, Q2           # Q3 = Q0 ⊗ Q2 (both consumed)
-    QOBSERVE H1, Q3
-    HREDUCE MEANT, H1, F5
-    ILDI R0, @tensor_msg
-    ILDI R1, @tensor_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qtensor q3, q0, q2           # q3 = q0 ⊗ q2 (both consumed)
+    qobserve h1, q3
+    hreduce meant, h1, f5
+    ildi r0, @tensor_msg
+    ildi r1, @tensor_msg.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# Subsystem observation (replaces QPTRACE)
+# Subsystem observation (replaces qptrace)
 # ============================================
-    QPREP Q4, ZERO                  # Q4 = |0> (1 qubit)
-    QOBSERVE H2, Q4
-    ILDI R0, @subsys_msg
-    ILDI R1, @subsys_msg.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    qprep q4, zero                  # q4 = |0> (1 qubit)
+    qobserve h2, q4
+    ildi r0, @subsys_msg
+    ildi r1, @subsys_msg.len
+    idec r1
+    ecall print_str
 
 # ============================================
-# HREDUCE float-to-int suite
+# hreduce float-to-int suite
 # ============================================
-    QPREP Q6, ZERO                  # zero state
-    QOBSERVE H4, Q6
-    HREDUCE MEANT, H4, F6
+    qprep q6, zero                  # zero state
+    qobserve h4, q6
+    hreduce meant, h4, f6
 
-    HREDUCE ROUND, H4, R2
-    HREDUCE FLOOR, H4, R3
-    HREDUCE CEILI, H4, R4
-    HREDUCE TRUNC, H4, R5
-    HREDUCE ABSOL, H4, R6
-    HREDUCE NEGAT, H4, R7
+    hreduce round, h4, r2
+    hreduce floor, h4, r3
+    hreduce ceili, h4, r4
+    hreduce trunc, h4, r5
+    hreduce absol, h4, r6
+    hreduce negat, h4, r7
 
-    ILDI R0, @reduce_fmt
-    ILDI R1, @reduce_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @reduce_fmt
+    ildi r1, @reduce_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

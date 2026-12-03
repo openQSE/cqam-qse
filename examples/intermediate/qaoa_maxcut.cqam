@@ -13,8 +13,8 @@
 #   exp(-i * gamma * C(k))
 # where C(k) is the cut value of bitstring k.
 #
-# This is the canonical use case for DIAGONAL_UNITARY: the cost function
-# C(z) depends on the specific graph structure. The old PHASE_SHIFT kernel
+# This is the canonical use case for diag: the cost function
+# C(z) depends on the specific graph structure. The old phsh kernel
 # could only apply phases proportional to the state index (linear),
 # which does NOT match any non-trivial MaxCut cost function.
 #
@@ -71,8 +71,8 @@
 #
 # We pre-compute these 16 complex entries and store them in CMEM.
 #
-# Why DIAGONAL_UNITARY is required:
-# The cost function C(k) is NOT linear in k. PHASE_SHIFT (kernel 6) applies
+# Why diag is required:
+# The cost function C(k) is NOT linear in k. phsh (kernel 6) applies
 # exp(i*|z|*k) which is linear in the state index. MaxCut costs depend on
 # Hamming weight and bit correlations -- fundamentally non-linear.
 #
@@ -84,26 +84,26 @@
 # d_k = cos(gamma*C(k)) - i*sin(gamma*C(k))
     .org 200
 cost_diag1:
-    .c64  1.0J0.0,              -0.0291995223J-0.9995736030,
-         -0.0291995223J-0.9995736030, -0.0291995223J-0.9995736030,
-         -0.7373937155J-0.6754631806, -0.7373937155J-0.6754631806,
-         -0.7373937155J-0.6754631806,  0.6967067093J-0.7173560909,
-          0.6967067093J-0.7173560909, -0.7373937155J-0.6754631806,
-         -0.7373937155J-0.6754631806, -0.7373937155J-0.6754631806,
-         -0.0291995223J-0.9995736030, -0.0291995223J-0.9995736030,
-         -0.0291995223J-0.9995736030,  1.0J0.0
+    .c64  1.0j0.0,              -0.0291995223j-0.9995736030,
+         -0.0291995223j-0.9995736030, -0.0291995223j-0.9995736030,
+         -0.7373937155j-0.6754631806, -0.7373937155j-0.6754631806,
+         -0.7373937155j-0.6754631806,  0.6967067093j-0.7173560909,
+          0.6967067093j-0.7173560909, -0.7373937155j-0.6754631806,
+         -0.7373937155j-0.6754631806, -0.7373937155j-0.6754631806,
+         -0.0291995223j-0.9995736030, -0.0291995223j-0.9995736030,
+         -0.0291995223j-0.9995736030,  1.0j0.0
 
 # Cost-layer diagonal for gamma=0.6 (second QAOA round)
     .org 500
 cost_diag2:
-    .c64  1.0J0.0,               0.3623577545J-0.9320390860,
-          0.3623577545J-0.9320390860,  0.3623577545J-0.9320390860,
-         -0.2272020946J-0.9738476309, -0.2272020946J-0.9738476309,
-         -0.2272020946J-0.9738476309,  0.8253356149J-0.5646424734,
-          0.8253356149J-0.5646424734, -0.2272020946J-0.9738476309,
-         -0.2272020946J-0.9738476309, -0.2272020946J-0.9738476309,
-          0.3623577545J-0.9320390860,  0.3623577545J-0.9320390860,
-          0.3623577545J-0.9320390860,  1.0J0.0
+    .c64  1.0j0.0,               0.3623577545j-0.9320390860,
+          0.3623577545j-0.9320390860,  0.3623577545j-0.9320390860,
+         -0.2272020946j-0.9738476309, -0.2272020946j-0.9738476309,
+         -0.2272020946j-0.9738476309,  0.8253356149j-0.5646424734,
+          0.8253356149j-0.5646424734, -0.2272020946j-0.9738476309,
+         -0.2272020946j-0.9738476309, -0.2272020946j-0.9738476309,
+          0.3623577545j-0.9320390860,  0.3623577545j-0.9320390860,
+          0.3623577545j-0.9320390860,  1.0j0.0
 
     .org 1000
 banner:
@@ -118,80 +118,80 @@ cut_fmt:
 # ===========================================================================
 # Print banner and inputs
 # ===========================================================================
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count (= nodes) from config
-    ILDI R3, 4           # edges
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count (= nodes) from config
+    ildi r3, 4           # edges
+    ecall print_str
 
 # ===========================================================================
 # Step 1: Prepare uniform superposition |+>^4
 # ===========================================================================
-    QPREP Q0, UNIF          # Q0 = uniform superposition over 16 states
+    qprep q0, unif          # q0 = uniform superposition over 16 states
 
 # ===========================================================================
-# Step 2: Cost layer -- apply exp(-i*gamma*C) via DIAGONAL_UNITARY
+# Step 2: Cost layer -- apply exp(-i*gamma*C) via diag
 # ===========================================================================
-    ILDI R0, @cost_diag1
-    ILDI R1, @cost_diag1.len
-    QKERNEL DIAG, Q0, Q0, R0, R1
+    ildi r0, @cost_diag1
+    ildi r1, @cost_diag1.len
+    qkernel diag, q0, q0, r0, r1
 
 # ===========================================================================
-# Step 3: Mixer layer -- ROTATE kernel with beta=0.4
+# Step 3: Mixer layer -- drot kernel with beta=0.4
 # Mixer = exp(-i*beta*B) where B = sum_i X_i is the transverse field.
-# The ROTATE kernel applies exp(i*theta*k) which serves as a mixing
+# The drot kernel applies exp(i*theta*k) which serves as a mixing
 # approximation at the register level.
 # ===========================================================================
-    ILDI R0, 4
-    CVTIF F6, R0
-    ILDI R0, 10
-    CVTIF F7, R0
-    FDIV F6, F6, F7      # F6 = 0.4 (beta)
-    FLDI F7, 0           # F7 = 0 (unused fctx)
-    QKERNELF DROT, Q0, Q0, F6, F7
+    ildi r0, 4
+    cvtif f6, r0
+    ildi r0, 10
+    cvtif f7, r0
+    fdiv f6, f6, f7      # f6 = 0.4 (beta)
+    fldi f7, 0           # f7 = 0 (unused fctx)
+    qkernelf drot, q0, q0, f6, f7
 
 # ===========================================================================
 # Step 4: Second QAOA round with gamma=0.6, beta=0.3
 # ===========================================================================
 # Apply second cost layer
-    ILDI R0, @cost_diag2
-    ILDI R1, @cost_diag2.len
-    QKERNEL DIAG, Q0, Q0, R0, R1
+    ildi r0, @cost_diag2
+    ildi r1, @cost_diag2.len
+    qkernel diag, q0, q0, r0, r1
 
 # Second mixer: beta=0.3
-    ILDI R0, 3
-    CVTIF F6, R0
-    ILDI R0, 10
-    CVTIF F7, R0
-    FDIV F6, F6, F7      # F6 = 0.3
-    FLDI F7, 0
-    QKERNELF DROT, Q0, Q0, F6, F7
+    ildi r0, 3
+    cvtif f6, r0
+    ildi r0, 10
+    cvtif f7, r0
+    fdiv f6, f6, f7      # f6 = 0.3
+    fldi f7, 0
+    qkernelf drot, q0, q0, f6, f7
 
 # ===========================================================================
 # Step 5: Measure and find the best cut
 # ===========================================================================
 
 # Destructive measurement
-    QOBSERVE H2, Q0
-    HREDUCE ARGMX, H2, R3   # R3 = argmax (best state)
+    qobserve h2, q0
+    hreduce argmx, h2, r3   # r3 = argmax (best state)
 
 # Store results
-    ISTR R3, 0           # CMEM[0] = best state
+    istr r3, 0           # CMEM[0] = best state
 
 # ===========================================================================
 # Print results
 # ===========================================================================
-    ILDI R0, @cut_fmt
-    ILDI R1, @cut_fmt.len
-    IDEC R1
-    ILDM R2, 0           # best state
-    FLDI F1, 0           # placeholder (P(max cut) not available without QSAMPLE)
-    ECALL PRINT_STR
+    ildi r0, @cut_fmt
+    ildi r1, @cut_fmt.len
+    idec r1
+    ildm r2, 0           # best state
+    fldi f1, 0           # placeholder (P(max cut) not available without QSAMPLE)
+    ecall print_str
 
-    HALT
+    halt

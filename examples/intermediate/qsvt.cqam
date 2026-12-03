@@ -21,15 +21,21 @@
 # This example implements a threshold polynomial: P(a) ~ 1 if a > 0.5,
 # P(a) ~ 0 otherwise, using d=6 signal processing rotations.
 #
-# Gate-level justification: QROT is required for per-qubit signal processing
+# Gate-level justification: qrot is required for per-qubit signal processing
 # rotations on the signal qubit (qubit 0). The projector-controlled phase
 # cannot be expressed as a register-level kernel because it must selectively
-# rotate a single qubit. QCNOT implements the controlled reflections that
+# rotate a single qubit. qcnot implements the controlled reflections that
 # define the projector structure.
 #
 #! qubits 8
 
 .data
+# Signal processing angles phi_0..phi_5 for the threshold polynomial:
+# they define P(a) ~ step(a - 0.5) to degree 6.
+    .org 500
+phi:
+    .f64 1.0, -1.0, 2.0, -2.0, 1.0, -1.0
+
     .org 1000
 banner:
     .ascii "=== QSVT ===\n"
@@ -41,102 +47,85 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
-# --- QSVT parameters ---
-# Signal processing angles (phi_0 through phi_5) for threshold polynomial
-# These angles define P(a) ~ step(a - 0.5) to degree 6
-    FLDI F0, 1           # phi_0 = 1.0 (signal processing angle)
-    FLDI F1, -1          # phi_1 = -1.0
-    FLDI F2, 2           # phi_2 = 2.0
-    FLDI F3, -2          # phi_3 = -2.0
-    FLDI F4, 1           # phi_4 = 1.0
-    FLDI F5, -1          # phi_5 = -1.0
-    FLDI F6, 0           # F6 = unused fctx
+# --- QSVT parameters (the phi angles are in .data) ---
+    fldi f6, 0           # f6 = unused fctx
 
 # Grover oracle parameters (block-encoding target)
-    ILDI R0, 3           # R0 = target state for Grover oracle
-    ILDI R1, 0           # R1 = unused ctx1
-    ILDI R2, 6           # R2 = polynomial degree d (number of phi angles)
-    ILDI R4, 0           # R4 = QSVT iteration counter
-    ILDI R5, 0           # R5 = signal qubit index (qubit 0)
-    ILDI R6, 1           # R6 = control qubit index (qubit 1)
-
-# Store phi angles in CMEM for indexed access
-    FSTR F0, 500         # CMEM[500] = phi_0
-    FSTR F1, 501         # CMEM[501] = phi_1
-    FSTR F2, 502         # CMEM[502] = phi_2
-    FSTR F3, 503         # CMEM[503] = phi_3
-    FSTR F4, 504         # CMEM[504] = phi_4
-    FSTR F5, 505         # CMEM[505] = phi_5
+    ildi r0, 3           # r0 = target state for Grover oracle
+    ildi r1, 0           # r1 = unused ctx1
+    ildi r2, 6           # r2 = polynomial degree d (number of phi angles)
+    ildi r4, 0           # r4 = QSVT iteration counter
+    ildi r5, 0           # r5 = signal qubit index (qubit 0)
+    ildi r6, 1           # r6 = control qubit index (qubit 1)
 
 # --- Prepare initial state ---
-    QPREP Q0, UNIF          # Q0 = uniform superposition (register-level)
-    # Runs blind — no mid-step observation (physical realism)
+    qprep q0, unif          # q0 = uniform superposition (register-level)
 
 # === QSVT main loop: interleave R(phi_k) and W ===
 # Structure: R(phi_0) -> W -> R(phi_1) -> W -> ... -> R(phi_{d-1})
 # The signal processing rotation acts on qubit 0 (the signal qubit)
 # W is a Grover iteration (block-encoding of target overlap)
 
-    ILDI R7, 500         # R7 = CMEM pointer to phi angles
+    ildi r7, @phi        # r7 = CMEM pointer to phi angles
 
-LABEL: qsvt_loop
+label: qsvt_loop
 
 # --- Signal processing rotation R(phi_k) on signal qubit ---
 # Load phi_k from CMEM
-    FLDX F9, R7          # F9 = phi_k = CMEM[R7]
+    fldx f9, r7          # f9 = phi_k = CMEM[r7]
 
 # Apply R_Z(phi_k) to signal qubit (qubit 0)
-    QROT Q0, Q0, R5, 2, F9    # Rz(phi_k) on qubit 0
+    qrot q0, q0, r5, 2, f9    # Rz(phi_k) on qubit 0
 
 # --- Block-encoding operator W (Grover iterate) ---
 # G = (2|s><s| - I) * O_target
-    QKERNEL GROV, Q0, Q0, R0, R1  # Grover iteration (kernel 4)
+    qkernel grov, q0, q0, r0, r1  # Grover iteration (kernel 4)
 
 # --- Projector-controlled phase: CNOT(signal, control) ---
 # This implements the interleaved projector structure of QSVT
-    QCNOT Q0, Q0, R5, R6       # CNOT(qubit 0 -> qubit 1)
+    qcnot q0, q0, r5, r6       # CNOT(qubit 0 -> qubit 1)
 
 # Advance to next phi angle
-    IINC R7  # CMEM pointer++
-    IINC R4  # iteration counter++
-    IDEC R2  # remaining--
-    JIF R2, qsvt_loop
+    iinc r7  # CMEM pointer++
+    iinc r4  # iteration counter++
+    idec r2  # remaining--
+    jif r2, qsvt_loop
 
 # === Final signal processing rotation (closing angle) ===
 # Apply one more Rz on the signal qubit to complete the polynomial
-    FLDI F10, 1          # F10 = closing angle
-    QROT Q0, Q0, R5, 2, F10
+    fldi f10, 1          # f10 = closing angle
+    qrot q0, q0, r5, 2, f10
 
 # === Measurement and analysis ===
 
 # Destructive measurement
-    QOBSERVE H4, Q0
-    HREDUCE MODEV, H4, R9          # R9 = mode (most probable state)
-    HREDUCE ARGMX, H4, R10         # R10 = argmax
-    HREDUCE MEANT, H4, F11         # F11 = QSVT output mean
-    HREDUCE VARNC, H4, F12         # F12 = output variance
+    qobserve h4, q0
+    hreduce modev, h4, r9          # r9 = mode (most probable state)
+    hreduce argmx, h4, r10         # r10 = argmax
+    hreduce meant, h4, f11         # f11 = QSVT output mean
+    hreduce varnc, h4, f12         # f12 = output variance
 
 # === Store results ===
-    FSTR F11, 1          # CMEM[1] = QSVT output mean
-    ISTR R9, 4           # CMEM[4] = most probable state
-    FSTR F12, 6          # CMEM[6] = output variance
+    fstr f11, 1          # CMEM[1] = QSVT output mean
+    istr r9, 4           # CMEM[4] = most probable state
+    fstr f12, 6          # CMEM[6] = output variance
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 4               # most probable state
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 4               # most probable state
+    ecall print_str
 
-    HALT
+    halt

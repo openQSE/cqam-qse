@@ -16,69 +16,63 @@ res_fmt:
     .ascii "Final phase_index=%d depth=%d\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
 # --- Setup ---
-    ILDI R10, 5                  # target state
-    ILDI R11, 4                  # number of depth trials
-    ILDI R12, 1                  # current Grover depth
-    ILDI R13, 0                  # trial counter
+    ildi r10, 5                  # target state
+    ildi r11, 4                  # number of depth trials
+    ildi r12, 1                  # current Grover depth
+    ildi r13, 0                  # trial counter
 
 # ============================================
 # Counting loop: try depths 1, 2, 4, 8
 # ============================================
-LABEL: count_loop
-    # Prepare + apply R12 Grover iterations
-    QPREP Q0, UNIF
-    IADD R8, R12, R15
-    ISUB R8, R8, R15             # R8 = depth (inner counter)
-LABEL: grover_inner
-    QKERNEL GROV, Q0, Q0, R10, R14
-    ISUB R8, R8, R15
-    JIF R8, grover_inner
+label: count_loop
+    # Prepare + apply r12 Grover iterations
+    qprep q0, unif
+    imov r8, r12                 # r8 = depth (inner counter)
+label: grover_inner
+    qkernel grov, q0, q0, r10, r14
+    idec r8
+    jif r8, grover_inner
 
     # QFT to extract phase
-    QKERNEL QFFT, Q0, Q0, R14, R14
+    qkernel qfft, q0, q0, r14, r14
 
     # Measure
-    QOBSERVE H0, Q0
-    HREDUCE ARGMX, H0, R6       # peak frequency bin
-    HREDUCE MEANT, H0, F4        # mean frequency
+    qobserve h0, q0
+    hreduce argmx, h0, r6       # peak frequency bin
+    hreduce meant, h0, f4        # mean frequency
 
     # Print depth result
-    IADD R2, R12, R15
-    ISUB R2, R2, R15             # R2 = depth
-    IADD R3, R6, R15
-    ISUB R3, R3, R15             # R3 = argmax
-    FADD F1, F4, F4
-    FSUB F1, F1, F4              # F1 = mean
-    ILDI R0, @depth_fmt
-    ILDI R1, @depth_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r12                 # r2 = depth
+    imov r3, r6                  # r3 = argmax
+    fadd f1, f4, f4
+    fsub f1, f1, f4              # f1 = mean
+    ildi r0, @depth_fmt
+    ildi r1, @depth_fmt.len
+    idec r1
+    ecall print_str
 
     # Double depth, advance loop
-    IADD R12, R12, R12
-    IADD R13, R13, R15
-    ISUB R11, R11, R15
-    JIF R11, count_loop
+    iadd r12, r12, r12
+    iinc r13
+    idec r11
+    jif r11, count_loop
 
 # ============================================
 # Print summary
 # ============================================
-    IADD R2, R6, R15
-    ISUB R2, R2, R15             # R2 = last argmax
-    IADD R3, R12, R15
-    ISUB R3, R3, R15             # R3 = final depth
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    imov r2, r6                  # r2 = last argmax
+    imov r3, r12                 # r3 = final depth
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

@@ -1,38 +1,30 @@
 # examples/test_diagonal.cqam
-# Test the DIAGONAL_UNITARY kernel (kernel_id = 9)
+# Test the diag kernel (kernel_id = 9)
 #
 # Tests:
 #   1. Apply a diagonal Z-oracle that flips the phase of state |5>
 #      on a uniform superposition.
-#   2. Follow with Grover diffusion (DIFFUSE kernel 3) to amplify |5>.
+#   2. Follow with Grover diffusion (diff kernel 3) to amplify |5>.
 #      After one oracle+diffusion iteration the marked state should have
 #      enhanced probability.
-#   3. Repeat for a second Grover iteration and measure via QOBSERVE.
+#   3. Repeat for a second Grover iteration and measure via qobserve.
 #
 # Note: intermediate probabilities are not observed (physical realism).
-# Only the final QOBSERVE reveals the measurement outcome.
+# Only the final qobserve reveals the measurement outcome.
 #
 #! qubits 4
 
 .data
     .org 200
 diag:
-    .c64 1.0J0.0,  1.0J0.0,  1.0J0.0,  1.0J0.0,
-         1.0J0.0, -1.0J0.0,  1.0J0.0,  1.0J0.0,
-         1.0J0.0,  1.0J0.0,  1.0J0.0,  1.0J0.0,
-         1.0J0.0,  1.0J0.0,  1.0J0.0,  1.0J0.0
+    .c64 1.0j0.0,  1.0j0.0,  1.0j0.0,  1.0j0.0,
+         1.0j0.0, -1.0j0.0,  1.0j0.0,  1.0j0.0,
+         1.0j0.0,  1.0j0.0,  1.0j0.0,  1.0j0.0,
+         1.0j0.0,  1.0j0.0,  1.0j0.0,  1.0j0.0
 
     .org 1000
 banner:
     .ascii "=== Diagonal Unitary Test ===\n"
-pre_msg:
-    .ascii "Pre-oracle  P(|5>)  = %f\n"
-post_msg:
-    .ascii "Post-oracle P(|5>)  = %f\n"
-grv1_msg:
-    .ascii "1 Grover iter P(|5>) = %f\n"
-grv2_msg:
-    .ascii "2 Grover iter P(|5>) = %f\n"
 res_msg:
     .ascii "Measured argmax = %d\n"
 
@@ -41,54 +33,51 @@ res_msg:
 # ===========================================================================
 # Print banner
 # ===========================================================================
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
 # ===========================================================================
 # Step 1: Prepare uniform superposition, apply diagonal oracle
 # ===========================================================================
-    QPREP Q0, UNIF          # Q0 = uniform superposition over 16 states
-
-    # Runs blind — no mid-step observation (physical realism)
+    qprep q0, unif          # q0 = uniform superposition over 16 states
 
     # Apply diagonal oracle
-    ILDI R0, @diag
-    ILDI R1, @diag.len
-    QKERNEL DIAG, Q0, Q0, R0, R1   # Apply diagonal unitary
+    ildi r0, @diag
+    ildi r1, @diag.len
+    qkernel diag, q0, q0, r0, r1   # Apply diagonal unitary
 
 # ===========================================================================
 # Step 2: Grover amplification -- apply diffusion (kernel 3)
 # ===========================================================================
-    ILDI R0, 0
-    ILDI R1, 0
-    QKERNEL DIFF, Q0, Q0, R0, R1   # Diffuse
-    # Runs blind — no mid-step observation (physical realism)
+    ildi r0, 0
+    ildi r1, 0
+    qkernel diff, q0, q0, r0, r1   # Diffuse
 
 # ===========================================================================
 # Step 3: Second Grover iteration (oracle + diffusion)
 # ===========================================================================
     # Re-apply oracle
-    ILDI R0, @diag
-    ILDI R1, @diag.len
-    QKERNEL DIAG, Q0, Q0, R0, R1
+    ildi r0, @diag
+    ildi r1, @diag.len
+    qkernel diag, q0, q0, r0, r1
 
     # Diffusion
-    ILDI R0, 0
-    ILDI R1, 0
-    QKERNEL DIFF, Q0, Q0, R0, R1
+    ildi r0, 0
+    ildi r1, 0
+    qkernel diff, q0, q0, r0, r1
 
 # ===========================================================================
 # Final: destructive measurement -- check that argmax is 5
 # ===========================================================================
-    QOBSERVE H4, Q0             # H4 = full distribution (destructive)
-    HREDUCE ARGMX, H4, R2          # R2 = argmax (most probable state index)
+    qobserve h4, q0             # h4 = full distribution (destructive)
+    hreduce argmx, h4, r2          # r2 = argmax (most probable state index)
 
     # Print result
-    ILDI R0, @res_msg
-    ILDI R1, @res_msg.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @res_msg
+    ildi r1, @res_msg.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

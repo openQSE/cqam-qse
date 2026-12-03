@@ -10,14 +10,14 @@
 #         - Z basis: no rotation needed (computational basis)
 #         - X basis: Ry(-pi/2) maps X eigenstates to Z eigenstates
 #         - Y basis: Rx(pi/2) maps Y eigenstates to Z eigenstates
-#      b. Measure in the computational basis (QMEAS)
+#      b. Measure in the computational basis (qmeas)
 #      c. Accumulate statistics in CMEM
 #   3. Reconstruct Bloch vector components from measurement outcomes
 #
-# Gate-level justification: QROT is required for per-qubit basis rotations
+# Gate-level justification: qrot is required for per-qubit basis rotations
 # before measurement. Each Pauli basis requires a different single-qubit
 # rotation that cannot be expressed as a register-level kernel.
-# QMEAS provides non-destructive single-qubit measurement.
+# qmeas provides non-destructive single-qubit measurement.
 #
 #! qubits 4
 
@@ -33,137 +33,137 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- Tomography parameters ---
-    ILDI R0, 0           # R0 = target qubit for tomography (qubit 0)
-    ILDI R1, 1           # R1 = constant 1
-    ILDI R2, 8           # R2 = shots per basis (statistical samples)
-    ILDI R3, 0           # R3 = shot counter
-    ILDI R4, 0           # R4 = ctx
+    ildi r0, 0           # r0 = target qubit for tomography (qubit 0)
+    ildi r1, 1           # r1 = constant 1
+    ildi r2, 8           # r2 = shots per basis (statistical samples)
+    ildi r3, 0           # r3 = shot counter
+    ildi r4, 0           # r4 = ctx
 
 # Rotation angles for basis changes
-# pi/2 ~ 1.57, approximate as 2 (within i16 FLDI range)
-    FLDI F0, 2           # F0 = pi/2 approximation for basis rotation
-    FLDI F1, -2          # F1 = -pi/2 approximation
-    FLDI F2, 0           # F2 = zero angle (Z basis, no rotation)
+# pi/2 ~ 1.57, approximate as 2 (within i16 fldi range)
+    fldi f0, 2           # f0 = pi/2 approximation for basis rotation
+    fldi f1, -2          # f1 = -pi/2 approximation
+    fldi f2, 0           # f2 = zero angle (Z basis, no rotation)
 
 # Accumulators for measurement outcomes (Bloch vector components)
-    ILDI R5, 0           # R5 = Z-basis count of |0> outcomes
-    ILDI R6, 0           # R6 = X-basis count of |0> outcomes
-    ILDI R7, 0           # R7 = Y-basis count of |0> outcomes
+    ildi r5, 0           # r5 = Z-basis count of |0> outcomes
+    ildi r6, 0           # r6 = X-basis count of |0> outcomes
+    ildi r7, 0           # r7 = Y-basis count of |0> outcomes
 
 # Prepare the state to tomograph
 # Use rotation kernel to create a non-trivial state
-    FLDI F3, 1           # F3 = preparation angle
-    FLDI F4, 0           # F4 = unused
+    fldi f3, 1           # f3 = preparation angle
+    fldi f4, 0           # f4 = unused
 
 # CMEM addresses for accumulation
-    ILDI R8, 500         # R8 = base address for Z outcomes
-    ILDI R9, 600         # R9 = base address for X outcomes
-    ILDI R10, 700        # R10 = base address for Y outcomes
+    ildi r8, 500         # r8 = base address for Z outcomes
+    ildi r9, 600         # r9 = base address for X outcomes
+    ildi r10, 700        # r10 = base address for Y outcomes
 
 # ===============================================
 # Phase 1: Z-basis measurements (computational basis)
 # ===============================================
-    ILDI R3, 0           # Reset shot counter
-    ILDI R5, 0           # Reset Z accumulator
-    ILDI R2, 8           # Reset shots
-LABEL: tomo_z_loop
+    ildi r3, 0           # Reset shot counter
+    ildi r5, 0           # Reset Z accumulator
+    ildi r2, 8           # Reset shots
+label: tomo_z_loop
 
 # Prepare the unknown state
-    QPREP Q0, ZERO          # |0...0>
-    QKERNELF DROT, Q0, Q0, F3, F4  # Rotate to create |psi> (register-level)
+    qprep q0, zero          # |0...0>
+    qkernelf drot, q0, q0, f3, f4  # Rotate to create |psi> (register-level)
 
 # Z basis: no rotation needed, measure directly
-    QMEAS R11, Q0, R0   # R11 = measurement of qubit 0 (0 or 1)
+    qmeas r11, q0, r0   # r11 = measurement of qubit 0 (0 or 1)
 
 # Accumulate: count |0> outcomes
-    IEQ R12, R11, R4     # R12 = (outcome == 0)
-    IADD R5, R5, R12     # Z_zero_count += (outcome == 0)
+    ieq r12, r11, r4     # r12 = (outcome == 0)
+    iadd r5, r5, r12     # Z_zero_count += (outcome == 0)
 
 # Store individual outcome
-    ISTRX R11, R8        # CMEM[R8] = outcome
-    IINC R8  # R8++ advance pointer
+    istrx r11, r8        # CMEM[r8] = outcome
+    iinc r8  # r8++ advance pointer
 
 # Observe remaining state (cleanup)
-    QOBSERVE H0, Q0
+    qobserve h0, q0
 
 # Loop control
-    IINC R3
-    IDEC R2
-    JIF R2, tomo_z_loop
+    iinc r3
+    idec r2
+    jif r2, tomo_z_loop
 
 # ===============================================
 # Phase 2: X-basis measurements (Ry(-pi/2) then measure)
 # ===============================================
-    ILDI R3, 0
-    ILDI R6, 0
-    ILDI R2, 8
-LABEL: tomo_x_loop
+    ildi r3, 0
+    ildi r6, 0
+    ildi r2, 8
+label: tomo_x_loop
 
 # Prepare the unknown state
-    QPREP Q0, ZERO
-    QKERNELF DROT, Q0, Q0, F3, F4  # Create |psi>
+    qprep q0, zero
+    qkernelf drot, q0, q0, f3, f4  # Create |psi>
 
 # X basis rotation: Ry(-pi/2) on target qubit
-    QROT Q0, Q0, R0, 1, F1      # Ry(-pi/2) on qubit 0
+    qrot q0, q0, r0, 1, f1      # Ry(-pi/2) on qubit 0
 
 # Measure in computational basis (now equivalent to X basis)
-    QMEAS R11, Q0, R0
+    qmeas r11, q0, r0
 
 # Accumulate
-    IEQ R12, R11, R4
-    IADD R6, R6, R12     # X_zero_count += (outcome == 0)
+    ieq r12, r11, r4
+    iadd r6, r6, r12     # X_zero_count += (outcome == 0)
 
-    ISTRX R11, R9
-    IINC R9
+    istrx r11, r9
+    iinc r9
 
-    QOBSERVE H0, Q0
+    qobserve h0, q0
 
-    IINC R3
-    IDEC R2
-    JIF R2, tomo_x_loop
+    iinc r3
+    idec r2
+    jif r2, tomo_x_loop
 
 # ===============================================
 # Phase 3: Y-basis measurements (Rx(pi/2) then measure)
 # ===============================================
-    ILDI R3, 0
-    ILDI R7, 0
-    ILDI R2, 8
-LABEL: tomo_y_loop
+    ildi r3, 0
+    ildi r7, 0
+    ildi r2, 8
+label: tomo_y_loop
 
 # Prepare the unknown state
-    QPREP Q0, ZERO
-    QKERNELF DROT, Q0, Q0, F3, F4  # Create |psi>
+    qprep q0, zero
+    qkernelf drot, q0, q0, f3, f4  # Create |psi>
 
 # Y basis rotation: Rx(pi/2) on target qubit
-    QROT Q0, Q0, R0, 0, F0      # Rx(pi/2) on qubit 0
+    qrot q0, q0, r0, 0, f0      # Rx(pi/2) on qubit 0
 
 # Measure
-    QMEAS R11, Q0, R0
+    qmeas r11, q0, r0
 
 # Accumulate
-    IEQ R12, R11, R4
-    IADD R7, R7, R12     # Y_zero_count += (outcome == 0)
+    ieq r12, r11, r4
+    iadd r7, r7, r12     # Y_zero_count += (outcome == 0)
 
-    ISTRX R11, R10
-    IINC R10
+    istrx r11, r10
+    iinc r10
 
-    QOBSERVE H0, Q0
+    qobserve h0, q0
 
-    IINC R3
-    IDEC R2
-    JIF R2, tomo_y_loop
+    iinc r3
+    idec r2
+    jif r2, tomo_y_loop
 
 # ===============================================
 # Classical reconstruction of Bloch vector
@@ -171,54 +171,54 @@ LABEL: tomo_y_loop
 # Bloch components: <sigma_i> = 2 * P(0) - 1 for each basis i
 # where P(0) = zero_count / total_shots
 
-    ILDI R13, 8          # R13 = total shots per basis
-    CVTIF F5, R13        # F5 = 8.0
+    ildi r13, 8          # r13 = total shots per basis
+    cvtif f5, r13        # f5 = 8.0
 
 # Z component: <sigma_Z> = 2 * (Z_zero_count / shots) - 1
-    CVTIF F6, R5         # F6 = Z zero count as float
-    FDIV F6, F6, F5      # F6 = P_Z(0)
-    FLDI F7, 2
-    FMUL F8, F6, F7      # F8 = 2 * P_Z(0)
-    FLDI F9, 1
-    FSUB F10, F8, F9     # F10 = <sigma_Z> = 2*P(0) - 1
+    cvtif f6, r5         # f6 = Z zero count as float
+    fdiv f6, f6, f5      # f6 = P_Z(0)
+    fldi f7, 2
+    fmul f8, f6, f7      # f8 = 2 * P_Z(0)
+    fldi f9, 1
+    fsub f10, f8, f9     # f10 = <sigma_Z> = 2*P(0) - 1
 
 # X component: <sigma_X>
-    CVTIF F6, R6
-    FDIV F6, F6, F5
-    FMUL F8, F6, F7
-    FSUB F11, F8, F9     # F11 = <sigma_X>
+    cvtif f6, r6
+    fdiv f6, f6, f5
+    fmul f8, f6, f7
+    fsub f11, f8, f9     # f11 = <sigma_X>
 
 # Y component: <sigma_Y>
-    CVTIF F6, R7
-    FDIV F6, F6, F5
-    FMUL F8, F6, F7
-    FSUB F12, F8, F9     # F12 = <sigma_Y>
+    cvtif f6, r7
+    fdiv f6, f6, f5
+    fmul f8, f6, f7
+    fsub f12, f8, f9     # f12 = <sigma_Y>
 
 # Bloch vector magnitude: |r| = sqrt(x^2 + y^2 + z^2)
 # Should be <= 1 for physical states (= 1 for pure states)
-    FMUL F13, F10, F10   # z^2
-    FMUL F14, F11, F11   # x^2
-    FADD F13, F13, F14   # z^2 + x^2
-    FMUL F14, F12, F12   # y^2
-    FADD F13, F13, F14   # x^2 + y^2 + z^2
-    FSQRT F15, F13       # F15 = |r| (Bloch vector magnitude)
+    fmul f13, f10, f10   # z^2
+    fmul f14, f11, f11   # x^2
+    fadd f13, f13, f14   # z^2 + x^2
+    fmul f14, f12, f12   # y^2
+    fadd f13, f13, f14   # x^2 + y^2 + z^2
+    fsqrt f15, f13       # f15 = |r| (Bloch vector magnitude)
 
 # === Store final results ===
-    FSTR F10, 0          # CMEM[0] = <sigma_Z>
-    FSTR F11, 1          # CMEM[1] = <sigma_X>
-    FSTR F12, 2          # CMEM[2] = <sigma_Y>
-    FSTR F15, 3          # CMEM[3] = |r| (purity measure)
-    ISTR R5, 4           # CMEM[4] = Z zero count
-    ISTR R6, 5           # CMEM[5] = X zero count
-    ISTR R7, 6           # CMEM[6] = Y zero count
+    fstr f10, 0          # CMEM[0] = <sigma_Z>
+    fstr f11, 1          # CMEM[1] = <sigma_X>
+    fstr f12, 2          # CMEM[2] = <sigma_Y>
+    fstr f15, 3          # CMEM[3] = |r| (purity measure)
+    istr r5, 4           # CMEM[4] = Z zero count
+    istr r6, 5           # CMEM[5] = X zero count
+    istr r7, 6           # CMEM[6] = Y zero count
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    FLDM F1, 0               # F1 = sigma_z (%f arg 1)
-    FLDM F2, 1               # F2 = sigma_x (%f arg 2)
-    FLDM F3, 2               # F3 = sigma_y (%f arg 3)
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    fldm f1, 0               # f1 = sigma_z (%f arg 1)
+    fldm f2, 1               # f2 = sigma_x (%f arg 2)
+    fldm f3, 2               # f3 = sigma_y (%f arg 3)
+    ecall print_str
 
-    HALT
+    halt

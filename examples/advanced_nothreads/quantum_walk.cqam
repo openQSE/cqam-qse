@@ -1,7 +1,7 @@
 # quantum_walk.cqam — Discrete quantum walk on cycle graph
 #
-# Coin-shift model: QHADM on coin qubit (LSB) acts as coin flip,
-# DIFF kernel acts as conditional shift. Exhibits ballistic
+# Coin-shift model: qhadm on coin qubit (LSB) acts as coin flip,
+# diff kernel acts as conditional shift. Exhibits ballistic
 # spreading (variance ~ t^2) vs classical random walk (~ t).
 #
 #! qubits 16
@@ -16,41 +16,40 @@ res_fmt:
     .ascii "Mode=%d mean=%f variance=%f\n"
 
 .code
-    ILDI R15, 1
-    ILDI R14, 0
+    ildi r14, 0
 
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    IQCFG R2
-    ILDI R0, @param_fmt
-    ILDI R1, @param_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    iqcfg r2
+    ildi r0, @param_fmt
+    ildi r1, @param_fmt.len
+    idec r1
+    ecall print_str
 
 # --- Walk ---
-    QPREP Q0, ZERO              # |0...0> (walker at origin)
-    ILDI R4, 1               # coin mask (qubit 0 = LSB)
-    QHADM Q0, Q0, R4         # initial coin flip
-    ILDI R3, 20              # walk steps
+    qprep q0, zero              # |0...0> (walker at origin)
+    ildi r4, 1               # coin mask (qubit 0 = LSB)
+    qhadm q0, q0, r4         # initial coin flip
+    ildi r3, 20              # walk steps
 
-LABEL: walk_loop
-    QHADM Q0, Q0, R4                # coin operation
-    QKERNEL DIFF, Q0, Q0, R14, R14  # shift operation
-    ISUB R3, R3, R15
-    JIF R3, walk_loop
+label: walk_loop
+    qhadm q0, q0, r4                # coin operation
+    qkernel diff, q0, q0, r14, r14  # shift operation
+    idec r3
+    jif r3, walk_loop
 
 # --- Measure ---
-    QOBSERVE H0, Q0
-    HREDUCE MODEV, H0, R2
-    HREDUCE MEANT, H0, F1
-    HREDUCE VARNC, H0, F2
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    hreduce meant, h0, f1
+    hreduce varnc, h0, f2
 
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    ISUB R1, R1, R15
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ecall print_str
 
-    HALT
+    halt

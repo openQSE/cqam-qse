@@ -8,7 +8,7 @@
 #   3. Apply Hadamard H^n to decode phase information
 #   4. Measure to recover s deterministically
 #
-# Parametric: scales to any qubit count via IQCFG.
+# Parametric: scales to any qubit count via iqcfg.
 # The secret string s must fit in the register (s < 2^N).
 # s=21 (binary 10101) needs 5 bits.
 #
@@ -26,74 +26,74 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    ILDI R2, 21
-    ILDI R3, 5
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    ildi r2, 21
+    ildi r3, 5
+    ecall print_str
 
 # --- Parametric setup: derive N and all-qubits mask ---
-    IQCFG R10            # R10 = N (qubit count from pragma)
-    ILDI R11, 1          # R11 = accumulator for 2^N
-    ILDI R12, 0          # R12 = loop counter
-LABEL: bv_pow2
-    ICMP R12, R10
-    JEQ bv_pow2_done
-    IADD R11, R11, R11   # R11 *= 2
-    IINC R12
-    JMP bv_pow2
-LABEL: bv_pow2_done
-    IDEC R2, R11         # R2 = 2^N - 1 = all-qubits Hadamard mask
+    iqcfg r10            # r10 = N (qubit count from pragma)
+    ildi r11, 1          # r11 = accumulator for 2^N
+    ildi r12, 0          # r12 = loop counter
+label: bv_pow2
+    icmp r12, r10
+    jeq bv_pow2_done
+    iadd r11, r11, r11   # r11 *= 2
+    iinc r12
+    jmp bv_pow2
+label: bv_pow2_done
+    idec r2, r11         # r2 = 2^N - 1 = all-qubits Hadamard mask
 
 # --- Classical setup: define the secret string ---
-    ILDI R0, 0           # R0 = unused ctx
-    ILDI R1, 21          # R1 = secret string s = 21 (binary: 10101)
+    ildi r0, 0           # r0 = unused ctx
+    ildi r1, 21          # r1 = secret string s = 21 (binary: 10101)
 
 # ===============================================
 # Step 1: Prepare |0⟩ then Hadamard → |+⟩^n
 # ===============================================
-    QPREP Q0, ZERO          # Q0 = |0⟩^N (zero state)
-    QHADM Q0, Q0, R2     # H^⊗N → uniform superposition |+⟩^N
+    qprep q0, zero          # q0 = |0⟩^N (zero state)
+    qhadm q0, q0, r2     # H^⊗N → uniform superposition |+⟩^N
 
 # ===============================================
 # Step 2: Oracle — phase-kick qubits in the secret string
 # ===============================================
-    QPHASE Q0, Q0, R1    # Apply Z to qubits set in s=21 (bits 0,2,4)
+    qphase q0, q0, r1    # Apply Z to qubits set in s=21 (bits 0,2,4)
 
 # ===============================================
 # Step 3: Decode — Hadamard H^⊗n maps phase info to amplitudes
 # ===============================================
-    QHADM Q0, Q0, R2     # H^⊗N: decode phase → computational basis
+    qhadm q0, q0, r2     # H^⊗N: decode phase → computational basis
 
 # ===============================================
 # Step 4: Measure to recover the secret string
 # ===============================================
-    QOBSERVE H0, Q0      # Destructive measurement (deterministic → |s⟩)
-    HREDUCE MODEV, H0, R6   # R6 = mode (most probable state = recovered s)
-    HREDUCE ARGMX, H0, R7   # R7 = argmax
+    qobserve h0, q0      # Destructive measurement (deterministic → |s⟩)
+    hreduce modev, h0, r6   # r6 = mode (most probable state = recovered s)
+    hreduce argmx, h0, r7   # r7 = argmax
 
 # --- Verify recovery ---
-    IEQ R8, R6, R1       # R8 = (recovered == secret) ? 1 : 0
-    IXOR R9, R6, R1      # R9 = XOR of recovered and secret (should be 0)
+    ieq r8, r6, r1       # r8 = (recovered == secret) ? 1 : 0
+    ixor r9, r6, r1      # r9 = XOR of recovered and secret (should be 0)
 
 # --- Store results ---
-    ISTR R1, 0           # CMEM[0] = secret string
-    ISTR R6, 1           # CMEM[1] = recovered string
-    ISTR R8, 2           # CMEM[2] = success flag
+    istr r1, 0           # CMEM[0] = secret string
+    istr r6, 1           # CMEM[1] = recovered string
+    istr r8, 2           # CMEM[2] = success flag
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 0            # CMEM[0] = secret
-    ILDM R3, 1            # CMEM[1] = recovered
-    ILDM R4, 2            # CMEM[2] = success
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 0            # CMEM[0] = secret
+    ildm r3, 1            # CMEM[1] = recovered
+    ildm r4, 2            # CMEM[2] = success
+    ecall print_str
 
-    HALT
+    halt

@@ -14,11 +14,11 @@
 #      d. Re-optimize all parameters (simplified: single VQE step)
 #   3. Repeat until gradient norm < threshold
 #
-# The operator pool consists of single-qubit rotations (QROT) on different
-# qubits and entangling layers (QCNOT).
+# The operator pool consists of single-qubit rotations (qrot) on different
+# qubits and entangling layers (qcnot).
 #
-# Gate-level justification: QROT is required for per-qubit parameterized
-# rotations in the ansatz. QCNOT implements entangling gates between
+# Gate-level justification: qrot is required for per-qubit parameterized
+# rotations in the ansatz. qcnot implements entangling gates between
 # specific qubit pairs. These are inherently per-qubit operations with
 # no register-level equivalent.
 #
@@ -36,41 +36,41 @@ res_fmt:
 .code
 
 # --- Print banner and inputs ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1
+    ecall print_str
 
-    ILDI R0, @inp_fmt
-    ILDI R1, @inp_fmt.len
-    IDEC R1
-    IQCFG R2              # R2 = qubit count from config
-    ECALL PRINT_STR
+    ildi r0, @inp_fmt
+    ildi r1, @inp_fmt.len
+    idec r1
+    iqcfg r2              # r2 = qubit count from config
+    ecall print_str
 
 # --- ADAPT-VQE parameters ---
-    ILDI R0, 3           # R0 = max ADAPT iterations
-    ILDI R1, 1           # R1 = constant 1
-    ILDI R2, 0           # R2 = ADAPT iteration counter
-    ILDI R3, 0           # R3 = qubit index workspace
-    ILDI R4, 0           # R4 = ctx
-    ILDI R5, 2           # R5 = number of pool operators to test
+    ildi r0, 3           # r0 = max ADAPT iterations
+    ildi r1, 1           # r1 = constant 1
+    ildi r2, 0           # r2 = ADAPT iteration counter
+    ildi r3, 0           # r3 = qubit index workspace
+    ildi r4, 0           # r4 = ctx
+    ildi r5, 2           # r5 = number of pool operators to test
 
 # Parameter-shift constant: pi/2 ~ 1.57, approximated as 2
-    FLDI F0, 2           # F0 = shift amount ~ pi/2
-    FLDI F1, 0           # F1 = current best angle (theta)
-    FLDI F2, 0           # F2 = workspace angle
-    FLDI F3, 100         # F3 = best energy so far (large initial)
-    FLDI F4, 0           # F4 = gradient workspace
-    FLDI F5, 0           # F5 = unused fctx
+    fldi f0, 2           # f0 = shift amount ~ pi/2
+    fldi f1, 0           # f1 = current best angle (theta)
+    fldi f2, 0           # f2 = workspace angle
+    fldi f3, 100         # f3 = best energy so far (large initial)
+    fldi f4, 0           # f4 = gradient workspace
+    fldi f5, 0           # f5 = unused fctx
 
 # Qubit indices for operator pool
-    ILDI R6, 0           # R6 = qubit 0
-    ILDI R7, 1           # R7 = qubit 1
-    ILDI R8, 2           # R8 = qubit 2
-    ILDI R9, 3           # R9 = qubit 3
+    ildi r6, 0           # r6 = qubit 0
+    ildi r7, 1           # r7 = qubit 1
+    ildi r8, 2           # r8 = qubit 2
+    ildi r9, 3           # r9 = qubit 3
 
 # === ADAPT main loop ===
-LABEL: adapt_loop
+label: adapt_loop
 
 # -------------------------------------------------------
 # Step 1: Evaluate gradient of pool operator 0 (Ry on qubit 0)
@@ -78,141 +78,141 @@ LABEL: adapt_loop
 # -------------------------------------------------------
 
 # --- Forward shift: E(theta + pi/2) ---
-    QPREP Q0, ZERO          # |0...0> reference state
-    FADD F2, F1, F0      # F2 = theta + shift
-    QROT Q0, Q0, R6, 1, F2    # Ry(theta + shift) on qubit 0
-    QCNOT Q0, Q0, R6, R7      # CNOT(q0, q1) entangling layer
-    QOBSERVE H0, Q0            # Measure energy
-    HREDUCE MEANT, H0, F6         # F6 = E_forward (mean)
+    qprep q0, zero          # |0...0> reference state
+    fadd f2, f1, f0      # f2 = theta + shift
+    qrot q0, q0, r6, 1, f2    # Ry(theta + shift) on qubit 0
+    qcnot q0, q0, r6, r7      # CNOT(q0, q1) entangling layer
+    qobserve h0, q0            # Measure energy
+    hreduce meant, h0, f6         # f6 = E_forward (mean)
 
 # --- Backward shift: E(theta - pi/2) ---
-    QPREP Q0, ZERO          # Fresh |0...0>
-    FSUB F2, F1, F0      # F2 = theta - shift
-    QROT Q0, Q0, R6, 1, F2    # Ry(theta - shift) on qubit 0
-    QCNOT Q0, Q0, R6, R7      # CNOT(q0, q1) entangling layer
-    QOBSERVE H0, Q0            # Measure energy
-    HREDUCE MEANT, H0, F7         # F7 = E_backward (mean)
+    qprep q0, zero          # Fresh |0...0>
+    fsub f2, f1, f0      # f2 = theta - shift
+    qrot q0, q0, r6, 1, f2    # Ry(theta - shift) on qubit 0
+    qcnot q0, q0, r6, r7      # CNOT(q0, q1) entangling layer
+    qobserve h0, q0            # Measure energy
+    hreduce meant, h0, f7         # f7 = E_backward (mean)
 
 # Gradient for operator 0
-    FSUB F8, F6, F7      # F8 = E_forward - E_backward
-    FLDI F9, 2
-    FDIV F8, F8, F9      # F8 = gradient_0 = (E+ - E-) / 2
-    FMUL F10, F8, F8     # F10 = gradient_0^2 (magnitude)
+    fsub f8, f6, f7      # f8 = E_forward - E_backward
+    fldi f9, 2
+    fdiv f8, f8, f9      # f8 = gradient_0 = (E+ - E-) / 2
+    fmul f10, f8, f8     # f10 = gradient_0^2 (magnitude)
 
 # -------------------------------------------------------
 # Step 2: Evaluate gradient of pool operator 1 (Ry on qubit 1)
 # -------------------------------------------------------
 
 # --- Forward shift ---
-    QPREP Q0, ZERO
-    FADD F2, F1, F0      # theta + shift
-    QROT Q0, Q0, R7, 1, F2    # Ry on qubit 1
-    QCNOT Q0, Q0, R7, R8      # CNOT(q1, q2) entangling
-    QOBSERVE H0, Q0
-    HREDUCE MEANT, H0, F6         # E_forward
+    qprep q0, zero
+    fadd f2, f1, f0      # theta + shift
+    qrot q0, q0, r7, 1, f2    # Ry on qubit 1
+    qcnot q0, q0, r7, r8      # CNOT(q1, q2) entangling
+    qobserve h0, q0
+    hreduce meant, h0, f6         # E_forward
 
 # --- Backward shift ---
-    QPREP Q0, ZERO
-    FSUB F2, F1, F0      # theta - shift
-    QROT Q0, Q0, R7, 1, F2    # Ry on qubit 1
-    QCNOT Q0, Q0, R7, R8      # CNOT(q1, q2) entangling
-    QOBSERVE H0, Q0
-    HREDUCE MEANT, H0, F7         # E_backward
+    qprep q0, zero
+    fsub f2, f1, f0      # theta - shift
+    qrot q0, q0, r7, 1, f2    # Ry on qubit 1
+    qcnot q0, q0, r7, r8      # CNOT(q1, q2) entangling
+    qobserve h0, q0
+    hreduce meant, h0, f7         # E_backward
 
 # Gradient for operator 1
-    FSUB F11, F6, F7
-    FDIV F11, F11, F9    # F11 = gradient_1
-    FMUL F12, F11, F11   # F12 = gradient_1^2
+    fsub f11, f6, f7
+    fdiv f11, f11, f9    # f11 = gradient_1
+    fmul f12, f11, f11   # f12 = gradient_1^2
 
 # -------------------------------------------------------
 # Step 3: Select operator with largest gradient magnitude
 # -------------------------------------------------------
-    FGT R10, F10, F12    # R10 = (|grad_0|^2 > |grad_1|^2)
-    JIF R10, select_op0
-    JMP select_op1
+    fgt r10, f10, f12    # r10 = (|grad_0|^2 > |grad_1|^2)
+    jif r10, select_op0
+    jmp select_op1
 
-LABEL: select_op0
+label: select_op0
 # Selected operator 0 (Ry on qubit 0 + CNOT)
 # Update angle in gradient direction
-    FADD F1, F1, F8      # theta += gradient_0 (gradient ascent for descent)
-    JMP adapt_evaluate
+    fadd f1, f1, f8      # theta += gradient_0 (gradient ascent for descent)
+    jmp adapt_evaluate
 
-LABEL: select_op1
+label: select_op1
 # Selected operator 1 (Ry on qubit 1 + CNOT)
-    FADD F1, F1, F11     # theta += gradient_1
-    JMP adapt_evaluate
+    fadd f1, f1, f11     # theta += gradient_1
+    jmp adapt_evaluate
 
 # -------------------------------------------------------
 # Step 4: Evaluate energy at updated parameters
 # -------------------------------------------------------
-LABEL: adapt_evaluate
-    QPREP Q1, ZERO          # Fresh |0...0>
+label: adapt_evaluate
+    qprep q1, zero          # Fresh |0...0>
 
 # Apply accumulated ansatz layers
-    QROT Q1, Q1, R6, 1, F1    # Ry(theta) on qubit 0
-    QCNOT Q1, Q1, R6, R7      # CNOT(q0, q1)
-    QROT Q1, Q1, R7, 1, F1    # Ry(theta) on qubit 1
-    QCNOT Q1, Q1, R7, R8      # CNOT(q1, q2)
-    QROT Q1, Q1, R8, 1, F1    # Ry(theta) on qubit 2
-    QCNOT Q1, Q1, R8, R9      # CNOT(q2, q3)
+    qrot q1, q1, r6, 1, f1    # Ry(theta) on qubit 0
+    qcnot q1, q1, r6, r7      # CNOT(q0, q1)
+    qrot q1, q1, r7, 1, f1    # Ry(theta) on qubit 1
+    qcnot q1, q1, r7, r8      # CNOT(q1, q2)
+    qrot q1, q1, r8, 1, f1    # Ry(theta) on qubit 2
+    qcnot q1, q1, r8, r9      # CNOT(q2, q3)
 
 # Measure energy
-    QOBSERVE H1, Q1
-    HREDUCE MEANT, H1, F13       # F13 = current energy
+    qobserve h1, q1
+    hreduce meant, h1, f13       # f13 = current energy
 
 # Update best energy
-    FLT R11, F13, F3          # R11 = (current < best)
-    JIF R11, adapt_update_best
-    JMP adapt_check_convergence
+    flt r11, f13, f3          # r11 = (current < best)
+    jif r11, adapt_update_best
+    jmp adapt_check_convergence
 
-LABEL: adapt_update_best
-    FLDI F14, 0
-    FMOV F3, F13  # best = current (F3 = F13)
+label: adapt_update_best
+    fldi f14, 0
+    fmov f3, f13  # best = current (f3 = f13)
 
-LABEL: adapt_check_convergence
+label: adapt_check_convergence
 # Check if gradients are small enough (convergence)
-    FADD F15, F10, F12        # F15 = |grad_0|^2 + |grad_1|^2 (gradient norm^2)
+    fadd f15, f10, f12        # f15 = |grad_0|^2 + |grad_1|^2 (gradient norm^2)
 
 # Store iteration results
-    IINC R2  # iteration++
-    FSTR F13, 0               # CMEM[0] = current energy
-    FSTR F1, 1                # CMEM[1] = current theta
-    FSTR F15, 2               # CMEM[2] = gradient norm^2
+    iinc r2  # iteration++
+    fstr f13, 0               # CMEM[0] = current energy
+    fstr f1, 1                # CMEM[1] = current theta
+    fstr f15, 2               # CMEM[2] = gradient norm^2
 
 # Continue if more ADAPT iterations remain
-    IDEC R0
-    JIF R0, adapt_loop
+    idec r0
+    jif r0, adapt_loop
 
 # === Final measurement at optimized parameters ===
-    QPREP Q2, ZERO
-    QROT Q2, Q2, R6, 1, F1
-    QCNOT Q2, Q2, R6, R7
-    QROT Q2, Q2, R7, 1, F1
-    QCNOT Q2, Q2, R7, R8
-    QROT Q2, Q2, R8, 1, F1
-    QCNOT Q2, Q2, R8, R9
+    qprep q2, zero
+    qrot q2, q2, r6, 1, f1
+    qcnot q2, q2, r6, r7
+    qrot q2, q2, r7, 1, f1
+    qcnot q2, q2, r7, r8
+    qrot q2, q2, r8, 1, f1
+    qcnot q2, q2, r8, r9
 
 # Destructive final measurement
-    QOBSERVE H3, Q2
-    HREDUCE MODEV, H3, R12       # R12 = ground state candidate (mode)
-    HREDUCE ARGMX, H3, R13       # R13 = argmax
-    HREDUCE MEANT, H3, F6        # F6 = final energy estimate
-    HREDUCE VARNC, H3, F7        # F7 = energy variance
+    qobserve h3, q2
+    hreduce modev, h3, r12       # r12 = ground state candidate (mode)
+    hreduce argmx, h3, r13       # r13 = argmax
+    hreduce meant, h3, f6        # f6 = final energy estimate
+    hreduce varnc, h3, f7        # f7 = energy variance
 
 # === Store final results ===
-    FSTR F3, 10               # CMEM[10] = best energy found
-    FSTR F6, 11               # CMEM[11] = final energy measurement
-    FSTR F7, 12               # CMEM[12] = energy variance
-    FSTR F1, 13               # CMEM[13] = optimized theta
-    ISTR R12, 14              # CMEM[14] = ground state candidate
-    ISTR R2, 15               # CMEM[15] = total ADAPT iterations
+    fstr f3, 10               # CMEM[10] = best energy found
+    fstr f6, 11               # CMEM[11] = final energy measurement
+    fstr f7, 12               # CMEM[12] = energy variance
+    fstr f1, 13               # CMEM[13] = optimized theta
+    istr r12, 14              # CMEM[14] = ground state candidate
+    istr r2, 15               # CMEM[15] = total ADAPT iterations
 
 # --- Print results ---
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1
-    ILDM R2, 15               # iterations
-    ILDM R3, 14               # ground state candidate
-    ECALL PRINT_STR
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1
+    ildm r2, 15               # iterations
+    ildm r3, 14               # ground state candidate
+    ecall print_str
 
-    HALT
+    halt

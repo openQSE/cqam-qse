@@ -1,5 +1,5 @@
 # examples/parallel_accumulate.cqam
-# Parallel Accumulation with HFORK/HMERGE
+# Parallel Accumulation with hfork/hmerge
 #
 # Demonstrates SPMD parallelism with shared memory.
 # Four threads each compute a partial sum in parallel by reading
@@ -9,12 +9,12 @@
 #
 # Algorithm:
 #   1. Pre-store input values [0, 10, 20, 30] in shared memory
-#   2. HFORK spawns 4 threads
+#   2. hfork spawns 4 threads
 #   3. Each thread reads shared[thread_id] to get its input value
-#   4. In one HATMS/HATME, the leader reads all four inputs and
+#   4. In one hatms/hatme, the leader reads all four inputs and
 #      computes the total sum (leader has read access to all of
 #      shared memory in atomic mode)
-#   5. After HMERGE, thread 0 prints the result
+#   5. After hmerge, thread 0 prints the result
 #
 # Expected result: 0 + 10 + 20 + 30 = 60
 #
@@ -36,43 +36,43 @@ res_fmt:
 .code
 
 # --- Print banner ---
-    ILDI R0, @banner
-    ILDI R1, @banner.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildi r0, @banner
+    ildi r1, @banner.len
+    idec r1, r1
+    ecall print_str
 
 # --- Fork into 4 threads ---
-    HFORK
+    hfork
 
 # --- Each thread reads its assigned value ---
-    ITID R2                    # R2 = thread_id (0..3)
-    ICCFG R3                   # R3 = thread_count (4)
+    itid r2                    # r2 = thread_id (0..3)
+    iccfg r3                   # r3 = thread_count (4)
 
 # Read this thread's input from shared[thread_id]
-    ILDX R4, R2                # R4 = shared[thread_id]
+    ildx r4, r2                # r4 = shared[thread_id]
 
 # --- Atomic section: leader sums all inputs ---
 # The leader has read access to live shared memory. It reads
 # all four slots and writes the sum to shared[4].
-    HATMS
-    ILDM R5, 0                 # R5 = shared[0]
-    ILDM R6, 1                 # R6 = shared[1]
-    IADD R5, R5, R6            # R5 += shared[1]
-    ILDM R6, 2                 # R6 = shared[2]
-    IADD R5, R5, R6            # R5 += shared[2]
-    ILDM R6, 3                 # R6 = shared[3]
-    IADD R5, R5, R6            # R5 += shared[3]
-    ISTR R5, 4                 # shared[4] = total sum
-    HATME
+    hatms
+    ildm r5, 0                 # r5 = shared[0]
+    ildm r6, 1                 # r6 = shared[1]
+    iadd r5, r5, r6            # r5 += shared[1]
+    ildm r6, 2                 # r6 = shared[2]
+    iadd r5, r5, r6            # r5 += shared[2]
+    ildm r6, 3                 # r6 = shared[3]
+    iadd r5, r5, r6            # r5 += shared[3]
+    istr r5, 4                 # shared[4] = total sum
+    hatme
 
 # --- Merge all threads ---
-    HMERGE
+    hmerge
 
 # --- Thread 0 prints the result ---
-    ILDM R2, 4                 # R2 = shared[4] = sum
-    ILDI R0, @res_fmt
-    ILDI R1, @res_fmt.len
-    IDEC R1, R1
-    ECALL PRINT_STR
+    ildm r2, 4                 # r2 = shared[4] = sum
+    ildi r0, @res_fmt
+    ildi r1, @res_fmt.len
+    idec r1, r1
+    ecall print_str
 
-    HALT
+    halt
