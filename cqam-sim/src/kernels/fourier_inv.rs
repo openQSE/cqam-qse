@@ -57,8 +57,9 @@ impl Kernel for FourierInv {
         // Reverse order of QFT gates
         for j in (0..n).rev() {
             for k in ((j + 1)..n).rev() {
+                // Qubits m apart are coupled by R_(m+1) = P(2*pi / 2^(m+1)).
                 let m = k - j;
-                let angle = -2.0 * PI / (1u64 << m) as f64;
+                let angle = -2.0 * PI / (1u64 << (m + 1)) as f64;
                 let cp = controlled_phase_gate(angle);
                 result.apply_two_qubit_gate(k as u8, j as u8, &cp);
             }
@@ -99,8 +100,9 @@ impl Kernel for FourierInv {
 
             // Inverse controlled phase rotations (negative angle)
             for k in ((j + 1)..n).rev() {
+                // Qubits m apart are coupled by R_(m+1) = P(2*pi / 2^(m+1)).
                 let m = k - j;
-                let angle = -2.0 * PI / (1u64 << m) as f64;
+                let angle = -2.0 * PI / (1u64 << (m + 1)) as f64;
                 let bit_k = 1 << (n - 1 - k);
                 let phase = C64::exp_i(angle);
                 let mask = bit_j | bit_k;

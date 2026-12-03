@@ -694,3 +694,57 @@ fn test_grover_multi_all_targets() {
     let all = g.all_targets();
     assert_eq!(all, vec![5, 10, 15]);
 }
+
+// =============================================================================
+// Fourier / FourierInv are the DFT: F[j][k] = exp(+-2*pi*i*j*k/N) / sqrt(N).
+//
+// QFT|0> = uniform and QFT(uniform) = |0> hold for any controlled-phase
+// angles, so these tests check every column, on both the statevector and the
+// density-matrix paths.
+// =============================================================================
+
+fn dft_entry(n: u8, row: usize, col: usize, sign: f64) -> C64 {
+    let dim = 1usize << n;
+    let angle = sign * 2.0 * std::f64::consts::PI * ((row * col) % dim) as f64 / dim as f64;
+    let s = 1.0 / (dim as f64).sqrt();
+    let p = C64::exp_i(angle);
+    C64(p.0 * s, p.1 * s)
+}
+
+fn assert_kernel_is_dft(kernel: &dyn Kernel, sign: f64, name: &str) {
+    use cqam_sim::statevector::Statevector;
+    for n in 1..=4u8 {
+        let dim = 1usize << n;
+        for col in 0..dim {
+            let mut amps = vec![C64::ZERO; dim];
+            amps[col] = C64::ONE;
+            let expected: Vec<C64> = (0..dim).map(|row| dft_entry(n, row, col, sign)).collect();
+
+            let sv = kernel.apply_sv(&Statevector::from_amplitudes(amps.clone()).unwrap()).unwrap();
+            for (row, (got, want)) in sv.amplitudes().iter().zip(&expected).enumerate() {
+                assert!((*got - *want).norm() < 1e-12,
+                    "{name} n={n} sv column {col} row {row}: got {got:?}, expected {want:?}");
+            }
+
+            // Density matrix: F|col><col|F^dagger = |f><f|.
+            let rho = kernel.apply(&DensityMatrix::from_statevector(&amps).unwrap()).unwrap();
+            for r in 0..dim {
+                for c in 0..dim {
+                    let want = expected[r] * expected[c].conj();
+                    assert!((rho.get(r, c) - want).norm() < 1e-12,
+                        "{name} n={n} dm column {col} entry ({r},{c})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_fourier_is_dft() {
+    assert_kernel_is_dft(&Fourier, 1.0, "Fourier");
+}
+
+#[test]
+fn test_fourier_inv_is_inverse_dft() {
+    assert_kernel_is_dft(&FourierInv, -1.0, "FourierInv");
+}

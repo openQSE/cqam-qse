@@ -29,8 +29,9 @@ pub fn decompose_fourier(wires: &[QWire], _params: &KernelParams) -> Result<Vec<
     for j in 0..n {
         ops.push(h(wires[j]));
         for k in (j + 1)..n {
+            // Qubits m apart are coupled by R_(m+1) = P(2*pi / 2^(m+1)).
             let m = k - j;
-            let theta = 2.0 * PI / (1u64 << m) as f64;
+            let theta = 2.0 * PI / (1u64 << (m + 1)) as f64;
             ops.extend(controlled_phase(wires[k], wires[j], theta));
         }
     }
@@ -56,8 +57,9 @@ pub fn decompose_fourier_inv(wires: &[QWire], _params: &KernelParams) -> Result<
     // Reverse QFT gates
     for j in (0..n).rev() {
         for k in ((j + 1)..n).rev() {
+            // Qubits m apart are coupled by R_(m+1) = P(2*pi / 2^(m+1)).
             let m = k - j;
-            let theta = -2.0 * PI / (1u64 << m) as f64;
+            let theta = -2.0 * PI / (1u64 << (m + 1)) as f64;
             ops.extend(controlled_phase(wires[k], wires[j], theta));
         }
         ops.push(h(wires[j]));
