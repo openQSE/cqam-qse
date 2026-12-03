@@ -1,6 +1,6 @@
 //! Pure-state quantum register represented as a statevector.
 //!
-//! Stores |psi> = sum_k alpha_k |k> as a Vec<C64> of length 2^num_qubits.
+//! Stores |psi> = sum_k alpha_k |k> as a `Vec<C64>` of length 2^num_qubits.
 //! All operations preserve normalization: sum_k |alpha_k|^2 = 1.
 //!
 //! Advantages over DensityMatrix for pure states:
@@ -530,7 +530,7 @@ impl Statevector {
     /// For a pure state |psi> of n qubits, subsystem A = first `num_qubits_a` qubits,
     /// subsystem B = remaining (n - num_qubits_a) qubits.
     ///
-    /// rho_A[i,j] = sum_k psi[i*dim_b + k] * conj(psi[j*dim_b + k])
+    /// `rho_A[i,j] = sum_k psi[i*dim_b + k] * conj(psi[j*dim_b + k])`
     ///
     /// This is O(dim_a^2 * dim_b) and does NOT require building the full density matrix.
     pub fn partial_trace_b(&self, num_qubits_a: u8) -> Result<DensityMatrix, CqamError> {

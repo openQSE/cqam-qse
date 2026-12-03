@@ -28,205 +28,205 @@ pub enum Instruction {
     Label(String),
 
     // -- Integer arithmetic (R-file: i64 x 16) --------------------------------
-    /// Integer addition: R[dst] = R[lhs] + R[rhs]
+    /// Integer addition: `R[dst] = R[lhs] + R[rhs]`
     IAdd { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer subtraction: R[dst] = R[lhs] - R[rhs]
+    /// Integer subtraction: `R[dst] = R[lhs] - R[rhs]`
     ISub { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer multiplication: R[dst] = R[lhs] * R[rhs]
+    /// Integer multiplication: `R[dst] = R[lhs] * R[rhs]`
     IMul { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer division: R[dst] = R[lhs] / R[rhs]
+    /// Integer division: `R[dst] = R[lhs] / R[rhs]`
     /// Traps on division by zero (Arithmetic trap).
     IDiv { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer modulo: R[dst] = R[lhs] % R[rhs]
+    /// Integer modulo: `R[dst] = R[lhs] % R[rhs]`
     /// Traps on division by zero (Arithmetic trap).
     IMod { dst: u8, lhs: u8, rhs: u8 },
 
     // -- Integer bitwise (R-file) ---------------------------------------------
-    /// Bitwise AND: R[dst] = R[lhs] & R[rhs]
+    /// Bitwise AND: `R[dst] = R[lhs] & R[rhs]`
     IAnd { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Bitwise OR: R[dst] = R[lhs] | R[rhs]
+    /// Bitwise OR: `R[dst] = R[lhs] | R[rhs]`
     IOr { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Bitwise XOR: R[dst] = R[lhs] ^ R[rhs]
+    /// Bitwise XOR: `R[dst] = R[lhs] ^ R[rhs]`
     IXor { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Bitwise NOT: R[dst] = !R[src]
+    /// Bitwise NOT: `R[dst] = !R[src]`
     INot { dst: u8, src: u8 },
 
-    /// Integer increment: R[dst] = R[src] + 1
+    /// Integer increment: `R[dst] = R[src] + 1`
     /// Single-operand form: IINC Rd  (src = dst, in-place)
     /// Two-operand form:    IINC Rd, Rs
     IInc { dst: u8, src: u8 },
 
-    /// Integer decrement: R[dst] = R[src] - 1
+    /// Integer decrement: `R[dst] = R[src] - 1`
     /// Single-operand form: IDEC Rd  (src = dst, in-place)
     /// Two-operand form:    IDEC Rd, Rs
     IDec { dst: u8, src: u8 },
 
-    /// Integer register copy: R[dst] = R[src]
+    /// Integer register copy: `R[dst] = R[src]`
     /// Updates ZF/SF from the copied value.
     IMov { dst: u8, src: u8 },
 
-    /// Shift left: R[dst] = R[src] << amt
+    /// Shift left: `R[dst] = R[src] << amt`
     /// amt is a literal shift amount (0-63).
     IShl { dst: u8, src: u8, amt: u8 },
 
-    /// Shift right (arithmetic): R[dst] = R[src] >> amt
+    /// Shift right (arithmetic): `R[dst] = R[src] >> amt`
     /// amt is a literal shift amount (0-63).
     IShr { dst: u8, src: u8, amt: u8 },
 
     // -- Integer memory -------------------------------------------------------
     /// Load 16-bit signed immediate into integer register.
-    /// R[dst] = sign_extend(imm)
+    /// `R[dst] = sign_extend(imm)`
     ILdi { dst: u8, imm: i16 },
 
-    /// Load from classical memory: R[dst] = CMEM[addr]
+    /// Load from classical memory: `R[dst] = CMEM[addr]`
     ILdm { dst: u8, addr: u16 },
 
-    /// Store to classical memory: CMEM[addr] = R[src]
+    /// Store to classical memory: `CMEM[addr] = R[src]`
     IStr { src: u8, addr: u16 },
 
     // -- Integer comparison ---------------------------------------------------
-    /// Integer equality: R[dst] = (R[lhs] == R[rhs]) ? 1 : 0
+    /// Integer equality: `R[dst] = (R[lhs] == R[rhs]) ? 1 : 0`
     IEq { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer less-than: R[dst] = (R[lhs] < R[rhs]) ? 1 : 0
+    /// Integer less-than: `R[dst] = (R[lhs] < R[rhs]) ? 1 : 0`
     ILt { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer greater-than: R[dst] = (R[lhs] > R[rhs]) ? 1 : 0
+    /// Integer greater-than: `R[dst] = (R[lhs] > R[rhs]) ? 1 : 0`
     IGt { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Integer compare: compute R[lhs] - R[rhs], set ZF/NF/OF, discard result.
+    /// Integer compare: compute `R[lhs] - R[rhs]`, set ZF/NF/OF, discard result.
     ICmp { lhs: u8, rhs: u8 },
 
-    /// Integer compare immediate: compute R[src] - imm, set ZF/NF/OF, discard result.
+    /// Integer compare immediate: compute `R[src] - imm`, set ZF/NF/OF, discard result.
     ICmpI { src: u8, imm: i16 },
 
     // -- Float arithmetic (F-file: f64 x 16) ----------------------------------
-    /// Float addition: F[dst] = F[lhs] + F[rhs]
+    /// Float addition: `F[dst] = F[lhs] + F[rhs]`
     FAdd { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Float subtraction: F[dst] = F[lhs] - F[rhs]
+    /// Float subtraction: `F[dst] = F[lhs] - F[rhs]`
     FSub { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Float multiplication: F[dst] = F[lhs] * F[rhs]
+    /// Float multiplication: `F[dst] = F[lhs] * F[rhs]`
     FMul { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Float division: F[dst] = F[lhs] / F[rhs]
+    /// Float division: `F[dst] = F[lhs] / F[rhs]`
     FDiv { dst: u8, lhs: u8, rhs: u8 },
 
     /// Load scaled immediate into float register.
-    /// F[dst] = imm as f64
+    /// `F[dst] = imm as f64`
     FLdi { dst: u8, imm: i16 },
 
     /// Load from CMEM, reinterpret i64 bits as f64.
-    /// F[dst] = f64::from_bits(CMEM[addr] as u64)
+    /// `F[dst] = f64::from_bits(CMEM[addr] as u64)`
     FLdm { dst: u8, addr: u16 },
 
     /// Store f64 bits to CMEM.
-    /// CMEM[addr] = F[src].to_bits() as i64
+    /// `CMEM[addr] = F[src].to_bits() as i64`
     FStr { src: u8, addr: u16 },
 
-    /// Float register copy: F[dst] = F[src]
+    /// Float register copy: `F[dst] = F[src]`
     /// Does NOT update PSW (no arithmetic).
     FMov { dst: u8, src: u8 },
 
     /// Float equality (exact): result stored as i64 in R-file.
-    /// R[dst] = (F[lhs] == F[rhs]) ? 1 : 0
+    /// `R[dst] = (F[lhs] == F[rhs]) ? 1 : 0`
     ///
     /// NOTE: Result is written to the integer register file, not the float file,
     /// because the result is boolean (0 or 1 as i64).
     FEq { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Float less-than: R[dst] = (F[lhs] < F[rhs]) ? 1 : 0
+    /// Float less-than: `R[dst] = (F[lhs] < F[rhs]) ? 1 : 0`
     FLt { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Float greater-than: R[dst] = (F[lhs] > F[rhs]) ? 1 : 0
+    /// Float greater-than: `R[dst] = (F[lhs] > F[rhs]) ? 1 : 0`
     FGt { dst: u8, lhs: u8, rhs: u8 },
 
     // -- Complex arithmetic (Z-file: (f64, f64) x 16) ------------------------
-    /// Complex addition: Z[dst] = Z[lhs] + Z[rhs]
+    /// Complex addition: `Z[dst] = Z[lhs] + Z[rhs]`
     ZAdd { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Complex subtraction: Z[dst] = Z[lhs] - Z[rhs]
+    /// Complex subtraction: `Z[dst] = Z[lhs] - Z[rhs]`
     ZSub { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Complex multiplication: Z[dst] = Z[lhs] * Z[rhs]
+    /// Complex multiplication: `Z[dst] = Z[lhs] * Z[rhs]`
     /// (a+bi)(c+di) = (ac-bd) + (ad+bc)i
     ZMul { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Complex division: Z[dst] = Z[lhs] / Z[rhs]
-    /// Traps if Z[rhs] == (0, 0).
+    /// Complex division: `Z[dst] = Z[lhs] / Z[rhs]`
+    /// Traps if `Z[rhs] == (0, 0)`.
     ZDiv { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Complex register copy: Z[dst] = Z[src]
+    /// Complex register copy: `Z[dst] = Z[src]`
     /// Does NOT update PSW (no arithmetic).
     ZMov { dst: u8, src: u8 },
 
-    /// Load complex immediate: Z[dst] = (imm_re as f64, imm_im as f64)
+    /// Load complex immediate: `Z[dst] = (imm_re as f64, imm_im as f64)`
     ZLdi { dst: u8, imm_re: i8, imm_im: i8 },
 
     /// Load complex from two consecutive CMEM cells.
-    /// Z[dst] = (f64::from_bits(CMEM[addr] as u64), f64::from_bits(CMEM[addr+1] as u64))
+    /// `Z[dst] = (f64::from_bits(CMEM[addr] as u64), f64::from_bits(CMEM[addr+1] as u64))`
     ZLdm { dst: u8, addr: u16 },
 
     /// Store complex to two consecutive CMEM cells.
-    /// CMEM[addr]   = Z[src].0.to_bits() as i64
-    /// CMEM[addr+1] = Z[src].1.to_bits() as i64
+    /// `CMEM[addr]   = Z[src].0.to_bits() as i64`
+    /// `CMEM[addr+1] = Z[src].1.to_bits() as i64`
     ZStr { src: u8, addr: u16 },
 
     // -- Register-indirect memory ---------------------------------------------
-    /// Indirect integer load: R[dst] = CMEM[R[addr_reg] as u16]
+    /// Indirect integer load: `R[dst] = CMEM[R[addr_reg] as u16]`
     ILdx { dst: u8, addr_reg: u8 },
 
-    /// Indirect integer store: CMEM[R[addr_reg] as u16] = R[src]
+    /// Indirect integer store: `CMEM[R[addr_reg] as u16] = R[src]`
     IStrx { src: u8, addr_reg: u8 },
 
-    /// Indirect float load: F[dst] = f64::from_bits(CMEM[R[addr_reg] as u16])
+    /// Indirect float load: `F[dst] = f64::from_bits(CMEM[R[addr_reg] as u16])`
     FLdx { dst: u8, addr_reg: u8 },
 
-    /// Indirect float store: CMEM[R[addr_reg] as u16] = F[src].to_bits()
+    /// Indirect float store: `CMEM[R[addr_reg] as u16] = F[src].to_bits()`
     FStrx { src: u8, addr_reg: u8 },
 
-    /// Indirect complex load: Z[dst] = complex from CMEM[R[addr_reg]]..+1
+    /// Indirect complex load: `Z[dst]` = the complex number in `CMEM[R[addr_reg]]` and `CMEM[R[addr_reg] + 1]`
     ZLdx { dst: u8, addr_reg: u8 },
 
-    /// Indirect complex store: CMEM[R[addr_reg]]..+1 = Z[src]
+    /// Indirect complex store: `Z[src]` into `CMEM[R[addr_reg]]` and `CMEM[R[addr_reg] + 1]`
     ZStrx { src: u8, addr_reg: u8 },
 
     // -- Type conversion ------------------------------------------------------
-    /// Convert integer to float: F[dst_f] = R[src_i] as f64
+    /// Convert integer to float: `F[dst_f] = R[src_i] as f64`
     CvtIF { dst_f: u8, src_i: u8 },
 
-    /// Convert float to integer (truncation): R[dst_i] = F[src_f] as i64
+    /// Convert float to integer (truncation): `R[dst_i] = F[src_f] as i64`
     CvtFI { dst_i: u8, src_f: u8 },
 
-    /// Convert float to complex (zero imaginary): Z[dst_z] = (F[src_f], 0.0)
+    /// Convert float to complex (zero imaginary): `Z[dst_z] = (F[src_f], 0.0)`
     CvtFZ { dst_z: u8, src_f: u8 },
 
-    /// Convert complex to float (real part): F[dst_f] = Z[src_z].0
+    /// Convert complex to float (real part): `F[dst_f] = Z[src_z].0`
     CvtZF { dst_f: u8, src_z: u8 },
 
     // -- Configuration query --------------------------------------------------
     /// Load the configured qubit count into an integer register.
-    /// R[dst] = ctx.config.default_qubits as i64
+    /// `R[dst] = ctx.config.default_qubits as i64`
     ///
     /// Traps (Arithmetic) if the value is 0 or exceeds the architectural
     /// maximum for the active backend.
     IQCfg { dst: u8 },
 
     /// Load the configured thread count into an integer register.
-    /// R[dst] = ctx.thread_count as i64
+    /// `R[dst] = ctx.thread_count as i64`
     /// Mirrors IQCFG for qubits.
     ICCfg { dst: u8 },
 
     /// Load the current thread index into an integer register.
-    /// R[dst] = ctx.thread_id as i64
+    /// `R[dst] = ctx.thread_id as i64`
     /// Returns 0 when not inside an HFORK/HMERGE block.
     ITid { dst: u8 },
 
@@ -240,8 +240,8 @@ pub enum Instruction {
     /// PC = address_of(target)
     Jmp { target: String },
 
-    /// Conditional jump: if R[pred] != 0, jump to label.
-    /// PC = address_of(target) if R[pred] != 0, else PC += 1
+    /// Conditional jump: if `R[pred] != 0`, jump to label.
+    /// `PC = address_of(target)` if `R[pred] != 0`, else `PC += 1`
     Jif { pred: u8, target: String },
 
     /// Call subroutine: push PC+1 onto call stack, jump to label.
@@ -256,52 +256,52 @@ pub enum Instruction {
 
     // -- Quantum (Q-file: QDist<u16> x 8) ------------------------------------
     /// Prepare quantum register with distribution.
-    /// Q[dst] = new_qdist(dist)
+    /// `Q[dst] = new_qdist(dist)`
     /// dist: 0=zero, 1=uniform, 2=bell, 3=ghz (see dist_id module)
     QPrep { dst: u8, dist: DistId },
 
     /// Apply quantum kernel transformation.
-    /// Q[dst] = kernel(Q[src], R[ctx0], R[ctx1])
+    /// `Q[dst] = kernel(Q[src], R[ctx0], R[ctx1])`
     /// kernel: kernel ID (see kernel_id module)
     /// ctx0, ctx1: integer register indices providing classical context
     QKernel { dst: u8, src: u8, kernel: KernelId, ctx0: u8, ctx1: u8 },
 
     /// Destructively observe (measure) a quantum register.
-    /// H[dst_h] = measure(Q[src_q])
-    /// The quantum register Q[src_q] is consumed (set to None).
+    /// `H[dst_h] = measure(Q[src_q])`
+    /// The quantum register `Q[src_q]` is consumed (set to None).
     /// mode: 0=DIST (full distribution), 1=PROB (single probability), 3=SAMPLE (projective)
     /// ctx0, ctx1: integer register indices providing classical context for PROB mode
     QObserve { dst_h: u8, src_q: u8, mode: ObserveMode, ctx0: u8, ctx1: u8 },
 
     /// Load quantum distribution from QMEM into quantum register.
-    /// Q[dst_q] = QMEM[addr]
+    /// `Q[dst_q] = QMEM[addr]`
     QLoad { dst_q: u8, addr: u8 },
 
     /// Store quantum register into QMEM slot.
-    /// QMEM[addr] = Q[src_q]
+    /// `QMEM[addr] = Q[src_q]`
     QStore { src_q: u8, addr: u8 },
 
     /// Apply quantum kernel with float context parameters from F-file.
-    /// Q[dst] = kernel(Q[src], F[fctx0], F[fctx1])
+    /// `Q[dst] = kernel(Q[src], F[fctx0], F[fctx1])`
     /// kernel: kernel ID (see kernel_id module)
     /// fctx0, fctx1: float register indices providing classical context
     QKernelF { dst: u8, src: u8, kernel: KernelId, fctx0: u8, fctx1: u8 },
 
     /// Apply quantum kernel with complex context parameters from Z-file.
-    /// Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1])
+    /// `Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1])`
     /// kernel: kernel ID (see kernel_id module)
     /// zctx0, zctx1: complex register indices providing classical context
     QKernelZ { dst: u8, src: u8, kernel: KernelId, zctx0: u8, zctx1: u8 },
 
     /// Prepare quantum register with distribution ID from integer register.
-    /// Q[dst] = new_qdist(R[dist_reg] as u8)
+    /// `Q[dst] = new_qdist(R[dist_reg] as u8)`
     /// dist_reg: integer register index whose value is interpreted as a dist_id.
     /// At runtime, the value is cast to u8 and dispatched through the same
     /// dist_id table as QPrep (ZERO=0, UNIFORM=1, BELL=2, GHZ=3).
     QPrepR { dst: u8, dist_reg: u8 },
 
     /// Encode classical register values as quantum state amplitudes.
-    /// Q[dst] = from_statevector(read_regs(file_sel, src_base, count))
+    /// `Q[dst] = from_statevector(read_regs(file_sel, src_base, count))`
     /// src_base: first register index in the selected file (R, F, or Z)
     /// count: number of consecutive registers to read (must be power of 2)
     /// file_sel: register file selector (0=R, 1=F, 2=Z; see file_sel module)
@@ -309,8 +309,8 @@ pub enum Instruction {
 
     /// Apply Hadamard gate to each qubit selected by a classical bitmask.
     ///
-    /// For each bit i of R[mask_reg] that is 1, apply H to qubit i of Q[src].
-    /// Store the result in Q[dst]. Bits beyond num_qubits are ignored.
+    /// For each bit i of `R[mask_reg]` that is 1, apply H to qubit i of `Q[src]`.
+    /// Store the result in `Q[dst]`. Bits beyond num_qubits are ignored.
     ///
     /// This is a register-level operation: the mask provides classical control
     /// over which qubits enter superposition.
@@ -318,42 +318,42 @@ pub enum Instruction {
 
     /// Apply Pauli-X (bit flip) to each qubit selected by a classical bitmask.
     ///
-    /// For each bit i of R[mask_reg] that is 1, apply X to qubit i of Q[src].
-    /// Store the result in Q[dst]. Bits beyond num_qubits are ignored.
+    /// For each bit i of `R[mask_reg]` that is 1, apply X to qubit i of `Q[src]`.
+    /// Store the result in `Q[dst]`. Bits beyond num_qubits are ignored.
     QFlip { dst: u8, src: u8, mask_reg: u8 },
 
     /// Apply Pauli-Z (phase flip) to each qubit selected by a classical bitmask.
     ///
-    /// For each bit i of R[mask_reg] that is 1, apply Z to qubit i of Q[src].
-    /// Store the result in Q[dst]. Bits beyond num_qubits are ignored.
+    /// For each bit i of `R[mask_reg]` that is 1, apply Z to qubit i of `Q[src]`.
+    /// Store the result in `Q[dst]`. Bits beyond num_qubits are ignored.
     QPhase { dst: u8, src: u8, mask_reg: u8 },
 
     /// Apply two-qubit CNOT gate to specific qubits within a quantum register.
     ///
-    /// Q[dst] = CNOT(Q[src], ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg])
+    /// `Q[dst] = CNOT(Q[src], ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg])`
     /// The control and target qubit indices are read from integer registers.
     /// Traps if ctrl == tgt or either index >= num_qubits.
     QCnot { dst: u8, src: u8, ctrl_qubit_reg: u8, tgt_qubit_reg: u8 },
 
     /// Apply parameterized single-qubit rotation to a specific qubit.
     ///
-    /// Q[dst] = R_axis(F[angle_freg])(Q[src], qubit=R[qubit_reg])
+    /// `Q[dst] = R_axis(F[angle_freg])(Q[src], qubit=R[qubit_reg])`
     /// axis: 0=X, 1=Y, 2=Z (see rot_axis module)
-    /// The rotation angle theta is read from F[angle_freg] in radians.
-    /// The target qubit index is read from R[qubit_reg].
+    /// The rotation angle theta is read from `F[angle_freg]` in radians.
+    /// The target qubit index is read from `R[qubit_reg]`.
     QRot { dst: u8, src: u8, qubit_reg: u8, axis: RotAxis, angle_freg: u8 },
 
     /// Measure a single qubit within a quantum register.
     ///
-    /// R[dst_r] = measure_qubit(Q[src_q], qubit=R[qubit_reg])
-    /// Stores the measurement outcome (0 or 1) in integer register R[dst_r].
-    /// The quantum register Q[src_q] is updated to the post-measurement state
+    /// `R[dst_r] = measure_qubit(Q[src_q], qubit=R[qubit_reg])`
+    /// Stores the measurement outcome (0 or 1) in integer register `R[dst_r]`.
+    /// The quantum register `Q[src_q]` is updated to the post-measurement state
     /// (projected and renormalized, NOT consumed).
     QMeas { dst_r: u8, src_q: u8, qubit_reg: u8 },
 
     /// Tensor product of two quantum registers.
     ///
-    /// Q[dst] = Q[src0] tensor Q[src1]
+    /// `Q[dst] = Q[src0] tensor Q[src1]`
     /// Both source registers are consumed (set to None).
     /// The resulting register has num_qubits(src0) + num_qubits(src1) qubits.
     /// Traps if the combined qubit count exceeds MAX_QUBITS.
@@ -361,64 +361,64 @@ pub enum Instruction {
 
     /// Apply a custom unitary matrix read from classical memory.
     ///
-    /// Q[dst] = U * Q[src] * U^dagger
-    /// where U is read from CMEM[R[base_addr_reg]..] as consecutive (re, im) pairs.
-    /// R[dim_reg] specifies the matrix dimension (must equal Q[src].dimension()).
+    /// `Q[dst] = U * Q[src] * U^dagger`
+    /// where U is read from `CMEM[R[base_addr_reg]..]` as consecutive (re, im) pairs.
+    /// `R[dim_reg]` specifies the matrix dimension (must equal `Q[src].dimension()`).
     /// Total cells consumed: 2 * dim * dim.
     QCustom { dst: u8, src: u8, base_addr_reg: u8, dim_reg: u8 },
 
     /// Apply two-qubit Controlled-Z gate to specific qubits within a quantum register.
     ///
-    /// Q[dst] = CZ(Q[src], ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg])
+    /// `Q[dst] = CZ(Q[src], ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg])`
     QCz { dst: u8, src: u8, ctrl_qubit_reg: u8, tgt_qubit_reg: u8 },
 
     /// Apply two-qubit SWAP gate to specific qubits within a quantum register.
     ///
-    /// Q[dst] = SWAP(Q[src], qubit_a=R[qubit_a_reg], qubit_b=R[qubit_b_reg])
+    /// `Q[dst] = SWAP(Q[src], qubit_a=R[qubit_a_reg], qubit_b=R[qubit_b_reg])`
     QSwap { dst: u8, src: u8, qubit_a_reg: u8, qubit_b_reg: u8 },
 
     /// Prepare a mixed quantum state from weighted statevectors in CMEM.
     ///
-    /// Q[dst] = sum_i w_i * |psi_i><psi_i|
-    /// R[base_addr_reg] = base address in CMEM for state data.
-    /// R[count_reg] = number of statevector/weight entries.
+    /// `Q[dst] = sum_i w_i * |psi_i><psi_i|`
+    /// `R[base_addr_reg]` = base address in CMEM for state data.
+    /// `R[count_reg]` = number of statevector/weight entries.
     ///
-    /// CMEM layout per entry: [weight_f64][dim_u64][re_0][im_0][re_1][im_1]...
+    /// CMEM layout per entry: `[weight_f64][dim_u64][re_0][im_0][re_1][im_1]...`
     /// where weight is f64 bits, dim is the statevector dimension (power of 2),
     /// and (re, im) pairs are f64 bits for each amplitude.
     QMixed { dst: u8, base_addr_reg: u8, count_reg: u8 },
 
     /// Prepare quantum register with a specified number of qubits.
     ///
-    /// Q[dst] = new_qdist(dist, num_qubits=R[qubit_count_reg])
+    /// `Q[dst] = new_qdist(dist, num_qubits=R[qubit_count_reg])`
     /// dist: distribution ID (0=zero, 1=uniform, 2=bell, 3=ghz)
-    /// The qubit count is read from R[qubit_count_reg] at runtime.
+    /// The qubit count is read from `R[qubit_count_reg]` at runtime.
     QPrepN { dst: u8, dist: DistId, qubit_count_reg: u8 },
 
-    /// Float sine: F[dst] = sin(F[src])
+    /// Float sine: `F[dst] = sin(F[src])`
     FSin { dst: u8, src: u8 },
 
-    /// Float cosine: F[dst] = cos(F[src])
+    /// Float cosine: `F[dst] = cos(F[src])`
     FCos { dst: u8, src: u8 },
 
-    /// Float atan2: F[dst] = atan2(F[lhs], F[rhs])
+    /// Float atan2: `F[dst] = atan2(F[lhs], F[rhs])`
     /// lhs = y, rhs = x (following standard math convention)
     FAtan2 { dst: u8, lhs: u8, rhs: u8 },
 
-    /// Float square root: F[dst] = sqrt(F[src])
-    /// Traps if F[src] < 0.
+    /// Float square root: `F[dst] = sqrt(F[src])`
+    /// Traps if `F[src] < 0`.
     FSqrt { dst: u8, src: u8 },
 
     /// Compute partial trace over subsystem B.
     ///
-    /// Q[dst] = Tr_B(Q[src]) where subsystem A has R[num_qubits_a_reg] qubits.
-    /// The resulting register has fewer qubits than Q[src].
-    /// Q[src] is NOT consumed (non-destructive).
+    /// `Q[dst] = Tr_B(Q[src])`, where subsystem A has `R[num_qubits_a_reg]` qubits.
+    /// The resulting register has fewer qubits than `Q[src]`.
+    /// `Q[src]` is NOT consumed (non-destructive).
     QPtrace { dst: u8, src: u8, num_qubits_a_reg: u8 },
 
     /// Reset a single qubit to |0> within a quantum register.
     ///
-    /// Q[dst] = reset_qubit(Q[src], qubit=R[qubit_reg])
+    /// `Q[dst] = reset_qubit(Q[src], qubit=R[qubit_reg])`
     /// Semantics: measure the target qubit; if outcome is 1, apply X to flip it.
     /// The result is a state where the target qubit is guaranteed to be |0>.
     /// Implemented via `measure_qubit` followed by a conditional X gate.
@@ -434,7 +434,7 @@ pub enum Instruction {
 
     /// Prepare product state from CMEM-indirect amplitudes.
     ///
-    /// Reads R[r_count] as qubit count, R[r_base] as CMEM base address.
+    /// Reads `R[r_count]` as qubit count, `R[r_base]` as CMEM base address.
     /// For each qubit i (0..count), reads 4 CMEM cells:
     ///   CMEM[base + 4*i + 0..3] = re(alpha), im(alpha), re(beta), im(beta)
     /// Each qubit is independently prepared via U3.
@@ -465,12 +465,12 @@ pub enum Instruction {
     HAtmE,
 
     /// Conditional execution based on PSW flag.
-    /// if PSW.flag[flag] then PC = address_of(target)
+    /// If `PSW.flag[flag]`: `PC = address_of(target)`
     /// flag: flag ID (see flag_id module)
     JmpF { flag: FlagId, target: String },
 
     /// Conditional jump if PSW flag is NOT set.
-    /// if !PSW.flag[flag] then PC = address_of(target)
+    /// If `!PSW.flag[flag]`: `PC = address_of(target)`
     JmpFN { flag: FlagId, target: String },
 
     /// Signed greater-than jump: jump if ZF=0 AND NF==OF.
@@ -481,9 +481,9 @@ pub enum Instruction {
 
     /// Reduce hybrid value to classical value.
     /// The output register file depends on the reduction function:
-    /// - round/floor/ceil/trunc/abs/negate (0-5): H[src] -> R[dst] (int)
-    /// - magnitude/phase/real/imag (6-9): H[src] -> F[dst] (float)
-    /// - mean/mode/argmax/variance (10-13): H[src] -> F[dst] or R[dst]
+    /// - round/floor/ceil/trunc/abs/negate (0-5): `H[src]` -> `R[dst]` (int)
+    /// - magnitude/phase/real/imag (6-9): `H[src]` -> `F[dst]` (float)
+    /// - mean/mode/argmax/variance (10-13): `H[src]` -> `F[dst]` or `R[dst]`
     ///   func: reduction function ID (see reduce_fn module)
     HReduce { src: u8, dst: u8, func: ReduceFn },
 
@@ -906,7 +906,7 @@ impl FlagId {
 pub enum ObserveMode {
     /// Full diagonal distribution.
     Dist = 0,
-    /// Probability of basis state at index R[ctx0].
+    /// Probability of basis state at index `R[ctx0]`.
     Prob = 1,
     // 2 is reserved (was AMP — removed: density matrix element access is not
     // physically realizable on hardware).
@@ -1214,19 +1214,19 @@ impl FileSel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ProcId {
-    /// Print R[0] as a signed decimal integer followed by newline.
+    /// Print `R[0]` as a signed decimal integer followed by newline.
     PrintInt = 0,
-    /// Print F[0] as a floating-point number followed by newline.
+    /// Print `F[0]` as a floating-point number followed by newline.
     PrintFloat = 1,
     /// Print formatted string from CMEM.
     PrintStr = 2,
-    /// Print R[0] as a single ASCII character (no newline).
+    /// Print `R[0]` as a single ASCII character (no newline).
     PrintChar = 3,
     /// Debug dump: print all non-zero registers to stderr.
     DumpRegs = 4,
     /// Print H register histogram to stdout.
     PrintHist = 5,
-    /// Print Z[R[0]] as `a + ib` or `a - ib` to stdout.
+    /// Print `Z[R[0]]` as `a + ib` or `a - ib` to stdout.
     PrintCmpx = 6,
 }
 

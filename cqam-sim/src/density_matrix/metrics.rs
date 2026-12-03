@@ -13,7 +13,7 @@ use rayon::prelude::*;
 impl DensityMatrix {
     /// Purity: Tr(rho^2).
     ///
-    /// Computed as sum_{i,j} |rho[i][j]|^2 (which equals Tr(rho^2) for
+    /// Computed as `sum_{i,j} |rho[i][j]|^2` (which equals `Tr(rho^2)` for
     /// Hermitian rho).
     pub fn purity(&self) -> f64 {
         let dim = self.dimension();

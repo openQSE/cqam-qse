@@ -13,11 +13,11 @@ use super::types::{EmitConfig, EmitMode, UsedRegisters};
 /// Emit the declaration block for all used registers.
 ///
 /// Returns a string containing one declaration per line, in the order:
-/// 1. Integer registers (int[64])
-/// 2. Float registers (float[64])
-/// 3. Complex register pairs (float[64] for _re and _im)
-/// 4. Quantum registers (qubit[16])
-/// 5. Hybrid/measurement registers (bit[16])
+/// 1. Integer registers (`int[64]`)
+/// 2. Float registers (`float[64]`)
+/// 3. Complex register pairs (`float[64]` for _re and _im)
+/// 4. Quantum registers (`qubit[16]`)
+/// 5. Hybrid/measurement registers (`bit[16]`)
 /// 6. CMEM array (if used)
 ///
 /// Returns an empty string if no registers are used.

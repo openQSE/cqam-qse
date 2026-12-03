@@ -31,14 +31,14 @@ impl CMem {
         Self::default()
     }
 
-    /// Load the value at CMEM[addr].
+    /// Load the value at `CMEM[addr]`.
     ///
     /// Always succeeds because addr is u16 and the memory has 65536 cells.
     pub fn load(&self, addr: u16) -> i64 {
         self.cells[addr as usize]
     }
 
-    /// Store a value at CMEM[addr].
+    /// Store a value at `CMEM[addr]`.
     ///
     /// Always succeeds because addr is u16 and the memory has 65536 cells.
     pub fn store(&mut self, addr: u16, val: i64) {
@@ -108,21 +108,21 @@ impl<Q: Clone + std::fmt::Debug> QMem<Q> {
         Self::default()
     }
 
-    /// Load the quantum state at QMEM[addr].
+    /// Load the quantum state at `QMEM[addr]`.
     ///
     /// Returns None if the slot is unoccupied.
     pub fn load(&self, addr: u8) -> Option<&Q> {
         self.slots[addr as usize].as_ref()
     }
 
-    /// Store a quantum state at QMEM[addr].
+    /// Store a quantum state at `QMEM[addr]`.
     ///
     /// Overwrites any existing state in that slot.
     pub fn store(&mut self, addr: u8, state: Q) {
         self.slots[addr as usize] = Some(state);
     }
 
-    /// Take (remove and return) the quantum state at QMEM[addr].
+    /// Take (remove and return) the quantum state at `QMEM[addr]`.
     ///
     /// Leaves the slot empty (None). Useful for destructive operations.
     pub fn take(&mut self, addr: u8) -> Option<Q> {

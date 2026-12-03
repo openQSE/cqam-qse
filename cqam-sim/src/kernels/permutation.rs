@@ -24,7 +24,7 @@ use crate::constants::PAR_THRESHOLD;
 /// An inverse table is precomputed at construction time to enable
 /// cache-friendly parallel gather patterns in `apply_sv` and `apply`.
 pub struct Permutation {
-    /// The permutation table: table[k] = sigma(k).
+    /// The permutation table: `table[k] = sigma(k)`.
     /// Length must equal the dimension of the quantum register.
     /// Must be a valid permutation: each value in 0..dim appears exactly once.
     pub table: Vec<usize>,

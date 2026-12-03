@@ -28,7 +28,7 @@ impl IntRegFile {
         Self::default()
     }
 
-    /// Read integer register R[idx].
+    /// Read integer register `R[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
     pub fn get(&self, idx: u8) -> Result<i64, CqamError> {
@@ -49,7 +49,7 @@ impl IntRegFile {
         &mut self.regs
     }
 
-    /// Write integer register R[idx].
+    /// Write integer register `R[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
     pub fn set(&mut self, idx: u8, val: i64) -> Result<(), CqamError> {
@@ -86,7 +86,7 @@ impl FloatRegFile {
         Self::default()
     }
 
-    /// Read float register F[idx].
+    /// Read float register `F[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
     pub fn get(&self, idx: u8) -> Result<f64, CqamError> {
@@ -107,7 +107,7 @@ impl FloatRegFile {
         &mut self.regs
     }
 
-    /// Write float register F[idx].
+    /// Write float register `F[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
     pub fn set(&mut self, idx: u8, val: f64) -> Result<(), CqamError> {
@@ -144,7 +144,7 @@ impl ComplexRegFile {
         Self::default()
     }
 
-    /// Read complex register Z[idx].
+    /// Read complex register `Z[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
     pub fn get(&self, idx: u8) -> Result<(f64, f64), CqamError> {
@@ -165,7 +165,7 @@ impl ComplexRegFile {
         &mut self.regs
     }
 
-    /// Write complex register Z[idx].
+    /// Write complex register `Z[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
     pub fn set(&mut self, idx: u8, val: (f64, f64)) -> Result<(), CqamError> {
@@ -233,7 +233,7 @@ impl HybridRegFile {
         Self::default()
     }
 
-    /// Read hybrid register H[idx].
+    /// Read hybrid register `H[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 8`.
     pub fn get(&self, idx: u8) -> Result<&HybridValue, CqamError> {
@@ -254,7 +254,7 @@ impl HybridRegFile {
         &mut self.regs
     }
 
-    /// Write hybrid register H[idx].
+    /// Write hybrid register `H[idx]`.
     ///
     /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 8`.
     pub fn set(&mut self, idx: u8, val: HybridValue) -> Result<(), CqamError> {

@@ -11,7 +11,7 @@ use cqam_core::instruction::FlagId;
 /// Condition flags are updated by arithmetic, comparison, and quantum
 /// instructions. Trap flags are set by runtime faults and checked by the ISR
 /// dispatch loop after each instruction. The flag IDs used by `JMPF` and
-/// `get_flag` are defined in [`cqam_core::instruction::flag_id`].
+/// `get_flag` are defined by [`cqam_core::instruction::FlagId`].
 #[derive(Debug, Default, Clone)]
 pub struct ProgramStateWord {
     // --- Classical condition flags ---

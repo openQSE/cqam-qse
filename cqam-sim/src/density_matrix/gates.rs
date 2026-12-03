@@ -88,11 +88,11 @@ impl DensityMatrix {
         };
     }
 
-    /// Apply a diagonal unitary in-place: rho'[i][j] = phases[i] * conj(phases[j]) * rho[i][j].
+    /// Apply a diagonal unitary in-place: `rho'[i][j] = phases[i] * conj(phases[j]) * rho[i][j]`.
     ///
     /// This is O(dim^2) instead of O(dim^3) for the general apply_unitary path.
-    /// The `phases` slice must have exactly `dim` elements, where phases[k] is
-    /// the diagonal entry U[k][k] of the unitary.
+    /// The `phases` slice must have exactly `dim` elements, where `phases[k]` is
+    /// the diagonal entry `U[k][k]` of the unitary.
     ///
     /// # Panics
     /// Panics if `phases.len() != dim`.

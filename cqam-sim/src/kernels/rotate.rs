@@ -1,12 +1,12 @@
 //! Diagonal rotation kernel (kernel_id = 5).
 //!
 //! Constructs a diagonal unitary where each basis state |k> acquires a
-//! k-dependent phase: U[k][k] = exp(i * theta * k). Off-diagonal entries
+//! k-dependent phase: `U[k][k] = exp(i * theta * k)`. Off-diagonal entries
 //! are zero.
 //!
 //! Properties:
 //! - Unitary: U^dagger U = I (diagonal with unit-modulus entries).
-//! - Preserves diagonal probabilities (|U[k][k]|^2 = 1 for all k).
+//! - Preserves diagonal probabilities (`|U[k][k]|^2 = 1` for all k).
 //! - Modifies off-diagonal coherences of the density matrix.
 //! - theta = 0 => U = I (identity).
 //! - theta = 2*pi/dim => primitive dim-th root of unity ramp.
@@ -33,7 +33,7 @@ impl Kernel for Rotate {
     /// Apply the diagonal rotation: rho' = U rho U^dagger.
     ///
     /// Constructs U as a dim x dim diagonal matrix with
-    /// U[k][k] = C64::exp_i(self.theta * k), then delegates to
+    /// `U[k][k] = C64::exp_i(self.theta * k)`, then delegates to
     /// DensityMatrix::apply_diagonal_unitary.
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
         let dim = input.dimension();

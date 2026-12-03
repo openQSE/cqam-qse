@@ -2,8 +2,8 @@
 //!
 //! Applies an arbitrary diagonal unitary matrix whose entries are provided
 //! as a vector of complex numbers read from CMEM. Each entry d_k multiplies
-//! basis state |k>: the statevector transform is psi'[k] = d_k * psi[k],
-//! and the density matrix transform is rho'[i][j] = d_i * rho[i][j] * conj(d_j).
+//! basis state |k>: the statevector transform is `psi'[k] = d_k * psi[k]`,
+//! and the density matrix transform is `rho'[i][j] = d_i * rho[i][j] * conj(d_j)`.
 //!
 //! Unlike Rotate and PhaseShift, which compute diagonal entries from a
 //! formula, this kernel reads entries from CMEM, allowing fully arbitrary
@@ -22,8 +22,8 @@ use crate::constants::PAR_THRESHOLD;
 ///
 /// Applies an arbitrary diagonal unitary matrix whose entries are
 /// provided as a vector of complex numbers. Each entry d_k multiplies
-/// basis state |k>: the statevector transform is psi'[k] = d_k * psi[k],
-/// and the density matrix transform is rho'[i][j] = d_i * rho[i][j] * conj(d_j).
+/// basis state |k>: the statevector transform is `psi'[k] = d_k * psi[k]`,
+/// and the density matrix transform is `rho'[i][j] = d_i * rho[i][j] * conj(d_j)`.
 ///
 /// Unlike Rotate and PhaseShift, which compute diagonal entries from a
 /// formula, this kernel reads entries from CMEM, allowing fully arbitrary

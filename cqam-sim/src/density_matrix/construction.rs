@@ -128,7 +128,7 @@ impl DensityMatrix {
 
     /// Construct a mixed state from weighted pure states.
     ///
-    /// rho = sum_i weights[i] * |psi_i><psi_i|
+    /// `rho = sum_i weights[i] * |psi_i><psi_i|`
     ///
     /// All statevectors must have the same dimension. Weights should be
     /// non-negative and will be normalized to sum to 1.

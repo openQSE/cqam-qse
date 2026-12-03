@@ -9,7 +9,7 @@
 //! | Module | Key type | Purpose |
 //! |--------|----------|---------|
 //! | [`instruction`] | [`Instruction`](instruction::Instruction) | Complete ISA enum |
-//! | [`opcode`] | [`encode`](opcode::encode) / [`decode`](opcode::decode) | 32-bit binary encoding |
+//! | [`opcode`] | [`encode`](fn@opcode::encode) / [`decode`](fn@opcode::decode) | 32-bit binary encoding |
 //! | [`parser`] | [`parse_program`](parser::parse_program) | Text-format parser |
 //! | [`register`] | `IntRegFile`, `FloatRegFile`, `ComplexRegFile`, `HybridRegFile` | Register files |
 //! | [`memory`] | [`CMem`](memory::CMem), [`QMem`](memory::QMem) | Classical and quantum memory |

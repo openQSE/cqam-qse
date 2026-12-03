@@ -68,7 +68,7 @@ impl QuantumRegister {
     }
 
     /// Get a density matrix element (row, col).
-    /// For Statevector: computes psi[row] * conj(psi[col]) on the fly.
+    /// For Statevector: computes `psi[row] * conj(psi[col])` on the fly.
     pub fn get_element(&self, row: usize, col: usize) -> C64 {
         match self {
             QuantumRegister::Pure(sv) => sv.amplitude(row) * sv.amplitude(col).conj(),

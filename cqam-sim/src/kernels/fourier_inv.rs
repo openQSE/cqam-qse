@@ -13,7 +13,7 @@ use crate::constants::PAR_THRESHOLD;
 /// Inverse Quantum Fourier Transform kernel (kernel_id = 7).
 ///
 /// Constructs the IQFT unitary (conjugate transpose of QFT):
-///   IQFT[j][k] = (1/sqrt(N)) * exp(-2*pi*i*j*k/N)
+///   `IQFT[j][k] = (1/sqrt(N)) * exp(-2*pi*i*j*k/N)`
 pub struct FourierInv;
 
 /// Build a controlled-phase 4x4 gate matrix for a given angle.

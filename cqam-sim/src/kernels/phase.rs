@@ -1,7 +1,7 @@
 //! Phase shift kernel (kernel_id = 6).
 //!
 //! Constructs a diagonal unitary where the phase ramp rate is determined
-//! by the modulus of a complex parameter: U[k][k] = exp(i * |z| * k).
+//! by the modulus of a complex parameter: `U[k][k] = exp(i * |z| * k)`.
 //!
 //! Properties:
 //! - Identical structure to Rotate, but the angle is |z| = sqrt(re^2 + im^2).
@@ -31,7 +31,7 @@ impl Kernel for PhaseShift {
     /// Apply the phase shift: rho' = U rho U^dagger.
     ///
     /// Computes angle = self.amplitude.norm(), then constructs U as a
-    /// dim x dim diagonal matrix with U[k][k] = C64::exp_i(angle * k),
+    /// dim x dim diagonal matrix with `U[k][k] = C64::exp_i(angle * k)`,
     /// and delegates to DensityMatrix::apply_diagonal_unitary.
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
         let rate = self.amplitude.norm();

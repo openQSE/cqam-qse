@@ -13,7 +13,7 @@ use crate::constants::PAR_THRESHOLD;
 /// Quantum Fourier Transform kernel (kernel_id = 2).
 ///
 /// Constructs the QFT unitary:
-///   QFT[j][k] = (1/sqrt(N)) * exp(2*pi*i*j*k/N)
+///   `QFT[j][k] = (1/sqrt(N)) * exp(2*pi*i*j*k/N)`
 pub struct Fourier;
 
 /// Build a controlled-phase 4x4 gate matrix for a given angle.

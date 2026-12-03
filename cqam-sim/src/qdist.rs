@@ -19,7 +19,7 @@ use rand::Rng;
 /// `QDist<T>` pairs a domain `Vec<T>` with a parallel `Vec<f64>` of
 /// probabilities. In the CQAM context `T` is almost always `u16` (basis state
 /// indices 0..2^n), and distributions are produced by reading the diagonal of
-/// a [`cqam_sim::density_matrix::DensityMatrix`] after quantum measurement.
+/// a [`DensityMatrix`](crate::density_matrix::DensityMatrix) after quantum measurement.
 ///
 /// Invariant: `domain.len() == probabilities.len()` (enforced by [`QDist::new`]).
 /// The probabilities are not automatically normalised; call [`QDist::normalize`]
@@ -69,7 +69,7 @@ impl<T: Clone> QDist<T> {
 // --- Fidelity metrics ---
 
 impl QDist<u16> {
-    /// Shannon entropy of the probability distribution, normalized to [0,1].
+    /// Shannon entropy of the probability distribution, normalized to \[0, 1\].
     ///
     /// Returns H / log2(n), where H = -sum(p * log2(p)) and n is the number
     /// of states. A value of 0.0 means a delta distribution (no superposition),
@@ -130,13 +130,13 @@ pub trait Measurable<TOut> {
     /// Ties are broken by index order. Returns `None` if the domain is empty.
     fn measure_deterministic(&self) -> Option<TOut>;
 
-    /// Compute the probability-weighted expectation E[X] = sum_k x_k * p_k.
+    /// Compute the probability-weighted expectation `E[X] = sum_k x_k * p_k`.
     ///
     /// Returns `None` if the domain is empty.
     fn expected_value(&self) -> Option<f64>;
 }
 
-/// Implement Measurable<u16> for QDist<u16>.
+/// `Measurable<u16>` for `QDist<u16>`.
 impl Measurable<u16> for QDist<u16> {
     /// Stochastic measurement: sample from the probability distribution
     /// using weighted random selection.

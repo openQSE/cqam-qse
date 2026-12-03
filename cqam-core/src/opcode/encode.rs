@@ -22,21 +22,21 @@ use super::constants::{
 /// * `label_map` - Maps label names to resolved word addresses. Required for
 ///   encoding JMP, JIF, CALL, JMPF, and LABEL instructions. A jump target
 ///   that is not in the map may be `@N`, meaning address N: the form
-///   [`decode`](super::decode) writes, so `encode(decode(w))` gives `w`.
+///   [`decode`](fn@super::decode) writes, so `encode(decode(w))` gives `w`.
 ///
 /// # Errors
 ///
-/// Returns [`CqamError`](crate::error::CqamError) if:
+/// Returns [`CqamError`] if:
 /// - A jump/call target is neither in `label_map` nor `@N`, or a LABEL's
 ///   name is not in `label_map`
-///   ([`CqamError::UnresolvedLabel`](crate::error::CqamError::UnresolvedLabel)).
+///   ([`CqamError::UnresolvedLabel`]).
 /// - A target address exceeds its field (24 bits for JMP, CALL, JGT, JLE;
 ///   16 bits for JIF, JMPF, JMPFN, SETIV), or a LABEL's address exceeds
 ///   16 bits
-///   ([`CqamError::AddressOverflow`](crate::error::CqamError::AddressOverflow),
+///   ([`CqamError::AddressOverflow`],
 ///   naming the label).
 /// - A register index exceeds its file's range
-///   ([`CqamError::OperandOverflow`](crate::error::CqamError::OperandOverflow)).
+///   ([`CqamError::OperandOverflow`]).
 /// - A shift amount, kernel ID, or function ID exceeds its field width.
 ///
 /// # Instruction word formats
@@ -684,7 +684,7 @@ fn validate_reg3(idx: u8, field: &str) -> Result<(), CqamError> {
 
 /// Resolve a jump target to a word address: a name in `label_map`, or else
 /// `@N` (see [`address_target`]), which is address N. `@N` is how
-/// [`decode`](super::decode) writes targets, so a decoded jump encodes back
+/// [`decode`](fn@super::decode) writes targets, so a decoded jump encodes back
 /// to the same word. Anything else is an error.
 fn resolve_label(name: &str, label_map: &HashMap<String, u32>) -> Result<u32, CqamError> {
     if let Some(&addr) = label_map.get(name) {

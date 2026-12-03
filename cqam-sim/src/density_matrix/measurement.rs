@@ -15,7 +15,7 @@ impl DensityMatrix {
     /// and the post-measurement density matrix.
     ///
     /// Steps:
-    ///   1. Compute p(0) = sum over basis states with qubit=0 of rho[k][k]
+    ///   1. Compute p(0) = the sum of `rho[k][k]` over basis states with qubit = 0
     ///   2. Sample outcome: 0 with probability p(0), else 1
     ///   3. Project: rho' = P_outcome * rho * P_outcome / p(outcome)
     ///      where P_0 = I_rest tensor |0><0| and P_1 = I_rest tensor |1><1|
@@ -114,7 +114,7 @@ impl DensityMatrix {
     }
 
     /// Deterministic measurement: return the basis state with the highest
-    /// diagonal probability (argmax of Re(rho[k][k])).
+    /// diagonal probability (argmax of `Re(rho[k][k])`).
     pub fn measure_deterministic(&self) -> u16 {
         let dim = self.dimension();
         let mut max_idx = 0;

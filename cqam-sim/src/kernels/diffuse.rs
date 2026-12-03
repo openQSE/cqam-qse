@@ -12,7 +12,7 @@ use crate::constants::PAR_THRESHOLD;
 /// Grover's diffusion kernel (kernel_id = 3).
 ///
 /// D = 2|s><s| - I, where |s> = (1/sqrt(N)) sum_k |k>.
-/// Matrix entries: D[j][k] = 2/N - delta_{j,k}
+/// Matrix entries: `D[j][k] = 2/N - delta_{j,k}`
 pub struct Diffuse;
 
 impl Kernel for Diffuse {

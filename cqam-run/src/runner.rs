@@ -9,7 +9,7 @@
 //!   quantum fidelity thresholds.
 //!
 //! The runner owns the instruction fetch-execute loop and ISR dispatch.
-//! [`execute_instruction`](cqam_vm::executor::execute_instruction) is the
+//! [`execute_instruction`] is the
 //! sole authority on PC advancement; this module must not advance the PC
 //! independently.
 

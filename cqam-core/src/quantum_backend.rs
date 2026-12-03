@@ -352,7 +352,7 @@ pub trait QuantumBackend: Send {
     /// Get the diagonal probabilities (all basis states) for a quantum register.
     fn diagonal_probabilities(&self, handle: QRegHandle) -> Result<Vec<f64>, CqamError>;
 
-    /// Get a single matrix element rho[i][j] as (re, im).
+    /// Get a single matrix element `rho[i][j]` as (re, im).
     fn get_element(&self, handle: QRegHandle, row: usize, col: usize) -> Result<C64, CqamError>;
 
     /// Get the amplitude of basis state `index` (only meaningful for pure states).
