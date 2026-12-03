@@ -50,11 +50,12 @@ pub fn disassemble(
     let empty = HashMap::new();
     let dmap = debug_map.unwrap_or(&empty);
 
-    let mut lines = Vec::with_capacity(code.len());
+    let mut text = String::new();
     for &word in code {
-        lines.push(disassemble_one(word, Some(dmap))?);
+        text.push_str(&disassemble_one(word, Some(dmap))?);
+        text.push('\n'); // every line, the last included, ends with a newline
     }
-    Ok(lines.join("\n"))
+    Ok(text)
 }
 
 /// Disassemble a single instruction word into its text representation.
@@ -331,6 +332,15 @@ mod tests {
     fn test_disassemble_empty() {
         let text = disassemble(&[], None).unwrap();
         assert_eq!(text, "");
+    }
+
+    #[test]
+    fn test_disassemble_ends_every_line_with_a_newline() {
+        let code = [
+            opcode::encode(&Instruction::ILdi { dst: 0, imm: 1 }, &HashMap::new()).unwrap(),
+            opcode::encode(&Instruction::Halt, &HashMap::new()).unwrap(),
+        ];
+        assert_eq!(disassemble(&code, None).unwrap(), "ILDI R0, 1\nHALT\n");
     }
 
     #[test]
