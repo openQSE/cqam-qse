@@ -18,7 +18,8 @@ Register prefixes indicate the register file:
 - `q0`-`q7` -- quantum registers
 - `h0`-`h7` -- hybrid registers
 
-Comments use `#` or `//`. Blank lines are ignored.
+Comments use `#` or `//` and run to the end of the line; inside a string
+(`.ascii "#1"`) both are text. Blank lines are ignored.
 
 ## Pragma Directives
 

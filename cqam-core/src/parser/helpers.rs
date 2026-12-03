@@ -13,7 +13,8 @@ use crate::instruction::Instruction;
 
 /// Strip comments from a line.
 ///
-/// Removes everything from the first `//` or `#` to end of line.
+/// Removes everything from the first `//` or `#` outside a double-quoted
+/// string to end of line, so `.ascii "#1 // ok"` keeps its text.
 /// Lines starting with `#!` are NOT stripped (they are pragmas, handled
 /// before this function is called).
 pub(crate) fn strip_comments(line: &str) -> &str {
@@ -22,20 +23,29 @@ pub(crate) fn strip_comments(line: &str) -> &str {
         return line;
     }
 
-    let double_slash_pos = line.find("//");
-    let hash_pos = line.find('#');
-
-    let comment_pos = match (double_slash_pos, hash_pos) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    };
-
-    match comment_pos {
+    match comment_start(line) {
         Some(pos) => line[..pos].trim_end(),
         None => line,
     }
+}
+
+/// Byte offset of the `#` or `//` that starts a comment, skipping strings
+/// (where `\"` does not end the string).
+fn comment_start(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut in_string = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if in_string => i += 1,
+            b'"' => in_string = !in_string,
+            b'#' if !in_string => return Some(i),
+            b'/' if !in_string && bytes.get(i + 1) == Some(&b'/') => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Extract the opcode token and operand remainder from a line.

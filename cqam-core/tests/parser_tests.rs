@@ -44,6 +44,25 @@ fn test_parse_inline_comment_double_slash() {
     );
 }
 
+#[test]
+fn test_comment_markers_inside_strings_are_text() {
+    let src = "\
+.data
+s:
+    .ascii \"#1 // \\\"#\\\" \"   # comment
+t:  .ascii \"a#b\" // comment
+.code
+    ildi r0, @s.strlen  # 10
+    ildi r1, @t.strlen
+    halt
+";
+    let p = parse_program(src).unwrap();
+    let text: String = p.data_section.cells[..10].iter().map(|&c| c as u8 as char).collect();
+    assert_eq!(text, "#1 // \"#\" ");
+    assert_eq!(p.instructions[0], Instruction::ILdi { dst: 0, imm: 10 });
+    assert_eq!(p.instructions[1], Instruction::ILdi { dst: 1, imm: 3 });
+}
+
 // ===========================================================================
 // NOP
 // ===========================================================================
