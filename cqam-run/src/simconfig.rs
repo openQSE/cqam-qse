@@ -44,18 +44,31 @@ pub enum BackendChoice {
     },
 }
 
+/// Default minimum purity before a QuantumError trap.
+pub const DEFAULT_FIDELITY_THRESHOLD: f64 = 0.95;
+
+/// Default instruction-cycle limit.
+pub const DEFAULT_MAX_CYCLES: usize = 1000;
+
+fn default_fidelity_threshold() -> Option<f64> {
+    Some(DEFAULT_FIDELITY_THRESHOLD)
+}
+
 /// Simulator configuration loaded from a TOML file or built from defaults.
 ///
+/// Shared by `cqam-run` and `cqam-dbg`, so one file configures both.
 /// All fields are `Option<T>` to support partial TOML files; `None` means
 /// "use the hardcoded default" and is handled by the runner at startup.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct SimConfig {
-    /// Minimum acceptable quantum fidelity metric.
+    /// Minimum acceptable purity Tr(rho^2) of a quantum register.
     ///
-    /// When the superposition or entanglement metric of a quantum register
-    /// drops below this value after a `QKERNEL` or `QOBSERVE`, the VM sets
-    /// the `int_quantum_err` PSW flag and dispatches a QuantumError interrupt.
-    /// Default: `0.95`.
+    /// When a quantum operation leaves a register's purity below this value,
+    /// the VM raises a QuantumError trap; without a handler (SETIV) the
+    /// program halts. `0` disables the check. Default: `0.95`, also when a
+    /// config file omits the key. Under the trajectory noise method each
+    /// trajectory is a pure state, so the check cannot fire.
+    #[serde(default = "default_fidelity_threshold")]
     pub fidelity_threshold: Option<f64>,
 
     /// Maximum number of instructions to execute before forcing a halt.
@@ -148,6 +161,12 @@ pub struct SimConfig {
     /// QPU job polling timeout in seconds (from --qpu-timeout).
     #[serde(skip)]
     pub qpu_timeout: Option<u64>,
+
+    /// Largest density matrix the simulator may allocate, in GiB. A QPREP
+    /// (or tensor product) that would exceed it fails with an error instead
+    /// of exhausting memory. `0` = unlimited. Default: 8 (up to 14 qubits).
+    #[serde(default)]
+    pub max_density_matrix_gib: Option<f64>,
 }
 
 impl Default for SimConfig {
@@ -171,6 +190,7 @@ impl Default for SimConfig {
             iqm_server_url: None,
             iqm_token: None,
             qpu_timeout: None,
+            max_density_matrix_gib: None,
         }
     }
 }
@@ -192,6 +212,35 @@ impl SimConfig {
         toml::from_str(&content).map_err(|e| CqamError::ConfigError(
             format!("Failed to parse config TOML: {}", e)
         ))
+    }
+
+    /// The noise profile in effect, if any (`none` counts as no noise).
+    pub fn noise_profile(&self) -> Option<&str> {
+        self.noise_model.as_deref().filter(|name| *name != "none")
+    }
+
+    /// The explicitly requested noise method; `None` for automatic selection.
+    pub fn requested_noise_method(&self) -> Result<Option<cqam_sim::noise::NoiseMethod>, String> {
+        match self.noise_method.as_deref() {
+            None | Some("auto") => Ok(None),
+            Some(name) => cqam_sim::noise::NoiseMethod::parse(name).map(Some).ok_or_else(|| {
+                format!("Unknown noise method '{}'. Valid: auto, density-matrix, trajectory", name)
+            }),
+        }
+    }
+
+    /// The cycle limit in effect (`max_cycles`, or [`DEFAULT_MAX_CYCLES`]).
+    pub fn max_cycles_or_default(&self) -> usize {
+        self.max_cycles.unwrap_or(DEFAULT_MAX_CYCLES)
+    }
+
+    /// The density-matrix size limit in bytes; `None` means unlimited.
+    pub fn density_matrix_limit(&self) -> Option<u64> {
+        match self.max_density_matrix_gib {
+            None => Some(cqam_sim::constants::DEFAULT_DENSITY_MATRIX_LIMIT),
+            Some(gib) if gib > 0.0 => Some((gib * (1u64 << 30) as f64) as u64),
+            Some(_) => None,
+        }
     }
 
     /// Resolve the noise method based on config and qubit count.
@@ -235,6 +284,8 @@ impl SimConfig {
         if let Some(budget) = self.bell_pair_budget {
             vm.bell_pair_budget = budget;
         }
+
+        vm.enable_interrupts = self.enable_interrupts.unwrap_or(true);
 
         // Thread count precedence: CLI (SimConfig) > pragma > VmConfig default
         if let Some(threads) = self.default_threads {

@@ -26,7 +26,7 @@ use cqam_sim::circuit_backend::CircuitBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
-use cqam_vm::isr::{self, Trap, MaskableTrap};
+use cqam_vm::isr;
 use crate::simconfig::{BackendChoice, SimConfig};
 use crate::shot::{RunResult, resample_dist};
 
@@ -189,32 +189,11 @@ fn run_sim_with_backend(
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
         let mut ctx = ExecutionContext::new(program);
-
-        // Pre-load .data section into CMEM
-        if let Some(ds) = data {
-            if !ds.cells.is_empty() {
-                ctx.cmem.load_data(&ds.cells);
-            }
-        }
-
-        // Pre-load .shared section into CMEM at shared.base
-        if !shared.cells.is_empty() {
-            let base = shared.base as usize;
-            for (i, &val) in shared.cells.iter().enumerate() {
-                ctx.cmem.store((base + i) as u16, val);
-            }
-            // VM convention: (base, size).
-            ctx.shared_region = Some((shared.base, shared.cells.len() as u16));
-        }
+        ctx.load_sections(data, shared);
+        ctx.apply_config(config.to_vm_config(metadata));
 
         let mut fork_mgr = ForkManager::new();
-        let max_cycles = config.max_cycles.unwrap_or(1000);
-        let enable_interrupts = config.enable_interrupts.unwrap_or(true);
-
-        let vm_config = config.to_vm_config(metadata);
-        ctx.thread_count = vm_config.default_threads;
-        ctx.bell_pair_budget = vm_config.bell_pair_budget;
-        ctx.config = vm_config;
+        let max_cycles = config.max_cycles_or_default();
 
         let _ = private;
 
@@ -222,7 +201,7 @@ fn run_sim_with_backend(
             use std::time::{SystemTime, UNIX_EPOCH};
             SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
         });
-        run_with_shots(&mut ctx, &mut backend, &mut fork_mgr, max_cycles, enable_interrupts, shots, base_seed)?;
+        run_with_shots(&mut ctx, &mut backend, &mut fork_mgr, max_cycles, shots, base_seed)?;
         return Ok(RunResult::Shots(ctx));
     }
 
@@ -240,13 +219,22 @@ fn configure_sim_backend(
     metadata: &ProgramMetadata,
 ) -> Result<(), CqamError> {
     backend.set_force_density_matrix(config.force_density_matrix);
+    backend.set_density_matrix_limit(config.density_matrix_limit());
     if let Some(ref noise_name) = config.noise_model {
         if noise_name != "none" {
             let noise = crate::simconfig::build_noise_model(noise_name)?;
             // The register size QPREP will use: CLI > `#! qubits` pragma > default.
-            let num_qubits = config.to_vm_config(metadata).default_qubits;
-            let method = config.resolve_noise_method(num_qubits)
+            let vm_config = config.to_vm_config(metadata);
+            let method = config.resolve_noise_method(vm_config.default_qubits)
                 .unwrap_or(cqam_sim::noise::NoiseMethod::DensityMatrix);
+            if method == cqam_sim::noise::NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
+                eprintln!(
+                    "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
+                     method: each trajectory is a pure state, so QuantumError cannot fire. \
+                     Use --noise-method density-matrix to apply it.",
+                    vm_config.min_purity
+                );
+            }
             backend.set_noise_model(Some(noise), method);
         }
     }
@@ -424,37 +412,13 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     mut backend: B,
 ) -> Result<RunResult, CqamError> {
     let mut ctx = ExecutionContext::new(program);
-
-    // Pre-load .data section into CMEM
-    if let Some(ds) = data {
-        if !ds.cells.is_empty() {
-            ctx.cmem.load_data(&ds.cells);
-        }
-    }
-
-    // Pre-load .shared section into CMEM at shared.base
-    if !shared.cells.is_empty() {
-        let base = shared.base as usize;
-        for (i, &val) in shared.cells.iter().enumerate() {
-            ctx.cmem.store(
-                (base + i) as u16,
-                val,
-            );
-        }
-        // VM convention: (base, size).
-        ctx.shared_region = Some((shared.base, shared.cells.len() as u16));
-    }
+    ctx.load_sections(data, shared);
+    // Unified VmConfig from SimConfig + metadata (CLI > pragma > default)
+    ctx.apply_config(config.to_vm_config(metadata));
 
     let mut fork_mgr = ForkManager::new();
-    let max_cycles = config.max_cycles.unwrap_or(1000);
-    let enable_interrupts = config.enable_interrupts.unwrap_or(true);
+    let max_cycles = config.max_cycles_or_default();
     let mut cycle_count: usize = 0;
-
-    // Build unified VmConfig from SimConfig + metadata (CLI > pragma > default)
-    let vm_config = config.to_vm_config(metadata);
-    ctx.thread_count = vm_config.default_threads;
-    ctx.bell_pair_budget = vm_config.bell_pair_budget;
-    ctx.config = vm_config;
 
     // Store private section size
     let _ = private;
@@ -466,12 +430,14 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
             break;
         }
 
-        let instr = ctx.program[ctx.pc].clone();
+        let pc = ctx.pc;
+        let instr = ctx.program[pc].clone();
         execute_instruction(&mut ctx, &instr, &mut fork_mgr, &mut backend)?;
         cycle_count += 1;
 
-        // ISR dispatch: check for pending traps and route through ISR table
-        dispatch_pending_traps(&mut ctx, enable_interrupts);
+        // ISR dispatch: route pending traps through the ISR table; an
+        // unhandled one halts and is recorded in ctx.unhandled_traps.
+        isr::dispatch_pending_traps(&mut ctx, pc);
 
         if ctx.psw.trap_halt {
             break;
@@ -507,40 +473,6 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
 pub fn run_program(program: Vec<Instruction>) -> Result<RunResult, CqamError> {
     let config = SimConfig::default();
     run_program_with_config(program, &config)
-}
-
-/// Dispatch pending maskable traps through the ISR table.
-///
-/// Checks each maskable trap flag in priority order. For each pending trap:
-/// 1. Look up the handler address in ctx.isr_table.
-/// 2. Clear the pending flag (it has been acknowledged).
-/// 3. Call isr::handle_trap() with the looked-up handler address.
-///
-/// If handle_trap dispatches to a handler, ctx.pc is redirected to the handler
-/// (with the original PC saved on the call stack for RETI).
-/// If no handler is registered, handle_trap applies default behavior
-/// (setting trap_halt).
-fn dispatch_pending_traps(ctx: &mut ExecutionContext, enable_interrupts: bool) {
-    if ctx.psw.trap_arith {
-        let trap = Trap::Maskable(MaskableTrap::Arithmetic);
-        let handler = ctx.isr_table.get_handler(&trap);
-        ctx.psw.trap_arith = false; // Acknowledge the trap
-        isr::handle_trap(trap, ctx, handler, enable_interrupts);
-    }
-
-    if ctx.psw.int_quantum_err {
-        let trap = Trap::Maskable(MaskableTrap::QuantumError);
-        let handler = ctx.isr_table.get_handler(&trap);
-        ctx.psw.int_quantum_err = false;
-        isr::handle_trap(trap, ctx, handler, enable_interrupts);
-    }
-
-    if ctx.psw.int_sync_fail {
-        let trap = Trap::Maskable(MaskableTrap::SyncFailure);
-        let handler = ctx.isr_table.get_handler(&trap);
-        ctx.psw.int_sync_fail = false;
-        isr::handle_trap(trap, ctx, handler, enable_interrupts);
-    }
 }
 
 // =============================================================================
@@ -591,7 +523,6 @@ fn run_with_shots(
     backend: &mut SimulationBackend,
     fork_mgr: &mut ForkManager,
     max_cycles: usize,
-    enable_interrupts: bool,
     shots: u32,
     base_seed: u64,
 ) -> Result<(), CqamError> {
@@ -606,6 +537,9 @@ fn run_with_shots(
     // a quantum gate within the same section (mid-circuit measurement feedback).
     let mut section_seen_meas = false;
     let mut section_adaptive = false;
+    // Unhandled traps that halted replayed shots (the canonical run's own
+    // are recorded in ctx directly).
+    let mut replay_traps: Vec<isr::UnhandledTrap> = Vec::new();
 
     while ctx.pc < ctx.program.len() {
         if cycle_count >= max_cycles {
@@ -634,9 +568,10 @@ fn run_with_shots(
         }
 
         // Execute the instruction
+        let pc = ctx.pc;
         execute_instruction(ctx, &instr, fork_mgr, backend)?;
         cycle_count += 1;
-        dispatch_pending_traps(ctx, enable_interrupts);
+        isr::dispatch_pending_traps(ctx, pc);
 
         if ctx.psw.trap_halt { break; }
 
@@ -686,8 +621,13 @@ fn run_with_shots(
                             continue;
                         }
                         let qf_pre = ctx.psw.qf;
+                        let replay_pc = ctx.pc;
                         execute_instruction(ctx, &replay_instr, &mut replay_fork_mgr, backend)?;
-                        dispatch_pending_traps(ctx, enable_interrupts);
+                        if let Some(trap) = isr::dispatch_pending_traps(ctx, replay_pc)
+                            && !replay_traps.contains(&trap)
+                        {
+                            replay_traps.push(trap);
+                        }
                         if ctx.psw.trap_halt { break; }
                         // Section ends when QF transitions from true to false
                         if qf_pre && !ctx.psw.qf { break; }
@@ -747,6 +687,12 @@ fn run_with_shots(
             in_quantum_section = false;
             snapshot_ctx = None;
             section_index += 1;
+        }
+    }
+
+    for trap in replay_traps {
+        if !ctx.unhandled_traps.contains(&trap) {
+            ctx.unhandled_traps.push(trap);
         }
     }
 

@@ -4,7 +4,37 @@
 //! and classical memory after a program completes.
 
 use cqam_core::register::HybridValue;
+use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
 use crate::shot::RunResult;
+
+/// Exit status of `cqam-run` when an unhandled trap halted the program.
+pub const EXIT_UNHANDLED_TRAP: i32 = 3;
+
+/// One line saying which unhandled trap halted which thread, and where.
+pub fn describe_unhandled_trap(trap: &UnhandledTrap) -> String {
+    format!(
+        "unhandled {} trap at PC {} halted thread {}",
+        trap.trap, trap.pc, trap.thread_id
+    )
+}
+
+/// How to avoid the halt: the SETIV trap ID to handle, and for
+/// QuantumError the threshold that was crossed.
+pub fn unhandled_trap_hint(trap: &MaskableTrap, min_purity: f64) -> String {
+    let setiv = match trap {
+        MaskableTrap::Arithmetic => 0,
+        MaskableTrap::QuantumError => 1,
+        MaskableTrap::SyncFailure => 2,
+    };
+    match trap {
+        MaskableTrap::QuantumError => format!(
+            "a register's purity fell below fidelity_threshold ({}); install a handler \
+             with SETIV {}, <label>, or lower fidelity_threshold",
+            min_purity, setiv
+        ),
+        _ => format!("install a handler with SETIV {}, <label> to recover", setiv),
+    }
+}
 
 /// Print execution results based on selected report options.
 ///

@@ -228,8 +228,9 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 |--------|-------------|
 | `--config <path>` | Path to TOML simulator configuration file |
 | `--qubits <n>` | Default qubits per quantum register (1-16, overrides config) |
-| `--max-cycles <n>` | Maximum instruction cycles before forced halt |
+| `--max-cycles <n>` | Maximum instruction cycles before forced halt (default 1000) |
 | `--density-matrix` | Force density-matrix backend for all quantum registers |
+| `--max-dm-gib <n>` | Largest density matrix allowed, in GiB (default 8, i.e. up to 14 qubits; 0 = unlimited) |
 | `--threads <n>` | Default thread count for HFORK parallelism (1-256) |
 | `--shots <n>` | Number of shots for QPU-realistic sampling (see Shot Mode) |
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
@@ -245,7 +246,7 @@ The simulator configuration file (TOML) supports all of the above settings plus
 additional tuning parameters:
 
 ```toml
-fidelity_threshold  = 0.95   # minimum purity before QuantumError interrupt
+fidelity_threshold  = 0.95   # minimum purity before QuantumError interrupt (0 = off)
 max_cycles          = 1000   # instruction cycle limit
 enable_interrupts   = true   # enable maskable interrupt dispatch
 default_qubits      = 2      # default qubits per QPREP
@@ -256,7 +257,11 @@ shots               = 1000   # shot count (equivalent to --shots 1000)
 noise_model         = "superconducting"  # built-in noise modality
 noise_method        = "density-matrix"  # noise simulation method
 bell_pair_budget    = 256    # Bell pairs available for QSTORE/QLOAD teleportation; 0 = unlimited
+max_density_matrix_gib = 8   # largest density matrix, in GiB; 0 = unlimited
 ```
+
+Keys left out of the file take the defaults shown here; in particular, omitting
+`fidelity_threshold` keeps the check at 0.95 rather than turning it off.
 
 Programs may also embed a qubit hint via the `#! qubits N` pragma on the first
 line, which sets the default qubit count for that program and overrides the
@@ -267,9 +272,22 @@ Quick start examples:
 
 ```bash
 cargo run --bin cqam-run -- examples/basic/qrng.cqam --print-final-state --resources
-cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --density-matrix --verbose
+# vqe_loop declares 16 qubits (a 64 GiB density matrix); run it with 8
+cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --density-matrix --qubits 8 --verbose
 cargo run --bin cqam-run -- examples/basic/ghz_verify.cqam --shots 2000 --noise superconducting
 ```
+
+#### Exit status
+
+| Status | Meaning |
+|--------|---------|
+| 0 | The program ran to completion (or to the cycle limit) |
+| 1 | Error: bad arguments, assembly or runtime error |
+| 3 | An unhandled trap halted the program (see Traps and the fidelity check) |
+
+When a trap with no handler halts the program, `cqam-run` prints the trap, the
+PC and thread where it was raised, and how to handle it, then exits with status
+3. Shot-mode runs report traps raised in any shot.
 
 ### Shot Mode
 
@@ -294,10 +312,10 @@ cargo run --bin cqam-run -- examples/basic/qrng.cqam \
     --shots 500 --noise trapped-ion --noise-method density-matrix
 ```
 
-When `--shots` is active and `--noise-method` is not specified, the runner
-auto-selects the noise method: for registers with more than 10 qubits,
-`trajectory` is preferred to keep memory tractable; for smaller registers,
-`density-matrix` is used for deterministic accuracy.
+When `--noise-method` is not specified, the runner auto-selects the noise
+method from the register size: `density-matrix` up to 12 qubits (10 with
+`--shots`) for deterministic accuracy, `trajectory` above that to keep memory
+tractable.
 
 ### Noise Models
 
@@ -332,6 +350,43 @@ Two noise simulation methods are available:
 - **`trajectory`**: Applies stochastic quantum jumps to a statevector. Each
   shot samples an independent trajectory through the channel. Scales as O(2^n)
   per shot and is preferred for high qubit counts with large shot counts.
+
+A density matrix of n qubits takes 16·4^n bytes: 4 GiB at 14 qubits, 16 GiB at
+15. Allocations over `max_density_matrix_gib` (default 8 GiB) fail with an
+error naming the instruction, rather than exhausting memory; raise the limit
+with `--max-dm-gib`, or use the trajectory method.
+
+#### Traps and the fidelity check
+
+`cqam-run` follows CQAM semantics: after each instruction, a register whose
+purity has fallen below `fidelity_threshold` (default 0.95) raises a
+`QuantumError` trap, and a trap with no handler halts the program (exit status
+3). This holds with or without noise, so a noisy program either installs a
+handler or lowers the threshold:
+
+```
+    SETIV 1, on_fidelity    # 0 = Arithmetic, 1 = QuantumError, 2 = SyncFailure
+    ...
+LABEL: on_fidelity
+    ...                     # e.g. count the event, re-prepare, or give up
+    RETI
+```
+
+```bash
+# Purity drops below 0.95 at the first noisy gate: halts with exit status 3
+cargo run --bin cqam-run -- examples/basic/error_detection.cqam --noise superconducting
+# Same run with the check off
+cargo run --bin cqam-run -- examples/basic/error_detection.cqam --noise superconducting \
+    --config <(echo 'fidelity_threshold = 0.0')
+```
+
+The check needs density matrices. Under the trajectory method each trajectory
+is a pure state, so `QuantumError` cannot fire and `cqam-run` warns that the
+threshold is not applied; QPU backends do not report purity either. Arithmetic
+traps (e.g. division by zero) and `SyncFailure` follow the same rule. Worker
+threads in an HFORK region obey it too: an unhandled trap halts the worker,
+`cqam-run` reports it after HMERGE, and threads waiting at a barrier for a
+halted worker fail with an error naming it instead of waiting forever.
 
 #### Custom noise profiles via TOML
 

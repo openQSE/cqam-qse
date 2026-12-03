@@ -29,7 +29,7 @@
 use std::process;
 use cqam_run::loader::load_program;
 use cqam_run::runner::run_program_with_data;
-use cqam_run::report::print_report;
+use cqam_run::report::{describe_unhandled_trap, print_report, unhandled_trap_hint, EXIT_UNHANDLED_TRAP};
 use cqam_run::simconfig::{BackendChoice, SimConfig};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -46,6 +46,7 @@ fn print_help() {
     eprintln!("  --psw                 Print the Program State Word");
     eprintln!("  --resources           Print cumulative resource usage counters");
     eprintln!("  --density-matrix      Force density-matrix backend (no statevector)");
+    eprintln!("  --max-dm-gib <n>      Largest density matrix to allocate, in GiB (default 8; 0 = unlimited)");
     eprintln!("  --threads <n>         Default thread count for HFORK (1-256)");
     eprintln!("  --shots <n>           Number of shots for QPU-realistic sampling");
     eprintln!("  --noise <model|path>  Noise model name (superconducting, trapped-ion, neutral-atom,");
@@ -64,6 +65,9 @@ fn print_help() {
     eprintln!("  --verbose             Print config and execution summary");
     eprintln!("  --version             Show version");
     eprintln!("  --help                Show this help message");
+    eprintln!();
+    eprintln!("Exit status: 0 on success, 1 on errors, {} when a trap with no handler", EXIT_UNHANDLED_TRAP);
+    eprintln!("(QuantumError, Arithmetic, SyncFailure) halted the program.");
 }
 
 struct CliArgs {
@@ -90,6 +94,7 @@ struct CliArgs {
     iqm_server_url: Option<String>,
     iqm_token: Option<String>,
     qpu_timeout: Option<u64>,
+    max_dm_gib: Option<f64>,
 }
 
 fn parse_args() -> Result<CliArgs, String> {
@@ -128,6 +133,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut iqm_server_url: Option<String> = None;
     let mut iqm_token: Option<String> = None;
     let mut qpu_timeout: Option<u64> = None;
+    let mut max_dm_gib: Option<f64> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -188,6 +194,17 @@ fn parse_args() -> Result<CliArgs, String> {
                     .clone());
             }
             "--density-matrix" => density_matrix = true,
+            "--max-dm-gib" => {
+                i += 1;
+                let gib: f64 = args.get(i)
+                    .ok_or("--max-dm-gib requires a size in GiB")?
+                    .parse()
+                    .map_err(|_| "--max-dm-gib must be a number of GiB (0 = unlimited)")?;
+                if !gib.is_finite() || gib < 0.0 {
+                    return Err("--max-dm-gib must be a number of GiB (0 = unlimited)".to_string());
+                }
+                max_dm_gib = Some(gib);
+            }
             "--print-final-state" => print_state = true,
             "--psw" => print_psw = true,
             "--resources" => print_resources = true,
@@ -303,6 +320,7 @@ fn parse_args() -> Result<CliArgs, String> {
         iqm_server_url,
         iqm_token,
         qpu_timeout,
+        max_dm_gib,
     })
 }
 
@@ -339,6 +357,9 @@ fn main() {
     }
     if cli.density_matrix {
         config.force_density_matrix = true;
+    }
+    if let Some(gib) = cli.max_dm_gib {
+        config.max_density_matrix_gib = Some(gib);
     }
     if let Some(n) = cli.threads {
         config.default_threads = Some(n);
@@ -481,4 +502,19 @@ fn main() {
     }
 
     print_report(&result, cli.print_state, cli.print_psw, cli.print_resources);
+
+    // A trap with no handler halts the program (CQAM semantics); say so,
+    // and exit with a distinct status so scripts notice.
+    let ctx = result.ctx();
+    if !ctx.unhandled_traps.is_empty() {
+        let mut hinted = Vec::new();
+        for trap in &ctx.unhandled_traps {
+            eprintln!("error: {}", describe_unhandled_trap(trap));
+            if !hinted.contains(&trap.trap) {
+                eprintln!("  {}", unhandled_trap_hint(&trap.trap, ctx.config.min_purity));
+                hinted.push(trap.trap.clone());
+            }
+        }
+        process::exit(EXIT_UNHANDLED_TRAP);
+    }
 }

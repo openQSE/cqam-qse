@@ -36,6 +36,7 @@ fn test_config() -> SimConfig {
         ibm_token: None,
         ibm_optimization_level: None,
         qpu_timeout: None,
+        max_density_matrix_gib: None,
         ionq_api_key: None,
         iqm_server_url: None,
         iqm_token: None,
