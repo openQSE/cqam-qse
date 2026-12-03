@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use rand::SeedableRng;
-use rand::Rng as _;
+use rand::{Rng as _, RngCore};
 use rand_chacha::ChaCha8Rng;
 
 use cqam_core::circuit_ir::{
@@ -250,7 +250,9 @@ pub struct CircuitBackend<Q: QpuBackend> {
     convergence: ConvergenceCriterion,
     shot_budget: u32,
     metrics: QpuMetrics,
-    rng_seed: Option<u64>,
+    /// Random stream for SAMPLE draws: seeded once by `set_rng_seed` and
+    /// advanced by every draw. `None` draws from the thread RNG.
+    rng: Option<ChaCha8Rng>,
 }
 
 impl<Q: QpuBackend> CircuitBackend<Q> {
@@ -272,7 +274,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             convergence,
             shot_budget,
             metrics: QpuMetrics::default(),
-            rng_seed: None,
+            rng: None,
         }
     }
 
@@ -564,6 +566,17 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // Update metrics
         self.metrics = raw.metrics.clone();
 
+        // Every mode below divides by (or draws modulo) the shot count.
+        if raw.total_shots == 0 {
+            return Err(CqamError::QpuSubmissionFailed {
+                provider: "circuit backend".to_string(),
+                detail: format!(
+                    "the job returned no shots to observe (shot budget {})",
+                    self.shot_budget
+                ),
+            });
+        }
+
         // Build result
         let result = match mode {
             ObserveMode::Dist => {
@@ -586,8 +599,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             ObserveMode::Sample => {
                 // Pick one bitstring proportional to counts using an RNG
                 let total = raw.total_shots;
-                let chosen = if let Some(seed) = self.rng_seed {
-                    let mut rng = ChaCha8Rng::seed_from_u64(seed);
+                let chosen = if let Some(rng) = self.rng.as_mut() {
                     let r: u32 = rng.r#gen::<u32>() % total;
                     pick_weighted(&raw.counts, r)
                 } else {
@@ -757,7 +769,21 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     }
 
     fn set_rng_seed(&mut self, seed: u64) {
-        self.rng_seed = Some(seed);
+        self.rng = Some(ChaCha8Rng::seed_from_u64(seed));
+    }
+
+    fn fork_rng(&mut self, thread_id: u16) {
+        // As SimulationBackend::fork_rng: a fresh key from the current
+        // state, then one stream per thread, so forked threads do not
+        // replay each other's draws.
+        if let Some(rng) = self.rng.as_mut() {
+            let mut derive = rng.clone();
+            derive.set_stream(u64::MAX);
+            let mut key = [0u8; 32];
+            derive.fill_bytes(&mut key);
+            *rng = ChaCha8Rng::from_seed(key);
+            rng.set_stream(thread_id as u64);
+        }
     }
 
     // =========================================================================
@@ -824,7 +850,7 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
             convergence: self.convergence.clone(),
             shot_budget: self.shot_budget,
             metrics: self.metrics.clone(),
-            rng_seed: self.rng_seed,
+            rng: self.rng.clone(),
         }
     }
 }
@@ -1309,5 +1335,69 @@ mod tests {
             matches!(gate, Gate1q::U3(_, _, _)),
             "Ry matrix should be recognized as U3, got {:?}", gate
         );
+    }
+
+    /// SAMPLE results of `count` fresh 3-qubit uniform registers.
+    fn seeded_samples(seed: u64, count: usize) -> Vec<i64> {
+        let mut cb = make_backend();
+        cb.set_rng_seed(seed);
+        (0..count)
+            .map(|_| {
+                let (h, _) = cb.prep(DistId::Uniform, 3, false).unwrap();
+                match cb.observe(h, ObserveMode::Sample, 0, 0).unwrap() {
+                    ObserveResult::Sample(v) => v,
+                    other => panic!("expected a sample, got {:?}", other),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_seeded_samples_advance_between_observes() {
+        // Reseeding on every observe drew the same number each time.
+        let samples = seeded_samples(7, 32);
+        let distinct: HashSet<i64> = samples.iter().copied().collect();
+        assert!(distinct.len() >= 4, "seeded samples barely vary: {:?}", samples);
+        // Still reproducible for a given seed.
+        assert_eq!(samples, seeded_samples(7, 32));
+    }
+
+    #[test]
+    fn test_observe_with_no_shots_is_an_error() {
+        let qpu = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(8),
+            NativeGateSet::Superconducting,
+            8,
+            MockCalibrationData::default(),
+            Some(42),
+        );
+        let mut cb = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 0);
+        cb.set_rng_seed(1);
+        for mode in [ObserveMode::Sample, ObserveMode::Dist, ObserveMode::Prob] {
+            let (h, _) = cb.prep(DistId::Uniform, 1, false).unwrap();
+            assert!(cb.observe(h, mode, 0, 0).is_err(), "{:?} with no shots", mode);
+        }
+    }
+
+    #[test]
+    fn test_forked_copies_draw_different_samples() {
+        let mut parent = make_backend();
+        parent.set_rng_seed(7);
+        let mut draws = |thread_id: u16| -> Vec<i64> {
+            let mut cb = parent.clone();
+            cb.fork_rng(thread_id);
+            (0..16)
+                .map(|_| {
+                    let (h, _) = cb.prep(DistId::Uniform, 3, false).unwrap();
+                    match cb.observe(h, ObserveMode::Sample, 0, 0).unwrap() {
+                        ObserveResult::Sample(v) => v,
+                        other => panic!("expected a sample, got {:?}", other),
+                    }
+                })
+                .collect()
+        };
+        let (a, b) = (draws(0), draws(1));
+        assert_ne!(a, b, "forked threads drew the same samples");
+        assert_eq!(a, draws(0));
     }
 }
