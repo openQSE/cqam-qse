@@ -117,3 +117,52 @@ fn trajectory_preparation_samples_thermal_population() {
     let probs = dm.diagonal_probabilities(h).unwrap();
     assert!((probs[0] - 0.49).abs() < 1e-12, "{probs:?}");
 }
+
+const PAULI_X: [C64; 4] = [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+
+/// Pure T1/T2 decay (T1 = T2 = 1 us), 100 ns single-qubit gates, no other
+/// noise.
+fn decay_backend(method: NoiseMethod, idle: bool, seed: u64) -> SimulationBackend {
+    let noise = SuperconductingNoise {
+        t1: 1e-6,
+        t2: 1e-6,
+        single_gate_error: 0.0,
+        single_gate_time: 1e-7,
+        readout_error: (0.0, 0.0),
+        thermal_population: 0.0,
+        ..SuperconductingNoise::default()
+    };
+    let mut backend = SimulationBackend::new();
+    backend.set_rng_seed(seed);
+    backend.set_noise_model(Some(Arc::new(noise)), method);
+    backend.set_idle_noise(idle);
+    backend
+}
+
+/// P(qubit 1 = 1) after X on both qubits, then ten identity gates on qubit 0.
+fn excited_after_idling(backend: &mut SimulationBackend) -> f64 {
+    let (mut h, _) = backend.prep(DistId::Zero, 2, false).unwrap();
+    for (q, gate) in [(1u8, PAULI_X), (0, PAULI_X)].into_iter().chain([(0u8, IDENTITY); 10]) {
+        h = backend.apply_single_gate(h, q, &gate).unwrap().0;
+    }
+    let probs = backend.diagonal_probabilities(h).unwrap();
+    backend.release(h);
+    probs[1] + probs[3]
+}
+
+#[test]
+fn idle_noise_decays_the_qubits_a_gate_does_not_act_on() {
+    // Off (the default): qubit 1 decays only during its own 100 ns X gate
+    // (T1 = 1 us).
+    let off = excited_after_idling(&mut decay_backend(NoiseMethod::DensityMatrix, false, 1));
+    assert!((off - (-0.1f64).exp()).abs() < 1e-9, "{off}");
+    // On: it also idles through the eleven gates on qubit 0.
+    let expected = (-1.2f64).exp();
+    let on = excited_after_idling(&mut decay_backend(NoiseMethod::DensityMatrix, true, 1));
+    assert!((on - expected).abs() < 1e-9, "{on} vs {expected}");
+    // The trajectory method samples the same decay.
+    let mut traj = decay_backend(NoiseMethod::Trajectory, true, 9);
+    let runs = 3000;
+    let mean = (0..runs).map(|_| excited_after_idling(&mut traj)).sum::<f64>() / runs as f64;
+    assert!((mean - expected).abs() < 0.03, "{mean} vs {expected}");
+}

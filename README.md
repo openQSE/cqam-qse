@@ -238,6 +238,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--shots <n>` | Number of shots for QPU-realistic sampling (see Shot Mode) |
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
+| `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
 | `--resources` | Print cumulative resource usage counters |
@@ -259,6 +260,7 @@ rng_seed            = 42     # fix RNG for reproducible measurements
 shots               = 1000   # shot count (equivalent to --shots 1000)
 noise_model         = "superconducting"  # built-in noise modality
 noise_method        = "density-matrix"  # noise simulation method
+idle_noise          = false  # idle qubits decay during each gate (gates run one at a time)
 bell_pair_budget    = 256    # Bell pairs available for QSTORE/QLOAD teleportation; 0 = unlimited
 max_density_matrix_gib = 8   # largest density matrix, in GiB; 0 = unlimited
 ```
@@ -328,6 +330,13 @@ When `--noise-method` is not specified, the runner auto-selects the noise
 method from the register size: `density-matrix` up to 12 qubits (10 with
 `--shots`) for deterministic accuracy, `trajectory` above that to keep memory
 tractable.
+
+By default T1/T2 decay acts only on the qubits a gate acts on, for that gate's
+duration: a CQAM program has no schedule saying which gates hardware would run
+in parallel. `--idle-noise` (`idle_noise = true`) schedules gates one after
+another, as the VM executes them, and lets every other qubit of the register
+decay for each gate's duration. That over-counts decay for gates hardware runs
+in parallel, so treat it as a pessimistic bound.
 
 A quantum section (from the instruction that prepares a register to the
 `qobserve` that ends it) is resampled from its final distribution only when

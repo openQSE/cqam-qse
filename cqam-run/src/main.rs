@@ -18,6 +18,7 @@
 //!   --shots <n>             Number of shots for QPU-realistic sampling
 //!   --noise <model|path>    Noise model name or .toml file with custom parameters
 //!   --noise-method <m>      Noise method: density-matrix, trajectory (auto if omitted)
+//!   --idle-noise            Qubits a gate does not act on decay for its duration
 //!   --print-final-state     Dump all non-zero registers and memory after execution
 //!   --psw                   Print the Program State Word
 //!   --resources             Print cumulative resource usage counters
@@ -56,6 +57,7 @@ fn print_help() {
     eprintln!("  --noise <model|path>  Noise model name (superconducting, trapped-ion, neutral-atom,");
     eprintln!("                        photonic, spin) or path to .toml file with custom parameters");
     eprintln!("  --noise-method <m>    Noise method: density-matrix, trajectory (auto if omitted)");
+    eprintln!("  --idle-noise          Qubits a gate does not act on decay for its duration");
     eprintln!("  --backend <choice>    Backend: simulation (default), mock, ibm, ionq, iqm");
     eprintln!("  --qpu-shots <n>       Shot budget for QPU backends (default: 8192)");
     eprintln!("  --qpu-confidence <f>  Bayesian confidence level 0.0-1.0 (default: 0.95)");
@@ -83,6 +85,7 @@ struct CliArgs {
     threads: Option<u16>,
     shots: Option<u32>,
     density_matrix: bool,
+    idle_noise: bool,
     print_state: bool,
     print_psw: bool,
     print_resources: bool,
@@ -122,6 +125,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut threads: Option<u16> = None;
     let mut shots: Option<u32> = None;
     let mut density_matrix = false;
+    let mut idle_noise = false;
     let mut print_state = false;
     let mut print_psw = false;
     let mut print_resources = false;
@@ -199,6 +203,7 @@ fn parse_args() -> Result<CliArgs, String> {
                     .clone());
             }
             "--density-matrix" => density_matrix = true,
+            "--idle-noise" => idle_noise = true,
             "--max-dm-gib" => {
                 i += 1;
                 let gib: f64 = args.get(i)
@@ -309,6 +314,7 @@ fn parse_args() -> Result<CliArgs, String> {
         threads,
         shots,
         density_matrix,
+        idle_noise,
         print_state,
         print_psw,
         print_resources,
@@ -362,6 +368,9 @@ fn main() {
     }
     if cli.density_matrix {
         config.force_density_matrix = true;
+    }
+    if cli.idle_noise {
+        config.idle_noise = true;
     }
     if let Some(gib) = cli.max_dm_gib {
         config.max_density_matrix_gib = Some(gib);
@@ -462,6 +471,12 @@ fn main() {
         && (config.noise_model.is_none() || config.noise_model.as_deref() == Some("none"))
     {
         eprintln!("warning: --noise-method has no effect without --noise <model>");
+    }
+    if matches!(config.backend_choice(), BackendChoice::Simulation)
+        && config.idle_noise
+        && (config.noise_model.is_none() || config.noise_model.as_deref() == Some("none"))
+    {
+        eprintln!("warning: --idle-noise has no effect without --noise <model>");
     }
 
     if cli.verbose {

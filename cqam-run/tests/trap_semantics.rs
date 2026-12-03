@@ -72,6 +72,15 @@ fn config_files_keep_the_default_threshold_unless_they_set_it() {
 }
 
 #[test]
+fn idle_noise_is_off_unless_the_config_turns_it_on() {
+    assert!(!SimConfig::default().idle_noise);
+    let omitted: SimConfig = toml::from_str("max_cycles = 50\n").unwrap();
+    assert!(!omitted.idle_noise);
+    let on: SimConfig = toml::from_str("idle_noise = true\n").unwrap();
+    assert!(on.idle_noise);
+}
+
+#[test]
 fn density_matrix_limit_setting() {
     let default = SimConfig::default();
     assert_eq!(default.density_matrix_limit(), Some(8 << 30));

@@ -87,10 +87,13 @@ pub struct SimulationBackend {
     /// Whether density matrix mode is forced (affects max_qubits).
     force_density_matrix: bool,
     /// Optional noise model. When Some, noise is injected after every
-    /// gate, during idle periods, at prep, and at readout.
+    /// gate, at prep, and at readout, and during idle periods if
+    /// `idle_noise` is set.
     noise_model: Option<Arc<dyn NoiseModel>>,
     /// Active noise simulation method.
     noise_method: Option<NoiseMethod>,
+    /// Whether the qubits a gate does not act on decay for its duration.
+    idle_noise: bool,
     /// Largest density matrix (in bytes) this backend will create; `None`
     /// means no limit.
     density_matrix_limit: Option<u64>,
@@ -106,8 +109,24 @@ impl SimulationBackend {
             force_density_matrix: false,
             noise_model: None,
             noise_method: None,
+            idle_noise: false,
             density_matrix_limit: Some(DEFAULT_DENSITY_MATRIX_LIMIT),
         }
+    }
+
+    /// Apply idle decoherence: while a gate acts, every other qubit of its
+    /// register decays for the gate's duration ([`NoiseModel::kraus_idle`]).
+    ///
+    /// This schedules gates one after another, as the VM executes them, so it
+    /// over-counts decay for gates hardware would run in parallel. Default:
+    /// off, so only the qubits a gate acts on decay.
+    pub fn set_idle_noise(&mut self, enabled: bool) {
+        self.idle_noise = enabled;
+    }
+
+    /// Whether idle noise is applied.
+    pub fn idle_noise(&self) -> bool {
+        self.idle_noise
     }
 
     /// Refuse to create a density matrix larger than `limit` bytes; `None`
@@ -217,6 +236,29 @@ impl SimulationBackend {
                 },
                 None => {}
             }
+            self.inject_idle_noise(qr, &[target_qubit], gate_time);
+        }
+    }
+
+    /// With idle noise on, let every qubit not in `busy` decay for `duration`.
+    fn inject_idle_noise(&mut self, qr: &mut QuantumRegister, busy: &[u8], duration: f64) {
+        if !self.idle_noise {
+            return;
+        }
+        let Some(ref noise) = self.noise_model else { return };
+        let kraus = noise.kraus_idle(duration);
+        let n = qr.num_qubits();
+        for q in (0..n).filter(|q| !busy.contains(q)) {
+            match (self.noise_method, &mut *qr) {
+                (Some(NoiseMethod::Trajectory), QuantumRegister::Pure(sv)) => {
+                    crate::noise::trajectory::apply_kraus_to_statevector_single(
+                        sv.amplitudes_mut(), n, q, &kraus, &mut self.rng,
+                    );
+                }
+                (Some(_), QuantumRegister::Mixed(dm)) => dm.apply_single_qubit_channel(q, &kraus),
+                // Density-matrix method: the gate noise already promoted it.
+                (Some(NoiseMethod::DensityMatrix), QuantumRegister::Pure(_)) | (None, _) => {}
+            }
         }
     }
 
@@ -253,6 +295,7 @@ impl SimulationBackend {
                 },
                 None => {}
             }
+            self.inject_idle_noise(qr, &[qubit_a, qubit_b], gate_time);
         }
     }
 
@@ -656,6 +699,7 @@ impl Clone for SimulationBackend {
             force_density_matrix: self.force_density_matrix,
             noise_model: self.noise_model.clone(),
             noise_method: self.noise_method,
+            idle_noise: self.idle_noise,
             density_matrix_limit: self.density_matrix_limit,
         }
     }

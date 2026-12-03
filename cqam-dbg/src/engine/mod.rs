@@ -454,6 +454,7 @@ impl DebuggerEngine {
         backend.set_density_matrix_limit(self.sim_config.density_matrix_limit());
         if let Some(model) = &self.noise_model {
             backend.set_noise_model(Some(model.clone()), self.effective_noise_method());
+            backend.set_idle_noise(self.sim_config.idle_noise);
         }
         backend.set_rng_seed(self.seed);
         backend

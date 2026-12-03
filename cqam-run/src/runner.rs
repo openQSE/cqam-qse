@@ -248,6 +248,7 @@ fn configure_sim_backend(
                 );
             }
             backend.set_noise_model(Some(noise), method);
+            backend.set_idle_noise(config.idle_noise);
             noise_method = Some(method);
         }
     }

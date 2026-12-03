@@ -5,14 +5,16 @@
 //!
 //! # What is not simulated
 //!
-//! - Idle decoherence. CQAM programs have no gate schedule: instructions
-//!   run one after another with no time between them, and nothing says
-//!   which gates would run in parallel on hardware. So qubits are never
-//!   idle for a defined time, and the simulator does not call
-//!   [`NoiseModel::idle_noise`], [`NoiseModel::trajectory_idle`] or
-//!   [`NoiseModel::kraus_idle`]. T1/T2 decay is applied only to the qubits
-//!   a gate acts on, for that gate's duration. For the same reason the
-//!   profiles' `readout_time` has no effect.
+//! - Idle decoherence, by default. CQAM programs have no gate schedule:
+//!   instructions run one after another, and nothing says which gates would
+//!   run in parallel on hardware. By default T1/T2 decay is applied only to
+//!   the qubits a gate acts on, for that gate's duration.
+//!   `SimulationBackend::set_idle_noise(true)` (config `idle_noise = true`,
+//!   `cqam-run --idle-noise`) schedules gates one after another instead: the
+//!   register's other qubits decay with [`NoiseModel::kraus_idle`] for each
+//!   gate's duration, which over-counts decay for gates hardware runs in
+//!   parallel. Kernels act on the whole register and leave no qubit idle.
+//!   The profiles' `readout_time` has no effect.
 //! - Crosstalk, leakage and shuttling heating. Profiles accept these
 //!   parameters, but no channel uses them; [`profile::build_noise_model`]
 //!   prints a warning (once per process) when a profile sets one to a
@@ -72,8 +74,8 @@ pub trait NoiseModel: Send + Sync {
 
     /// Apply idle decoherence for `duration` seconds on all qubits.
     ///
-    /// Not called by the simulator, which has no idle periods (see the
-    /// module documentation).
+    /// The backend applies [`NoiseModel::kraus_idle`] directly to the idle
+    /// qubits instead (see the module documentation).
     fn idle_noise(
         &self,
         state: &mut DensityMatrix,
@@ -160,7 +162,8 @@ pub trait NoiseModel: Send + Sync {
 
     /// Return the Kraus operators for idle noise on a single qubit.
     ///
-    /// Not called by the simulator (see the module documentation).
+    /// Used for idle qubits when idle noise is enabled (see the module
+    /// documentation).
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]>;
 
     /// Names of parameters this model sets to a non-zero value although no
@@ -252,7 +255,8 @@ pub trait NoiseModel: Send + Sync {
 
     /// Apply stochastic idle noise to all qubits in a statevector.
     ///
-    /// Not called by the simulator (see the module documentation).
+    /// The backend samples [`NoiseModel::kraus_idle`] directly on the idle
+    /// qubits instead (see the module documentation).
     fn trajectory_idle(
         &self,
         amplitudes: &mut [C64],
