@@ -119,20 +119,8 @@ pub fn print_report(
                     HybridValue::Empty => {}
                     HybridValue::Hist(hist) => {
                         println!("  H{} = ShotHistogram ({} shots, {} outcomes):", i, hist.total_shots, hist.num_outcomes());
-                        let max_state = hist.counts.keys().last().copied().unwrap_or(0);
-                        let width = if max_state == 0 {
-                            1
-                        } else {
-                            1 + (max_state as f64).log2().ceil() as usize
-                        };
-                        for (&state, &count) in &hist.counts {
-                            let prob = count as f64 / hist.total_shots as f64;
-                            println!("    |{:0>width$}> : {} ({:.4})",
-                                state,
-                                count,
-                                prob,
-                                width = width,
-                            );
+                        for line in shot_histogram_lines(hist, ctx.config.default_qubits) {
+                            println!("{}", line);
                         }
                     }
                     _ => {
@@ -173,5 +161,47 @@ pub fn print_report(
     if print_resources {
         println!("\n=== Resource Tracker ===");
         println!("{:?}", ctx.resource_tracker);
+    }
+}
+
+/// One line per outcome of a shot histogram: the basis state in binary, its
+/// count and its frequency. States have at least `min_qubits` bits (the
+/// default register size, as `ecall print_hist` uses), more if an outcome
+/// needs them.
+fn shot_histogram_lines(hist: &cqam_core::shot::ShotHistogram, min_qubits: u8) -> Vec<String> {
+    let max_state = hist.counts.keys().last().copied().unwrap_or(0);
+    let needed = (u32::BITS - max_state.leading_zeros()).max(1) as usize;
+    let width = needed.max(min_qubits as usize);
+    hist.counts
+        .iter()
+        .map(|(&state, &count)| {
+            let prob = count as f64 / hist.total_shots as f64;
+            format!("    |{:0width$b}> : {} ({:.4})", state, count, prob, width = width)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shot_histogram_lines;
+    use cqam_core::shot::ShotHistogram;
+
+    #[test]
+    fn shot_histogram_states_are_binary() {
+        // They used to be printed in decimal, padded with zeros: |002>.
+        let mut hist = ShotHistogram::new(10);
+        hist.counts.insert(0, 5);
+        hist.counts.insert(2, 3);
+        hist.counts.insert(3, 2);
+        let lines = shot_histogram_lines(&hist, 2);
+        assert_eq!(lines, vec![
+            "    |00> : 5 (0.5000)",
+            "    |10> : 3 (0.3000)",
+            "    |11> : 2 (0.2000)",
+        ]);
+        // A state wider than the default register gets all its bits.
+        let mut wide = ShotHistogram::new(1);
+        wide.counts.insert(9, 1);
+        assert_eq!(shot_histogram_lines(&wide, 2), vec!["    |1001> : 1 (1.0000)"]);
     }
 }
