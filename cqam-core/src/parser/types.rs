@@ -63,7 +63,8 @@ pub struct PrivateSection {
 /// Contains both the instruction stream and any pragma metadata.
 #[derive(Debug)]
 pub struct ParsedProgram {
-    /// The instruction stream (labels, ops, no Nops).
+    /// The instruction stream: labels and instructions, explicit `nop`s
+    /// included (blank and comment-only lines produce nothing).
     pub instructions: Vec<Instruction>,
 
     /// 1-based source line of each entry in `instructions` (same length).

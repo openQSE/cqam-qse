@@ -11,5 +11,5 @@ pub mod helpers;
 mod symbols;
 
 pub use types::{ParseResult, ProgramMetadata, DataSection, SharedSection, PrivateSection, ParsedProgram};
-pub use text::{parse_instruction, parse_instruction_at, parse_program};
+pub use text::{parse_instruction, parse_instruction_at, parse_line_at, parse_program};
 pub use helpers::{parse_reg, parse_u8, parse_i8};

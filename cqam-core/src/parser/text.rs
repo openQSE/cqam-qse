@@ -26,12 +26,27 @@ pub fn parse_instruction(line: &str) -> ParseResult {
 }
 
 /// Parse a single line with a line number for error reporting.
+///
+/// A line with no instruction (blank or comment only) gives `Ok(Nop)`; use
+/// [`parse_line_at`] to tell it apart from an explicit `nop`.
 pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
+    parse_line_at(line, line_num).map(|instr| instr.unwrap_or(Instruction::Nop))
+}
+
+/// Parse a single line: `Ok(None)` when it holds no instruction (blank or
+/// comment only), `Ok(Some(..))` for an instruction or label, `nop` included.
+pub fn parse_line_at(line: &str, line_num: usize) -> Result<Option<Instruction>, CqamError> {
     let line = strip_comments(line).trim();
 
     if line.is_empty() {
-        return Ok(Instruction::Nop);
+        return Ok(None);
     }
+
+    parse_code_at(line, line_num).map(Some)
+}
+
+/// Parse a non-empty, comment-free line.
+fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
 
     // Special case: LABEL: prefix (any case; the label name keeps its case)
     if let Some(rest) = strip_prefix_ignore_case(line, "LABEL:") {
@@ -1152,8 +1167,9 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
 /// Parse a complete multi-line CQAM program into a vector of instructions.
 ///
 /// - Iterates over each line of `source`
-/// - Calls `parse_instruction_at()` on each line with 1-based line number
-/// - Filters out `Nop` results (blank lines, comments)
+/// - Calls `parse_line_at()` on each line with 1-based line number
+/// - Skips lines with no instruction (blank lines, comments); an explicit
+///   `nop` is kept, so it takes its address like any other instruction
 /// - Propagates parse errors
 ///
 /// # Errors
@@ -1283,12 +1299,10 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
             Some((name, rest)) => (Some(Instruction::Label(name.to_string())), rest),
             None => (None, code),
         };
-        let instr = parse_instruction_at(code, line_num)?;
-        for instr in label.into_iter().chain(Some(instr)) {
-            if !matches!(instr, Instruction::Nop) {
-                instructions.push(instr);
-                source_lines.push(line_num);
-            }
+        let instr = parse_line_at(code, line_num)?;
+        for instr in label.into_iter().chain(instr) {
+            instructions.push(instr);
+            source_lines.push(line_num);
         }
     }
 

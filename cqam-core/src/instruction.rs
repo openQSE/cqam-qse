@@ -20,8 +20,8 @@
 pub enum Instruction {
     // -- No-op / pseudo -------------------------------------------------------
 
-    /// No operation. Used as placeholder during parsing for blank lines,
-    /// comments, and unrecognized instructions. Filtered out by `parse_program`.
+    /// No operation: an explicit `nop` (or a `qxch` self-swap). Occupies one
+    /// instruction word like any other instruction.
     Nop,
 
     /// Label definition: a named jump target, resolved during program loading.

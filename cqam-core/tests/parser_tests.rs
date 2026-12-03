@@ -4,7 +4,7 @@
 //! register range validation, error propagation, and `parse_program`.
 
 use cqam_core::instruction::*;
-use cqam_core::parser::{parse_instruction, parse_program};
+use cqam_core::parser::{parse_instruction, parse_line_at, parse_program};
 
 // ===========================================================================
 // Blank lines and comments
@@ -800,6 +800,68 @@ HALT
         assert!(!matches!(instr, Instruction::Nop));
     }
     assert_eq!(program.len(), 2);
+}
+
+#[test]
+fn test_parse_program_keeps_explicit_nops() {
+    let program = parse_program("nop\nnop\nhalt\n").unwrap().instructions;
+    assert_eq!(program, vec![Instruction::Nop, Instruction::Nop, Instruction::Halt]);
+}
+
+#[test]
+fn test_parse_program_explicit_nops_take_addresses() {
+    // Blank and comment lines take no address; each `nop` takes one, so the
+    // label after them is instruction 3 and the jump after it is 4.
+    let source = "\
+ildi r0, 1
+# padding
+nop
+
+NOP    // second
+target:
+jmp target
+";
+    let parsed = parse_program(source).unwrap();
+    assert_eq!(
+        parsed.instructions,
+        vec![
+            Instruction::ILdi { dst: 0, imm: 1 },
+            Instruction::Nop,
+            Instruction::Nop,
+            Instruction::Label("target".to_string()),
+            Instruction::Jmp { target: "target".to_string() },
+        ]
+    );
+    assert_eq!(parsed.source_lines, vec![1, 3, 5, 6, 7]);
+}
+
+#[test]
+fn test_parse_program_labelled_nop() {
+    let program = parse_program("spin: nop\njmp spin\n").unwrap().instructions;
+    assert_eq!(
+        program,
+        vec![
+            Instruction::Label("spin".to_string()),
+            Instruction::Nop,
+            Instruction::Jmp { target: "spin".to_string() },
+        ]
+    );
+}
+
+#[test]
+fn test_parse_program_keeps_qxch_self_swap_as_nop() {
+    // isa.md: a self-swap encodes as `nop`; it still takes its address.
+    let program = parse_program("qxch q2, q2\nhalt\n").unwrap().instructions;
+    assert_eq!(program, vec![Instruction::Nop, Instruction::Halt]);
+}
+
+#[test]
+fn test_parse_line_at_tells_blank_from_nop() {
+    assert_eq!(parse_line_at("", 1).unwrap(), None);
+    assert_eq!(parse_line_at("   # just a comment", 1).unwrap(), None);
+    assert_eq!(parse_line_at("// another", 1).unwrap(), None);
+    assert_eq!(parse_line_at("nop", 1).unwrap(), Some(Instruction::Nop));
+    assert_eq!(parse_line_at("  nop # with comment", 1).unwrap(), Some(Instruction::Nop));
 }
 
 #[test]

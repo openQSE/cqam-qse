@@ -244,6 +244,24 @@ fn test_jmpf_label_resolution() {
     assert_eq!(result.labels["branch"], 2);
 }
 
+#[test]
+fn test_source_explicit_nops_keep_label_addresses() {
+    // Each `nop` is a code word; blank and comment lines are not.
+    let source = "nop\n\n# pad\nnop\nend:\njmp end\n";
+    let result = assemble_source_ok(source);
+    assert_eq!(result.code.len(), 4);
+    assert_eq!(result.labels["end"], 2);
+    assert_eq!(decode_ok(result.code[0]), Instruction::Nop);
+    assert_eq!(decode_ok(result.code[1]), Instruction::Nop);
+    assert_eq!(decode_ok(result.code[3]), Instruction::Jmp { target: "@2".to_string() });
+    assert_eq!(result.entry_point, 0);
+
+    let stripped = assemble_source_with_options(source, &AssemblyOptions { strip_labels: true }).unwrap();
+    assert_eq!(stripped.code.len(), 3);
+    assert_eq!(stripped.labels["end"], 2);
+    assert_eq!(decode_ok(stripped.code[2]), Instruction::Jmp { target: "@2".to_string() });
+}
+
 // =============================================================================
 // Entry point tests
 // =============================================================================
