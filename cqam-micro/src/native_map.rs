@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 
 use crate::error::MicroError;
 use cqam_core::circuit_ir;
+use cqam_core::instruction::DistId;
 use cqam_core::native_ir::{
     self, ApplyGate1q as NApplyGate1q, ApplyGate2q as NApplyGate2q, Circuit, NativeGate1,
     NativeGate2, NativeGateSet, PhysicalQubit,
@@ -44,9 +45,19 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
     circuit.qubit_map = (0..program.num_wires).map(PhysicalQubit).collect();
 
     let mut next_clbit = 0;
+    // Wires an op has acted on: a preparation of any other is in |0> already.
+    let mut touched = vec![false; program.num_wires as usize];
     for op in &program.ops {
         let base = next_clbit;
         next_clbit += clbits_read(op);
+        let acted_on: Vec<u32> = match op {
+            circuit_ir::Op::Gate1q(g) => vec![g.wire.0],
+            circuit_ir::Op::Gate2q(g) => vec![g.wire_a.0, g.wire_b.0],
+            circuit_ir::Op::Measure(o) => o.wires.iter().map(|w| w.0).collect(),
+            circuit_ir::Op::MeasQubit { wire } => vec![wire.0],
+            _ => vec![],
+        };
+        let was_touched = |w: u32| touched.get(w as usize).copied().unwrap_or(false);
         match op {
             circuit_ir::Op::Gate1q(g) => {
                 let q = PhysicalQubit(g.wire.0);
@@ -59,8 +70,22 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
                 let native_ops = map_gate2q_superconducting(qa, qb, &g.gate)?;
                 circuit.ops.extend(native_ops);
             }
-            circuit_ir::Op::Prep(_) => {
-                // Physical reset assumed by hardware -- ignored
+            circuit_ir::Op::Prep(p) if p.dist == DistId::Zero => {
+                // The circuit starts in |0...0>: only a wire something has
+                // acted on needs a reset.
+                for w in p.wires.iter().filter(|w| was_touched(w.0)) {
+                    circuit.ops.push(native_ir::Op::Reset(native_ir::QubitReset {
+                        qubit: PhysicalQubit(w.0),
+                    }));
+                }
+            }
+            circuit_ir::Op::Prep(p) => {
+                return Err(MicroError::UnsupportedGate {
+                    gate: format!(
+                        "Prep of {:?} should have been decomposed before native mapping",
+                        p.dist
+                    ),
+                });
             }
             circuit_ir::Op::GlobalPhase(_) => {
                 // A global phase of the whole circuit is unobservable.
@@ -107,6 +132,11 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
                     gate: "PrepProduct op should have been decomposed before native mapping"
                         .to_string(),
                 });
+            }
+        }
+        for w in acted_on {
+            if let Some(t) = touched.get_mut(w as usize) {
+                *t = true;
             }
         }
     }
@@ -448,6 +478,71 @@ mod tests {
             .collect();
         assert_eq!(read, [(3, 0), (0, 2), (1, 1), (0, 3)]);
         assert_eq!(mp.ops.iter().map(clbits_read).collect::<Vec<_>>(), [1, 2, 1]);
+    }
+
+    /// A preparation resets the wires something acted on, and only those;
+    /// a distribution other than |0> must have been decomposed.
+    #[test]
+    fn test_prep_resets_wires_already_acted_on() {
+        use cqam_core::circuit_ir::Prepare;
+        use cqam_core::instruction::DistId;
+        let mut mp = MicroProgram::new(3);
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::X }));
+        mp.push(Op::MeasQubit { wire: QWire(2) });
+        mp.push(Op::Prep(Prepare {
+            wires: vec![QWire(0), QWire(1), QWire(2)],
+            dist: DistId::Zero,
+        }));
+        let circuit = map_to_native(&mp, &NativeGateSet::Superconducting).unwrap();
+        let resets: Vec<u32> = circuit
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                native_ir::Op::Reset(r) => Some(r.qubit.0),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(resets, [0, 2]);
+
+        let mut fresh = MicroProgram::new(1);
+        fresh.push(Op::Prep(Prepare { wires: vec![QWire(0)], dist: DistId::Zero }));
+        assert!(map_to_native(&fresh, &NativeGateSet::Superconducting).unwrap().ops.is_empty());
+        fresh.ops[0] = Op::Prep(Prepare { wires: vec![QWire(0)], dist: DistId::Bell });
+        assert!(map_to_native(&fresh, &NativeGateSet::Superconducting).is_err());
+    }
+
+    /// X, then a preparation of |0>, reads 0 on the mock QPU; the
+    /// preparation used to be dropped, and it read 1.
+    #[test]
+    fn test_a_prep_after_a_gate_reads_zero() {
+        use cqam_core::circuit_ir::Prepare;
+        use cqam_core::instruction::DistId;
+        use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
+        use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion, QpuBackend};
+        let mut mp = MicroProgram::new(1);
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::X }));
+        mp.push(Op::Prep(Prepare { wires: vec![QWire(0)], dist: DistId::Zero }));
+        mp.push(Op::Measure(Observe {
+            wires: vec![QWire(0)],
+            mode: ObserveMode::Dist,
+            ctx0: 0,
+            ctx1: 0,
+        }));
+        let mut pipeline = crate::pipeline::CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::all_to_all(1),
+            4,
+        );
+        let circuit = pipeline.synthesize(&mp, None).unwrap();
+        let mut qpu = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(1),
+            NativeGateSet::Superconducting,
+            1,
+            MockCalibrationData::default(),
+            Some(7),
+        );
+        let raw = qpu.submit(&circuit, &ConvergenceCriterion::default(), 200).unwrap();
+        assert_eq!(raw.counts.keys().copied().collect::<Vec<_>>(), [0]);
     }
 
     #[test]
