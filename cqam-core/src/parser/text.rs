@@ -176,14 +176,9 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             line_num,
         ),
         "INOT" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("INOT requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::R, "INOT", line_num)?;
-            let src = reg(ops[1], RegFile::R, "INOT", line_num)?;
+            let o = Operands::exactly(&ops, 2, "INOT", line_num)?;
+            let dst = o.reg(0, RegFile::R)?;
+            let src = o.reg(1, RegFile::R)?;
             Ok(Instruction::INot { dst, src })
         }
         "IINC" => match ops.len() {
@@ -290,28 +285,15 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             line_num,
         ),
         "ICMP" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("ICMP requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let lhs = reg(ops[0], RegFile::R, "ICMP", line_num)?;
-            let rhs = reg(ops[1], RegFile::R, "ICMP", line_num)?;
+            let o = Operands::exactly(&ops, 2, "ICMP", line_num)?;
+            let lhs = o.reg(0, RegFile::R)?;
+            let rhs = o.reg(1, RegFile::R)?;
             Ok(Instruction::ICmp { lhs, rhs })
         }
         "ICMPI" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("ICMPI requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let src = reg(ops[0], RegFile::R, "ICMPI", line_num)?;
-            let imm = parse_i16(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ICMPI: invalid immediate '{}'", ops[1]),
-            })?;
+            let o = Operands::exactly(&ops, 2, "ICMPI", line_num)?;
+            let src = o.reg(0, RegFile::R)?;
+            let imm = o.value(1, "immediate", parse_i16)?;
             Ok(Instruction::ICmpI { src, imm })
         }
 
@@ -417,21 +399,10 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             line_num,
         ),
         "ZLDI" => {
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("ZLDI requires 3 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Z, "ZLDI", line_num)?;
-            let imm_re = parse_i8(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ZLDI: invalid real immediate '{}'", ops[1]),
-            })?;
-            let imm_im = parse_i8(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("ZLDI: invalid imaginary immediate '{}'", ops[2]),
-            })?;
+            let o = Operands::exactly(&ops, 3, "ZLDI", line_num)?;
+            let dst = o.reg(0, RegFile::Z)?;
+            let imm_re = o.value(1, "real immediate", parse_i8)?;
+            let imm_im = o.value(2, "imaginary immediate", parse_i8)?;
             Ok(Instruction::ZLdi { dst, imm_re, imm_im })
         }
         "ZLDM" => parse_reg_u16(
@@ -525,33 +496,18 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
 
         // -- Configuration query ----------------------------------------------
         "IQCFG" => {
-            if ops.len() != 1 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("IQCFG requires 1 operand, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::R, "IQCFG", line_num)?;
+            let o = Operands::exactly(&ops, 1, "IQCFG", line_num)?;
+            let dst = o.reg(0, RegFile::R)?;
             Ok(Instruction::IQCfg { dst })
         }
         "ICCFG" => {
-            if ops.len() != 1 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: "ICCFG requires 1 operand".to_string(),
-                });
-            }
-            let dst = reg(ops[0], RegFile::R, "ICCFG", line_num)?;
+            let o = Operands::exactly(&ops, 1, "ICCFG", line_num)?;
+            let dst = o.reg(0, RegFile::R)?;
             Ok(Instruction::ICCfg { dst })
         }
         "ITID" => {
-            if ops.len() != 1 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: "ITID requires 1 operand".to_string(),
-                });
-            }
-            let dst = reg(ops[0], RegFile::R, "ITID", line_num)?;
+            let o = Operands::exactly(&ops, 1, "ITID", line_num)?;
+            let dst = o.reg(0, RegFile::R)?;
             Ok(Instruction::ITid { dst })
         }
 
@@ -583,13 +539,8 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
         // -- Control flow -----------------------------------------------------
         "JMP" => Ok(Instruction::Jmp { target: label_operand(remainder, opcode, line_num)? }),
         "JIF" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("JIF requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let pred = reg(ops[0], RegFile::R, "JIF", line_num)?;
+            let o = Operands::exactly(&ops, 2, "JIF", line_num)?;
+            let pred = o.reg(0, RegFile::R)?;
             let target = label_operand(ops[1], opcode, line_num)?;
             Ok(Instruction::Jif { pred, target })
         }
@@ -598,12 +549,7 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
         "RETI" => Ok(Instruction::Reti),
         "HALT" => Ok(Instruction::Halt),
         "SETIV" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("SETIV requires 2 operands, got {}", ops.len()),
-                });
-            }
+            Operands::exactly(&ops, 2, "SETIV", line_num)?;
             let trap_id = crate::instruction::TrapId::from_token(ops[0]).ok_or_else(|| {
                 CqamError::ParseError {
                     line: line_num,
@@ -616,13 +562,8 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
 
         // -- Quantum ----------------------------------------------------------
         "QPREP" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QPREP requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QPREP", line_num)?;
+            let o = Operands::exactly(&ops, 2, "QPREP", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
             let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| {
                 CqamError::ParseError {
                     line: line_num,
@@ -632,86 +573,50 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             Ok(Instruction::QPrep { dst, dist })
         }
         "QKERNEL" => {
-            if ops.len() != 5 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QKERNEL requires 5 operands, got {}", ops.len()),
-                });
-            }
+            let o = Operands::exactly(&ops, 5, "QKERNEL", line_num)?;
             let kernel = parse_kernel_id(ops[0], "QKERNEL", line_num)?;
-            let dst = reg(ops[1], RegFile::Q, "QKERNEL", line_num)?;
-            let src = reg(ops[2], RegFile::Q, "QKERNEL", line_num)?;
-            let ctx0 = reg(ops[3], RegFile::R, "QKERNEL", line_num)?;
-            let ctx1 = reg(ops[4], RegFile::R, "QKERNEL", line_num)?;
+            let dst = o.reg(1, RegFile::Q)?;
+            let src = o.reg(2, RegFile::Q)?;
+            let ctx0 = o.reg(3, RegFile::R)?;
+            let ctx1 = o.reg(4, RegFile::R)?;
             Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1 })
         }
         "QKERNELF" => {
-            if ops.len() != 5 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QKERNELF requires 5 operands, got {}", ops.len()),
-                });
-            }
+            let o = Operands::exactly(&ops, 5, "QKERNELF", line_num)?;
             let kernel = parse_kernel_id(ops[0], "QKERNELF", line_num)?;
-            let dst = reg(ops[1], RegFile::Q, "QKERNELF", line_num)?;
-            let src = reg(ops[2], RegFile::Q, "QKERNELF", line_num)?;
-            let fctx0 = reg(ops[3], RegFile::F, "QKERNELF", line_num)?;
-            let fctx1 = reg(ops[4], RegFile::F, "QKERNELF", line_num)?;
+            let dst = o.reg(1, RegFile::Q)?;
+            let src = o.reg(2, RegFile::Q)?;
+            let fctx0 = o.reg(3, RegFile::F)?;
+            let fctx1 = o.reg(4, RegFile::F)?;
             Ok(Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 })
         }
         "QKERNELZ" => {
-            if ops.len() != 5 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QKERNELZ requires 5 operands, got {}", ops.len()),
-                });
-            }
+            let o = Operands::exactly(&ops, 5, "QKERNELZ", line_num)?;
             let kernel = parse_kernel_id(ops[0], "QKERNELZ", line_num)?;
-            let dst = reg(ops[1], RegFile::Q, "QKERNELZ", line_num)?;
-            let src = reg(ops[2], RegFile::Q, "QKERNELZ", line_num)?;
-            let zctx0 = reg(ops[3], RegFile::Z, "QKERNELZ", line_num)?;
-            let zctx1 = reg(ops[4], RegFile::Z, "QKERNELZ", line_num)?;
+            let dst = o.reg(1, RegFile::Q)?;
+            let src = o.reg(2, RegFile::Q)?;
+            let zctx0 = o.reg(3, RegFile::Z)?;
+            let zctx1 = o.reg(4, RegFile::Z)?;
             Ok(Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 })
         }
         "QOBSERVE" => parse_qobserve(&ops, "QOBSERVE", line_num),
         "QLOAD" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QLOAD requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let dst_q = reg(ops[0], RegFile::Q, "QLOAD", line_num)?;
-            let addr = parse_u8(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QLOAD: invalid address '{}'", ops[1]),
-            })?;
+            let o = Operands::exactly(&ops, 2, "QLOAD", line_num)?;
+            let dst_q = o.reg(0, RegFile::Q)?;
+            let addr = o.value(1, "address", parse_u8)?;
             Ok(Instruction::QLoad { dst_q, addr })
         }
         "QSTORE" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QSTORE requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let src_q = reg(ops[0], RegFile::Q, "QSTORE", line_num)?;
-            let addr = parse_u8(ops[1]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QSTORE: invalid address '{}'", ops[1]),
-            })?;
+            let o = Operands::exactly(&ops, 2, "QSTORE", line_num)?;
+            let src_q = o.reg(0, RegFile::Q)?;
+            let addr = o.value(1, "address", parse_u8)?;
             Ok(Instruction::QStore { src_q, addr })
         }
 
         "QPREPR" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QPREPR requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QPREPR", line_num)?;
-            let dist_reg = reg(ops[1], RegFile::R, "QPREPR", line_num)?;
+            let o = Operands::exactly(&ops, 2, "QPREPR", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let dist_reg = o.reg(1, RegFile::R)?;
             Ok(Instruction::QPrepR { dst, dist_reg })
         }
         "QHADM" => parse_qqr(
@@ -733,45 +638,30 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             line_num,
         ),
         "QCNOT" => {
-            if ops.len() != 4 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QCNOT requires 4 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QCNOT", line_num)?;
-            let src = reg(ops[1], RegFile::Q, "QCNOT", line_num)?;
-            let ctrl_qubit_reg = reg(ops[2], RegFile::R, "QCNOT", line_num)?;
-            let tgt_qubit_reg = reg(ops[3], RegFile::R, "QCNOT", line_num)?;
+            let o = Operands::exactly(&ops, 4, "QCNOT", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let src = o.reg(1, RegFile::Q)?;
+            let ctrl_qubit_reg = o.reg(2, RegFile::R)?;
+            let tgt_qubit_reg = o.reg(3, RegFile::R)?;
             Ok(Instruction::QCnot { dst, src, ctrl_qubit_reg, tgt_qubit_reg })
         }
         "QROT" => {
-            if ops.len() != 5 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QROT requires 5 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QROT", line_num)?;
-            let src = reg(ops[1], RegFile::Q, "QROT", line_num)?;
-            let qubit_reg = reg(ops[2], RegFile::R, "QROT", line_num)?;
+            let o = Operands::exactly(&ops, 5, "QROT", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let src = o.reg(1, RegFile::Q)?;
+            let qubit_reg = o.reg(2, RegFile::R)?;
             let axis = parse_rot_axis(ops[3]).ok_or_else(|| CqamError::ParseError {
                 line: line_num,
                 message: format!("QROT: invalid axis '{}' (expected 0/X, 1/Y, 2/Z)", ops[3]),
             })?;
-            let angle_freg = reg(ops[4], RegFile::F, "QROT", line_num)?;
+            let angle_freg = o.reg(4, RegFile::F)?;
             Ok(Instruction::QRot { dst, src, qubit_reg, axis, angle_freg })
         }
         "QMEAS" => {
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QMEAS requires 3 operands, got {}", ops.len()),
-                });
-            }
-            let dst_r = reg(ops[0], RegFile::R, "QMEAS", line_num)?;
-            let src_q = reg(ops[1], RegFile::Q, "QMEAS", line_num)?;
-            let qubit_reg = reg(ops[2], RegFile::R, "QMEAS", line_num)?;
+            let o = Operands::exactly(&ops, 3, "QMEAS", line_num)?;
+            let dst_r = o.reg(0, RegFile::R)?;
+            let src_q = o.reg(1, RegFile::Q)?;
+            let qubit_reg = o.reg(2, RegFile::R)?;
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
         }
         "QTENSOR" => parse_rrr(
@@ -782,56 +672,33 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             line_num,
         ),
         "QCUSTOM" => {
-            if ops.len() != 4 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QCUSTOM requires 4 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QCUSTOM", line_num)?;
-            let src = reg(ops[1], RegFile::Q, "QCUSTOM", line_num)?;
-            let base_addr_reg = reg(ops[2], RegFile::R, "QCUSTOM", line_num)?;
-            let dim_reg = reg(ops[3], RegFile::R, "QCUSTOM", line_num)?;
+            let o = Operands::exactly(&ops, 4, "QCUSTOM", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let src = o.reg(1, RegFile::Q)?;
+            let base_addr_reg = o.reg(2, RegFile::R)?;
+            let dim_reg = o.reg(3, RegFile::R)?;
             Ok(Instruction::QCustom { dst, src, base_addr_reg, dim_reg })
         }
         "QCZ" => {
-            if ops.len() != 4 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QCZ requires 4 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QCZ", line_num)?;
-            let src = reg(ops[1], RegFile::Q, "QCZ", line_num)?;
-            let ctrl_qubit_reg = reg(ops[2], RegFile::R, "QCZ", line_num)?;
-            let tgt_qubit_reg = reg(ops[3], RegFile::R, "QCZ", line_num)?;
+            let o = Operands::exactly(&ops, 4, "QCZ", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let src = o.reg(1, RegFile::Q)?;
+            let ctrl_qubit_reg = o.reg(2, RegFile::R)?;
+            let tgt_qubit_reg = o.reg(3, RegFile::R)?;
             Ok(Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg })
         }
         "QSWAP" => {
-            if ops.len() != 4 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QSWAP requires 4 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QSWAP", line_num)?;
-            let src = reg(ops[1], RegFile::Q, "QSWAP", line_num)?;
-            let qubit_a_reg = reg(ops[2], RegFile::R, "QSWAP", line_num)?;
-            let qubit_b_reg = reg(ops[3], RegFile::R, "QSWAP", line_num)?;
+            let o = Operands::exactly(&ops, 4, "QSWAP", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let src = o.reg(1, RegFile::Q)?;
+            let qubit_a_reg = o.reg(2, RegFile::R)?;
+            let qubit_b_reg = o.reg(3, RegFile::R)?;
             Ok(Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg })
         }
         "QENCODE" => {
-            if ops.len() != 4 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QENCODE requires 4 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QENCODE", line_num)?;
-            let count = parse_u8(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QENCODE: invalid count '{}'", ops[2]),
-            })?;
+            let o = Operands::exactly(&ops, 4, "QENCODE", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let count = o.value(2, "count", parse_u8)?;
             let file_sel = {
                 let raw = parse_u8(ops[3]).ok_or_else(|| CqamError::ParseError {
                     line: line_num,
@@ -852,32 +719,22 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
 
         // -- Mixed-state, partial-trace, reset, and float math instructions -------
         "QMIXED" => {
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QMIXED requires 3 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QMIXED", line_num)?;
-            let base_addr_reg = reg(ops[1], RegFile::R, "QMIXED", line_num)?;
-            let count_reg = reg(ops[2], RegFile::R, "QMIXED", line_num)?;
+            let o = Operands::exactly(&ops, 3, "QMIXED", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let base_addr_reg = o.reg(1, RegFile::R)?;
+            let count_reg = o.reg(2, RegFile::R)?;
             Ok(Instruction::QMixed { dst, base_addr_reg, count_reg })
         }
         "QPREPN" => {
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QPREPN requires 3 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QPREPN", line_num)?;
+            let o = Operands::exactly(&ops, 3, "QPREPN", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
             let dist = crate::instruction::DistId::from_token(ops[1]).ok_or_else(|| {
                 CqamError::ParseError {
                     line: line_num,
                     message: format!("QPREPN: invalid distribution ID '{}'", ops[1]),
                 }
             })?;
-            let qubit_count_reg = reg(ops[2], RegFile::R, "QPREPN", line_num)?;
+            let qubit_count_reg = o.reg(2, RegFile::R)?;
             Ok(Instruction::QPrepN { dst, dist, qubit_count_reg })
         }
         "FSIN" => parse_rr(
@@ -923,18 +780,10 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
 
         "QPREPS" => {
             // QPREPS Qdst, Z_start, count
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QPREPS requires 3 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QPREPS", line_num)?;
-            let z_start = reg(ops[1], RegFile::Z, "QPREPS", line_num)?;
-            let count = parse_u8(ops[2]).ok_or_else(|| CqamError::ParseError {
-                line: line_num,
-                message: format!("QPREPS: invalid count '{}'", ops[2]),
-            })?;
+            let o = Operands::exactly(&ops, 3, "QPREPS", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let z_start = o.reg(1, RegFile::Z)?;
+            let count = o.value(2, "count", parse_u8)?;
             // Assembler check: z_start + 2*count must not exceed Z-file size (8 regs = Z0-Z7)
             if (z_start as u16) + 2 * (count as u16) > 8 {
                 return Err(CqamError::ParseError {
@@ -952,27 +801,17 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
 
         "QPREPSM" => {
             // QPREPSM Qdst, Rbase, Rcount
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QPREPSM requires 3 operands, got {}", ops.len()),
-                });
-            }
-            let dst = reg(ops[0], RegFile::Q, "QPREPSM", line_num)?;
-            let r_base = reg(ops[1], RegFile::R, "QPREPSM", line_num)?;
-            let r_count = reg(ops[2], RegFile::R, "QPREPSM", line_num)?;
+            let o = Operands::exactly(&ops, 3, "QPREPSM", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let r_base = o.reg(1, RegFile::R)?;
+            let r_count = o.reg(2, RegFile::R)?;
             Ok(Instruction::QPrepsm { dst, r_base, r_count })
         }
 
         "QXCH" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("QXCH requires 2 operands, got {}", ops.len()),
-                });
-            }
-            let qa = reg(ops[0], RegFile::Q, "QXCH", line_num)?;
-            let qb = reg(ops[1], RegFile::Q, "QXCH", line_num)?;
+            let o = Operands::exactly(&ops, 2, "QXCH", line_num)?;
+            let qa = o.reg(0, RegFile::Q)?;
+            let qb = o.reg(1, RegFile::Q)?;
             if qa == qb {
                 // isa.md: a self-swap is encoded as nop.
                 warnings.push(ParseWarning {
@@ -990,12 +829,7 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
         "HATMS" => Ok(Instruction::HAtmS),
         "HATME" => Ok(Instruction::HAtmE),
         "JMPF" | "JMPFN" => {
-            if ops.len() != 2 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("{} requires 2 operands, got {}", opcode, ops.len()),
-                });
-            }
+            Operands::exactly(&ops, 2, opcode, line_num)?;
             let flag = if let Some(id) = FlagId::from_mnemonic(ops[0]) {
                 id
             } else {
@@ -1019,12 +853,7 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
         "JLE" => Ok(Instruction::Jle { target: label_operand(remainder, opcode, line_num)? }),
 
         "HREDUCE" => {
-            if ops.len() != 3 {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: format!("HREDUCE requires 3 operands, got {}", ops.len()),
-                });
-            }
+            let o = Operands::exactly(&ops, 3, "HREDUCE", line_num)?;
             let func = if let Some(id) = crate::instruction::ReduceFn::from_mnemonic(ops[0]) {
                 id
             } else {
@@ -1040,7 +869,7 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
                     message: format!("HREDUCE: invalid function ID {}", raw),
                 })?
             };
-            let src = reg(ops[1], RegFile::H, "HREDUCE", line_num)?;
+            let src = o.reg(1, RegFile::H)?;
             // The result goes to R, F or Z depending on the function.
             let dst = reg(ops[2], RegFile::from(func.output_file()), "HREDUCE", line_num)?;
             Ok(Instruction::HReduce { src, dst, func })

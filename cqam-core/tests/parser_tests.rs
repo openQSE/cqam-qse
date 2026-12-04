@@ -5,7 +5,9 @@
 
 use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
-use cqam_core::parser::{ParseWarning, parse_instruction, parse_line_at, parse_program};
+use cqam_core::parser::{
+    ParseWarning, parse_instruction, parse_instruction_at, parse_line_at, parse_program,
+};
 
 // ===========================================================================
 // Blank lines and comments
@@ -2105,6 +2107,30 @@ last:
     assert_eq!(lens, vec![4, 2, 1, 1]);
     let f = |x: f64| x.to_bits() as i64;
     assert_eq!(parsed.data_section.cells, vec![1, 2, 3, 4, f(0.5), f(-2.0), 9, 10, f(1.5), 7]);
+}
+
+/// Operand errors name the instruction, and the count errors say how many
+/// operands it takes and how many it got.
+#[test]
+fn test_operand_errors_name_the_instruction() {
+    let error = |line: &str| match parse_instruction_at(line, 7) {
+        Err(CqamError::ParseError { line: 7, message }) => message,
+        other => panic!("`{line}` should be rejected at line 7, got {other:?}"),
+    };
+    assert_eq!(error("iadd r0, r1"), "IADD requires 3 operands, got 2");
+    assert_eq!(error("iccfg"), "ICCFG requires 1 operand, got 0");
+    assert_eq!(error("itid r0, r1"), "ITID requires 1 operand, got 2");
+    assert_eq!(error("qkernel unit, q0, q1, r0"), "QKERNEL requires 5 operands, got 4");
+    assert_eq!(error("jmpfn zf"), "JMPFN requires 2 operands, got 1");
+    assert_eq!(error("qload q0, x"), "QLOAD: invalid address 'x'");
+    assert_eq!(error("zldi z0, 1, y"), "ZLDI: invalid imaginary immediate 'y'");
+    assert_eq!(error("ishl r0, r1, -1"), "ISHL: invalid value '-1'");
+    assert_eq!(error("ildi r0, 70000"), "ILDI: invalid immediate '70000'");
+    assert!(
+        error("qcnot q0, q1, r0, f1").starts_with("QCNOT: invalid register 'f1' (expected "),
+        "{}",
+        error("qcnot q0, q1, r0, f1")
+    );
 }
 
 // ===========================================================================

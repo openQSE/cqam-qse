@@ -218,6 +218,58 @@ pub(crate) fn reg(
     })
 }
 
+/// One instruction's operands, once their number is checked. The errors
+/// name the instruction and give its line.
+pub(crate) struct Operands<'a> {
+    ops: &'a [&'a str],
+    name: &'a str,
+    line: usize,
+}
+
+impl<'a> Operands<'a> {
+    /// The operands of instruction `name`, which must number `count`.
+    pub(crate) fn exactly(
+        ops: &'a [&'a str],
+        count: usize,
+        name: &'a str,
+        line: usize,
+    ) -> Result<Self, CqamError> {
+        if ops.len() != count {
+            let plural = if count == 1 { "" } else { "s" };
+            return Err(CqamError::ParseError {
+                line,
+                message: format!(
+                    "{} requires {} operand{}, got {}",
+                    name,
+                    count,
+                    plural,
+                    ops.len()
+                ),
+            });
+        }
+        Ok(Operands { ops, name, line })
+    }
+
+    /// Operand `k` as a register of `file`.
+    pub(crate) fn reg(&self, k: usize, file: RegFile) -> Result<u8, CqamError> {
+        reg(self.ops[k], file, self.name, self.line)
+    }
+
+    /// Operand `k` read by `parse`; if it reads nothing, the error calls the
+    /// operand an invalid `what`.
+    pub(crate) fn value<T>(
+        &self,
+        k: usize,
+        what: &str,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> Result<T, CqamError> {
+        parse(self.ops[k]).ok_or_else(|| CqamError::ParseError {
+            line: self.line,
+            message: format!("{}: invalid {} '{}'", self.name, what, self.ops[k]),
+        })
+    }
+}
+
 /// Parse a bare integer token as u8.
 pub fn parse_u8(token: &str) -> Option<u8> {
     let token = token.trim();
@@ -293,15 +345,10 @@ pub(crate) fn parse_rrr<F>(
 where
     F: FnOnce(u8, u8, u8) -> Instruction,
 {
-    if ops.len() != 3 {
-        return Err(CqamError::ParseError {
-            line: line_num,
-            message: format!("{} requires 3 operands, got {}", name, ops.len()),
-        });
-    }
-    let a = reg(ops[0], files[0], name, line_num)?;
-    let b = reg(ops[1], files[1], name, line_num)?;
-    let c = reg(ops[2], files[2], name, line_num)?;
+    let o = Operands::exactly(ops, 3, name, line_num)?;
+    let a = o.reg(0, files[0])?;
+    let b = o.reg(1, files[1])?;
+    let c = o.reg(2, files[2])?;
     Ok(build(a, b, c))
 }
 
@@ -317,14 +364,9 @@ pub(crate) fn parse_rr<F>(
 where
     F: FnOnce(u8, u8) -> Instruction,
 {
-    if ops.len() != 2 {
-        return Err(CqamError::ParseError {
-            line: line_num,
-            message: format!("{} requires 2 operands, got {}", name, ops.len()),
-        });
-    }
-    let a = reg(ops[0], files[0], name, line_num)?;
-    let b = reg(ops[1], files[1], name, line_num)?;
+    let o = Operands::exactly(ops, 2, name, line_num)?;
+    let a = o.reg(0, files[0])?;
+    let b = o.reg(1, files[1])?;
     Ok(build(a, b))
 }
 
@@ -333,18 +375,10 @@ pub(crate) fn parse_rr_u8<F>(ops: &[&str], build: F, name: &str, line_num: usize
 where
     F: FnOnce(u8, u8, u8) -> Instruction,
 {
-    if ops.len() != 3 {
-        return Err(CqamError::ParseError {
-            line: line_num,
-            message: format!("{} requires 3 operands, got {}", name, ops.len()),
-        });
-    }
-    let dst = reg(ops[0], RegFile::R, name, line_num)?;
-    let src = reg(ops[1], RegFile::R, name, line_num)?;
-    let val = parse_u8(ops[2]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid value '{}'", name, ops[2]),
-    })?;
+    let o = Operands::exactly(ops, 3, name, line_num)?;
+    let dst = o.reg(0, RegFile::R)?;
+    let src = o.reg(1, RegFile::R)?;
+    let val = o.value(2, "value", parse_u8)?;
     Ok(build(dst, src, val))
 }
 
@@ -367,17 +401,9 @@ pub(crate) fn parse_reg_i16<F>(
 where
     F: FnOnce(u8, i16) -> Instruction,
 {
-    if ops.len() != 2 {
-        return Err(CqamError::ParseError {
-            line: line_num,
-            message: format!("{} requires 2 operands, got {}", name, ops.len()),
-        });
-    }
-    let idx = reg(ops[0], file, name, line_num)?;
-    let imm = parse_i16(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid immediate '{}'", name, ops[1]),
-    })?;
+    let o = Operands::exactly(ops, 2, name, line_num)?;
+    let idx = o.reg(0, file)?;
+    let imm = o.value(1, "immediate", parse_i16)?;
     Ok(build(idx, imm))
 }
 
@@ -447,16 +473,8 @@ pub(crate) fn parse_reg_u16<F>(
 where
     F: FnOnce(u8, u16) -> Instruction,
 {
-    if ops.len() != 2 {
-        return Err(CqamError::ParseError {
-            line: line_num,
-            message: format!("{} requires 2 operands, got {}", name, ops.len()),
-        });
-    }
-    let idx = reg(ops[0], file, name, line_num)?;
-    let addr = parse_u16(ops[1]).ok_or_else(|| CqamError::ParseError {
-        line: line_num,
-        message: format!("{}: invalid address '{}'", name, ops[1]),
-    })?;
+    let o = Operands::exactly(ops, 2, name, line_num)?;
+    let idx = o.reg(0, file)?;
+    let addr = o.value(1, "address", parse_u16)?;
     Ok(build(idx, addr))
 }
