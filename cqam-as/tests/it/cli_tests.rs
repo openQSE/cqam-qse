@@ -56,3 +56,33 @@ fn test_assemble_reports_the_file_size() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Arguments are checked: exactly one of --assemble and --disassemble,
+/// --debug and --strip only when assembling, no unknown flags, no second
+/// input. Each mistake exits with status 2 and a message, before any file
+/// is read. --version prints to stdout.
+#[test]
+fn test_arguments_are_checked() {
+    let run =
+        |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_cqam-as")).args(args).output().unwrap();
+    for args in [
+        &["missing.cqam"][..],
+        &["--assemble", "--disassemble", "missing.cqam"],
+        &["--disassemble", "missing.cqb", "--debug"],
+        &["--disassemble", "missing.cqb", "--strip"],
+        &["--assemble", "missing.cqam", "--bogus"],
+        &["--assemble", "missing.cqam", "extra.cqam"],
+        &["--assemble"],
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.starts_with("error:") && !stderr.contains("No such file"),
+            "{args:?}: {stderr}"
+        );
+    }
+    let version = run(&["--version"]);
+    assert!(version.status.success());
+    assert!(String::from_utf8_lossy(&version.stdout).starts_with("cqam-as "));
+}

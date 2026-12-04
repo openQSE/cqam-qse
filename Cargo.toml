@@ -60,6 +60,7 @@ cqam-sim = { path = "cqam-sim" }
 cqam-vm = { path = "cqam-vm" }
 
 bytemuck = "1"
+clap = { version = "4.5", features = ["derive"] }
 crossterm = "0.28"
 env_logger = "0.11"
 log = "0.4"

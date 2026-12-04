@@ -11,6 +11,7 @@ name = "cqam-as"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
 cqam-core.workspace = true
 
 [dev-dependencies]
