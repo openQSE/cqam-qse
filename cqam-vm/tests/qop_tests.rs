@@ -3409,3 +3409,36 @@ fn test_kernel_cmem_blocks_do_not_wrap_around() {
         assert!(matches!(err, CqamError::AddressOutOfRange { .. }), "{}: {:?}", case, err);
     }
 }
+
+#[test]
+fn test_qubit_operands_are_not_narrowed() {
+    // R values were cast with `as u8`: 256 was qubit 0, 257 qubit 1, a
+    // count of 258 two qubits. (QPREPR's `as u8` is the ISA's definition.)
+    fn run(instr: Instruction, r0: i64, r1: i64) -> Result<(), CqamError> {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+            .unwrap();
+        ctx.iregs.set(0, r0).unwrap();
+        ctx.iregs.set(1, r1).unwrap();
+        execute_qop(&mut ctx, &instr, &mut backend)
+    }
+    let cases = [
+        ("qcnot", Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 0, tgt_qubit_reg: 1 }),
+        ("qcz", Instruction::QCz { dst: 0, src: 0, ctrl_qubit_reg: 0, tgt_qubit_reg: 1 }),
+        ("qswap", Instruction::QSwap { dst: 0, src: 0, qubit_a_reg: 0, qubit_b_reg: 1 }),
+        (
+            "qrot",
+            Instruction::QRot { dst: 0, src: 0, qubit_reg: 0, axis: RotAxis::X, angle_freg: 0 },
+        ),
+        ("qmeas", Instruction::QMeas { dst_r: 2, src_q: 0, qubit_reg: 0 }),
+        ("qreset", Instruction::QReset { dst: 0, src: 0, qubit_reg: 0 }),
+        ("qptrace", Instruction::QPtrace { dst: 1, src: 0, num_qubits_a_reg: 0 }),
+        ("qprepn", Instruction::QPrepN { dst: 1, dist: DistId::Zero, qubit_count_reg: 0 }),
+    ];
+    for (name, instr) in cases {
+        // R0 = 256 + 1 wraps to 1, a valid qubit or count.
+        assert!(run(instr.clone(), 257, 0).is_err(), "{} accepted R0 = 257", name);
+        assert!(run(instr, -255, 0).is_err(), "{} accepted R0 = -255", name);
+    }
+}

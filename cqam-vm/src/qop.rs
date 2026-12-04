@@ -155,6 +155,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QPrepR { dst, dist_reg } => {
+            // The ISA defines the distribution as R[dist_reg] as u8.
             let dist_id_val = DistId::try_from(ctx.iregs.get(*dist_reg)? as u8)?;
             let num_qubits = ctx.config.default_qubits;
             let force_dm = ctx.config.force_density_matrix;
@@ -171,11 +172,13 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QPrepN { dst, dist, qubit_count_reg } => {
-            let num_qubits = ctx.iregs.get(*qubit_count_reg)? as u8;
+            let count_raw = ctx.iregs.get(*qubit_count_reg)?;
             let force_dm = ctx.config.force_density_matrix;
             let max_qubits = backend.max_qubits();
 
-            if num_qubits == 0 || num_qubits > max_qubits {
+            // A count beyond u8 is reported as 255, the most a register holds.
+            let num_qubits = count_raw.clamp(0, 255) as u8;
+            if count_raw != num_qubits as i64 || num_qubits == 0 || num_qubits > max_qubits {
                 return Err(CqamError::QubitLimitExceeded {
                     instruction: "QPREPN".to_string(),
                     required: num_qubits,
@@ -443,22 +446,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QCnot { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
-            let ctrl = ctx.iregs.get(*ctrl_qubit_reg)? as u8;
-            let tgt = ctx.iregs.get(*tgt_qubit_reg)? as u8;
+            let ctrl_raw = ctx.iregs.get(*ctrl_qubit_reg)?;
+            let tgt_raw = ctx.iregs.get(*tgt_qubit_reg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
+                let n = backend.num_qubits(handle)?;
+                let ctrl = qubit_arg(ctrl_raw, n, "QCNOT")?;
+                let tgt = qubit_arg(tgt_raw, n, "QCNOT")?;
                 if ctrl == tgt {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QCNOT".to_string(),
                         detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
-                    });
-                }
-                let n = backend.num_qubits(handle)?;
-                if ctrl >= n || tgt >= n {
-                    return Err(CqamError::QuantumIndexOutOfRange {
-                        instruction: "QCNOT".to_string(),
-                        index: ctrl.max(tgt) as usize,
-                        limit: n as usize,
                     });
                 }
 
@@ -478,18 +476,12 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QRot { dst, src, qubit_reg, axis, angle_freg } => {
-            let qubit = ctx.iregs.get(*qubit_reg)? as u8;
+            let qubit_raw = ctx.iregs.get(*qubit_reg)?;
             let theta = ctx.fregs.get(*angle_freg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
                 let n = backend.num_qubits(handle)?;
-                if qubit >= n {
-                    return Err(CqamError::QuantumIndexOutOfRange {
-                        instruction: "QROT".to_string(),
-                        index: qubit as usize,
-                        limit: n as usize,
-                    });
-                }
+                let qubit = qubit_arg(qubit_raw, n, "QROT")?;
 
                 let gate = match *axis {
                     RotAxis::X => rotation_x(theta),
@@ -511,19 +503,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QMeas { dst_r, src_q, qubit_reg } => {
-            let qubit = ctx.iregs.get(*qubit_reg)? as u8;
+            let qubit_raw = ctx.iregs.get(*qubit_reg)?;
 
             if let Some(handle) = ctx.take_qreg(*src_q) {
                 let n = backend.num_qubits(handle)?;
-                if qubit >= n {
-                    // Put handle back
-                    ctx.qregs[*src_q as usize] = Some(handle);
-                    return Err(CqamError::QuantumIndexOutOfRange {
-                        instruction: "QMEAS".to_string(),
-                        index: qubit as usize,
-                        limit: n as usize,
-                    });
-                }
+                let qubit = match qubit_arg(qubit_raw, n, "QMEAS") {
+                    Ok(qubit) => qubit,
+                    Err(e) => {
+                        ctx.qregs[*src_q as usize] = Some(handle);
+                        return Err(e);
+                    }
+                };
 
                 let (new_handle, meas) = backend.measure_qubit(handle, qubit)?;
                 // Old handle consumed by measure_qubit
@@ -616,22 +606,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
-            let ctrl = ctx.iregs.get(*ctrl_qubit_reg)? as u8;
-            let tgt = ctx.iregs.get(*tgt_qubit_reg)? as u8;
+            let ctrl_raw = ctx.iregs.get(*ctrl_qubit_reg)?;
+            let tgt_raw = ctx.iregs.get(*tgt_qubit_reg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
+                let n = backend.num_qubits(handle)?;
+                let ctrl = qubit_arg(ctrl_raw, n, "QCZ")?;
+                let tgt = qubit_arg(tgt_raw, n, "QCZ")?;
                 if ctrl == tgt {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QCZ".to_string(),
                         detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
-                    });
-                }
-                let n = backend.num_qubits(handle)?;
-                if ctrl >= n || tgt >= n {
-                    return Err(CqamError::QuantumIndexOutOfRange {
-                        instruction: "QCZ".to_string(),
-                        index: ctrl.max(tgt) as usize,
-                        limit: n as usize,
                     });
                 }
 
@@ -651,22 +636,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg } => {
-            let qubit_a = ctx.iregs.get(*qubit_a_reg)? as u8;
-            let qubit_b = ctx.iregs.get(*qubit_b_reg)? as u8;
+            let qubit_a_raw = ctx.iregs.get(*qubit_a_reg)?;
+            let qubit_b_raw = ctx.iregs.get(*qubit_b_reg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
+                let n = backend.num_qubits(handle)?;
+                let qubit_a = qubit_arg(qubit_a_raw, n, "QSWAP")?;
+                let qubit_b = qubit_arg(qubit_b_raw, n, "QSWAP")?;
                 if qubit_a == qubit_b {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QSWAP".to_string(),
                         detail: format!("qubit_a ({}) == qubit_b ({})", qubit_a, qubit_b),
-                    });
-                }
-                let n = backend.num_qubits(handle)?;
-                if qubit_a >= n || qubit_b >= n {
-                    return Err(CqamError::QuantumIndexOutOfRange {
-                        instruction: "QSWAP".to_string(),
-                        index: qubit_a.max(qubit_b) as usize,
-                        limit: n as usize,
                     });
                 }
 
@@ -749,16 +729,18 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QPtrace { dst, src, num_qubits_a_reg } => {
-            let num_qubits_a = ctx.iregs.get(*num_qubits_a_reg)? as u8;
+            let num_qubits_a_raw = ctx.iregs.get(*num_qubits_a_reg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
                 let n = backend.num_qubits(handle)?;
-                if num_qubits_a == 0 || num_qubits_a >= n {
+                let Some(num_qubits_a) =
+                    u8::try_from(num_qubits_a_raw).ok().filter(|&a| a >= 1 && a < n)
+                else {
                     return Err(CqamError::TypeMismatch {
                         instruction: "QPTRACE".to_string(),
-                        detail: format!("num_qubits_a must be 1..{}, got {}", n, num_qubits_a),
+                        detail: format!("num_qubits_a must be 1..{}, got {}", n, num_qubits_a_raw),
                     });
-                }
+                };
 
                 let (new_handle, result) = backend.partial_trace(handle, num_qubits_a)?;
 
@@ -774,18 +756,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QReset { dst, src, qubit_reg } => {
-            let qubit = ctx.iregs.get(*qubit_reg)? as u8;
+            let qubit_raw = ctx.iregs.get(*qubit_reg)?;
 
             if let Some(handle) = ctx.take_qreg(*src) {
                 let n = backend.num_qubits(handle)?;
-                if qubit >= n {
-                    ctx.qregs[*src as usize] = Some(handle);
-                    return Err(CqamError::QuantumIndexOutOfRange {
-                        instruction: "QRESET".to_string(),
-                        index: qubit as usize,
-                        limit: n as usize,
-                    });
-                }
+                let qubit = match qubit_arg(qubit_raw, n, "QRESET") {
+                    Ok(qubit) => qubit,
+                    Err(e) => {
+                        ctx.qregs[*src as usize] = Some(handle);
+                        return Err(e);
+                    }
+                };
 
                 let (new_handle, result) = backend.reset_qubit(handle, qubit)?;
 
@@ -1020,6 +1001,16 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
 // =============================================================================
 // CMEM pre-reading for integer-context kernels
 // =============================================================================
+
+/// R-register value `raw` as a qubit of a register of `n` qubits. A value
+/// outside `0..n` is out of range; it is not narrowed, so 256 is not qubit 0.
+fn qubit_arg(raw: i64, n: u8, instruction: &str) -> Result<u8, CqamError> {
+    u8::try_from(raw).ok().filter(|&q| q < n).ok_or_else(|| CqamError::QuantumIndexOutOfRange {
+        instruction: instruction.to_string(),
+        index: raw as usize,
+        limit: n as usize,
+    })
+}
 
 /// Pre-read CMEM data needed for integer-context kernels.
 ///
