@@ -13,6 +13,7 @@
 //! | [`opcode`] | [`encode`](fn@opcode::encode) / [`decode`](fn@opcode::decode) | 32-bit binary encoding |
 //! | [`parser`] | [`parse_program`](parser::parse_program) | Text-format parser |
 //! | [`register`] | `IntRegFile`, `FloatRegFile`, `ComplexRegFile`, `HybridRegFile` | Register files |
+//! | [`sampling`] | [`pick`](sampling::pick), [`Cdf`](sampling::Cdf) | Drawing outcomes from weights |
 //! | [`memory`] | [`CMem`](memory::CMem), [`QMem`](memory::QMem) | Classical and quantum memory |
 //! | [`quantum_state`] | [`QuantumState`](quantum_state::QuantumState) | Abstraction trait for QMEM |
 //! | [`error`] | [`CqamError`](error::CqamError) | Unified error type |
@@ -49,4 +50,5 @@ pub mod parser;
 pub mod quantum_backend;
 pub mod quantum_state;
 pub mod register;
+pub mod sampling;
 pub mod shot;
