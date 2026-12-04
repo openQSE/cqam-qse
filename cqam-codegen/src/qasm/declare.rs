@@ -4,6 +4,7 @@
 //! OpenQASM 3.0 output.
 
 use super::circuits::{kernel_call, render};
+use super::indexed::Indexed;
 use super::types::{EmitConfig, EmitMode, UsedRegisters};
 use cqam_core::instruction::Instruction;
 use std::collections::BTreeSet;
@@ -68,6 +69,26 @@ pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
     }
 
     lines.join("\n")
+}
+
+// ---------------------------------------------------------------------------
+// Gate subroutines
+// ---------------------------------------------------------------------------
+
+/// Define the subroutine of each gate kind the program applies to qubits
+/// that registers name (`cx_at`, `rx_at`, `measure_at`, `h_mask`, ...), for
+/// registers of the configured size. See the `indexed` module.
+///
+/// Returns an empty string in fragment mode, or when there is none; an
+/// embedding program can take the definitions from a standalone
+/// configuration.
+pub fn emit_gate_definitions(program: &[Instruction], config: &EmitConfig) -> String {
+    if config.mode == EmitMode::Fragment {
+        return String::new();
+    }
+    let kinds: BTreeSet<Indexed> = program.iter().filter_map(Indexed::of).collect();
+    let qubits = config.register_qubits();
+    kinds.into_iter().flat_map(|kind| kind.definition(qubits)).collect::<Vec<_>>().join("\n")
 }
 
 // ---------------------------------------------------------------------------

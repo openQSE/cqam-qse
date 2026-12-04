@@ -5,12 +5,13 @@
 //! orchestrates the scan-declare-emit pipeline.
 
 use super::circuits::{kernel_call, prep_circuit, render};
-use super::declare::{emit_declarations, emit_kernel_definitions};
+use super::declare::{emit_declarations, emit_gate_definitions, emit_kernel_definitions};
 use super::helpers::{emit_comparison, hreduce_dst_file};
+use super::indexed::Indexed;
 use super::scan::scan_registers;
 use super::support::{Unsupported, unsupported};
 use super::types::{EmitConfig, EmitMode, QasmFormat};
-use cqam_core::instruction::{Instruction, ObserveMode, RotAxis};
+use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::parser::ParsedProgram;
 
 // ---------------------------------------------------------------------------
@@ -318,51 +319,17 @@ impl QasmFormat for Instruction {
             Instruction::QStore { src_q, addr } => {
                 vec![format!("// QSTORE q{} to QMEM[{}] [no QASM equivalent]", src_q, addr)]
             }
-            Instruction::QHadM { dst, src: _, mask_reg } => {
-                vec![format!(
-                    "// QHADM Q{} mask=R{}: h on qubits where R{} bits are set",
-                    dst, mask_reg, mask_reg
-                )]
-            }
-            Instruction::QFlip { dst, src: _, mask_reg } => {
-                vec![format!(
-                    "// QFLIP Q{} mask=R{}: x on qubits where R{} bits are set",
-                    dst, mask_reg, mask_reg
-                )]
-            }
-            Instruction::QPhase { dst, src: _, mask_reg } => {
-                vec![format!(
-                    "// QPHASE Q{} mask=R{}: z on qubits where R{} bits are set",
-                    dst, mask_reg, mask_reg
-                )]
-            }
-            Instruction::QCnot { dst, src: _, ctrl_qubit_reg, tgt_qubit_reg } => {
-                vec![format!(
-                    "cx q{}[R{}], q{}[R{}]; // QCNOT Q{} ctrl=R{} tgt=R{}",
-                    dst, ctrl_qubit_reg, dst, tgt_qubit_reg, dst, ctrl_qubit_reg, tgt_qubit_reg
-                )]
-            }
-            Instruction::QRot { dst, src: _, qubit_reg, axis, angle_freg } => {
-                let gate_name = match *axis {
-                    RotAxis::X => "rx",
-                    RotAxis::Y => "ry",
-                    RotAxis::Z => "rz",
-                };
-                vec![format!(
-                    "{}(F{}) q{}[R{}]; // QROT axis={} angle=F{}",
-                    gate_name,
-                    angle_freg,
-                    dst,
-                    qubit_reg,
-                    axis.name(),
-                    angle_freg
-                )]
-            }
-            Instruction::QMeas { dst_r, src_q, qubit_reg } => {
-                vec![format!(
-                    "R{} = measure q{}[R{}]; // QMEAS partial measurement",
-                    dst_r, src_q, qubit_reg
-                )]
+            // Gates on qubits that registers name: subroutine calls.
+            Instruction::QHadM { .. }
+            | Instruction::QFlip { .. }
+            | Instruction::QPhase { .. }
+            | Instruction::QCnot { .. }
+            | Instruction::QRot { .. }
+            | Instruction::QMeas { .. }
+            | Instruction::QCz { .. }
+            | Instruction::QSwap { .. }
+            | Instruction::QReset { .. } => {
+                vec![Indexed::of(self).expect("a gate on indexed qubits").call(self)]
             }
             Instruction::QTensor { dst, src0, src1 } => {
                 vec![format!(
@@ -374,18 +341,6 @@ impl QasmFormat for Instruction {
                 vec![format!(
                     "// @cqam.qcustom Q{} = custom_unitary(Q{}, CMEM[R{}], dim=R{})",
                     dst, src, base_addr_reg, dim_reg
-                )]
-            }
-            Instruction::QCz { dst, src: _, ctrl_qubit_reg, tgt_qubit_reg } => {
-                vec![format!(
-                    "cz q{}[R{}], q{}[R{}]; // QCZ",
-                    dst, ctrl_qubit_reg, dst, tgt_qubit_reg
-                )]
-            }
-            Instruction::QSwap { dst, src: _, qubit_a_reg, qubit_b_reg } => {
-                vec![format!(
-                    "swap q{}[R{}], q{}[R{}]; // QSWAP",
-                    dst, qubit_a_reg, dst, qubit_b_reg
                 )]
             }
             Instruction::QPrepR { dst, dist_reg } => {
@@ -431,9 +386,6 @@ impl QasmFormat for Instruction {
                     "// @cqam.qptrace Q{} = Tr_B(Q{}, qubits_a=R{}) [no QASM equivalent]",
                     dst, src, num_qubits_a_reg
                 )]
-            }
-            Instruction::QReset { dst, src: _, qubit_reg } => {
-                vec![format!("reset q{}[R{}]; // QRESET qubit R{}", dst, qubit_reg, qubit_reg)]
             }
 
             // -- Hybrid operations (CQAM-specific annotations) ---------------
@@ -597,6 +549,14 @@ fn emit_lines(program: &[Instruction], config: &EmitConfig) -> String {
         if !decls.is_empty() {
             lines.push("// === CQAM Register Declarations ===".to_string());
             lines.push(decls);
+            lines.push(String::new());
+        }
+
+        // Subroutines for gates on qubits that registers name
+        let gates = emit_gate_definitions(program, config);
+        if !gates.is_empty() {
+            lines.push("// === Gate Subroutines ===".to_string());
+            lines.push(gates);
             lines.push(String::new());
         }
 

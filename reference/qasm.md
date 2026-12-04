@@ -15,7 +15,7 @@ The entry point is `emit_qasm_program()` in `cqam-codegen/src/qasm.rs`.
 
 | Mode | Description |
 |------|-------------|
-| Standalone | Full program: OPENQASM header, includes, declarations, kernel subroutine definitions (§6), body, footer. |
+| Standalone | Full program: OPENQASM header, includes, declarations, gate subroutines (§4.12), kernel subroutine definitions (§6), body, footer. |
 | Fragment | Body only: no header, no includes, no declarations. Suitable for embedding in a larger QASM program. |
 
 ## 3. Register Declaration Mapping
@@ -148,19 +148,41 @@ Complex operations are lowered to paired float operations:
 
 | CQAM | QASM |
 |------|------|
-| `qcnot q1, q0, r0, r1` | `cx q0[R0], q0[R1];` (approximate; register indexing is classical-controlled) |
-| `qcz q1, q0, r0, r1` | `cz q0[R0], q0[R1];` |
-| `qswap q1, q0, r0, r1` | `swap q0[R0], q0[R1];` |
-| `qrot q1, q0, r0, 0, f0` | `rx(F0) q0[R0];` (axis 0=rx, 1=ry, 2=rz) |
-| `qhadm q1, q0, r2` | `// @cqam.qhadm: apply H to q0 masked by R2, result in q1` |
-| `qflip q1, q0, r2` | `// @cqam.qflip: apply X to q0 masked by R2, result in q1` |
-| `qphase q1, q0, r2` | `// @cqam.qphase: apply Z to q0 masked by R2, result in q1` |
-| `qcustom q1, q0, r3, r4` | `// @cqam.qcustom: apply U from CMEM[R3] (dim=R4) to q0` |
+| `qcnot q0, q0, r0, r1` | `cx_at(q0, R0, R1);` |
+| `qcz q0, q0, r0, r1` | `cz_at(q0, R0, R1);` |
+| `qswap q0, q0, r0, r1` | `swap_at(q0, R0, R1);` |
+| `qrot q0, q0, r0, y, f0` | `ry_at(q0, R0, F0);` (`rx_at`, `ry_at`, `rz_at` by axis) |
+| `qreset q0, q0, r0` | `reset_at(q0, R0);` |
+| `qhadm q0, q0, r2` | `h_mask(q0, R2);` (H on each qubit i whose bit i of R2 is set) |
+| `qflip q0, q0, r2` | `x_mask(q0, R2);` |
+| `qphase q0, q0, r2` | `z_mask(q0, R2);` |
+| `qcustom q1, q0, r3, r4` | `// @cqam.qcustom: apply U from CMEM[R3] (dim=R4) to q0` (no QASM equivalent) |
 
-Note: For `qcnot`, `qcz`, `qswap`, and `qrot` the qubit indices are stored in classical
-registers at runtime. The emitter emits the gate mnemonic with a comment
-indicating the source registers; precise qubit indices are only known at
-execution time.
+The qubits of these gates are R-register values, known at run time.
+OpenQASM 3 only requires implementations to index a quantum register with
+a constant (an index of non-`const` type may be refused), so each gate is a
+call of a subroutine that compares the registers with every constant
+index. A standalone program defines the subroutines it calls, for its
+register size, before the body:
+
+```qasm
+def cx_at(qubit[2] q, int[64] a, int[64] b) {
+    if (a == 0 && b == 1) { cx q[0], q[1]; }
+    if (a == 1 && b == 0) { cx q[1], q[0]; }
+}
+def h_mask(qubit[2] q, int[64] m) {
+    if (((m >> 0) & 1) == 1) { h q[0]; }
+    if (((m >> 1) & 1) == 1) { h q[1]; }
+}
+```
+
+A fragment calls them, and the program it is embedded in defines them
+(`emit_gate_definitions` with a standalone configuration gives the
+definitions). An index the VM refuses, out of range or the same qubit twice,
+matches no case: the QASM does nothing where the VM stops with an error. A
+gate whose destination register differs from its source (`qcnot q1, q0,
+...`) moves the state in the VM; the QASM applies it to the destination in
+place, and lists the instruction as unsupported.
 
 ### 4.13 Measurement Operations
 
@@ -170,7 +192,7 @@ observation does not exist in the ISA.
 | CQAM | QASM |
 |------|------|
 | `qobserve h0, q1, 0, r0, r0` | `H0 = measure q1;` (mode=`dist`). `prob` and `sample` modes emit annotation comments. Destructive: q1 is consumed. |
-| `qmeas r3, q0, r0` | `// @cqam.qmeas: R3 = measure_qubit(q0, R0)` |
+| `qmeas r3, q0, r0` | `R3 = int[64](measure_at(q0, R0));`: `measure_at` measures the qubit R0 names and returns the bit, cast to the integer register |
 
 ### 4.14 Mixed-State / Structural Operations
 

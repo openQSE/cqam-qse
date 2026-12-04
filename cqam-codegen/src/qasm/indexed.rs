@@ -1,0 +1,148 @@
+//! Gates on qubits that registers name.
+//!
+//! CQAM gives the qubits of `qcnot`, `qcz`, `qswap`, `qrot`, `qreset` and
+//! `qmeas` as R registers, and those of `qhadm`, `qflip` and `qphase` as a
+//! mask in an R register, all known at run time. OpenQASM 3 only requires
+//! implementations to index a quantum register with a constant, and lets
+//! them refuse an index of non-`const` type. So each such gate is a call of
+//! a subroutine that compares the register with each qubit's constant
+//! index:
+//!
+//! ```text
+//! cx_at(q0, R0, R1);
+//!
+//! def cx_at(qubit[2] q, int[64] a, int[64] b) {
+//!     if (a == 0 && b == 1) { cx q[0], q[1]; }
+//!     if (a == 1 && b == 0) { cx q[1], q[0]; }
+//! }
+//! ```
+//!
+//! Indices the VM refuses, out of range or equal for a two-qubit gate,
+//! match no case: there the QASM does nothing, where the VM stops with an
+//! error.
+
+use cqam_core::instruction::{Instruction, RotAxis};
+
+/// A gate whose qubits registers name, as one subroutine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Indexed {
+    Cx,
+    Cz,
+    Swap,
+    Rx,
+    Ry,
+    Rz,
+    Reset,
+    Measure,
+    HMask,
+    XMask,
+    ZMask,
+}
+
+impl Indexed {
+    /// The subroutine `instr` calls, if it is a gate on qubits registers name.
+    pub(super) fn of(instr: &Instruction) -> Option<Indexed> {
+        Some(match instr {
+            Instruction::QCnot { .. } => Indexed::Cx,
+            Instruction::QCz { .. } => Indexed::Cz,
+            Instruction::QSwap { .. } => Indexed::Swap,
+            Instruction::QRot { axis: RotAxis::X, .. } => Indexed::Rx,
+            Instruction::QRot { axis: RotAxis::Y, .. } => Indexed::Ry,
+            Instruction::QRot { axis: RotAxis::Z, .. } => Indexed::Rz,
+            Instruction::QReset { .. } => Indexed::Reset,
+            Instruction::QMeas { .. } => Indexed::Measure,
+            Instruction::QHadM { .. } => Indexed::HMask,
+            Instruction::QFlip { .. } => Indexed::XMask,
+            Instruction::QPhase { .. } => Indexed::ZMask,
+            _ => return None,
+        })
+    }
+
+    /// The subroutine's name.
+    fn name(self) -> &'static str {
+        match self {
+            Indexed::Cx => "cx_at",
+            Indexed::Cz => "cz_at",
+            Indexed::Swap => "swap_at",
+            Indexed::Rx => "rx_at",
+            Indexed::Ry => "ry_at",
+            Indexed::Rz => "rz_at",
+            Indexed::Reset => "reset_at",
+            Indexed::Measure => "measure_at",
+            Indexed::HMask => "h_mask",
+            Indexed::XMask => "x_mask",
+            Indexed::ZMask => "z_mask",
+        }
+    }
+
+    /// The subroutine's definition for registers of `qubits` qubits.
+    pub(super) fn definition(self, qubits: u8) -> Vec<String> {
+        let all = 0..qubits;
+        let (params, cases): (&str, Vec<String>) = match self {
+            Indexed::Cx | Indexed::Cz | Indexed::Swap => {
+                let gate = &self.name()[..self.name().len() - 3];
+                let cases = all
+                    .clone()
+                    .flat_map(|a| all.clone().map(move |b| (a, b)))
+                    .filter(|(a, b)| a != b)
+                    .map(|(a, b)| format!("if (a == {a} && b == {b}) {{ {gate} q[{a}], q[{b}]; }}"))
+                    .collect();
+                ("int[64] a, int[64] b", cases)
+            }
+            Indexed::Rx | Indexed::Ry | Indexed::Rz => {
+                let gate = &self.name()[..2];
+                let cases =
+                    all.map(|i| format!("if (i == {i}) {{ {gate}(theta) q[{i}]; }}")).collect();
+                ("int[64] i, float[64] theta", cases)
+            }
+            Indexed::Reset => {
+                ("int[64] i", all.map(|i| format!("if (i == {i}) {{ reset q[{i}]; }}")).collect())
+            }
+            Indexed::Measure => {
+                let mut lines =
+                    vec![format!("def measure_at(qubit[{qubits}] q, int[64] i) -> bit {{")];
+                lines.push("    bit b;".to_string());
+                lines.extend(all.map(|i| format!("    if (i == {i}) {{ b = measure q[{i}]; }}")));
+                lines.push("    return b;".to_string());
+                lines.push("}".to_string());
+                return lines;
+            }
+            Indexed::HMask | Indexed::XMask | Indexed::ZMask => {
+                // Bit i of the mask selects qubit i; a 64-bit mask reaches
+                // qubits 0 to 63.
+                let gate = &self.name()[..1];
+                let cases = (0..qubits.min(64))
+                    .map(|i| format!("if (((m >> {i}) & 1) == 1) {{ {gate} q[{i}]; }}"))
+                    .collect();
+                ("int[64] m", cases)
+            }
+        };
+        let mut lines = vec![format!("def {}(qubit[{}] q, {}) {{", self.name(), qubits, params)];
+        lines.extend(cases.into_iter().map(|case| format!("    {}", case)));
+        lines.push("}".to_string());
+        lines
+    }
+
+    /// The QASM line of `instr`, whose subroutine is `self`.
+    pub(super) fn call(self, instr: &Instruction) -> String {
+        let name = self.name();
+        match *instr {
+            Instruction::QCnot { dst, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
+            | Instruction::QCz { dst, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
+            | Instruction::QSwap { dst, qubit_a_reg: a, qubit_b_reg: b, .. } => {
+                format!("{name}(q{dst}, R{a}, R{b});")
+            }
+            Instruction::QRot { dst, qubit_reg, angle_freg, .. } => {
+                format!("{name}(q{dst}, R{qubit_reg}, F{angle_freg});")
+            }
+            Instruction::QReset { dst, qubit_reg, .. } => format!("{name}(q{dst}, R{qubit_reg});"),
+            Instruction::QMeas { dst_r, src_q, qubit_reg } => {
+                format!("R{dst_r} = int[64]({name}(q{src_q}, R{qubit_reg}));")
+            }
+            Instruction::QHadM { dst, mask_reg, .. }
+            | Instruction::QFlip { dst, mask_reg, .. }
+            | Instruction::QPhase { dst, mask_reg, .. } => format!("{name}(q{dst}, R{mask_reg});"),
+            _ => unreachable!("Indexed::of names only these instructions"),
+        }
+    }
+}

@@ -129,10 +129,10 @@ pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<St
         Instruction::QObserve { mode: ObserveMode::Dist, .. } => None,
         Instruction::QObserve { mode, .. } => none(&format!("{} observation has", mode.name())),
         Instruction::QLoad { .. } | Instruction::QStore { .. } => none("quantum memory (QMEM) has"),
-        Instruction::QHadM { .. } | Instruction::QFlip { .. } | Instruction::QPhase { .. } => {
-            Some(format!("{}: masked gates are emitted as a comment", mnemonic()))
-        }
-        Instruction::QCnot { dst, src, .. }
+        Instruction::QHadM { dst, src, .. }
+        | Instruction::QFlip { dst, src, .. }
+        | Instruction::QPhase { dst, src, .. }
+        | Instruction::QCnot { dst, src, .. }
         | Instruction::QCz { dst, src, .. }
         | Instruction::QSwap { dst, src, .. }
         | Instruction::QRot { dst, src, .. }

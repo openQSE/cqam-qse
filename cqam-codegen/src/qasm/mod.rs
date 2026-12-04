@@ -9,12 +9,13 @@ mod circuits;
 mod declare;
 mod emit;
 mod helpers;
+mod indexed;
 mod scan;
 mod support;
 mod types;
 
 pub use circuits::{Gate, kernel_circuit, prep_circuit, takes_angle};
-pub use declare::{emit_declarations, emit_kernel_definitions};
+pub use declare::{emit_declarations, emit_gate_definitions, emit_kernel_definitions};
 pub use emit::{Emitted, emit_qasm, emit_qasm_program};
 pub use scan::scan_registers;
 pub use support::Unsupported;

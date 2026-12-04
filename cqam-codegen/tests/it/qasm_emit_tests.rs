@@ -1351,3 +1351,112 @@ fn test_complex_temporaries_are_declared_once() {
     assert_eq!(output.matches("float[64] _").count(), 3, "{output}");
     assert!(output.contains("_tmp_re = Z0_re * Z1_re - Z0_im * Z1_im;"), "{output}");
 }
+
+/// A gate on qubits that registers name is a call of its subroutine; qmeas
+/// casts the measured bit to the integer register.
+#[test]
+fn test_indexed_gates_are_calls() {
+    let config = fragment_config();
+    let cases = [
+        (
+            Instruction::QCnot { dst: 1, src: 1, ctrl_qubit_reg: 2, tgt_qubit_reg: 3 },
+            "cx_at(q1, R2, R3);",
+        ),
+        (
+            Instruction::QCz { dst: 1, src: 1, ctrl_qubit_reg: 2, tgt_qubit_reg: 3 },
+            "cz_at(q1, R2, R3);",
+        ),
+        (
+            Instruction::QSwap { dst: 1, src: 1, qubit_a_reg: 2, qubit_b_reg: 3 },
+            "swap_at(q1, R2, R3);",
+        ),
+        (
+            Instruction::QRot { dst: 0, src: 0, qubit_reg: 4, axis: RotAxis::Y, angle_freg: 5 },
+            "ry_at(q0, R4, F5);",
+        ),
+        (Instruction::QReset { dst: 2, src: 2, qubit_reg: 1 }, "reset_at(q2, R1);"),
+        (
+            Instruction::QMeas { dst_r: 7, src_q: 2, qubit_reg: 1 },
+            "R7 = int[64](measure_at(q2, R1));",
+        ),
+        (Instruction::QHadM { dst: 0, src: 0, mask_reg: 6 }, "h_mask(q0, R6);"),
+        (Instruction::QFlip { dst: 0, src: 0, mask_reg: 6 }, "x_mask(q0, R6);"),
+        (Instruction::QPhase { dst: 0, src: 0, mask_reg: 6 }, "z_mask(q0, R6);"),
+    ];
+    for (instr, line) in cases {
+        assert_eq!(instr.to_qasm(&config), [line]);
+    }
+}
+
+/// Each subroutine compares its registers with every valid constant index:
+/// two distinct qubits for two-qubit gates, one bit of the mask per qubit.
+/// A standalone program defines each once; a fragment defines none.
+#[test]
+fn test_gate_subroutines() {
+    use cqam_codegen::qasm::emit_gate_definitions;
+    let program = parse_program(
+        "qcnot q0, q0, r0, r1\nqcnot q1, q1, r1, r0\nqmeas r2, q0, r0\nqflip q0, q0, r3\n",
+    )
+    .unwrap()
+    .instructions;
+    let config = EmitConfig { qubits: Some(3), ..EmitConfig::standalone() };
+    let definitions = emit_gate_definitions(&program, &config);
+    let mut cx_cases = Vec::new();
+    for a in 0..3 {
+        for b in (0..3).filter(|&b| b != a) {
+            cx_cases.push(format!("    if (a == {a} && b == {b}) {{ cx q[{a}], q[{b}]; }}"));
+        }
+    }
+    let expected_cx =
+        format!("def cx_at(qubit[3] q, int[64] a, int[64] b) {{\n{}\n}}", cx_cases.join("\n"));
+    assert!(definitions.contains(&expected_cx), "{definitions}");
+    assert_eq!(definitions.matches("def cx_at").count(), 1);
+    assert!(definitions.contains(
+        "def measure_at(qubit[3] q, int[64] i) -> bit {\n    bit b;\n    if (i == 0) { b = measure q[0]; }"
+    ));
+    assert!(definitions.contains("    if (((m >> 2) & 1) == 1) { x q[2]; }\n}"), "{definitions}");
+    assert!(!definitions.contains("cz_at") && !definitions.contains("h_mask"));
+    assert_eq!(emit_gate_definitions(&program, &EmitConfig::fragment()), "");
+}
+
+/// No example's QASM indexes a register with anything but a constant, which
+/// is all OpenQASM 3 requires implementations to accept, and none assigns a
+/// measurement to an integer without a cast.
+#[test]
+fn test_examples_index_qubits_with_constants() {
+    use cqam_codegen::qasm::emit_qasm;
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+    let mut files = Vec::new();
+    let mut dirs = vec![examples];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "cqam") {
+                files.push(path);
+            }
+        }
+    }
+    assert!(files.len() >= 60, "{} examples", files.len());
+    for path in files {
+        let parsed = parse_program(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        for config in [EmitConfig::standalone(), EmitConfig::fragment()] {
+            let qasm = emit_qasm(&parsed, &config).qasm;
+            for line in qasm.lines() {
+                let code = line.split("//").next().unwrap();
+                for (at, _) in code.match_indices('[') {
+                    let next = code[at + 1..].chars().next();
+                    assert!(next.is_some_and(|c| c.is_ascii_digit()), "{}: {line}", path.display());
+                }
+                assert!(
+                    !code.contains("= measure q")
+                        || code.trim_start().starts_with('H')
+                        || code.contains("b = measure"),
+                    "{}: {line}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
