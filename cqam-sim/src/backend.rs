@@ -10,6 +10,7 @@ use rand_chacha::ChaCha8Rng;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use cqam_core::circuit_ir::{Gate1q, Gate2q};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
@@ -288,7 +289,7 @@ impl SimulationBackend {
     fn apply_op_to(
         &mut self,
         qr: &mut QuantumRegister,
-        op: RegisterOp<'_>,
+        op: &RegisterOp<'_>,
         purity: Option<f64>,
     ) -> Result<Option<f64>, CqamError> {
         let noiseless = self.noise_model.is_none();
@@ -299,7 +300,7 @@ impl SimulationBackend {
         };
         match op {
             RegisterOp::Kernel { kernel, params } => {
-                let k = self.build_kernel(kernel, params, qr)?;
+                let k = self.build_kernel(*kernel, params, qr)?;
                 if matches!(qr, QuantumRegister::Pure(_)) && !k.supports_statevector() {
                     // The kernel promotes the register to a density matrix.
                     self.check_density_matrix_size("QKERNEL", qr.num_qubits())?;
@@ -313,15 +314,15 @@ impl SimulationBackend {
                 }
             }
             RegisterOp::SingleGate { qubit, gate } => {
-                qr.apply_single_qubit_gate(qubit, &gate);
-                self.inject_single_gate_noise(qr, qubit);
+                qr.apply_single_qubit_gate(*qubit, &gate.try_matrix()?);
+                self.inject_single_gate_noise(qr, *qubit);
             }
             RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
-                qr.apply_two_qubit_gate(qubit_a, qubit_b, &gate);
-                self.inject_two_qubit_gate_noise(qr, qubit_a, qubit_b);
+                qr.apply_two_qubit_gate(*qubit_a, *qubit_b, &gate.matrix());
+                self.inject_two_qubit_gate_noise(qr, *qubit_a, *qubit_b);
             }
             RegisterOp::CustomUnitary { unitary, dim } => {
-                Self::check_custom_unitary(qr, unitary, dim)?;
+                Self::check_custom_unitary(qr, unitary, *dim)?;
                 qr.apply_unitary(unitary);
             }
         }
@@ -582,7 +583,7 @@ impl QuantumBackend for SimulationBackend {
         kernel: KernelId,
         params: &KernelParams,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        self.apply(handle, RegisterOp::Kernel { kernel, params })
+        self.apply(handle, &RegisterOp::Kernel { kernel, params })
     }
 
     fn apply_single_gate(
@@ -591,7 +592,8 @@ impl QuantumBackend for SimulationBackend {
         target_qubit: u8,
         gate: &[C64; 4],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        self.apply(handle, RegisterOp::SingleGate { qubit: target_qubit, gate: *gate })
+        let gate = Gate1q::Custom(Box::new(*gate));
+        self.apply(handle, &RegisterOp::SingleGate { qubit: target_qubit, gate })
     }
 
     fn apply_two_qubit_gate(
@@ -601,7 +603,8 @@ impl QuantumBackend for SimulationBackend {
         qubit_b: u8,
         gate: &[C64; 16],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        self.apply(handle, RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate: *gate })
+        let gate = Gate2q::Custom(Box::new(*gate));
+        self.apply(handle, &RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate })
     }
 
     fn apply_custom_unitary(
@@ -610,13 +613,13 @@ impl QuantumBackend for SimulationBackend {
         unitary: &[C64],
         dim: usize,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        self.apply(handle, RegisterOp::CustomUnitary { unitary, dim })
+        self.apply(handle, &RegisterOp::CustomUnitary { unitary, dim })
     }
 
     fn apply(
         &mut self,
         handle: QRegHandle,
-        op: RegisterOp<'_>,
+        op: &RegisterOp<'_>,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let mut qr = self.get_state(handle)?.clone();
         let purity = self.apply_op_to(&mut qr, op, self.known_purity(handle))?;
@@ -630,7 +633,7 @@ impl QuantumBackend for SimulationBackend {
     ) -> Result<QOpResult, CqamError> {
         let mut purity = self.known_purity(handle);
         let mut qr = self.take_state(handle)?;
-        let outcome = ops.iter().try_for_each(|&op| {
+        let outcome = ops.iter().try_for_each(|op| {
             purity = self.apply_op_to(&mut qr, op, purity)?;
             Ok(())
         });

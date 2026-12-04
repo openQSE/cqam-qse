@@ -24,7 +24,7 @@ use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::quantum_backend::{
-    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
+    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
 };
 
 use cqam_micro::pipeline::CompilationPipeline;
@@ -360,6 +360,40 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         self.evolved_handles.insert(handle.0);
     }
 
+    /// Buffer `gate` on qubit `target_qubit` of `handle`.
+    fn push_gate1q(
+        &mut self,
+        handle: QRegHandle,
+        target_qubit: u8,
+        gate: Gate1q,
+    ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        let wire = self.validate_qubit(handle, target_qubit)?;
+        let num_qubits = self.handle_num_qubits[&handle.0];
+        self.ensure_buffer().push(Op::Gate1q(ApplyGate1q { wire, gate }));
+        let new_id = self.next_handle;
+        self.next_handle += 1;
+        self.derive_handle(handle, new_id);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+    }
+
+    /// Buffer `gate` on qubits `qubit_a` and `qubit_b` of `handle`.
+    fn push_gate2q(
+        &mut self,
+        handle: QRegHandle,
+        qubit_a: u8,
+        qubit_b: u8,
+        gate: Gate2q,
+    ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        let wire_a = self.validate_qubit(handle, qubit_a)?;
+        let wire_b = self.validate_qubit(handle, qubit_b)?;
+        let num_qubits = self.handle_num_qubits[&handle.0];
+        self.ensure_buffer().push(Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate }));
+        let new_id = self.next_handle;
+        self.next_handle += 1;
+        self.derive_handle(handle, new_id);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+    }
+
     /// Flush: finalize the buffer and return it (also resets wire allocator).
     fn take_buffer(&mut self) -> Option<MicroProgram> {
         let buf = self.buffer.take();
@@ -469,16 +503,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         target_qubit: u8,
         gate: &[C64; 4],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let wire = self.validate_qubit(handle, target_qubit)?;
-        let num_qubits = self.handle_num_qubits[&handle.0];
-
-        let gate1q = recognize_gate1q(gate);
-        self.ensure_buffer().push(Op::Gate1q(ApplyGate1q { wire, gate: gate1q }));
-
-        let new_id = self.next_handle;
-        self.next_handle += 1;
-        self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        self.push_gate1q(handle, target_qubit, recognize_gate1q(gate))
     }
 
     fn apply_two_qubit_gate(
@@ -488,17 +513,28 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         qubit_b: u8,
         gate: &[C64; 16],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let wire_a = self.validate_qubit(handle, qubit_a)?;
-        let wire_b = self.validate_qubit(handle, qubit_b)?;
-        let num_qubits = self.handle_num_qubits[&handle.0];
+        self.push_gate2q(handle, qubit_a, qubit_b, recognize_gate2q(gate))
+    }
 
-        let gate2q = recognize_gate2q(gate);
-        self.ensure_buffer().push(Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate: gate2q }));
-
-        let new_id = self.next_handle;
-        self.next_handle += 1;
-        self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+    /// Structured gates go into the buffer as they are, symbolic parameters
+    /// included.
+    fn apply(
+        &mut self,
+        handle: QRegHandle,
+        op: &RegisterOp<'_>,
+    ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        match op {
+            RegisterOp::SingleGate { qubit, gate } => {
+                self.push_gate1q(handle, *qubit, gate.clone())
+            }
+            RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
+                self.push_gate2q(handle, *qubit_a, *qubit_b, gate.clone())
+            }
+            RegisterOp::Kernel { kernel, params } => self.apply_kernel(handle, *kernel, params),
+            RegisterOp::CustomUnitary { unitary, dim } => {
+                self.apply_custom_unitary(handle, unitary, *dim)
+            }
+        }
     }
 
     fn apply_custom_unitary(
@@ -936,7 +972,6 @@ fn pick_weighted(counts: &std::collections::BTreeMap<u64, u32>, target: u32) -> 
 mod tests {
     use super::*;
     use cqam_core::instruction::KernelId;
-    use cqam_core::quantum_backend::RegisterOp;
 
     use cqam_core::native_ir::NativeGateSet;
     use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
@@ -1162,8 +1197,8 @@ mod tests {
         let mut cb = make_backend();
         let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
         let ops = [
-            RegisterOp::SingleGate { qubit: 0, gate: h_gate() },
-            RegisterOp::SingleGate { qubit: 1, gate: h_gate() },
+            RegisterOp::SingleGate { qubit: 0, gate: Gate1q::H },
+            RegisterOp::SingleGate { qubit: 1, gate: Gate1q::H },
         ];
         let result = cb.apply_in_place(h, &ops).unwrap();
         assert_eq!(result.num_qubits, 2);
@@ -1196,6 +1231,22 @@ mod tests {
             assert!(cb.clone_state(h).is_err(), "{}: source cloned", name);
             assert!(cb.clone_state(next).is_err(), "{}: result cloned", name);
         }
+    }
+
+    #[test]
+    fn test_structured_gates_are_buffered_as_given() {
+        // QROT's Rx(theta) used to arrive as a matrix and leave as U3.
+        let mut cb = make_backend();
+        let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let rx = Gate1q::Rx(cqam_core::circuit_ir::Param::Resolved(1.0));
+        let ops = [
+            RegisterOp::SingleGate { qubit: 0, gate: rx },
+            RegisterOp::TwoQubitGate { qubit_a: 0, qubit_b: 1, gate: Gate2q::Cz },
+        ];
+        cb.apply_in_place(h, &ops).unwrap();
+        let buf = cb.buffer.as_ref().unwrap();
+        assert!(matches!(&buf.ops[1], Op::Gate1q(g) if matches!(g.gate, Gate1q::Rx(_))));
+        assert!(matches!(&buf.ops[2], Op::Gate2q(g) if matches!(g.gate, Gate2q::Cz)));
     }
 
     #[test]

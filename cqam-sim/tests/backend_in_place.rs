@@ -1,24 +1,14 @@
 //! SimulationBackend::apply_in_place updates a register without copying it,
 //! and agrees with the copying methods.
 
+use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::complex::C64;
 use cqam_core::instruction::{DistId, KernelId};
 use cqam_core::quantum_backend::{KernelParams, QRegHandle, QuantumBackend, RegisterOp};
 use cqam_sim::backend::SimulationBackend;
 
-const H: [C64; 4] = {
-    let s = std::f64::consts::FRAC_1_SQRT_2;
-    [C64(s, 0.0), C64(s, 0.0), C64(s, 0.0), C64(-s, 0.0)]
-};
-
-#[rustfmt::skip]
-const CNOT: [C64; 16] = {
-    let (o, l) = (C64(0.0, 0.0), C64(1.0, 0.0));
-    [l, o, o, o,
-     o, l, o, o,
-     o, o, o, l,
-     o, o, l, o]
-};
+const H: Gate1q = Gate1q::H;
+const CNOT: Gate2q = Gate2q::Cx;
 
 fn amplitudes(backend: &SimulationBackend, h: QRegHandle) -> Vec<C64> {
     (0..backend.dimension(h).unwrap()).map(|k| backend.amplitude(h, k).unwrap()).collect()
@@ -36,7 +26,7 @@ fn in_place_matches_copying_application() {
 
     let mut copying = SimulationBackend::new();
     let (mut h, _) = copying.prep(DistId::Zero, 3, false).unwrap();
-    for &op in &ops {
+    for op in &ops {
         let (next, _) = copying.apply(h, op).unwrap();
         copying.release(h);
         h = next;
@@ -116,8 +106,8 @@ fn purity_is_carried_through_unitaries_and_recomputed_after_noise() {
             );
         }
         let h = mixed_register(&mut backend);
-        for op in ops {
-            let result = backend.apply_in_place(h, &[op]).unwrap();
+        for op in &ops {
+            let result = backend.apply_in_place(h, std::slice::from_ref(op)).unwrap();
             let exact = purity_from_elements(&backend, h);
             assert!((result.purity - exact).abs() < 1e-12, "noisy {}: {:?}", noisy, op);
             assert!((backend.purity(h).unwrap() - exact).abs() < 1e-12);
@@ -149,4 +139,29 @@ fn teleportation_noise_invalidates_the_cached_purity() {
     let exact = purity_from_elements(&backend, h);
     assert!(exact < before);
     assert!((backend.purity(h).unwrap() - exact).abs() < 1e-12);
+}
+
+#[test]
+fn structured_gates_match_their_matrices() {
+    let gates =
+        [Gate1q::H, Gate1q::S, Gate1q::Ry(Param::Resolved(0.4)), Gate1q::Rz(Param::Resolved(1.2))];
+    let mut structured = SimulationBackend::new();
+    let mut dense = SimulationBackend::new();
+    let (s, _) = structured.prep(DistId::Uniform, 2, false).unwrap();
+    let (d, _) = dense.prep(DistId::Uniform, 2, false).unwrap();
+    for gate in gates {
+        structured
+            .apply_in_place(s, &[RegisterOp::SingleGate { qubit: 1, gate: gate.clone() }])
+            .unwrap();
+        let (next, _) = dense.apply_single_gate(d, 1, &gate.matrix().unwrap()).unwrap();
+        dense.replace_state(d, next).unwrap();
+    }
+    structured
+        .apply_in_place(s, &[RegisterOp::TwoQubitGate { qubit_a: 1, qubit_b: 0, gate: Gate2q::Cz }])
+        .unwrap();
+    let (next, _) = dense.apply_two_qubit_gate(d, 1, 0, &Gate2q::Cz.matrix()).unwrap();
+    dense.replace_state(d, next).unwrap();
+    for (a, b) in amplitudes(&structured, s).iter().zip(amplitudes(&dense, d)) {
+        assert!(a.approx_eq(b, 1e-12), "{:?} != {:?}", a, b);
+    }
 }

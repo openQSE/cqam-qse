@@ -446,110 +446,22 @@ mod tests {
     }
 
     /// Get the 2x2 unitary matrix for a single-qubit gate.
-    #[rustfmt::skip]
+    /// The gate's matrix (cqam-core's), refusing gates the decomposer should not emit.
     pub(super) fn gate1q_matrix(gate: &Gate1q) -> [C64; 4] {
-        let h_val = std::f64::consts::FRAC_1_SQRT_2;
         match gate {
-            Gate1q::H => [
-                C64(h_val, 0.0), C64(h_val, 0.0),
-                C64(h_val, 0.0), C64(-h_val, 0.0),
-            ],
-            Gate1q::X => [
-                C64::ZERO, C64::ONE,
-                C64::ONE, C64::ZERO,
-            ],
-            Gate1q::Y => [
-                C64::ZERO, C64(0.0, -1.0),
-                C64(0.0, 1.0), C64::ZERO,
-            ],
-            Gate1q::Z => [
-                C64::ONE, C64::ZERO,
-                C64::ZERO, C64(-1.0, 0.0),
-            ],
-            Gate1q::S => [
-                C64::ONE, C64::ZERO,
-                C64::ZERO, C64::I,
-            ],
-            Gate1q::Sdg => [
-                C64::ONE, C64::ZERO,
-                C64::ZERO, C64(0.0, -1.0),
-            ],
-            Gate1q::T => {
-                let v = std::f64::consts::FRAC_1_SQRT_2;
-                [
-                    C64::ONE, C64::ZERO,
-                    C64::ZERO, C64(v, v),
-                ]
-            }
-            Gate1q::Tdg => {
-                let v = std::f64::consts::FRAC_1_SQRT_2;
-                [
-                    C64::ONE, C64::ZERO,
-                    C64::ZERO, C64(v, -v),
-                ]
-            }
-            Gate1q::Rx(p) => {
-                let t = p.value().unwrap();
-                let c = (t / 2.0).cos();
-                let s = (t / 2.0).sin();
-                [
-                    C64(c, 0.0), C64(0.0, -s),
-                    C64(0.0, -s), C64(c, 0.0),
-                ]
-            }
-            Gate1q::Ry(p) => {
-                let t = p.value().unwrap();
-                let c = (t / 2.0).cos();
-                let s = (t / 2.0).sin();
-                [
-                    C64(c, 0.0), C64(-s, 0.0),
-                    C64(s, 0.0), C64(c, 0.0),
-                ]
-            }
-            Gate1q::Rz(p) => {
-                let t = p.value().unwrap();
-                [
-                    C64::exp_i(-t / 2.0), C64::ZERO,
-                    C64::ZERO, C64::exp_i(t / 2.0),
-                ]
-            }
-            Gate1q::U3(_, _, _) => {
-                panic!("U3 not expected in decomposition output");
-            }
-            Gate1q::Custom(_) => {
-                panic!("Custom gate not expected in decomposition output");
-            }
+            Gate1q::U3(..) => panic!("U3 not expected in decomposition output"),
+            Gate1q::Custom(_) => panic!("Custom gate not expected in decomposition output"),
+            _ => gate.matrix().expect("decomposition output has resolved parameters"),
         }
     }
 
     /// Get the 4x4 unitary matrix for a two-qubit gate (big-endian ordering).
-    #[rustfmt::skip]
+    /// The gate's matrix (cqam-core's), refusing gates the decomposer should not emit.
     pub(super) fn gate2q_matrix(gate: &Gate2q) -> [C64; 16] {
         match gate {
-            Gate2q::Cx => [
-                C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-                C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-                C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
-                C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-            ],
-            Gate2q::Cz => [
-                C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-                C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-                C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-                C64::ZERO, C64::ZERO, C64::ZERO, C64(-1.0, 0.0),
-            ],
-            Gate2q::Swap => [
-                C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-                C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-                C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-                C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
-            ],
-            Gate2q::EchoCrossResonance => {
-                panic!("ECR not expected in decomposition output");
-            }
-            Gate2q::Custom(_) => {
-                panic!("Custom gate not expected in decomposition output");
-            }
+            Gate2q::EchoCrossResonance => panic!("ECR not expected in decomposition output"),
+            Gate2q::Custom(_) => panic!("Custom gate not expected in decomposition output"),
+            _ => gate.matrix(),
         }
     }
 

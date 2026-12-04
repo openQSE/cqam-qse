@@ -4,6 +4,7 @@
 //! parameters from registers/CMEM, and updates PSW flags from operation results.
 
 use crate::context::ExecutionContext;
+use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
@@ -43,93 +44,6 @@ fn dist_intent(dist: DistId) -> (bool, bool) {
         DistId::Bell => (true, true),
         DistId::Ghz => (true, true),
     }
-}
-
-// =============================================================================
-// Gate matrices for masked register-level operations
-// =============================================================================
-
-/// Hadamard gate: (1/sqrt(2)) * [[1,1],[1,-1]]
-fn hadamard() -> [C64; 4] {
-    let h = std::f64::consts::FRAC_1_SQRT_2;
-    [C64(h, 0.0), C64(h, 0.0), C64(h, 0.0), C64(-h, 0.0)]
-}
-
-/// Pauli-X (bit flip): [[0,1],[1,0]]
-fn pauli_x() -> [C64; 4] {
-    [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO]
-}
-
-/// Pauli-Z (phase flip): [[1,0],[0,-1]]
-fn pauli_z() -> [C64; 4] {
-    [C64::ONE, C64::ZERO, C64::ZERO, C64(-1.0, 0.0)]
-}
-
-/// CZ gate (4x4): diag(1, 1, 1, -1)
-#[rustfmt::skip]
-fn cz_gate() -> [C64; 16] {
-    [
-        C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-        C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-        C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-        C64::ZERO, C64::ZERO, C64::ZERO, C64(-1.0, 0.0),
-    ]
-}
-
-/// SWAP gate (4x4): swaps |01> <-> |10>
-#[rustfmt::skip]
-fn swap_gate() -> [C64; 16] {
-    [
-        C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-        C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-        C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-        C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
-    ]
-}
-
-/// CNOT gate (4x4)
-#[rustfmt::skip]
-fn cnot_gate() -> [C64; 16] {
-    [
-        C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-        C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-        C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
-        C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-    ]
-}
-
-/// Build Rx(theta)
-#[rustfmt::skip]
-fn rotation_x(theta: f64) -> [C64; 4] {
-    let half = theta / 2.0;
-    let c = half.cos();
-    let s = half.sin();
-    [
-        C64(c, 0.0), C64(0.0, -s),
-        C64(0.0, -s), C64(c, 0.0),
-    ]
-}
-
-/// Build Ry(theta)
-#[rustfmt::skip]
-fn rotation_y(theta: f64) -> [C64; 4] {
-    let half = theta / 2.0;
-    let c = half.cos();
-    let s = half.sin();
-    [
-        C64(c, 0.0), C64(-s, 0.0),
-        C64(s, 0.0), C64(c, 0.0),
-    ]
-}
-
-/// Build Rz(theta)
-#[rustfmt::skip]
-fn rotation_z(theta: f64) -> [C64; 4] {
-    let half = theta / 2.0;
-    [
-        C64(half.cos(), -half.sin()), C64::ZERO,
-        C64::ZERO, C64(half.cos(), half.sin()),
-    ]
 }
 
 /// Execute a quantum instruction using the given backend.
@@ -388,7 +302,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             *dst,
             *src,
             *mask_reg,
-            hadamard,
+            Gate1q::H,
             "QHADM",
             (true, false, false),
         ),
@@ -399,7 +313,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             *dst,
             *src,
             *mask_reg,
-            pauli_x,
+            Gate1q::X,
             "QFLIP",
             (false, false, false),
         ),
@@ -410,7 +324,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             *dst,
             *src,
             *mask_reg,
-            pauli_z,
+            Gate1q::Z,
             "QPHASE",
             (false, false, false),
         ),
@@ -477,7 +391,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     });
                 }
 
-                let gate = cnot_gate();
+                let gate = Gate2q::Cx;
                 let result = apply_to_qreg(
                     ctx,
                     backend,
@@ -505,9 +419,9 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 let qubit = qubit_arg(qubit_raw, n, "QROT")?;
 
                 let gate = match *axis {
-                    RotAxis::X => rotation_x(theta),
-                    RotAxis::Y => rotation_y(theta),
-                    RotAxis::Z => rotation_z(theta),
+                    RotAxis::X => Gate1q::Rx(Param::Resolved(theta)),
+                    RotAxis::Y => Gate1q::Ry(Param::Resolved(theta)),
+                    RotAxis::Z => Gate1q::Rz(Param::Resolved(theta)),
                 };
 
                 let result = apply_to_qreg(
@@ -650,7 +564,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     });
                 }
 
-                let gate = cz_gate();
+                let gate = Gate2q::Cz;
                 let result = apply_to_qreg(
                     ctx,
                     backend,
@@ -684,7 +598,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     });
                 }
 
-                let gate = swap_gate();
+                let gate = Gate2q::Swap;
                 let result = apply_to_qreg(
                     ctx,
                     backend,
@@ -981,17 +895,17 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
     dst: u8,
     src: u8,
     mask_reg: u8,
-    gate_fn: fn() -> [C64; 4],
+    gate: Gate1q,
     _instr_name: &str,
     intent: (bool, bool, bool),
 ) -> Result<(), CqamError> {
     if let Some(handle) = ctx.qregs[src as usize] {
         let mask = ctx.iregs.get(mask_reg)? as u64;
         let n = backend.num_qubits(handle)?;
-        let gate = gate_fn();
 
-        let ops: Vec<RegisterOp<'_>> =
-            masked_qubits(mask, n).map(|qubit| RegisterOp::SingleGate { qubit, gate }).collect();
+        let ops: Vec<RegisterOp<'_>> = masked_qubits(mask, n)
+            .map(|qubit| RegisterOp::SingleGate { qubit, gate: gate.clone() })
+            .collect();
         // An empty mask leaves the state as it was, mixed or not.
         let purity = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?.purity;
         ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
@@ -1024,7 +938,7 @@ fn apply_to_qreg<B: QuantumBackend + ?Sized>(
     if dst == src {
         return backend.apply_in_place(handle, ops);
     }
-    let Some((&first, rest)) = ops.split_first() else {
+    let Some((first, rest)) = ops.split_first() else {
         // Nothing to apply: Q[dst] gets a copy.
         let copy = backend.clone_state(handle)?;
         let result =

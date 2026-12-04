@@ -8,6 +8,7 @@
 //! The concrete `SimulationBackend` lives in `cqam-sim`; future backends
 //! (QPU, cloud, etc.) will also implement this trait.
 
+use crate::circuit_ir::{Gate1q, Gate2q};
 use crate::complex::C64;
 use crate::error::CqamError;
 use crate::instruction::{DistId, KernelId, ObserveMode};
@@ -102,14 +103,19 @@ pub enum KernelParams {
 
 /// One state-changing operation on a register, for
 /// [`QuantumBackend::apply`] and [`QuantumBackend::apply_in_place`].
-#[derive(Debug, Clone, Copy)]
+///
+/// Gates are structured ([`Gate1q`], [`Gate2q`]), so a backend that has its
+/// own gate set (a circuit compiler, a GPU kernel per gate) need not recover
+/// them from matrices; `Custom` carries any other unitary.
+#[derive(Debug, Clone)]
 pub enum RegisterOp<'a> {
     /// A named kernel ([`QuantumBackend::apply_kernel`]).
     Kernel { kernel: KernelId, params: &'a KernelParams },
-    /// A 2x2 unitary on one qubit ([`QuantumBackend::apply_single_gate`]).
-    SingleGate { qubit: u8, gate: [C64; 4] },
-    /// A 4x4 unitary on two qubits ([`QuantumBackend::apply_two_qubit_gate`]).
-    TwoQubitGate { qubit_a: u8, qubit_b: u8, gate: [C64; 16] },
+    /// A gate on one qubit ([`QuantumBackend::apply_single_gate`]).
+    SingleGate { qubit: u8, gate: Gate1q },
+    /// A gate on two qubits ([`QuantumBackend::apply_two_qubit_gate`]);
+    /// `qubit_a` is the first (the control of Cx and Cz).
+    TwoQubitGate { qubit_a: u8, qubit_b: u8, gate: Gate2q },
     /// A `dim` x `dim` unitary on the whole register
     /// ([`QuantumBackend::apply_custom_unitary`]).
     CustomUnitary { unitary: &'a [C64], dim: usize },
@@ -228,16 +234,18 @@ pub trait QuantumBackend: Send {
     fn apply(
         &mut self,
         handle: QRegHandle,
-        op: RegisterOp<'_>,
+        op: &RegisterOp<'_>,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         match op {
-            RegisterOp::Kernel { kernel, params } => self.apply_kernel(handle, kernel, params),
-            RegisterOp::SingleGate { qubit, gate } => self.apply_single_gate(handle, qubit, &gate),
+            RegisterOp::Kernel { kernel, params } => self.apply_kernel(handle, *kernel, params),
+            RegisterOp::SingleGate { qubit, gate } => {
+                self.apply_single_gate(handle, *qubit, &gate.try_matrix()?)
+            }
             RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
-                self.apply_two_qubit_gate(handle, qubit_a, qubit_b, &gate)
+                self.apply_two_qubit_gate(handle, *qubit_a, *qubit_b, &gate.matrix())
             }
             RegisterOp::CustomUnitary { unitary, dim } => {
-                self.apply_custom_unitary(handle, unitary, dim)
+                self.apply_custom_unitary(handle, unitary, *dim)
             }
         }
     }
@@ -262,7 +270,7 @@ pub trait QuantumBackend: Send {
         let mut current = handle;
         let mut last = None;
         let mut failure = None;
-        for &op in ops {
+        for op in ops {
             match self.apply(current, op) {
                 Ok((next, result)) => {
                     if current != handle {

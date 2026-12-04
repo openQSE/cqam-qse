@@ -97,6 +97,97 @@ pub enum Gate2q {
     Custom(Box<[C64; 16]>),
 }
 
+impl Gate1q {
+    /// The gate's 2x2 matrix, row-major, or `None` while a parameter is
+    /// symbolic. Rx, Ry and Rz are exp(-i * theta * P / 2) for P = X, Y, Z;
+    /// U3 is OpenQASM's U(theta, phi, lambda).
+    #[rustfmt::skip]
+    pub fn matrix(&self) -> Option<[C64; 4]> {
+        let (o, l) = (C64::ZERO, C64::ONE);
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        Some(match self {
+            Gate1q::H => [C64(h, 0.0), C64(h, 0.0), C64(h, 0.0), C64(-h, 0.0)],
+            Gate1q::X => [o, l, l, o],
+            Gate1q::Y => [o, C64(0.0, -1.0), C64::I, o],
+            Gate1q::Z => [l, o, o, C64(-1.0, 0.0)],
+            Gate1q::S => [l, o, o, C64::I],
+            Gate1q::Sdg => [l, o, o, C64(0.0, -1.0)],
+            Gate1q::T => [l, o, o, C64(h, h)],
+            Gate1q::Tdg => [l, o, o, C64(h, -h)],
+            Gate1q::Rx(theta) => {
+                let (s, c) = (theta.value()? / 2.0).sin_cos();
+                [C64(c, 0.0), C64(0.0, -s), C64(0.0, -s), C64(c, 0.0)]
+            }
+            Gate1q::Ry(theta) => {
+                let (s, c) = (theta.value()? / 2.0).sin_cos();
+                [C64(c, 0.0), C64(-s, 0.0), C64(s, 0.0), C64(c, 0.0)]
+            }
+            Gate1q::Rz(theta) => {
+                let half = theta.value()? / 2.0;
+                [C64::exp_i(-half), o, o, C64::exp_i(half)]
+            }
+            Gate1q::U3(theta, phi, lambda) => {
+                let (s, c) = (theta.value()? / 2.0).sin_cos();
+                let (phi, lambda) = (phi.value()?, lambda.value()?);
+                [
+                    C64(c, 0.0),                C64::exp_i(lambda) * -s,
+                    C64::exp_i(phi) * s,        C64::exp_i(phi + lambda) * c,
+                ]
+            }
+            Gate1q::Custom(m) => **m,
+        })
+    }
+
+    /// [`Self::matrix`], or a `TypeMismatch` naming the gate while a
+    /// parameter is symbolic.
+    pub fn try_matrix(&self) -> Result<[C64; 4], crate::error::CqamError> {
+        self.matrix().ok_or_else(|| crate::error::CqamError::TypeMismatch {
+            instruction: "gate".to_string(),
+            detail: format!("{:?} has an unresolved symbolic parameter", self),
+        })
+    }
+}
+
+impl Gate2q {
+    /// The gate's 4x4 matrix, row-major over |ab>, `a` being the first
+    /// qubit (the control of Cx and Cz). EchoCrossResonance is Qiskit's ECR.
+    #[rustfmt::skip]
+    pub fn matrix(&self) -> [C64; 16] {
+        let (o, l) = (C64::ZERO, C64::ONE);
+        match self {
+            Gate2q::Cx => [
+                l, o, o, o,
+                o, l, o, o,
+                o, o, o, l,
+                o, o, l, o,
+            ],
+            Gate2q::Cz => [
+                l, o, o, o,
+                o, l, o, o,
+                o, o, l, o,
+                o, o, o, C64(-1.0, 0.0),
+            ],
+            Gate2q::Swap => [
+                l, o, o, o,
+                o, o, l, o,
+                o, l, o, o,
+                o, o, o, l,
+            ],
+            Gate2q::EchoCrossResonance => {
+                let h = std::f64::consts::FRAC_1_SQRT_2;
+                let (r, i) = (C64(h, 0.0), C64(0.0, h));
+                [
+                    o,  r,  o,  i,
+                    r,  o,  -i, o,
+                    o,  i,  o,  r,
+                    -i, o,  r,  o,
+                ]
+            }
+            Gate2q::Custom(m) => **m,
+        }
+    }
+}
+
 // =============================================================================
 // Operation wrapper structs (verb-oriented)
 // =============================================================================
@@ -329,6 +420,73 @@ fn structural_hash_gate2q<H: Hasher>(gate: &Gate2q, state: &mut H) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn is_unitary(m: &[C64], dim: usize) -> bool {
+        (0..dim).all(|i| {
+            (0..dim).all(|j| {
+                let dot =
+                    (0..dim).fold(C64::ZERO, |acc, k| acc + m[k * dim + i].conj() * m[k * dim + j]);
+                dot.approx_eq(if i == j { C64::ONE } else { C64::ZERO }, 1e-12)
+            })
+        })
+    }
+
+    #[test]
+    fn gate_matrices_are_unitary() {
+        let r = |v| Param::Resolved(v);
+        let gates1 = [
+            Gate1q::H,
+            Gate1q::X,
+            Gate1q::Y,
+            Gate1q::Z,
+            Gate1q::S,
+            Gate1q::Sdg,
+            Gate1q::T,
+            Gate1q::Tdg,
+            Gate1q::Rx(r(0.3)),
+            Gate1q::Ry(r(1.1)),
+            Gate1q::Rz(r(-2.0)),
+            Gate1q::U3(r(0.4), r(1.3), r(-0.7)),
+        ];
+        for g in gates1 {
+            assert!(is_unitary(&g.matrix().unwrap(), 2), "{:?}", g);
+        }
+        for g in [Gate2q::Cx, Gate2q::Cz, Gate2q::Swap, Gate2q::EchoCrossResonance] {
+            assert!(is_unitary(&g.matrix(), 4), "{:?}", g);
+        }
+    }
+
+    #[test]
+    fn gate_matrix_conventions() {
+        let r = |v| Param::Resolved(v);
+        let close =
+            |a: [C64; 4], b: [C64; 4]| a.iter().zip(&b).all(|(x, y)| x.approx_eq(*y, 1e-12));
+        let pi = std::f64::consts::PI;
+        // Rz(pi/2) = e^{-i pi/4} S; S^2 = Z; T^2 = S.
+        let rz = Gate1q::Rz(r(pi / 2.0)).matrix().unwrap();
+        assert!(close(rz.map(|z| C64::exp_i(pi / 4.0) * z), Gate1q::S.matrix().unwrap()));
+        let sq = |m: [C64; 4]| {
+            [
+                m[0] * m[0] + m[1] * m[2],
+                m[0] * m[1] + m[1] * m[3],
+                m[2] * m[0] + m[3] * m[2],
+                m[2] * m[1] + m[3] * m[3],
+            ]
+        };
+        assert!(close(sq(Gate1q::S.matrix().unwrap()), Gate1q::Z.matrix().unwrap()));
+        assert!(close(sq(Gate1q::T.matrix().unwrap()), Gate1q::S.matrix().unwrap()));
+        // U3(pi/2, 0, pi) = H; U3(theta, 0, 0) = Ry(theta).
+        assert!(close(
+            Gate1q::U3(r(pi / 2.0), r(0.0), r(pi)).matrix().unwrap(),
+            Gate1q::H.matrix().unwrap()
+        ));
+        assert!(close(
+            Gate1q::U3(r(0.8), r(0.0), r(0.0)).matrix().unwrap(),
+            Gate1q::Ry(r(0.8)).matrix().unwrap()
+        ));
+        // A symbolic parameter has no matrix yet.
+        assert!(Gate1q::Rx(Param::Symbolic { name: "t".into(), tier: None }).matrix().is_none());
+    }
 
     #[test]
     fn test_micro_program_construction() {
