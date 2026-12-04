@@ -111,61 +111,27 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
             let param0 = ctx.iregs.get(*ctx0)?;
             let param1 = ctx.iregs.get(*ctx1)?;
-
             let handle = require_qreg(ctx, *src)?;
             // Pre-read CMEM data for kernels that need it
             let cmem_data = pre_read_cmem_int(ctx, *kernel, param0, param1, handle, backend)?;
-
             let params = KernelParams::Int { param0, param1, cmem_data };
-            let result = apply_to_qreg(
-                ctx,
-                backend,
-                *dst,
-                *src,
-                handle,
-                &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
-            )?;
-            finish_qop(ctx, result.purity, kernel_intent(*kernel));
-            Ok(())
+            apply_kernel(ctx, backend, (*dst, *src, handle), *kernel, &params)
         }
 
         Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
-            let fparam0 = ctx.fregs.get(*fctx0)?;
-            let fparam1 = ctx.fregs.get(*fctx1)?;
-
+            let param0 = ctx.fregs.get(*fctx0)?;
+            let param1 = ctx.fregs.get(*fctx1)?;
             let handle = require_qreg(ctx, *src)?;
-            let params = KernelParams::Float { param0: fparam0, param1: fparam1 };
-            let result = apply_to_qreg(
-                ctx,
-                backend,
-                *dst,
-                *src,
-                handle,
-                &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
-            )?;
-            finish_qop(ctx, result.purity, kernel_intent(*kernel));
-            Ok(())
+            let params = KernelParams::Float { param0, param1 };
+            apply_kernel(ctx, backend, (*dst, *src, handle), *kernel, &params)
         }
 
         Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 } => {
-            let zparam0 = ctx.zregs.get(*zctx0)?;
-            let zparam1 = ctx.zregs.get(*zctx1)?;
-
+            let param0 = ctx.zregs.get(*zctx0)?;
+            let param1 = ctx.zregs.get(*zctx1)?;
             let handle = require_qreg(ctx, *src)?;
-            let params = KernelParams::Complex {
-                param0: C64(zparam0.0, zparam0.1),
-                param1: C64(zparam1.0, zparam1.1),
-            };
-            let result = apply_to_qreg(
-                ctx,
-                backend,
-                *dst,
-                *src,
-                handle,
-                &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
-            )?;
-            finish_qop(ctx, result.purity, kernel_intent(*kernel));
-            Ok(())
+            let params = KernelParams::Complex { param0, param1 };
+            apply_kernel(ctx, backend, (*dst, *src, handle), *kernel, &params)
         }
 
         Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 } => {
@@ -664,6 +630,21 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             detail: "Invalid instruction passed to execute_qop".to_string(),
         }),
     }
+}
+
+/// Apply `kernel` with `params` to Q[`src`] (holding `handle`), into
+/// Q[`dst`] (QKERNEL, QKERNELF, QKERNELZ), with the kernel's intent flags.
+fn apply_kernel<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    (dst, src, handle): (u8, u8, QRegHandle),
+    kernel: KernelId,
+    params: &KernelParams,
+) -> Result<(), CqamError> {
+    let ops = [RegisterOp::Kernel { kernel, params }];
+    let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
+    finish_qop(ctx, result.purity, kernel_intent(kernel));
+    Ok(())
 }
 
 // =============================================================================
