@@ -42,11 +42,6 @@ pub fn decompose_to_standard(
     let mut out = circuit_ir::MicroProgram::new(program.num_wires);
     out.wire_map = program.wire_map.clone();
 
-    // Pre-allocate one shared ancilla qubit if the program contains any
-    // Grover/Diffuse/Permutation kernel on >= 4 qubits, directly or as the
-    // sub-kernel of a ControlledU. The ancilla is shared across ALL such
-    // kernels in the buffer — it starts and ends in |0> after each MCX/MCZ
-    // call, so reuse is safe.
     // Every kernel's parameters are decoded up front, so a malformed one fails
     // before any gate is emitted.
     let specs = program
@@ -57,17 +52,12 @@ pub fn decompose_to_standard(
             _ => Ok(None),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let needs_ancilla = program.ops.iter().zip(&specs).any(|(op, spec)| match (op, spec) {
-        (Op::Kernel(k), Some(spec)) => uses_ancilla(spec, k.wires.len()),
-        _ => false,
-    });
-    let shared_ancilla: Option<QWire> = if needs_ancilla {
-        let a = QWire(out.num_wires);
-        out.num_wires += 1;
-        Some(a)
-    } else {
-        None
-    };
+
+    // One clean ancilla, the wire after the program's own, is offered to
+    // every kernel; each decomposition that uses it returns it to |0>, so
+    // all of them can share it. It joins the program only if one does.
+    let ancilla = QWire(program.num_wires);
+    let mut ancilla_used = false;
 
     for (op, spec) in program.ops.iter().zip(&specs) {
         match op {
@@ -85,7 +75,12 @@ pub fn decompose_to_standard(
             }
             Op::Kernel(k) => {
                 let spec = spec.as_ref().expect("kernel ops are decoded above");
-                let gates = decompose_spec(&k.wires, spec, shared_ancilla)?;
+                let gates = decompose_spec(&k.wires, spec, Some(ancilla))?;
+                ancilla_used |= gates.iter().any(|g| match g {
+                    Op::Gate1q(g) => g.wire == ancilla,
+                    Op::Gate2q(g) => g.wire_a == ancilla || g.wire_b == ancilla,
+                    _ => false,
+                });
                 for g in gates {
                     out.push(g);
                 }
@@ -136,6 +131,9 @@ pub fn decompose_to_standard(
             }
             other => out.push(other.clone()),
         }
+    }
+    if ancilla_used {
+        out.num_wires += 1;
     }
     Ok(out)
 }
@@ -191,26 +189,12 @@ fn decode(
     KernelSpec::decode(kernel, params, num_qubits).map_err(MicroError::InvalidParams)
 }
 
-/// Whether decomposing `spec` on `width` wires uses the shared ancilla: the
-/// multi-controlled gates of Grover, Diffuse and Permutation on >= 4 wires,
-/// directly or as the sub-kernel of a ControlledU.
-fn uses_ancilla(spec: &KernelSpec, width: usize) -> bool {
-    match spec {
-        KernelSpec::Diffuse | KernelSpec::GroverIter { .. } | KernelSpec::Permutation { .. } => {
-            width >= 4
-        }
-        KernelSpec::ControlledU(cu) => uses_ancilla(&cu.sub, cu.target_count(width as u8) as usize),
-        _ => false,
-    }
-}
-
-/// Decompose a decoded kernel, passing the shared ancilla to the
-/// Grover/Diffuse/Permutation decomposers when they act on n >= 4 wires.
+/// Decompose a decoded kernel, offering the shared clean ancilla to the
+/// Grover/Diffuse/Permutation decomposers when they act on n >= 4 wires, for
+/// their multi-controlled gates.
 ///
-/// The ancilla is allocated once per buffer in `decompose_to_standard` and
-/// shared across all such kernels in that buffer. This prevents spurious
-/// ancilla accumulation when multiple Grover iterations appear in the same
-/// circuit buffer.
+/// `decompose_to_standard` offers one ancilla to every kernel of a program
+/// and adds it to the program if any decomposition uses it.
 pub(super) fn decompose_spec(
     wires: &[QWire],
     spec: &KernelSpec,
@@ -1359,6 +1343,34 @@ mod tests {
                 assert!((*g - want).norm() < 1e-12, "({:?}, {:?}): got {:?}", alpha, beta, got);
             }
         }
+    }
+
+    /// The ancilla wire is added only when a decomposition uses it: a
+    /// 4-wire permutation that needs no multi-controlled gate (here the
+    /// identity) leaves the program 4 wires wide, while a 4-wire Diffuse,
+    /// whose MCZ uses it, makes it 5.
+    #[test]
+    fn test_the_ancilla_is_added_only_when_used() {
+        let width = |kernel, params| {
+            let mut mp = circuit_ir::MicroProgram::new(4);
+            mp.push(Op::Kernel(circuit_ir::ApplyKernel { wires: make_wires(4), kernel, params }));
+            let out = decompose_to_standard(&mp).unwrap();
+            let widest = out
+                .ops
+                .iter()
+                .flat_map(|op| match op {
+                    Op::Gate1q(g) => vec![g.wire.0],
+                    Op::Gate2q(g) => vec![g.wire_a.0, g.wire_b.0],
+                    _ => vec![],
+                })
+                .max();
+            assert!(widest.is_none_or(|w| w < out.num_wires), "{:?}", out.ops);
+            out.num_wires
+        };
+        let identity = KernelParams::Int { param0: 0, param1: 0, cmem_data: (0..16).collect() };
+        assert_eq!(width(KernelId::Permutation, identity), 4);
+        let none = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        assert_eq!(width(KernelId::Diffuse, none), 5);
     }
 
     /// A one-qubit custom unitary (QCUSTOM on a one-qubit register)
