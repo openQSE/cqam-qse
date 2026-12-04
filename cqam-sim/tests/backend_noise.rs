@@ -163,3 +163,43 @@ fn idle_noise_decays_the_qubits_a_gate_does_not_act_on() {
     let mean = (0..runs).map(|_| excited_after_idling(&mut traj)).sum::<f64>() / runs as f64;
     assert!((mean - expected).abs() < 0.03, "{mean} vs {expected}");
 }
+
+#[test]
+fn both_noise_methods_apply_the_same_two_qubit_channels() {
+    use cqam_sim::noise::{
+        NeutralAtomNoise, NoiseModel, PhotonicNoise, SpinQubitNoise, TrappedIonNoise,
+    };
+    // On a mixed register the trajectory method applies its channels
+    // exactly, so it must give the density-matrix method's state. Neutral
+    // atoms applied atom loss after the Rydberg depolarization in one and
+    // before it in the other; those channels do not commute.
+    let models: Vec<Arc<dyn NoiseModel>> = vec![
+        Arc::new(NeutralAtomNoise {
+            atom_loss_rate: 0.3,
+            rydberg_error: 0.4,
+            ..Default::default()
+        }),
+        Arc::new(SuperconductingNoise { two_gate_error: 0.4, ..Default::default() }),
+        Arc::new(TrappedIonNoise::default()),
+        Arc::new(PhotonicNoise::default()),
+        Arc::new(SpinQubitNoise::default()),
+    ];
+    let mut cnot = [C64::ZERO; 16];
+    for (r, c) in [(0, 0), (1, 1), (2, 3), (3, 2)] {
+        cnot[r * 4 + c] = C64::ONE;
+    }
+    for model in models {
+        let state = |method: NoiseMethod| {
+            let mut b = SimulationBackend::new();
+            b.set_rng_seed(1);
+            b.set_noise_model(Some(model.clone()), method);
+            let (h, _) = b.prep(DistId::Uniform, 2, true).unwrap();
+            let (h, _) = b.apply_two_qubit_gate(h, 0, 1, &cnot).unwrap();
+            (0..4).flat_map(|r| b.row_elements(h, r, 0..4).unwrap()).collect::<Vec<_>>()
+        };
+        let (dm, traj) = (state(NoiseMethod::DensityMatrix), state(NoiseMethod::Trajectory));
+        for (a, b) in dm.iter().zip(&traj) {
+            assert!(a.approx_eq(*b, 1e-12), "{}: {:?} != {:?}", model.name(), dm, traj);
+        }
+    }
+}

@@ -2,7 +2,6 @@
 
 use super::{NoiseModel, channels};
 use crate::complex::C64;
-use crate::density_matrix::DensityMatrix;
 use serde::Deserialize;
 
 /// Noise parameters for photonic qubits.
@@ -50,57 +49,6 @@ impl PhotonicNoise {
 }
 
 impl NoiseModel for PhotonicNoise {
-    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, _gate_time: f64) {
-        // Photon loss through optical components
-        let eta = self.transmission(self.components_per_single_gate);
-        if eta < 1.0 {
-            let kraus = channels::photon_loss(eta);
-            state.apply_single_qubit_channel(target_qubit, &kraus);
-        }
-
-        // Phase error modeled as phase damping
-        let lambda = self.phase_error_std * self.phase_error_std;
-        if lambda > 0.0 {
-            let kraus = channels::phase_damping(lambda.min(1.0));
-            state.apply_single_qubit_channel(target_qubit, &kraus);
-        }
-    }
-
-    fn post_two_qubit_gate(
-        &self,
-        state: &mut DensityMatrix,
-        qubit_a: u8,
-        qubit_b: u8,
-        _gate_time: f64,
-    ) {
-        // Photon loss on both qubits
-        let eta = self.transmission(self.components_per_two_gate);
-        if eta < 1.0 {
-            let kraus = channels::photon_loss(eta);
-            state.apply_single_qubit_channel(qubit_a, &kraus);
-            state.apply_single_qubit_channel(qubit_b, &kraus);
-        }
-
-        // HOM visibility imperfection -> two-qubit depolarizing
-        let hom_error = 1.0 - self.hom_visibility;
-        if hom_error > 0.0 {
-            let kraus = channels::depolarizing_two_qubit(hom_error);
-            state.apply_two_qubit_channel(qubit_a, qubit_b, &kraus);
-        }
-
-        // Phase error on both qubits
-        let lambda = self.phase_error_std * self.phase_error_std;
-        if lambda > 0.0 {
-            let kraus = channels::phase_damping(lambda.min(1.0));
-            state.apply_single_qubit_channel(qubit_a, &kraus);
-            state.apply_single_qubit_channel(qubit_b, &kraus);
-        }
-    }
-
-    fn idle_noise(&self, _state: &mut DensityMatrix, _duration: f64) {
-        // Photons don't decohere in free propagation -- no idle noise
-    }
-
     fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
         // Detector inefficiency modeled as readout confusion
         let p_miss = 1.0 - self.detector_efficiency;

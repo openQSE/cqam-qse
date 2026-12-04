@@ -2,7 +2,6 @@
 
 use super::{NoiseModel, channels};
 use crate::complex::C64;
-use crate::density_matrix::DensityMatrix;
 use serde::Deserialize;
 
 /// Noise parameters for neutral atom (Rydberg) qubits.
@@ -49,59 +48,6 @@ impl Default for NeutralAtomNoise {
 }
 
 impl NoiseModel for NeutralAtomNoise {
-    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
-        // Thermal relaxation (dominated by short T2 from light shifts)
-        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
-        state.apply_single_qubit_channel(target_qubit, &kraus);
-
-        // Gate error + position disorder (mean error in DM mode)
-        let total_error = (self.single_gate_error + self.position_disorder).min(1.0);
-        if total_error > 0.0 {
-            let kraus = channels::depolarizing_single(total_error);
-            state.apply_single_qubit_channel(target_qubit, &kraus);
-        }
-
-        // Atom loss modeled as amplitude damping
-        if self.atom_loss_rate > 0.0 {
-            let kraus = channels::amplitude_damping(self.atom_loss_rate);
-            state.apply_single_qubit_channel(target_qubit, &kraus);
-        }
-    }
-
-    fn post_two_qubit_gate(
-        &self,
-        state: &mut DensityMatrix,
-        qubit_a: u8,
-        qubit_b: u8,
-        gate_time: f64,
-    ) {
-        // Thermal relaxation on both qubits
-        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
-        state.apply_single_qubit_channel(qubit_a, &kraus);
-        state.apply_single_qubit_channel(qubit_b, &kraus);
-
-        // Rydberg gate depolarizing
-        if self.rydberg_error > 0.0 {
-            let kraus = channels::depolarizing_two_qubit(self.rydberg_error);
-            state.apply_two_qubit_channel(qubit_a, qubit_b, &kraus);
-        }
-
-        // Atom loss on both qubits
-        if self.atom_loss_rate > 0.0 {
-            let kraus = channels::amplitude_damping(self.atom_loss_rate);
-            state.apply_single_qubit_channel(qubit_a, &kraus);
-            state.apply_single_qubit_channel(qubit_b, &kraus);
-        }
-    }
-
-    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
-        // Short T2 from differential light shifts -> significant idle dephasing
-        let kraus = channels::thermal_relaxation(self.t1, self.t2, duration, 0.0);
-        for q in 0..state.num_qubits() {
-            state.apply_single_qubit_channel(q, &kraus);
-        }
-    }
-
     fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
         channels::apply_readout_confusion(probabilities, self.readout_error, self.readout_error);
     }

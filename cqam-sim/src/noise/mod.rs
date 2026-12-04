@@ -51,27 +51,54 @@ pub enum NoiseMethod {
 
 /// Backend-agnostic noise model interface.
 ///
+/// A model supplies its channels as Kraus operators (the `kraus_*`
+/// methods). The density-matrix method (`post_*`, `idle_noise`,
+/// `prep_noise`) and the trajectory method (`trajectory_*`) both apply those
+/// channels, in the same order, so averaging trajectories gives the
+/// density-matrix result.
+///
 /// Implementations must be Send + Sync to support shot-mode parallelism.
-/// All methods receive the state by mutable reference and modify it
-/// in-place. The `gate_time` parameter is in seconds (SI units).
+/// The `gate_time` parameter is in seconds (SI units).
 pub trait NoiseModel: Send + Sync {
-    /// Apply noise after a single-qubit gate on `target_qubit`.
-    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64);
+    /// Apply noise after a single-qubit gate on `target_qubit`: the
+    /// [`NoiseModel::kraus_single_gate`] channels, in order.
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
+        for channel in self.kraus_single_gate(target_qubit, gate_time) {
+            state.apply_single_qubit_channel(target_qubit, &channel);
+        }
+    }
 
-    /// Apply noise after a two-qubit gate on `(qubit_a, qubit_b)`.
+    /// Apply noise after a two-qubit gate on `(qubit_a, qubit_b)`: each
+    /// [`NoiseModel::kraus_two_qubit_per_qubit`] channel on both qubits,
+    /// then the [`NoiseModel::kraus_two_qubit_gate`] channels, in the order
+    /// [`NoiseModel::trajectory_two_qubit_gate`] samples them.
     fn post_two_qubit_gate(
         &self,
         state: &mut DensityMatrix,
         qubit_a: u8,
         qubit_b: u8,
         gate_time: f64,
-    );
+    ) {
+        for channel in self.kraus_two_qubit_per_qubit(gate_time) {
+            state.apply_single_qubit_channel(qubit_a, &channel);
+            state.apply_single_qubit_channel(qubit_b, &channel);
+        }
+        for channel in self.kraus_two_qubit_gate(qubit_a, qubit_b, gate_time) {
+            state.apply_two_qubit_channel(qubit_a, qubit_b, &channel);
+        }
+    }
 
-    /// Apply idle decoherence for `duration` seconds on all qubits.
+    /// Apply idle decoherence for `duration` seconds on all qubits: the
+    /// [`NoiseModel::kraus_idle`] channel on each.
     ///
     /// The backend applies [`NoiseModel::kraus_idle`] directly to the idle
     /// qubits instead (see the module documentation).
-    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64);
+    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
+        let kraus = self.kraus_idle(duration);
+        for q in 0..state.num_qubits() {
+            state.apply_single_qubit_channel(q, &kraus);
+        }
+    }
 
     /// Apply readout noise to measurement probabilities.
     fn readout_noise(&self, probabilities: &mut [f64], qubit: u8);

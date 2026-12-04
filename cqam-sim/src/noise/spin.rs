@@ -2,7 +2,6 @@
 
 use super::{NoiseModel, channels};
 use crate::complex::C64;
-use crate::density_matrix::DensityMatrix;
 use serde::Deserialize;
 
 /// Noise parameters for semiconductor spin qubits.
@@ -52,53 +51,6 @@ impl Default for SpinQubitNoise {
 }
 
 impl NoiseModel for SpinQubitNoise {
-    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
-        // Thermal relaxation using T2 (Hahn echo, assumes dynamical decoupling during gates)
-        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
-        state.apply_single_qubit_channel(target_qubit, &kraus);
-
-        // Gate error + charge noise
-        let total_error = (self.single_gate_error + self.charge_noise).min(1.0);
-        if total_error > 0.0 {
-            let kraus = channels::depolarizing_single(total_error);
-            state.apply_single_qubit_channel(target_qubit, &kraus);
-        }
-    }
-
-    fn post_two_qubit_gate(
-        &self,
-        state: &mut DensityMatrix,
-        qubit_a: u8,
-        qubit_b: u8,
-        gate_time: f64,
-    ) {
-        // Thermal relaxation on both qubits
-        let kraus = channels::thermal_relaxation(self.t1, self.t2, gate_time, 0.0);
-        state.apply_single_qubit_channel(qubit_a, &kraus);
-        state.apply_single_qubit_channel(qubit_b, &kraus);
-
-        // Exchange gate depolarizing
-        if self.exchange_error > 0.0 {
-            let kraus = channels::depolarizing_two_qubit(self.exchange_error);
-            state.apply_two_qubit_channel(qubit_a, qubit_b, &kraus);
-        }
-
-        // Charge noise on both qubits
-        if self.charge_noise > 0.0 {
-            let kraus = channels::depolarizing_single(self.charge_noise.min(1.0));
-            state.apply_single_qubit_channel(qubit_a, &kraus);
-            state.apply_single_qubit_channel(qubit_b, &kraus);
-        }
-    }
-
-    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
-        // Use T2* for idle (free induction decay without echo refocusing)
-        let kraus = channels::thermal_relaxation(self.t1, self.t2_star, duration, 0.0);
-        for q in 0..state.num_qubits() {
-            state.apply_single_qubit_channel(q, &kraus);
-        }
-    }
-
     fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
         channels::apply_readout_confusion(probabilities, self.readout_error, self.readout_error);
     }

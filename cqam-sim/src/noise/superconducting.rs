@@ -2,7 +2,6 @@
 
 use super::{NoiseModel, channels};
 use crate::complex::C64;
-use crate::density_matrix::DensityMatrix;
 use serde::Deserialize;
 
 /// Noise parameters for superconducting transmon qubits.
@@ -52,43 +51,6 @@ impl Default for SuperconductingNoise {
 }
 
 impl NoiseModel for SuperconductingNoise {
-    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
-        let kraus =
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population);
-        state.apply_single_qubit_channel(target_qubit, &kraus);
-
-        if self.single_gate_error > 0.0 {
-            let kraus = channels::depolarizing_single(self.single_gate_error);
-            state.apply_single_qubit_channel(target_qubit, &kraus);
-        }
-    }
-
-    fn post_two_qubit_gate(
-        &self,
-        state: &mut DensityMatrix,
-        qubit_a: u8,
-        qubit_b: u8,
-        gate_time: f64,
-    ) {
-        let kraus =
-            channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population);
-        state.apply_single_qubit_channel(qubit_a, &kraus);
-        state.apply_single_qubit_channel(qubit_b, &kraus);
-
-        if self.two_gate_error > 0.0 {
-            let kraus = channels::depolarizing_two_qubit(self.two_gate_error);
-            state.apply_two_qubit_channel(qubit_a, qubit_b, &kraus);
-        }
-    }
-
-    fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
-        let kraus =
-            channels::thermal_relaxation(self.t1, self.t2, duration, self.thermal_population);
-        for q in 0..state.num_qubits() {
-            state.apply_single_qubit_channel(q, &kraus);
-        }
-    }
-
     fn readout_noise(&self, probabilities: &mut [f64], _qubit: u8) {
         channels::apply_readout_confusion(
             probabilities,
