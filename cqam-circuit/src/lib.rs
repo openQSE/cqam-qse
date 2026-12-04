@@ -1072,6 +1072,58 @@ mod tests {
         }
     }
 
+    /// A sweep of Ry(θ) then CX over θ in [0, π]: each angle compiles to
+    /// its own circuit, and P(|11>) = sin²(θ/2), P(|00>) the rest. Run
+    /// again, every angle is a cache hit with the same frequencies, so the
+    /// cache keeps no circuit for the wrong angle.
+    #[test]
+    fn test_a_parameter_sweep() {
+        let qpu = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(8),
+            NativeGateSet::Superconducting,
+            8,
+            MockCalibrationData::default(),
+            Some(7),
+        );
+        // 4000 shots for every observation: the frequencies are within
+        // 0.008 (one standard deviation) of the probabilities.
+        let every_shot = ConvergenceCriterion {
+            confidence: 0.99,
+            max_relative_error: 1e-9,
+            min_batch_size: 4000,
+        };
+        let mut cb = CircuitBackend::new(qpu, every_shot, 4000);
+        let ry = |t: f64| {
+            let (s, c) = (t / 2.0).sin_cos();
+            [C64(c, 0.0), C64(-s, 0.0), C64(s, 0.0), C64(c, 0.0)]
+        };
+        let angles: Vec<f64> = (0..=8).map(|k| std::f64::consts::PI * k as f64 / 8.0).collect();
+        let mut first = Vec::new();
+        for pass in 0..2 {
+            for (k, &theta) in angles.iter().enumerate() {
+                let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+                let (h, _) = cb.apply_single_gate(h, 0, &ry(theta)).unwrap();
+                let (h, _) = cb.apply_two_qubit_gate(h, 0, 1, &cx_gate()).unwrap();
+                let dist = match cb.observe(h, ObserveMode::Dist, 0, 0).unwrap() {
+                    ObserveResult::Dist(dist) => dist,
+                    other => panic!("{other:?}"),
+                };
+                let p = |v: u64| dist.iter().find(|(k, _)| *k == v).map_or(0.0, |(_, p)| *p);
+                let want = (theta / 2.0).sin().powi(2);
+                assert!((p(0b11) - want).abs() < 0.04, "θ = {theta}: {dist:?}");
+                assert!((p(0b00) - (1.0 - want)).abs() < 0.04, "θ = {theta}: {dist:?}");
+                assert_eq!(p(0b01) + p(0b10), 0.0, "θ = {theta}: {dist:?}");
+                if pass == 0 {
+                    first.push(p(0b11));
+                } else {
+                    assert!((p(0b11) - first[k]).abs() < 0.06, "θ = {theta}");
+                }
+            }
+            let hits = cb.pipeline.metrics().cache_hits;
+            assert_eq!(hits, if pass == 0 { 0 } else { angles.len() as u64 });
+        }
+    }
+
     /// A unitary on a whole three-qubit register is synthesized and runs
     /// on the QPU: this one maps |001> to a phase times |110>.
     #[test]
