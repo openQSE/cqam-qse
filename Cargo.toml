@@ -48,6 +48,7 @@ mockito = "1"
 # The shader compiler wgpu uses: tests check the kernels for every backend.
 naga = "30"
 pollster = "1"
+proptest = "1"
 rand = "0.8"
 rand_chacha = "0.3"
 ratatui = "0.29"

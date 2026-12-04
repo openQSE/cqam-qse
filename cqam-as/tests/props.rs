@@ -1,0 +1,190 @@
+//! Properties over the whole instruction set, with operands drawn at random:
+//! a word's disassembly parses back to the word's instruction, and a program
+//! survives writing and reading a `.cqb`. `read_cqb` returns on any bytes,
+//! damaged images included, and never panics.
+
+use std::io::Cursor;
+use std::sync::OnceLock;
+
+use cqam_as::assembler::{assemble, assemble_source};
+use cqam_as::binary::{read_cqb, write_cqb};
+use cqam_as::disassembler::disassemble_one;
+use cqam_core::error::CqamError;
+use cqam_core::instruction::{Instruction, address_target};
+use cqam_core::opcode::{decode, mnemonic};
+use cqam_core::parser::parse_instruction;
+use proptest::prelude::*;
+use proptest::sample::Index;
+
+/// Every opcode, with the bits below it that its format uses: a bit is used
+/// unless setting it alone makes the word fail as one with reserved bits.
+fn formats() -> &'static [(u32, u32)] {
+    static FORMATS: OnceLock<Vec<(u32, u32)>> = OnceLock::new();
+    FORMATS.get_or_init(|| {
+        (0u32..=255)
+            .filter(|&op| !matches!(decode(op << 24), Err(CqamError::InvalidOpcode(_))))
+            .map(|op| {
+                let used = (0..24)
+                    .filter(|&b| !reserved(decode(op << 24 | 1 << b)))
+                    .fold(0, |m, b| m | 1 << b);
+                (op, used)
+            })
+            .collect()
+    })
+}
+
+fn reserved(decoded: Result<Instruction, CqamError>) -> bool {
+    matches!(decoded, Err(CqamError::DecodeError { message, .. }) if message.contains("reserved"))
+}
+
+/// A word that decodes, and its instruction: an opcode, with random values
+/// in its fields.
+fn instruction_word() -> impl Strategy<Value = (u32, Instruction)> {
+    (0..formats().len(), any::<u32>()).prop_filter_map("a field value out of range", |(k, bits)| {
+        let (op, used) = formats()[k];
+        let word = op << 24 | bits & used;
+        decode(word).ok().map(|instruction| (word, instruction))
+    })
+}
+
+/// An image with every section: data, metadata, shared, private and debug.
+fn sample_image() -> &'static [u8] {
+    static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
+    IMAGE.get_or_init(|| {
+        let source = "\
+#! qubits 2
+#! threads 2
+.data
+msg: .ascii \"hi\"
+v: .i64 1, -2
+.shared
+s: .i64 5
+.code
+start:
+    ildi r0, @v
+    qprep q0, bell
+    jif r0, start
+    halt
+";
+        let mut result = assemble_source(source).unwrap();
+        result.private_size = 4;
+        let mut bytes = Vec::new();
+        write_cqb(&mut bytes, &result, true).unwrap();
+        bytes
+    })
+}
+
+#[test]
+fn every_opcode_is_drawn() {
+    let opcodes = (0..=255u8).filter(|&op| mnemonic(op).is_some()).count();
+    assert_eq!(formats().len(), opcodes);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// The disassembler writes text the parser reads back as the same
+    /// instruction, for every format and operand value.
+    #[test]
+    fn disassembly_parses_back((word, instruction) in instruction_word()) {
+        let text = disassemble_one(word, None).unwrap();
+        let parsed = parse_instruction(&text).map_err(|e| e.to_string());
+        // isa.md: the parser writes a self-swap as nop, which the VM treats
+        // the same.
+        let expected = match instruction {
+            Instruction::QXch { qa, qb } if qa == qb => Instruction::Nop,
+            other => other,
+        };
+        prop_assert_eq!(parsed, Ok(expected), "{:#010x} as `{}`", word, text);
+    }
+}
+
+proptest! {
+    /// Code, data, metadata and the shared and private sections survive a
+    /// `.cqb` write and read.
+    #[test]
+    fn binary_round_trip(
+        words in prop::collection::vec(instruction_word(), 0..64),
+        data in prop::collection::vec(any::<i64>(), 0..32),
+        shared in prop::collection::vec(any::<i64>(), 1..32),
+        shared_base in 0u16..=65504,
+        private_size in any::<u16>(),
+        qubits in prop::option::of(1u8..),
+        threads in prop::option::of(1u16..),
+        debug in any::<bool>(),
+    ) {
+        // Decoded labels are `_L<id>`, which may repeat: leave them out.
+        let mut instructions: Vec<Instruction> = words
+            .into_iter()
+            .map(|(_, instruction)| instruction)
+            .filter(|instruction| !matches!(instruction, Instruction::Label(_)))
+            .collect();
+        // An `@N` target must lie in the program, its end included.
+        let len = instructions.len();
+        for instruction in &mut instructions {
+            if let Some(target) = instruction.target_mut() {
+                let n = address_target(target).expect("decoded targets are @N");
+                *target = format!("@{}", n % (len + 1));
+            }
+        }
+        let mut result = assemble(&instructions).unwrap();
+        result.data_cells = data;
+        result.shared_cells = shared;
+        result.shared_base = shared_base;
+        result.private_size = private_size;
+        result.metadata.qubits = qubits;
+        result.metadata.threads = threads;
+
+        let mut bytes = Vec::new();
+        write_cqb(&mut bytes, &result, debug).unwrap();
+        let image = read_cqb(&mut Cursor::new(&bytes)).unwrap();
+
+        let decoded: Vec<Instruction> = image.code.iter().map(|&w| decode(w).unwrap()).collect();
+        prop_assert_eq!(decoded, instructions);
+        prop_assert_eq!(image.entry_point, result.entry_point);
+        prop_assert_eq!(image.data_cells, result.data_cells);
+        prop_assert_eq!(image.shared_cells, result.shared_cells);
+        prop_assert_eq!(image.shared_base, shared_base);
+        prop_assert_eq!(image.private_size, private_size);
+        prop_assert_eq!(image.metadata.qubits, qubits);
+        prop_assert_eq!(image.metadata.threads, threads);
+    }
+
+    /// Arbitrary bytes are read or refused.
+    #[test]
+    fn read_cqb_returns_on_any_bytes(bytes in prop::collection::vec(any::<u8>(), 0..256)) {
+        if let Ok(image) = read_cqb(&mut Cursor::new(&bytes)) {
+            for word in image.code {
+                let _ = decode(word);
+            }
+        }
+    }
+
+    /// So is a valid image with some bytes changed, cut short or both.
+    #[test]
+    fn read_cqb_returns_on_damaged_images(
+        edits in prop::collection::vec((any::<Index>(), any::<u8>()), 0..8),
+        keep in any::<Index>(),
+    ) {
+        let mut bytes = sample_image().to_vec();
+        for (at, byte) in edits {
+            let i = at.index(bytes.len());
+            bytes[i] = byte;
+        }
+        bytes.truncate(keep.index(bytes.len() + 1));
+        if let Ok(image) = read_cqb(&mut Cursor::new(&bytes)) {
+            for word in image.code {
+                let _ = decode(word);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_sample_image_reads() {
+    let image = read_cqb(&mut Cursor::new(sample_image())).unwrap();
+    assert_eq!(image.metadata.qubits, Some(2));
+    assert_eq!(image.private_size, 4);
+    assert_eq!(image.shared_cells, vec![5]);
+    assert!(image.debug_symbols.is_some_and(|d| d.values().any(|name| name == "start")));
+}

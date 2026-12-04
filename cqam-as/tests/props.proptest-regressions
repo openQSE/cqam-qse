@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8e47c8ebf16104f0be2b21884f8a913826872edfe67df7598f7f5938c0580957 # shrinks to (word, instruction) = (853868800, QObserve { dst_h: 7, src_q: 1, mode: Prob, ctx0: 0, ctx1: 1 })
+cc 5fd0d2830ce27de3349005bfdc204b5faa4991b1df25cc9bac27913b5881e70c # shrinks to words = [(1744830466, JmpFN { flag: Zf, target: "@2" })], data = [], shared = [0], shared_base = 0, private_size = 0, qubits = None, threads = None, debug = false
+cc c13e8b4ffc8815e7ca918ca1dd0144e2af2e251a05acd2dbb9a840e1718b2cb3 # shrinks to (word, instruction) = (1711013888, QXch { qa: 7, qb: 7 })
+cc b2738099a1577631ad02753de6dd296a67789a1538b41764941906d7e8634193 # shrinks to (word, instruction) = (999424000, HReduce { src: 9, dst: 2, func: Round })
+cc 5ddfe9d26e962911884a26fcc57df74944a24ab8b575438cd80a7c768b853b9a # shrinks to (word, instruction) = (1566965760, QPreps { dst: 3, z_start: 1, count: 4 })
