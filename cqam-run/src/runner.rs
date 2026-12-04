@@ -240,6 +240,7 @@ fn run_sim_with_backend(
             base_seed,
             trajectory_noise,
         )?;
+        backend.flush()?;
         return Ok(RunResult { ctx, shots: Some(shots), stop });
     }
 
@@ -509,6 +510,8 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         }
     }
 
+    // Queued device work finishes before the run counts as done.
+    backend.flush()?;
     Ok(RunResult::exact(ctx, stop))
 }
 

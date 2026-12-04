@@ -432,6 +432,26 @@ pub trait QuantumBackend: Send {
     /// Used by IQCfg, QPrepN, QTensor for limit checks.
     fn max_qubits(&self) -> u8;
 
+    /// What this backend is, the precision it computes in, and its limits.
+    /// Default: "unknown", f64, and [`QuantumBackend::max_qubits`] for
+    /// both kinds of state.
+    fn capabilities(&self) -> Capabilities {
+        let max = self.max_qubits();
+        Capabilities {
+            name: "unknown".to_string(),
+            precision: Precision::F64,
+            max_pure_qubits: max,
+            max_mixed_qubits: max,
+        }
+    }
+
+    /// Wait until every operation submitted so far has finished, for a
+    /// backend that queues work on a device. Results do not depend on it:
+    /// reads wait anyway. Default: nothing is queued.
+    fn flush(&mut self) -> Result<(), CqamError> {
+        Ok(())
+    }
+
     /// Set the RNG seed for reproducible measurements.
     fn set_rng_seed(&mut self, seed: u64);
 
@@ -498,6 +518,42 @@ pub trait QuantumBackend: Send {
         check_basis_range(&cols, dim)?;
         cols.map(|c| self.get_element(handle, row, c)).collect()
     }
+}
+
+/// The arithmetic a backend computes amplitudes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Precision {
+    /// IEEE single precision.
+    F32,
+    /// Double precision emulated with pairs of f32 ("double-single").
+    Df64,
+    /// IEEE double precision.
+    F64,
+}
+
+impl Precision {
+    /// A tolerance for comparing probabilities computed at this precision
+    /// with exact values, after a few hundred operations.
+    pub fn tolerance(self) -> f64 {
+        match self {
+            Precision::F32 => 1e-4,
+            Precision::Df64 => 1e-9,
+            Precision::F64 => 1e-12,
+        }
+    }
+}
+
+/// What a backend can do ([`QuantumBackend::capabilities`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capabilities {
+    /// A short name for messages ("cpu", "wgpu: Apple M5").
+    pub name: String,
+    /// The arithmetic of the states it holds.
+    pub precision: Precision,
+    /// Largest pure state, in qubits.
+    pub max_pure_qubits: u8,
+    /// Largest mixed state, in qubits.
+    pub max_mixed_qubits: u8,
 }
 
 /// `QuantumIndexOutOfRange` unless `index < dim`.

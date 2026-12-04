@@ -179,3 +179,21 @@ fn a_mixed_tensor_product_over_the_qubit_limit_is_an_error() {
         assert_eq!(backend.num_qubits(a).unwrap(), 9);
     }
 }
+
+/// The CPU backend names its engine, computes in f64, and its limits are
+/// the statevector and density-matrix limits; max_qubits() follows the
+/// forced representation.
+#[test]
+fn capabilities_report_the_engine_and_its_limits() {
+    use cqam_core::quantum_backend::Precision;
+    use cqam_sim::constants::{MAX_QUBITS, MAX_SV_QUBITS};
+    let mut backend = SimulationBackend::new();
+    let caps = backend.capabilities();
+    assert_eq!(caps.name, "cpu");
+    assert_eq!(caps.precision, Precision::F64);
+    assert_eq!((caps.max_pure_qubits, caps.max_mixed_qubits), (MAX_SV_QUBITS, MAX_QUBITS));
+    assert_eq!(backend.max_qubits(), MAX_SV_QUBITS);
+    backend.set_force_density_matrix(true);
+    assert_eq!(backend.max_qubits(), MAX_QUBITS);
+    assert!(backend.flush().is_ok());
+}

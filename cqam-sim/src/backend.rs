@@ -94,11 +94,6 @@ impl<E: StateEngine> SimulationBackend<E> {
         &self.engine
     }
 
-    /// The engine's precision and limits.
-    pub fn capabilities(&self) -> &Capabilities {
-        &self.capabilities
-    }
-
     /// Apply idle decoherence: while a gate acts, every other qubit of its
     /// register decays for the gate's duration ([`NoiseModel::kraus_idle`]).
     ///
@@ -844,6 +839,14 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
 
     fn dimension(&self, handle: QRegHandle) -> Result<usize, CqamError> {
         Ok(self.shape(handle)?.1)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        self.capabilities.clone()
+    }
+
+    fn flush(&mut self) -> Result<(), CqamError> {
+        self.engine.flush()
     }
 
     fn max_qubits(&self) -> u8 {

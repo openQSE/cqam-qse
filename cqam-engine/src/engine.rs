@@ -13,39 +13,7 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
 use std::ops::Range;
 
-/// The arithmetic an engine computes in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Precision {
-    /// IEEE single precision.
-    F32,
-    /// Double precision emulated with pairs of f32 ("double-single").
-    Df64,
-    /// IEEE double precision.
-    F64,
-}
-
-impl Precision {
-    /// A tolerance for comparing probabilities computed at this precision.
-    pub fn tolerance(self) -> f64 {
-        match self {
-            Precision::F32 => 1e-4,
-            Precision::Df64 => 1e-9,
-            Precision::F64 => 1e-12,
-        }
-    }
-}
-
-/// What an engine can do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Capabilities {
-    /// A short name for messages ("cpu", "wgpu: Apple M5").
-    pub name: String,
-    pub precision: Precision,
-    /// Largest pure state, in qubits.
-    pub max_pure_qubits: u8,
-    /// Largest mixed state, in qubits.
-    pub max_mixed_qubits: u8,
-}
+pub use cqam_core::quantum_backend::{Capabilities, Precision};
 
 /// Quantum states and the operations on them.
 ///
@@ -59,6 +27,11 @@ pub trait StateEngine: Send + Sync {
 
     /// Precision and size limits.
     fn capabilities(&self) -> Capabilities;
+
+    /// Wait until all submitted work has finished. Default: none is queued.
+    fn flush(&self) -> Result<(), CqamError> {
+        Ok(())
+    }
 
     // --- Creation ---------------------------------------------------------
 

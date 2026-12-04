@@ -24,7 +24,8 @@ use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::quantum_backend::{
-    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
+    Capabilities, KernelParams, MeasResult, ObserveResult, Precision, QOpResult, QRegHandle,
+    QuantumBackend, RegisterOp,
 };
 
 use cqam_micro::pipeline::CompilationPipeline;
@@ -840,6 +841,17 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     fn max_qubits(&self) -> u8 {
         let n = self.qpu.max_qubits();
         n.min(255) as u8
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        let max = self.max_qubits();
+        Capabilities {
+            name: "circuit".to_string(),
+            precision: Precision::F64,
+            max_pure_qubits: max,
+            // Hardware registers are physical qubits; mixedness is noise.
+            max_mixed_qubits: max,
+        }
     }
 
     fn set_rng_seed(&mut self, seed: u64) {
