@@ -1047,6 +1047,31 @@ mod tests {
         }
     }
 
+    /// A two-qubit gate that is none of CX, CZ and SWAP is synthesized and
+    /// runs on the QPU, on its qubits in the order given: on (1, 0) it maps
+    /// |q1 q0> = |10> to i|01>.
+    #[test]
+    fn test_a_custom_two_qubit_gate_runs() {
+        let (o, l) = (C64::ZERO, C64::ONE);
+        // |00> -> e^{0.3i}|11>, |01> -> |00>, |10> -> i|01>, |11> -> -|10>.
+        #[rustfmt::skip]
+        let u = [
+            o, l, o, o,
+            o, o, C64::I, o,
+            o, o, o, C64(-1.0, 0.0),
+            C64::exp_i(0.3), o, o, o,
+        ];
+        let x = [o, l, l, o];
+        let mut cb = make_backend();
+        let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let (h, _) = cb.apply_single_gate(h, 1, &x).unwrap();
+        let (h, _) = cb.apply_two_qubit_gate(h, 1, 0, &u).unwrap();
+        match cb.observe(h, ObserveMode::Dist, 0, 0).unwrap() {
+            ObserveResult::Dist(dist) => assert_eq!(dist, [(0b10, 1.0)]),
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// The optimization level reaches the compiled circuit: X X is cancelled
     /// at Full and kept at Minimal.
     #[test]
