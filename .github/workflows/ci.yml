@@ -10,7 +10,7 @@ env:
   # cqam-qpu-ibm is left out: its build script clones and builds Qiskit's C
   # library. Every other crate is checked.
   PACKAGES: >-
-    -p cqam-core -p cqam-as -p cqam-circuit -p cqam-codegen -p cqam2qasm -p cqam-sim
+    -p cqam-core -p cqam-engine -p cqam-as -p cqam-circuit -p cqam-codegen -p cqam2qasm -p cqam-sim
     -p cqam-micro -p cqam-vm -p cqam-run -p cqam-dbg -p cqam-qpu
     -p cqam-qpu-ionq -p cqam-qpu-iqm
 

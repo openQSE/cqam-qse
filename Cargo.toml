@@ -6,6 +6,7 @@ members = [
     "cqam-codegen",
     "cqam-core",
     "cqam-dbg",
+    "cqam-engine",
     "cqam-micro",
     "cqam-qpu",
     "cqam-qpu-ibm",
@@ -29,6 +30,7 @@ cqam-as = { path = "cqam-as" }
 cqam-circuit = { path = "cqam-circuit" }
 cqam-codegen = { path = "cqam-codegen" }
 cqam-core = { path = "cqam-core" }
+cqam-engine = { path = "cqam-engine" }
 cqam-micro = { path = "cqam-micro" }
 cqam-qpu = { path = "cqam-qpu" }
 cqam-qpu-ibm = { path = "cqam-qpu-ibm" }
