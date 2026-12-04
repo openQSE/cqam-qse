@@ -207,6 +207,13 @@ cargo fmt --check --all
 cargo doc --no-deps --open
 ```
 
+`cargo build`, `cargo run` and `cargo test` share one build profile, so
+switching between them reuses what is compiled. Each crate's integration
+tests are modules of one test binary, `tests/it/main.rs`. Add a new test
+file there, not directly under `tests/`, where cargo would link it as a
+program of its own. To run one file's tests:
+`cargo test -p cqam-vm --test it qop_tests::`.
+
 The GPU simulation engine (`--engine wgpu`) is behind the `gpu` feature. It
 runs on any adapter wgpu supports (Metal, Vulkan, Direct3D 12), at the
 precision `--precision` (or `precision` in the config file) chooses:
