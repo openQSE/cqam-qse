@@ -272,7 +272,11 @@ mod tests {
                 ),
             ];
             for (route, body) in routes {
-                let deadline = Instant::now() + Duration::from_secs(5);
+                // Building the HTTP client can take seconds (3.5 s on one
+                // machine, 8 s with eight test processes at once), so the
+                // wait is generous: it only bounds a client that never
+                // connects.
+                let deadline = Instant::now() + Duration::from_secs(60);
                 let mut stream = loop {
                     match listener.accept() {
                         Ok((stream, _)) => break stream,
