@@ -581,6 +581,9 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // QXCH -- quantum register handle swap (zero gates, handle-level only)
         // =====================================================================
+        // spec.md: qxch(a, a) is the identity, whatever Q[a] holds (the
+        // assembler writes it as nop). Only a hand-built binary has one.
+        Instruction::QXch { qa, qb } if qa == qb => {}
         Instruction::QXch { qa, qb } => {
             let handle_a = ctx.qregs[*qa as usize]
                 .ok_or(CqamError::UninitializedRegister { file: "Q".to_string(), index: *qa })?;

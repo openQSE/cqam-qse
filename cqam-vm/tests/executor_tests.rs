@@ -2366,6 +2366,31 @@ fn test_qxch_uninitialized_qb_errors() {
     assert!(result.is_err(), "QXCH with uninitialized Qb must return error");
 }
 
+/// spec.md: qxch(a, a) is the identity, with no condition on Q[a], as the
+/// `nop` the assembler writes for it is. A binary can still hold the word.
+#[test]
+fn test_qxch_self_swap_is_the_identity() {
+    use cqam_core::instruction::{DistId, Instruction};
+    use cqam_vm::qop::execute_qop;
+
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut fm = ForkManager::new();
+    let mut backend = SimulationBackend::new();
+
+    // An empty register: no error.
+    execute_instruction(&mut ctx, &Instruction::QXch { qa: 3, qb: 3 }, &mut fm, &mut backend)
+        .expect("qxch q3, q3 on an empty q3 is a nop");
+    assert!(ctx.qregs[3].is_none());
+
+    // A full one keeps its handle.
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 3, dist: DistId::Zero }, &mut backend)
+        .unwrap();
+    let handle = ctx.qregs[3];
+    execute_instruction(&mut ctx, &Instruction::QXch { qa: 3, qb: 3 }, &mut fm, &mut backend)
+        .unwrap();
+    assert_eq!(ctx.qregs[3], handle);
+}
+
 #[test]
 fn test_qxch_state_accessible_via_swapped_registers() {
     use cqam_core::instruction::{DistId, Instruction};
