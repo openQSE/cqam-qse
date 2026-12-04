@@ -557,7 +557,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QCustom { dst, src, base_addr_reg, dim_reg } => {
-            let base_addr = ctx.iregs.get(*base_addr_reg)? as u16;
+            let base_addr = ctx.iregs.get(*base_addr_reg)?;
             let dim_raw = ctx.iregs.get(*dim_reg)?;
 
             if let Some(handle) = ctx.qregs[*src as usize] {
@@ -583,13 +583,13 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 // Read unitary from CMEM: 2 * dim * dim cells (re, im pairs)
-                let mut unitary = Vec::with_capacity(dim_val * dim_val);
-                for idx in 0..dim_val * dim_val {
-                    let addr = base_addr.wrapping_add((2 * idx) as u16);
-                    let re = f64::from_bits(ctx.cmem.load(addr) as u64);
-                    let im = f64::from_bits(ctx.cmem.load(addr.wrapping_add(1)) as u64);
-                    unitary.push(C64(re, im));
-                }
+                let cells = cmem_block(ctx, "QCUSTOM", base_addr, 2 * dim_val * dim_val)?;
+                let unitary: Vec<C64> = cells
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[re, im]| C64(f64::from_bits(re as u64), f64::from_bits(im as u64)))
+                    .collect();
 
                 let (new_handle, result) =
                     backend.apply_custom_unitary(handle, &unitary, dim_val)?;
@@ -666,7 +666,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QMixed { dst, base_addr_reg, count_reg } => {
-            let base = ctx.iregs.get(*base_addr_reg)? as u16;
+            let base = ctx.iregs.get(*base_addr_reg)?;
             let count_raw = ctx.iregs.get(*count_reg)?;
 
             // The count and each entry's dim size the reads: check them
@@ -684,13 +684,11 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             };
 
             let mut states: Vec<(f64, Vec<C64>)> = Vec::with_capacity(count);
-            let mut addr = base;
             let mut cells = 0usize;
             for entry in 0..count {
-                let weight = f64::from_bits(ctx.cmem.load(addr) as u64);
-                addr = addr.wrapping_add(1);
-                let dim_raw = ctx.cmem.load(addr);
-                addr = addr.wrapping_add(1);
+                let header = cmem_block(ctx, "QMIXED", base.saturating_add(cells as i64), 2)?;
+                let weight = f64::from_bits(header[0] as u64);
+                let dim_raw = header[1];
                 cells += 2;
                 let dim = match usize::try_from(dim_raw) {
                     Ok(d) if d >= 1 && d <= CMEM_SIZE.saturating_sub(cells) / 2 => d,
@@ -704,14 +702,15 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                         });
                     }
                 };
+                let amplitudes =
+                    cmem_block(ctx, "QMIXED", base.saturating_add(cells as i64), 2 * dim)?;
                 cells += 2 * dim;
-                let mut psi = Vec::with_capacity(dim);
-                for _ in 0..dim {
-                    let re = f64::from_bits(ctx.cmem.load(addr) as u64);
-                    let im = f64::from_bits(ctx.cmem.load(addr.wrapping_add(1)) as u64);
-                    psi.push(C64(re, im));
-                    addr = addr.wrapping_add(2);
-                }
+                let psi = amplitudes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&[re, im]| C64(f64::from_bits(re as u64), f64::from_bits(im as u64)))
+                    .collect();
                 states.push((weight, psi));
             }
 
@@ -853,7 +852,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QPrepsm { dst, r_base, r_count } => {
-            let base = ctx.iregs.get(*r_base)? as u16;
+            let base = ctx.iregs.get(*r_base)?;
             let count_val = ctx.iregs.get(*r_count)? as usize;
 
             // Validate Qdst holds a valid handle
@@ -871,14 +870,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 });
             }
 
-            // Validate CMEM bounds
-            let total_cells = 4 * count_val;
-            if (base as usize) + total_cells > 65536 {
-                return Err(CqamError::AddressOutOfRange {
-                    instruction: "QPREPSM".to_string(),
-                    address: (base as i64) + (total_cells as i64),
-                });
-            }
+            // (alpha.re, alpha.im, beta.re, beta.im) per qubit, inside CMEM
+            let cells = cmem_block(ctx, "QPREPSM", base, 4 * count_val)?;
 
             // Clear norm_warn before processing
             ctx.psw.norm_warn = false;
@@ -886,12 +879,9 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             // Extract and normalize amplitudes from CMEM
             let mut amplitudes: Vec<(C64, C64)> = Vec::with_capacity(count_val);
-            for i in 0..count_val {
-                let cell_base = base.wrapping_add((4 * i) as u16);
-                let re_a = f64::from_bits(ctx.cmem.load(cell_base) as u64);
-                let im_a = f64::from_bits(ctx.cmem.load(cell_base.wrapping_add(1)) as u64);
-                let re_b = f64::from_bits(ctx.cmem.load(cell_base.wrapping_add(2)) as u64);
-                let im_b = f64::from_bits(ctx.cmem.load(cell_base.wrapping_add(3)) as u64);
+            for (i, &[re_a, im_a, re_b, im_b]) in cells.as_chunks::<4>().0.iter().enumerate() {
+                let [re_a, im_a, re_b, im_b] =
+                    [re_a, im_a, re_b, im_b].map(|bits| f64::from_bits(bits as u64));
                 let mut alpha = C64(re_a, im_a);
                 let mut beta = C64(re_b, im_b);
 
@@ -1101,9 +1091,19 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
     }
 }
 
+/// The CMEM address `base + offset`; an address outside CMEM is
+/// `AddressOutOfRange` rather than wrapping around.
+pub(crate) fn cmem_addr(instruction: &str, base: i64, offset: usize) -> Result<u16, CqamError> {
+    let address = i64::try_from(offset).ok().and_then(|offset| base.checked_add(offset));
+    address.and_then(|a| u16::try_from(a).ok()).ok_or_else(|| CqamError::AddressOutOfRange {
+        instruction: instruction.to_string(),
+        address: address.unwrap_or(i64::MAX),
+    })
+}
+
 /// The `len` CMEM cells from `base`. A block that starts or ends outside
 /// CMEM is `AddressOutOfRange` rather than wrapping around.
-fn cmem_block(
+pub(crate) fn cmem_block(
     ctx: &ExecutionContext,
     instruction: &str,
     base: i64,

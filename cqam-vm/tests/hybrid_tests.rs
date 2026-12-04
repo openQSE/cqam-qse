@@ -1,6 +1,7 @@
 //! Tests for hybrid operations: HFORK/HMERGE parallelism, JMPF conditional
 //! branching, and HREDUCE reductions across all supported function IDs.
 
+use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
 use cqam_core::register::HybridValue;
 use cqam_sim::backend::SimulationBackend;
@@ -1068,4 +1069,29 @@ fn test_hreduce_expect_type_error() {
         &mut backend,
     );
     assert!(result.is_err(), "EXPECT on Float should fail with type mismatch");
+}
+
+#[test]
+fn test_hreduce_expect_eigenvalues_outside_cmem_are_errors() {
+    // The base was cast to u16 and the basis index added with wrapping_add:
+    // R = 65536 read the eigenvalues at address 0.
+    for base in [65536, -1, 65535] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut fm = ForkManager::new();
+        let mut backend = SimulationBackend::new();
+        ctx.hregs.set(0, HybridValue::Dist(vec![(0, 0.6), (1, 0.4)])).unwrap();
+        ctx.iregs.set(5, base).unwrap();
+        let result = execute_instruction(
+            &mut ctx,
+            &Instruction::HReduce { src: 0, dst: 5, func: ReduceFn::Expect },
+            &mut fm,
+            &mut backend,
+        );
+        assert!(
+            matches!(result, Err(CqamError::AddressOutOfRange { .. })),
+            "base {}: {:?}",
+            base,
+            result
+        );
+    }
 }

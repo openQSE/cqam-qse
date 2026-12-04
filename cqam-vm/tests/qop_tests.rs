@@ -3442,3 +3442,43 @@ fn test_qubit_operands_are_not_narrowed() {
         assert!(run(instr, -255, 0).is_err(), "{} accepted R0 = -255", name);
     }
 }
+
+#[test]
+fn test_qcustom_qmixed_qprepsm_blocks_do_not_wrap_around() {
+    // Their CMEM base was cast to u16: R = 65536 read the valid data placed
+    // at address 0.
+    fn run(instr: Instruction, cmem: &[f64], count: i64) -> Result<(), CqamError> {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+            .unwrap();
+        for (addr, v) in cmem.iter().enumerate() {
+            ctx.cmem.store(addr as u16, v.to_bits() as i64);
+        }
+        ctx.iregs.set(0, 65536).unwrap();
+        ctx.iregs.set(1, count).unwrap();
+        execute_qop(&mut ctx, &instr, &mut backend)
+    }
+    // A 4x4 identity: (re, im) per entry, row-major.
+    let identity: Vec<f64> =
+        (0..16).flat_map(|i| [if i % 5 == 0 { 1.0 } else { 0.0 }, 0.0]).collect();
+    let qcustom = Instruction::QCustom { dst: 0, src: 0, base_addr_reg: 0, dim_reg: 1 };
+    // One entry: weight 1, dim 4 (stored as an integer), |0>.
+    let mut mixed = vec![1.0, f64::from_bits(4)];
+    mixed.extend([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    let qmixed = Instruction::QMixed { dst: 1, base_addr_reg: 0, count_reg: 1 };
+    let qprepsm = Instruction::QPrepsm { dst: 0, r_base: 0, r_count: 1 };
+    let cases = [
+        ("qcustom", run(qcustom, &identity, 4)),
+        ("qmixed", run(qmixed, &mixed, 1)),
+        ("qprepsm", run(qprepsm, &[1.0, 0.0, 0.0, 0.0], 1)),
+    ];
+    for (name, result) in cases {
+        assert!(
+            matches!(result, Err(CqamError::AddressOutOfRange { .. })),
+            "{}: {:?}",
+            name,
+            result
+        );
+    }
+}

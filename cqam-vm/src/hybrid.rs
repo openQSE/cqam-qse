@@ -5,6 +5,7 @@
 
 use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
+use crate::qop::cmem_addr;
 use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ReduceFn};
@@ -552,21 +553,28 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         });
                     };
 
-                    let base_addr = ctx.iregs.get(*dst)? as u16;
+                    // Eigenvalue k is at CMEM[R[dst] + k]; every one read
+                    // must be inside CMEM.
+                    let base = ctx.iregs.get(*dst)?;
+                    let keys = entries_ref.iter().map(|&(k, _)| k as usize);
+                    if let (Some(lo), Some(hi)) = (keys.clone().min(), keys.max()) {
+                        cmem_addr("HREDUCE/EXPECT", base, lo)?;
+                        cmem_addr("HREDUCE/EXPECT", base, hi)?;
+                    }
+                    let eigenvalue_addr = |k: u32| (base as usize + k as usize) as u16;
 
                     let expectation = if entries_ref.len() >= PAR_THRESHOLD {
                         let cmem = &ctx.cmem;
                         ordered_sum(entries_ref.len(), 0.0, |i| {
                             let (val, prob) = entries_ref[i];
-                            let eigenvalue_addr = base_addr.wrapping_add(val as u16);
-                            let eigenvalue = f64::from_bits(cmem.load(eigenvalue_addr) as u64);
+                            let eigenvalue = f64::from_bits(cmem.load(eigenvalue_addr(val)) as u64);
                             eigenvalue * prob
                         })
                     } else {
                         let mut exp = 0.0f64;
                         for (val, prob) in entries_ref {
-                            let eigenvalue_addr = base_addr.wrapping_add(*val as u16);
-                            let eigenvalue = f64::from_bits(ctx.cmem.load(eigenvalue_addr) as u64);
+                            let eigenvalue =
+                                f64::from_bits(ctx.cmem.load(eigenvalue_addr(*val)) as u64);
                             exp += eigenvalue * prob;
                         }
                         exp
