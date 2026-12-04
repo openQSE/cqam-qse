@@ -48,10 +48,15 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
                 // A global phase of the whole circuit is unobservable.
             }
             circuit_ir::Op::Measure(o) => {
+                // The register's value has its first wire as the most
+                // significant bit, and outcome bit c is classical bit c
+                // (cqam_qpu::traits::RawResults::counts), so wire i of k is
+                // classical bit k-1-i.
+                let k = o.wires.len() as u32;
                 for (i, w) in o.wires.iter().enumerate() {
                     circuit.ops.push(native_ir::Op::Measure(native_ir::Observe {
                         qubit: PhysicalQubit(w.0),
-                        clbit: i as u32,
+                        clbit: k - 1 - i as u32,
                     }));
                 }
             }
@@ -376,6 +381,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A register's first wire is its value's most significant bit, so it
+    /// is read into the highest classical bit.
+    #[test]
+    fn test_measured_wires_are_read_most_significant_first() {
+        let mut mp = MicroProgram::new(3);
+        mp.push(Op::Measure(Observe {
+            wires: vec![QWire(2), QWire(0), QWire(1)],
+            mode: ObserveMode::Dist,
+            ctx0: 0,
+            ctx1: 0,
+        }));
+        let circuit = map_to_native(&mp, &NativeGateSet::Superconducting).unwrap();
+        let read: Vec<(u32, u32)> = circuit
+            .ops
+            .iter()
+            .map(|op| match op {
+                native_ir::Op::Measure(m) => (m.qubit.0, m.clbit),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(read, [(2, 2), (0, 1), (1, 0)]);
     }
 
     #[test]

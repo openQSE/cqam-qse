@@ -400,9 +400,9 @@ fn acts_on(op: &Op, qubit: u32) -> bool {
 /// The exact probability of each classical outcome of `circuit`, run from
 /// |0...0>.
 ///
-/// Classical bit `c` of `n_cbits` is bit `n_cbits - 1 - c` of the outcome
-/// (clbit 0 is the MSB). A circuit with no `Measure` ops reports the
-/// distribution over all qubits instead.
+/// Classical bit `c` is bit `c` of the outcome (value `2^c`), as
+/// [`RawResults::counts`] has it. A circuit with no `Measure` ops reads each
+/// qubit `q` into classical bit `q`.
 ///
 /// A measurement that nothing acts on afterwards is read from the final state.
 /// Any other measurement, and every reset, splits each branch by its outcome:
@@ -426,7 +426,7 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
         }
     }
     let n_cbits = measures.iter().map(|&(_, c)| c + 1).max().unwrap_or(0);
-    let clbit_mask = |clbit: u32| 1u64 << (n_cbits - 1 - clbit);
+    let clbit_mask = |clbit: u32| 1u64 << clbit;
     let terminal: Vec<bool> = ops
         .iter()
         .enumerate()
@@ -477,11 +477,13 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
     }
 
     if measures.is_empty() {
-        // No Measure ops: the distribution over all qubits.
+        // No Measure ops: qubit q is classical bit q. The state index has
+        // qubit q at bit n-1-q, so the outcome is its bits reversed.
         let mut probs = vec![0.0f64; dim];
         for b in &branches {
-            for (p, a) in probs.iter_mut().zip(&b.sv) {
-                *p += b.weight * a.norm_sq();
+            for (state_idx, a) in b.sv.iter().enumerate() {
+                let outcome = (state_idx as u64).reverse_bits().checked_shr(64 - n).unwrap_or(0);
+                probs[outcome as usize] += b.weight * a.norm_sq();
             }
         }
         return Ok(probs);
@@ -682,10 +684,29 @@ mod tests {
         }));
         ops.extend([reset_op(0), measure_op(0, 0), measure_op(1, 1)]);
         let probs = outcome_distribution(&circuit_of(2, ops)).unwrap();
-        // Outcome index: c0 is the MSB.
+        // Outcome index: c0 is bit 0.
         assert!((probs[0b00] - 0.5).abs() < 1e-12, "{probs:?}");
-        assert!((probs[0b01] - 0.5).abs() < 1e-12, "{probs:?}");
-        assert!(probs[0b10].abs() < 1e-12 && probs[0b11].abs() < 1e-12, "{probs:?}");
+        assert!((probs[0b10] - 0.5).abs() < 1e-12, "{probs:?}");
+        assert!(probs[0b01].abs() < 1e-12 && probs[0b11].abs() < 1e-12, "{probs:?}");
+    }
+
+    /// Classical bit c is bit c of the outcome, whichever qubit it reads;
+    /// without Measure ops, qubit q is bit q.
+    #[test]
+    fn test_classical_bit_c_is_outcome_bit_c() {
+        let x = |q| Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(q), gate: NativeGate1::X });
+        // Qubit 0 in |1> read into c2, qubit 2 (|0>) into c0, qubit 1 into c1.
+        let ops = vec![x(0), measure_op(0, 2), measure_op(1, 1), measure_op(2, 0)];
+        let probs = outcome_distribution(&circuit_of(3, ops)).unwrap();
+        assert!((probs[0b100] - 1.0).abs() < 1e-12, "{probs:?}");
+        let ops = vec![x(0), measure_op(0, 0), measure_op(2, 1)];
+        let probs = outcome_distribution(&circuit_of(3, ops)).unwrap();
+        assert!((probs[0b01] - 1.0).abs() < 1e-12, "{probs:?}");
+        // No Measure ops: X on qubit 1 of 3 is outcome 0b010; on qubit 0, 0b001.
+        for (q, outcome) in [(1, 0b010), (0, 0b001), (2, 0b100)] {
+            let probs = outcome_distribution(&circuit_of(3, vec![x(q)])).unwrap();
+            assert!((probs[outcome] - 1.0).abs() < 1e-12, "X on {q}: {probs:?}");
+        }
     }
 
     #[test]

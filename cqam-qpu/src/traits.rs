@@ -314,7 +314,10 @@ impl Default for ConvergenceCriterion {
 /// Raw measurement results from hardware.
 #[derive(Debug, Clone)]
 pub struct RawResults {
-    /// Bitstring -> count mapping.
+    /// Shots per classical outcome. Bit `c` of an outcome (value `2^c`) is
+    /// classical bit `c`, the `clbit` of the circuit's `Measure` ops: the
+    /// order of Qiskit, IBM and IQM. A circuit without `Measure` ops reads
+    /// each qubit `q` into classical bit `q`.
     pub counts: BTreeMap<u64, u32>,
     /// Total shots executed.
     pub total_shots: u32,
