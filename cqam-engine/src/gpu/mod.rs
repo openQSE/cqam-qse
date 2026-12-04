@@ -1,18 +1,27 @@
-//! A wgpu compute device that applies [`Prim`]s to state vectors in f32.
+//! A wgpu compute device that applies [`Prim`]s to state vectors.
 //!
 //! [`Gpu`] owns the device, its queue and one compute pipeline per kernel
-//! (`kernels.wgsl`). A [`GpuVec`] is a power-of-two vector of f32 complex
-//! numbers resident on the device: the amplitudes of a pure state, or a
-//! density matrix in the row-major layout of [`crate::cpu`] (a vector over
-//! twice the qubits). Primitives are recorded into one command buffer per
-//! call and stay on the device; only reductions and reads come back.
+//! (`kernels.wgsl`), compiled for one [`Precision`]:
+//!
+//! - `F32`: single precision, on every adapter;
+//! - `Df64`: double precision emulated with pairs of f32 (about 48 bits of
+//!   mantissa), on every adapter;
+//! - `F64`: native double precision, on adapters with `SHADER_F64` (not on
+//!   Metal).
+//!
+//! A [`GpuVec`] is a power-of-two vector of complex numbers resident on the
+//! device: the amplitudes of a pure state, or a density matrix in the
+//! row-major layout of [`crate::cpu`] (a vector over twice the qubits).
+//! Primitives are recorded into one command buffer per call and stay on the
+//! device; only reductions and reads come back.
 //!
 //! It runs wherever wgpu does: Metal, Vulkan, DX12. Results match
-//! [`crate::cpu`] to f32 rounding.
+//! [`crate::cpu`] to the rounding of the precision.
 
 use crate::prim::Prim;
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
+pub use cqam_core::quantum_backend::Precision;
 use std::collections::HashMap;
 use std::ops::Range;
 use wgpu::util::DeviceExt;
@@ -32,7 +41,8 @@ const SMALL_K: usize = 4;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Params {
-    n_bits: u32,
+    /// Always 0 (the df64 arithmetic hides values behind it).
+    zero: u32,
     k: u32,
     ctrl: u32,
     total: u32,
@@ -40,6 +50,7 @@ struct Params {
     a: u32,
     b: u32,
     c: u32,
+    /// A real parameter: `f[0] + f[1]` ([`split`]).
     f: [f32; 4],
     pos: [u32; 64],
 }
@@ -59,6 +70,11 @@ impl Params {
         sorted.sort_unstable();
         p.pos[32..32 + sorted.len()].copy_from_slice(&sorted);
         p
+    }
+
+    /// Set the real parameter (`param()` in the kernels).
+    fn set_real(&mut self, x: f64) {
+        self.f[..2].copy_from_slice(&split(x));
     }
 }
 
@@ -152,8 +168,10 @@ const UDATA: u32 = 4;
 const FOUT: u32 = 5;
 const SRC2: u32 = 6;
 const COUT: u32 = 7;
+const UOUT: u32 = 8;
 
-/// A vector of 2^bits f32 complex numbers on the device.
+/// A vector of 2^bits complex numbers on the device, at its [`Gpu`]'s
+/// precision.
 #[derive(Debug)]
 pub struct GpuVec {
     buf: wgpu::Buffer,
@@ -202,6 +220,7 @@ pub struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     name: String,
+    precision: Precision,
     max_binding: u64,
     max_groups: u32,
     pipelines: HashMap<Kernel, wgpu::ComputePipeline>,
@@ -209,7 +228,10 @@ pub struct Gpu {
 
 impl std::fmt::Debug for Gpu {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Gpu").field("name", &self.name).finish_non_exhaustive()
+        f.debug_struct("Gpu")
+            .field("name", &self.name)
+            .field("precision", &self.precision)
+            .finish_non_exhaustive()
     }
 }
 
@@ -217,33 +239,62 @@ fn device_error(what: &str, e: impl std::fmt::Display) -> CqamError {
     CqamError::ConfigError(format!("GPU: {}: {}", what, e))
 }
 
-fn to_f32(z: C64) -> [f32; 2] {
-    [z.0 as f32, z.1 as f32]
+/// `x` as two f32 whose sum is `x` to about 48 bits: the df64 form, and
+/// how real parameters reach the kernels.
+fn split(x: f64) -> [f32; 2] {
+    let hi = x as f32;
+    [hi, (x - hi as f64) as f32]
 }
 
-fn complexes(f: &[f32]) -> Vec<C64> {
-    f.as_chunks::<2>().0.iter().map(|&[re, im]| C64(re as f64, im as f64)).collect()
+/// The WGSL of the kernels at `precision`: its arithmetic prelude, then
+/// `kernels.wgsl`.
+pub fn kernels_source(precision: Precision) -> String {
+    let prelude = match precision {
+        Precision::F32 => include_str!("f32.wgsl"),
+        Precision::Df64 => include_str!("df64.wgsl"),
+        Precision::F64 => include_str!("f64.wgsl"),
+    };
+    format!("{}\n{}", prelude, include_str!("kernels.wgsl"))
 }
 
 impl Gpu {
-    /// The default adapter (high performance), with its own limits.
+    /// The default adapter (high performance) in f32, with its own limits.
     pub fn new() -> Result<Gpu, CqamError> {
+        Self::with_precision(Precision::F32)
+    }
+
+    /// The default adapter (high performance) at `precision`, with its own
+    /// limits. `F64` needs an adapter with native f64 (`SHADER_F64`).
+    pub fn with_precision(precision: Precision) -> Result<Gpu, CqamError> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         }))
         .map_err(|e| device_error("no adapter", e))?;
+        let info = adapter.get_info();
+        let name = format!("{} ({:?})", info.name, info.backend);
+        let features = match precision {
+            Precision::F64 if !adapter.features().contains(wgpu::Features::SHADER_F64) => {
+                return Err(CqamError::ConfigError(format!(
+                    "GPU: {} has no native f64 (SHADER_F64). Use f32 or df64",
+                    name
+                )));
+            }
+            Precision::F64 => wgpu::Features::SHADER_F64,
+            _ => wgpu::Features::empty(),
+        };
         let limits = adapter.limits();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("cqam"),
+            required_features: features,
             required_limits: limits.clone(),
             ..Default::default()
         }))
         .map_err(|e| device_error("no device", e))?;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cqam kernels"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("kernels.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(kernels_source(precision).into()),
         });
         let pipelines = Kernel::ALL
             .iter()
@@ -259,11 +310,11 @@ impl Gpu {
                 (kernel, pipeline)
             })
             .collect();
-        let info = adapter.get_info();
         Ok(Gpu {
             device,
             queue,
-            name: format!("{} ({:?})", info.name, info.backend),
+            name,
+            precision,
             max_binding: limits.max_storage_buffer_binding_size.min(limits.max_buffer_size),
             max_groups: limits.max_compute_workgroups_per_dimension,
             pipelines,
@@ -275,9 +326,58 @@ impl Gpu {
         &self.name
     }
 
+    /// The arithmetic of the kernels.
+    pub fn precision(&self) -> Precision {
+        self.precision
+    }
+
     /// The longest vector the device can bind, as log2 of its length.
     pub fn max_bits(&self) -> u32 {
-        (self.max_binding / 8).max(1).ilog2().min(31)
+        (self.max_binding / self.complex_bytes()).max(1).ilog2().min(31)
+    }
+
+    /// Bytes per complex number on the device.
+    fn complex_bytes(&self) -> u64 {
+        2 * self.real_bytes()
+    }
+
+    /// Bytes per real number on the device.
+    fn real_bytes(&self) -> u64 {
+        match self.precision {
+            Precision::F32 => 4,
+            Precision::Df64 | Precision::F64 => 8,
+        }
+    }
+
+    /// Complex numbers in the device's form.
+    fn device_form(&self, data: &[C64]) -> Vec<u8> {
+        let reals = data.iter().flat_map(|z| [z.0, z.1]);
+        match self.precision {
+            Precision::F32 => {
+                bytemuck::cast_slice(&reals.map(|x| x as f32).collect::<Vec<f32>>()).to_vec()
+            }
+            Precision::Df64 => bytemuck::cast_slice(&reals.map(split).collect::<Vec<_>>()).to_vec(),
+            Precision::F64 => bytemuck::cast_slice(&reals.collect::<Vec<f64>>()).to_vec(),
+        }
+    }
+
+    /// Real numbers from the device's form.
+    fn decode_reals(&self, bytes: &[u8]) -> Vec<f64> {
+        match self.precision {
+            Precision::F32 => {
+                bytemuck::pod_collect_to_vec::<u8, f32>(bytes).iter().map(|&x| x as f64).collect()
+            }
+            Precision::Df64 => bytemuck::pod_collect_to_vec::<u8, [f32; 2]>(bytes)
+                .iter()
+                .map(|&[hi, lo]| hi as f64 + lo as f64)
+                .collect(),
+            Precision::F64 => bytemuck::pod_collect_to_vec::<u8, f64>(bytes),
+        }
+    }
+
+    /// Complex numbers from the device's form.
+    fn decode(&self, bytes: &[u8]) -> Vec<C64> {
+        self.decode_reals(bytes).as_chunks::<2>().0.iter().map(|&[re, im]| C64(re, im)).collect()
     }
 
     fn check_bits(&self, bits: u32) -> Result<(), CqamError> {
@@ -304,7 +404,7 @@ impl Gpu {
 
     fn vector(&self, bits: u32) -> Result<GpuVec, CqamError> {
         self.check_bits(bits)?;
-        Ok(GpuVec { buf: self.storage(8 << bits, "state"), bits })
+        Ok(GpuVec { buf: self.storage(self.complex_bytes() << bits, "state"), bits })
     }
 
     fn data<T: bytemuck::Pod>(&self, data: &[T]) -> wgpu::Buffer {
@@ -319,31 +419,31 @@ impl Gpu {
     }
 
     fn complex_data(&self, data: &[C64]) -> wgpu::Buffer {
-        self.data(&data.iter().map(|&z| to_f32(z)).collect::<Vec<_>>())
+        self.data(&self.device_form(data))
     }
 
     /// A vector holding `data` (a power-of-two length).
     pub fn upload(&self, data: &[C64]) -> Result<GpuVec, CqamError> {
         assert!(data.len().is_power_of_two(), "length {} is not a power of 2", data.len());
         let v = self.vector(data.len().ilog2())?;
-        let f: Vec<[f32; 2]> = data.iter().map(|&z| to_f32(z)).collect();
-        self.queue.write_buffer(&v.buf, 0, bytemuck::cast_slice(&f));
+        self.queue.write_buffer(&v.buf, 0, &self.device_form(data));
         Ok(v)
     }
 
     /// The entries of `v` in `range`.
     pub fn download(&self, v: &GpuVec, range: Range<usize>) -> Result<Vec<C64>, CqamError> {
         assert!(range.start <= range.end && range.end as u64 <= v.len());
-        let f =
-            self.read_back(&v.buf, range.start as u64 * 8, (range.end - range.start) as u64 * 8)?;
-        Ok(complexes(&f))
+        let cb = self.complex_bytes();
+        let bytes =
+            self.read_back(&v.buf, range.start as u64 * cb, (range.end - range.start) as u64 * cb)?;
+        Ok(self.decode(&bytes))
     }
 
     /// An independent copy of `v`.
     pub fn duplicate(&self, v: &GpuVec) -> Result<GpuVec, CqamError> {
         let copy = self.vector(v.bits)?;
         let mut enc = self.encoder();
-        enc.copy_buffer_to_buffer(&v.buf, 0, &copy.buf, 0, v.len() * 8);
+        enc.copy_buffer_to_buffer(&v.buf, 0, &copy.buf, 0, v.len() * self.complex_bytes());
         self.queue.submit([enc.finish()]);
         Ok(copy)
     }
@@ -360,12 +460,7 @@ impl Gpu {
         self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None })
     }
 
-    fn read_back(
-        &self,
-        buf: &wgpu::Buffer,
-        offset: u64,
-        bytes: u64,
-    ) -> Result<Vec<f32>, CqamError> {
+    fn read_back(&self, buf: &wgpu::Buffer, offset: u64, bytes: u64) -> Result<Vec<u8>, CqamError> {
         if bytes == 0 {
             return Ok(vec![]);
         }
@@ -387,12 +482,12 @@ impl Gpu {
         rx.recv()
             .map_err(|e| device_error("read back", e))?
             .map_err(|e| device_error("read back", e))?;
-        let f = {
+        let bytes = {
             let view = slice.get_mapped_range().map_err(|e| device_error("read back", e))?;
-            bytemuck::cast_slice::<u8, f32>(&view).to_vec()
+            view.to_vec()
         };
         staging.unmap();
-        Ok(f)
+        Ok(bytes)
     }
 
     /// The workgroup grid for `threads` threads: x by y groups.
@@ -411,11 +506,11 @@ impl Gpu {
         items: u64,
         bindings: &[(u32, &wgpu::Buffer)],
     ) {
-        self.encode(enc, kernel, params, items, self.grid(items), bindings);
+        self.dispatch_on(enc, kernel, params, items, self.grid(items), bindings);
     }
 
     /// Record `kernel` on a grid of workgroups, with `total` work items.
-    fn encode(
+    fn dispatch_on(
         &self,
         enc: &mut wgpu::CommandEncoder,
         kernel: Kernel,
@@ -459,9 +554,10 @@ impl Gpu {
         v: &GpuVec,
         fill: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer),
     ) {
-        let out = self.storage(v.len() * 8, "scratch");
+        let bytes = v.len() * self.complex_bytes();
+        let out = self.storage(bytes, "scratch");
         fill(enc, &out);
-        enc.copy_buffer_to_buffer(&out, 0, &v.buf, 0, v.len() * 8);
+        enc.copy_buffer_to_buffer(&out, 0, &v.buf, 0, bytes);
     }
 
     // --- Primitives ---------------------------------------------------------
@@ -570,7 +666,7 @@ impl Gpu {
                     p.a = positions[k - stage];
                     p.b = 1 << (stage - 1);
                     p.c = (k - stage) as u32;
-                    p.f[0] = std::f32::consts::FRAC_1_SQRT_2;
+                    p.set_real(std::f64::consts::FRAC_1_SQRT_2);
                     self.dispatch(enc, Kernel::FftStage, p, n / 2, &[(V, &v.buf), (CDATA, &w)]);
                 }
             }
@@ -622,7 +718,8 @@ impl Gpu {
         p.a = row as u32;
         p.b = block as u32;
         p.c = BLOCK_CHUNK;
-        let mut sums = self.storage(blocks * row * 8, "block sums");
+        let cb = self.complex_bytes();
+        let mut sums = self.storage(blocks * row * cb, "block sums");
         self.dispatch(enc, Kernel::BlockPartial, p, blocks * row, &[(SRC, &v.buf), (COUT, &sums)]);
         while row > 1 {
             let next = row.div_ceil(BLOCK_CHUNK as u64);
@@ -630,13 +727,13 @@ impl Gpu {
             p.a = row as u32;
             p.b = next as u32;
             p.c = BLOCK_CHUNK;
-            let out = self.storage(blocks * next * 8, "block sums");
+            let out = self.storage(blocks * next * cb, "block sums");
             self.dispatch(enc, Kernel::RowSum, p, blocks * next, &[(SRC, &sums), (COUT, &out)]);
             sums = out;
             row = next;
         }
         let mut p = Params::on(positions, ctrl);
-        p.f[0] = 2.0 / block as f32;
+        p.set_real(2.0 / block as f64);
         self.dispatch(enc, Kernel::ReflectApply, p, v.len(), &[(V, &v.buf), (CDATA, &sums)]);
     }
 
@@ -733,7 +830,7 @@ impl Gpu {
         let whole = shift.floor().max(0.0);
         p.a = power;
         p.ctrl = whole as u32;
-        p.f[0] = (shift - whole) as f32;
+        p.set_real(shift - whole);
         self.reduce_items(Kernel::Moment, p, dim, &[(SRC, &v.buf)])
     }
 
@@ -742,16 +839,21 @@ impl Gpu {
         let (mut p, dim) = Self::basis_params(v, num_qubits, mixed);
         p.c = REDUCE_CHUNK;
         let (x, y) = self.grid(dim.div_ceil(REDUCE_CHUNK as u64));
-        let pairs = self.storage(x * y * 8, "argmax");
+        let groups = x * y;
+        let probs = self.storage(groups * self.real_bytes(), "argmax");
+        let indices = self.storage(groups * 4, "argmax");
         let mut enc = self.encoder();
-        self.encode(&mut enc, Kernel::Argmax, p, dim, (x, y), &[(SRC, &v.buf), (COUT, &pairs)]);
+        let bindings = [(SRC, &v.buf), (FOUT, &probs), (UOUT, &indices)];
+        self.dispatch_on(&mut enc, Kernel::Argmax, p, dim, (x, y), &bindings);
         self.queue.submit([enc.finish()]);
-        let f = self.read_back(&pairs, 0, x * y * 8)?;
+        let probs = self.decode_reals(&self.read_back(&probs, 0, groups * self.real_bytes())?);
+        let indices = self.read_back(&indices, 0, groups * 4)?;
+        let indices = bytemuck::pod_collect_to_vec::<u8, u32>(&indices);
         // Workgroups cover increasing indices: a later tie wins.
-        let mut best = (f32::NEG_INFINITY, 0u64);
-        for pair in f.as_chunks::<2>().0 {
-            if pair[0] >= best.0 {
-                best = (pair[0], pair[1] as u64);
+        let mut best = (f64::NEG_INFINITY, 0u64);
+        for (&p, &i) in probs.iter().zip(&indices) {
+            if p >= best.0 {
+                best = (p, i as u64);
             }
         }
         Ok(best.1)
@@ -781,14 +883,14 @@ impl Gpu {
     ) -> Result<Vec<f64>, CqamError> {
         params.c = REDUCE_CHUNK;
         let (x, y) = self.grid(items.div_ceil(REDUCE_CHUNK as u64));
-        let partials = self.storage(x * y * 4, "partials");
+        let bytes = x * y * self.real_bytes();
+        let partials = self.storage(bytes, "partials");
         let mut all = bindings.to_vec();
         all.push((FOUT, &partials));
         let mut enc = self.encoder();
-        self.encode(&mut enc, kernel, params, items, (x, y), &all);
+        self.dispatch_on(&mut enc, kernel, params, items, (x, y), &all);
         self.queue.submit([enc.finish()]);
-        let sums = self.read_back(&partials, 0, x * y * 4)?;
-        Ok(sums.iter().map(|&s| s as f64).collect())
+        Ok(self.decode_reals(&self.read_back(&partials, 0, bytes)?))
     }
 
     // --- Measurement and structure ---------------------------------------------
@@ -800,7 +902,7 @@ impl Gpu {
         p.a = row;
         p.b = col.unwrap_or(32);
         p.c = outcome as u32;
-        p.f[0] = scale as f32;
+        p.set_real(scale);
         let mut enc = self.encoder();
         self.dispatch(&mut enc, Kernel::Collapse, p, v.len(), &[(V, &v.buf)]);
         self.queue.submit([enc.finish()]);
@@ -870,13 +972,13 @@ impl Gpu {
         if len == 0 {
             return Ok(vec![]);
         }
-        let out = self.storage(len as u64 * 8, "diagonal");
+        let bytes = len as u64 * self.complex_bytes();
+        let out = self.storage(bytes, "diagonal");
         let mut p = Params::new();
         p.a = range.start as u32;
         p.b = (1u32 << num_qubits) + 1;
         self.run(Kernel::DiagExtract, p, len as u64, &[(V, &out), (SRC, &v.buf)]);
-        let f = self.read_back(&out, 0, len as u64 * 8)?;
-        Ok(complexes(&f))
+        Ok(self.decode(&self.read_back(&out, 0, bytes)?))
     }
 
     /// Apply the matrix `m` to the targets at `positions` of `v`.

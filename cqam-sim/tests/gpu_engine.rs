@@ -1,6 +1,7 @@
 //! The wgpu engine against the CPU engine: lowered kernels at the engine
 //! level, and whole backend scenarios (kernels, gates, measurement, noise,
-//! structure) with the same seed. Skipped without a GPU adapter.
+//! structure) with the same seed, in f32 and in df64. Skipped without a GPU
+//! adapter.
 
 #![cfg(feature = "gpu")]
 
@@ -19,24 +20,37 @@ use cqam_sim::backend::SimulationBackend;
 use cqam_sim::engine::{CpuEngine, WgpuEngine};
 use cqam_sim::noise::{NoiseMethod, SuperconductingNoise};
 
-fn gpu() -> Option<WgpuEngine> {
-    static GPU: OnceLock<Option<WgpuEngine>> = OnceLock::new();
-    GPU.get_or_init(|| match WgpuEngine::new() {
+fn engine(precision: Precision) -> Option<WgpuEngine> {
+    match WgpuEngine::with_precision(precision) {
         Ok(engine) => Some(engine),
         Err(e) => {
             eprintln!("skipped: {}", e);
             None
         }
-    })
-    .clone()
+    }
 }
 
+fn gpu() -> Option<WgpuEngine> {
+    static GPU: OnceLock<Option<WgpuEngine>> = OnceLock::new();
+    GPU.get_or_init(|| engine(Precision::F32)).clone()
+}
+
+fn df64() -> Option<WgpuEngine> {
+    static GPU: OnceLock<Option<WgpuEngine>> = OnceLock::new();
+    GPU.get_or_init(|| engine(Precision::Df64)).clone()
+}
+
+/// The f32 tolerance; df64's is 1e-7 of it.
 const TOL: f64 = 1e-4;
 
 fn close(a: &[f64], b: &[f64], what: &str) {
+    close_within(a, b, TOL, what);
+}
+
+fn close_within(a: &[f64], b: &[f64], tol: f64, what: &str) {
     assert_eq!(a.len(), b.len(), "{}: lengths", what);
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        assert!((x - y).abs() < TOL, "{}: entry {}: gpu {} cpu {}", what, i, x, y);
+        assert!((x - y).abs() < tol, "{}: entry {}: gpu {} cpu {}", what, i, x, y);
     }
 }
 
@@ -394,4 +408,54 @@ fn observed_distributions_stay_on_the_device() {
     g.set_noise_model(Some(noise), NoiseMethod::DensityMatrix);
     let (h, _) = g.prep(DistId::Uniform, 3, false).unwrap();
     assert!(matches!(g.observe(h, ObserveMode::Dist, 0, 0).unwrap(), ObserveResult::Dist(_)));
+}
+
+/// In df64 the scenarios match the CPU to 1e-11. Distributions of pure
+/// states list exactly the CPU's outcomes; mixed ones may list rounding
+/// noise at the 1e-15 floor (a density matrix's diagonal is linear in the
+/// rounding, which df64 leaves near 1e-15).
+#[test]
+fn df64_matches_the_cpu_to_double_precision() {
+    let Some(gpu) = df64() else { return };
+    let caps = SimulationBackend::with_engine(gpu.clone()).capabilities();
+    assert_eq!(caps.precision, Precision::Df64);
+    // Twice f32's bytes per amplitude: one qubit fewer than f32 fits.
+    let bits = gpu.gpu().max_bits();
+    if let Some(f32) = self::gpu() {
+        assert_eq!(bits, f32.gpu().max_bits() - 1);
+    }
+    assert_eq!(caps.max_pure_qubits as u32, bits.min(24));
+
+    let tol = TOL * 1e-7;
+    for mixed in [false, true] {
+        let (mut c, mut g) = backends(&gpu);
+        let what = format!("mixed {}", mixed);
+        close_within(&scenario(&mut g, mixed), &scenario(&mut c, mixed), tol, &what);
+    }
+    let noise = Arc::new(SuperconductingNoise::default());
+    for method in [NoiseMethod::DensityMatrix, NoiseMethod::Trajectory] {
+        let (mut c, mut g) = backends(&gpu);
+        c.set_noise_model(Some(noise.clone()), method);
+        g.set_noise_model(Some(noise.clone()), method);
+        c.set_idle_noise(true);
+        g.set_idle_noise(true);
+        let what = format!("{:?}", method);
+        close_within(&scenario(&mut g, false), &scenario(&mut c, false), tol, &what);
+    }
+    for (mixed, n) in [(false, 6), (false, 16), (true, 6), (true, 10)] {
+        let (mut c, mut g) = backends(&gpu);
+        let what = format!("mixed {} n {}", mixed, n);
+        let exact = round_trip(&mut c, mixed, n);
+        let approx: std::collections::HashMap<u64, f64> =
+            round_trip(&mut g, mixed, n).into_iter().collect();
+        for (k, p) in &exact {
+            assert!((approx[k] - p).abs() < tol, "{}: outcome {}", what, k);
+        }
+        let noise: f64 =
+            approx.iter().filter(|(k, _)| !exact.iter().any(|x| x.0 == **k)).map(|x| x.1).sum();
+        assert!(noise < 1e-13, "{}: noise {:e}", what, noise);
+        if !mixed {
+            assert_eq!(approx.len(), exact.len(), "{}", what);
+        }
+    }
 }

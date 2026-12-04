@@ -1,4 +1,4 @@
-//! The wgpu state engine: states live on a GPU in f32
+//! The wgpu state engine: states live on a GPU, in f32, df64 or native f64
 //! ([`cqam_engine::gpu`]).
 //!
 //! States are created with the simulator's own constructors and then
@@ -22,31 +22,45 @@ use cqam_engine::prim::Prim;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// The GPU engine, in f32. Clones share the device.
+/// The GPU engine. Clones share the device.
 ///
-/// Probabilities match the CPU's to f32 rounding: measurement and
-/// trajectory draws compare the same uniform number against them, so a seed
-/// gives the same outcomes except when a draw falls within rounding of a
-/// boundary.
+/// It computes at one [`Precision`]: f32 (the default), df64 (double
+/// precision emulated with pairs of f32, on every adapter) or native f64
+/// (adapters with `SHADER_F64`; not Metal). df64 costs about twice the
+/// memory of f32, so registers one qubit smaller (half the qubits for
+/// mixed states) fit, and several times the arithmetic.
+///
+/// Probabilities match the CPU's to the rounding of the precision:
+/// measurement and trajectory draws compare the same uniform number against
+/// them, so a seed gives the same outcomes except when a draw falls within
+/// rounding of a boundary.
 ///
 /// Where an exact probability is zero, f32 leaves rounding noise: about
 /// 1e-12 per outcome for a pure state and 1e-7 for a mixed one after a few
-/// hundred kernels. A distribution (`qobserve` in dist mode) keeps every
-/// outcome down to 1e-15 on every engine, so on this one it can list such
-/// outcomes, with negligible total probability. No higher floor would do:
-/// real probabilities can be as small (the tails of a 16-qubit Fourier
-/// transform lie near 1e-11, and this engine computes them correctly), and
-/// dropping them changes statistics such as the variance.
+/// hundred kernels; df64 leaves about 1e-15 for a mixed state and far less
+/// for a pure one. A distribution (`qobserve` in dist mode) keeps every
+/// outcome down to 1e-15 on every engine, so it can list such outcomes,
+/// with negligible total probability. No
+/// higher floor would do: real probabilities can be as small (the tails of
+/// a 16-qubit Fourier transform lie near 1e-11, and this engine computes
+/// them correctly), and dropping them changes statistics such as the
+/// variance.
 #[derive(Debug, Clone)]
 pub struct WgpuEngine {
     gpu: Arc<Gpu>,
 }
 
 impl WgpuEngine {
-    /// An engine on the default (high-performance) adapter; an error if
-    /// there is none.
+    /// An engine on the default (high-performance) adapter, in f32; an
+    /// error if there is none.
     pub fn new() -> Result<Self, CqamError> {
-        Ok(Self { gpu: Arc::new(Gpu::new()?) })
+        Self::with_precision(Precision::F32)
+    }
+
+    /// An engine on the default (high-performance) adapter at `precision`;
+    /// an error if there is none, or for `F64` if it has no native f64.
+    pub fn with_precision(precision: Precision) -> Result<Self, CqamError> {
+        Ok(Self { gpu: Arc::new(Gpu::with_precision(precision)?) })
     }
 
     /// The device.
@@ -123,7 +137,7 @@ impl StateEngine for WgpuEngine {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             name: format!("wgpu: {}", self.gpu.name()),
-            precision: Precision::F32,
+            precision: self.gpu.precision(),
             max_pure_qubits: self.max_pure(),
             max_mixed_qubits: self.max_mixed(),
         }
@@ -224,7 +238,7 @@ impl StateEngine for WgpuEngine {
                 .collect();
             weights.push(self.gpu.quad_form(&state.vec, &positions, &g)?.max(0.0));
         }
-        // The CPU's rule, on weights normalised against f32 drift.
+        // The CPU's rule, on weights normalised against rounding drift.
         let total: f64 = weights.iter().sum();
         let selected = pick(weights.iter().map(|p| p / total), r)
             .unwrap_or_else(|| weights.iter().rposition(|&p| p > 0.0).unwrap_or(weights.len() - 1));
@@ -333,7 +347,7 @@ impl StateEngine for WgpuEngine {
         if total.is_nan() || total <= 0.0 {
             return Ok(dim as u64 - 1);
         }
-        // r against probabilities normalised against f32 drift.
+        // r against probabilities normalised against rounding drift.
         let target = r * total;
         let mut before = 0.0;
         let mut last = None;
@@ -375,7 +389,7 @@ impl StateEngine for WgpuEngine {
     fn amplitudes(&self, state: &GpuState, range: Range<usize>) -> Result<Vec<C64>, CqamError> {
         check_basis_range(&range, state.dim())?;
         if state.mixed {
-            // f32 rounding can leave a zero probability slightly negative.
+            // Rounding can leave a zero probability slightly negative.
             let diag = self.gpu.diagonal(&state.vec, state.num_qubits, range)?;
             Ok(diag.iter().map(|z| C64(z.0.max(0.0).sqrt(), 0.0)).collect())
         } else {

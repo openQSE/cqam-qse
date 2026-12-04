@@ -13,9 +13,14 @@ gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
 [dependencies]
 cqam-core.workspace = true
 rayon.workspace = true
-bytemuck = { workspace = true, optional = true, features = ["derive"] }
+bytemuck = { workspace = true, optional = true, features = ["derive", "extern_crate_alloc"] }
 pollster = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Validates the kernels at every precision and translates them for Vulkan
+# (SPIR-V) and DX12 (HLSL), including native f64, which Metal lacks.
+naga = { workspace = true, features = ["wgsl-in", "spv-out", "hlsl-out"] }
 
 [lints]
 workspace = true
