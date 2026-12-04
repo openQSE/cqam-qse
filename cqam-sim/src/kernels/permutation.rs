@@ -13,6 +13,7 @@ use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
+use cqam_core::kernel_spec::check_permutation;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -43,27 +44,8 @@ impl Permutation {
     ///
     /// Returns `Err` if any entry is out of range or appears more than once.
     pub fn new(table: Vec<usize>) -> Result<Self, CqamError> {
+        check_permutation("QKERNEL/PERMUTATION", &table)?;
         let dim = table.len();
-        // Validation: each value must be in 0..dim, each appears exactly once
-        let mut seen = vec![false; dim];
-        for (k, &sigma_k) in table.iter().enumerate() {
-            if sigma_k >= dim {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QKERNEL/PERMUTATION".to_string(),
-                    detail: format!("permutation entry {}={} out of range 0..{}", k, sigma_k, dim),
-                });
-            }
-            if seen[sigma_k] {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QKERNEL/PERMUTATION".to_string(),
-                    detail: format!(
-                        "permutation entry {} appears more than once (duplicate at index {})",
-                        sigma_k, k
-                    ),
-                });
-            }
-            seen[sigma_k] = true;
-        }
         // Build inverse: inverse[sigma(k)] = k
         let mut inverse = vec![0usize; dim];
         for (k, &sigma_k) in table.iter().enumerate() {

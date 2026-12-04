@@ -14,6 +14,7 @@ use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
+use cqam_core::kernel_spec::check_unit_modulus;
 use rayon::prelude::*;
 
 use crate::constants::PAR_THRESHOLD;
@@ -37,36 +38,21 @@ pub struct DiagonalUnitary {
     pub diagonal: Vec<C64>,
 }
 
-/// Largest accepted deviation of |d_k| from 1.
-pub const UNIT_MODULUS_TOLERANCE: f64 = 1e-9;
+pub use cqam_core::kernel_spec::UNIT_MODULUS_TOLERANCE;
 
 impl DiagonalUnitary {
-    /// Build the kernel, failing unless every entry has unit modulus.
+    /// Build the kernel, failing unless every entry has unit modulus. A
+    /// non-unitary diagonal would make the two paths disagree: the
+    /// statevector result is renormalized, the density matrix is not.
     pub fn new(diagonal: Vec<C64>) -> Result<Self, CqamError> {
         let kernel = Self { diagonal };
         kernel.check_unit_modulus()?;
         Ok(kernel)
     }
 
-    /// Fail unless |d_k| = 1 for every entry. A non-unitary diagonal would
-    /// make the two paths disagree: the statevector result is renormalized,
-    /// the density matrix is not.
+    /// The fields are public, so `apply` checks again.
     fn check_unit_modulus(&self) -> Result<(), CqamError> {
-        for (k, d) in self.diagonal.iter().enumerate() {
-            let modulus = d.norm();
-            // Written so that a NaN modulus is rejected too.
-            let unit = (modulus - 1.0).abs() <= UNIT_MODULUS_TOLERANCE;
-            if !unit {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
-                    detail: format!(
-                        "entry {} = ({}, {}) has modulus {}, not 1",
-                        k, d.0, d.1, modulus
-                    ),
-                });
-            }
-        }
-        Ok(())
+        check_unit_modulus("QKERNEL/DIAGONAL_UNITARY", &self.diagonal)
     }
 }
 
