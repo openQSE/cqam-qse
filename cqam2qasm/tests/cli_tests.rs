@@ -4,36 +4,28 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// `cqam2qasm tests/data/sample.cqam` writes `tests/data/expected.qasm`.
+/// The test runs the binary cargo built for it, and writes outside the
+/// source tree.
 #[test]
 fn test_cqam2qasm_cli_output() {
     let test_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     let input_path = test_dir.join("sample.cqam");
-    let output_path = test_dir.join("output.qasm");
+    let expected = fs::read_to_string(test_dir.join("expected.qasm")).unwrap();
 
-    // Ensure input exists
-    assert!(input_path.exists(), "sample.cqam not found at {:?}", input_path);
+    let out_dir = std::env::temp_dir().join(format!("cqam2qasm-cli-{}", std::process::id()));
+    fs::create_dir_all(&out_dir).unwrap();
+    let output_path = out_dir.join("output.qasm");
 
-    // Run CLI
-    let status = Command::new("cargo")
-        .args([
-            "run",
-            "-p",
-            "cqam2qasm",
-            "--",
-            input_path.to_str().unwrap(),
-            "--out",
-            output_path.to_str().unwrap(),
-        ])
+    let status = Command::new(env!("CARGO_BIN_EXE_cqam2qasm"))
+        .arg(&input_path)
+        .arg("--out")
+        .arg(&output_path)
         .status()
         .expect("Failed to execute cqam2qasm CLI");
-
     assert!(status.success(), "CLI execution failed");
 
     let output = fs::read_to_string(&output_path).expect("Failed to read output.qasm");
-    assert!(output.contains("OPENQASM 3.0;"));
-    // Body lines use bare assignments without type prefixes; check for bare assignment
-    assert!(
-        output.contains("R0 = 5;") || output.contains("reset q0;"),
-        "Output missing expected content"
-    );
+    fs::remove_dir_all(&out_dir).unwrap();
+    assert_eq!(output, expected);
 }
