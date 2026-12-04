@@ -3,6 +3,7 @@
 //! A lightweight copy of all classical register values taken before each step,
 //! used to detect which values changed after execution.
 
+use cqam_core::complex::C64;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::psw::ProgramStateWord;
 
@@ -17,7 +18,7 @@ pub struct RegisterSnapshot {
     /// Float register values: F0--F15.
     pub fregs: [f64; 16],
     /// Complex register values: Z0--Z15.
-    pub zregs: [(f64, f64); 16],
+    pub zregs: [C64; 16],
     /// PSW flags by flag ID (`ProgramStateWord::get_flag`): ZF, NF, OF, PF,
     /// QF, SF, EF, HF, DF, CF, FK, MG, IF, AF, NW.
     pub psw_flags: [bool; ProgramStateWord::FLAG_COUNT],
@@ -32,7 +33,7 @@ impl RegisterSnapshot {
         let mut fregs = [0.0f64; 16];
         fregs.copy_from_slice(ctx.fregs.as_slice());
 
-        let mut zregs = [(0.0f64, 0.0f64); 16];
+        let mut zregs = [C64(0.0, 0.0); 16];
         zregs.copy_from_slice(ctx.zregs.as_slice());
 
         let psw_flags = std::array::from_fn(|id| ctx.psw.get_flag(id as u8));
@@ -55,9 +56,7 @@ impl RegisterSnapshot {
         if idx >= 16 {
             return false;
         }
-        let (old_re, old_im) = self.zregs[idx];
-        let (new_re, new_im) = ctx.zregs.as_slice()[idx];
-        old_re != new_re || old_im != new_im
+        self.zregs[idx] != ctx.zregs.as_slice()[idx]
     }
 
     /// Check if PSW flag `flag_id` changed between this snapshot and current state.
@@ -113,7 +112,7 @@ mod tests {
     fn test_detect_zreg_change() {
         let mut ctx = make_ctx();
         let snap = RegisterSnapshot::capture(&ctx);
-        ctx.zregs.set(5, (1.0, 2.0)).unwrap();
+        ctx.zregs.set(5, C64(1.0, 2.0)).unwrap();
         assert!(snap.zreg_changed(&ctx, 5));
         assert!(!snap.zreg_changed(&ctx, 0));
     }

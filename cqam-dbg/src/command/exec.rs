@@ -13,6 +13,7 @@ use crate::engine::watchpoint::Watchpoint;
 use crate::engine::{BackendInfo, TrapPolicy, format_bytes, worker_state_label};
 use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
+use cqam_core::complex::C64;
 use cqam_core::instruction::Instruction;
 use cqam_sim::noise::NoiseMethod;
 use cqam_sim::noise::profile::{BUILTIN_PROFILES, density_matrix_bytes};
@@ -538,7 +539,7 @@ fn format_register_value(
         if idx >= 16 {
             return Err(format!("Register index out of range: {}", idx));
         }
-        let (re, im) = ctx.zregs.as_slice()[idx];
+        let C64(re, im) = ctx.zregs.as_slice()[idx];
         return Ok(format!("Z{} = {}", idx, format_complex(re, im)));
     }
     if let Some(rest) = upper.strip_prefix('H') {
@@ -916,7 +917,7 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
         if show_nonzero || filter == "Z" {
             let mut parts = Vec::new();
             for i in 0..16 {
-                let (re, im) = ctx.zregs.as_slice()[i];
+                let C64(re, im) = ctx.zregs.as_slice()[i];
                 if !show_nonzero || re != 0.0 || im != 0.0 {
                     parts.push(format!("Z{}={}", i, format_complex(re, im)));
                 }

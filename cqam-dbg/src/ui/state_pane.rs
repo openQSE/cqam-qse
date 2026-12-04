@@ -1,5 +1,6 @@
 //! STATE pane renderer: displays register files, PSW, call stack, and resources.
 
+use cqam_core::complex::C64;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
@@ -155,7 +156,7 @@ fn build_zreg_lines(
     for chunk_start in (0..16).step_by(2) {
         let mut spans = vec![Span::styled("Z-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 2 {
-            let (re, im) = ctx.zregs.as_slice()[i];
+            let C64(re, im) = ctx.zregs.as_slice()[i];
             let changed = snap.zreg_changed(ctx, i);
             let style = reg_style(changed, is_complex_zero(re, im));
             let text = format!("Z{}={}", i, format_complex(re, im));

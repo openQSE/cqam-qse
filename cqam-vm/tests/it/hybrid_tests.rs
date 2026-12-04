@@ -1,6 +1,7 @@
 //! Tests for hybrid operations: HFORK/HMERGE parallelism, JMPF conditional
 //! branching, and HREDUCE reductions across all supported function IDs.
 
+use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
 use cqam_core::register::HybridValue;
@@ -187,7 +188,7 @@ fn test_hreduce_negate() {
 #[test]
 fn test_hreduce_magnitude() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(3.0, 4.0)).unwrap();
+    ctx.hregs.set(0, HybridValue::Complex(C64(3.0, 4.0))).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -205,7 +206,7 @@ fn test_hreduce_magnitude() {
 #[test]
 fn test_hreduce_real_imag() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(3.125, 2.625)).unwrap();
+    ctx.hregs.set(0, HybridValue::Complex(C64(3.125, 2.625))).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -426,14 +427,14 @@ fn test_context_clone_preserves_state() {
     let mut ctx = ExecutionContext::new(vec![Instruction::Halt]);
     ctx.iregs.set(0, 42).unwrap();
     ctx.fregs.set(1, 3.15).unwrap();
-    ctx.zregs.set(2, (1.0, 2.0)).unwrap();
+    ctx.zregs.set(2, C64(1.0, 2.0)).unwrap();
     ctx.cmem.store(100, 999);
     ctx.pc = 0;
 
     let cloned = ctx.clone();
     assert_eq!(cloned.iregs.get(0).unwrap(), 42);
     assert!((cloned.fregs.get(1).unwrap() - 3.15).abs() < 1e-10);
-    assert_eq!(cloned.zregs.get(2).unwrap(), (1.0, 2.0));
+    assert_eq!(cloned.zregs.get(2).unwrap(), C64(1.0, 2.0));
     assert_eq!(cloned.cmem.load(100), 999);
     assert_eq!(cloned.pc, 0);
 }
@@ -747,7 +748,7 @@ fn test_hfork_one_branch_halts_early() {
 #[test]
 fn test_hreduce_conj_z() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(3.0, 4.0)).unwrap();
+    ctx.hregs.set(0, HybridValue::Complex(C64(3.0, 4.0))).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -760,7 +761,7 @@ fn test_hreduce_conj_z() {
     .unwrap();
 
     // conj(3+4i) = 3-4i -> written to Z[0]
-    let (re, im) = ctx.zregs.get(0).unwrap();
+    let C64(re, im) = ctx.zregs.get(0).unwrap();
     assert!((re - 3.0).abs() < 1e-10, "re should be 3.0, got {}", re);
     assert!((im - (-4.0)).abs() < 1e-10, "im should be -4.0, got {}", im);
 }
@@ -768,7 +769,7 @@ fn test_hreduce_conj_z() {
 #[test]
 fn test_hreduce_negate_z() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(3.0, 4.0)).unwrap();
+    ctx.hregs.set(0, HybridValue::Complex(C64(3.0, 4.0))).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -781,7 +782,7 @@ fn test_hreduce_negate_z() {
     .unwrap();
 
     // negate(3+4i) = -3-4i -> written to Z[1]
-    let (re, im) = ctx.zregs.get(1).unwrap();
+    let C64(re, im) = ctx.zregs.get(1).unwrap();
     assert!((re - (-3.0)).abs() < 1e-10, "re should be -3.0, got {}", re);
     assert!((im - (-4.0)).abs() < 1e-10, "im should be -4.0, got {}", im);
 }

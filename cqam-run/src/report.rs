@@ -4,6 +4,7 @@
 //! and classical memory after a program completes.
 
 use crate::shot::{EarlyStop, RunResult};
+use cqam_core::complex::C64;
 use cqam_core::register::HybridValue;
 use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
 
@@ -93,7 +94,7 @@ pub fn print_report(result: &RunResult, print_state: bool, print_psw: bool, prin
         // -- Complex registers (Z0-Z15) --
         println!("\n=== Complex Registers (non-zero) ===");
         for i in 0..16u8 {
-            let (re, im) = ctx.zregs.get(i).unwrap_or((0.0, 0.0));
+            let C64(re, im) = ctx.zregs.get(i).unwrap_or(C64(0.0, 0.0));
             if re != 0.0 || im != 0.0 {
                 println!("  Z{:2} = ({:.6}, {:.6}i)", i, re, im);
             }

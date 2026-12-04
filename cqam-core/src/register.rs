@@ -5,6 +5,7 @@
 //! and hybrid (H). Also defines `HybridValue`, the tagged union stored in the
 //! H-file.
 
+use crate::complex::C64;
 use crate::constants::{COMPLEX_REG_COUNT, FLOAT_REG_COUNT, H_REG_COUNT, INT_REG_COUNT};
 use crate::error::CqamError;
 use crate::instruction::FileSel;
@@ -89,7 +90,7 @@ impl RegisterValue for f64 {
     const FILE: RegFile = RegFile::F;
 }
 
-impl RegisterValue for (f64, f64) {
+impl RegisterValue for C64 {
     const FILE: RegFile = RegFile::Z;
 }
 
@@ -170,10 +171,10 @@ pub type IntRegFile = Registers<i64, INT_REG_COUNT>;
 /// Used by all F-prefix instructions (FADD, FSUB, FLDI, etc.).
 pub type FloatRegFile = Registers<f64, FLOAT_REG_COUNT>;
 
-/// 16 complex number registers (Z0-Z15), each a pair of f64 (real, imaginary).
+/// 16 complex number registers (Z0-Z15).
 ///
 /// Used by all Z-prefix instructions (ZADD, ZSUB, ZLDI, etc.).
-pub type ComplexRegFile = Registers<(f64, f64), COMPLEX_REG_COUNT>;
+pub type ComplexRegFile = Registers<C64, COMPLEX_REG_COUNT>;
 
 // =============================================================================
 // Hybrid value type
@@ -193,8 +194,9 @@ pub enum HybridValue {
     /// Float value (from reduction or direct write).
     Float(f64),
 
-    /// Complex value (from reduction).
-    Complex(f64, f64),
+    /// Complex value. No instruction writes one since the AMP observe mode
+    /// was removed; HREDUCE's complex reductions still accept it.
+    Complex(C64),
 
     /// Probability distribution over basis states.
     /// Each entry is (basis_state: u64, probability: f64).

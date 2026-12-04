@@ -7,6 +7,7 @@ use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
 use crate::qop::cmem_addr;
 use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
+use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ReduceFn};
 use cqam_core::quantum_backend::QuantumBackend;
@@ -286,7 +287,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         HybridValue::Float(x) => {
                             $ctx.iregs.set($dst, ($body)(x))?;
                         }
-                        HybridValue::Complex(re, _im) => {
+                        HybridValue::Complex(C64(re, _im)) => {
                             $ctx.iregs.set($dst, ($body)(re))?;
                         }
                         HybridValue::Dist(ref entries) => {
@@ -328,7 +329,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             macro_rules! hreduce_complex_to_float {
                 ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
                     match *$val {
-                        HybridValue::Complex(re, im) => {
+                        HybridValue::Complex(C64(re, im)) => {
                             $ctx.fregs.set($dst, ($body)(re, im))?;
                         }
                         HybridValue::Float(v) => {
@@ -531,8 +532,8 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ),
 
                 ReduceFn::ConjZ => match *hybrid_val {
-                    HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (re, -im))?,
-                    HybridValue::Float(v) => ctx.zregs.set(*dst, (v, 0.0))?,
+                    HybridValue::Complex(C64(re, im)) => ctx.zregs.set(*dst, C64(re, -im))?,
+                    HybridValue::Float(v) => ctx.zregs.set(*dst, C64(v, 0.0))?,
                     _ => {
                         return Err(CqamError::TypeMismatch {
                             instruction: "HREDUCE/CONJ_Z".to_string(),
@@ -542,8 +543,8 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 },
 
                 ReduceFn::NegateZ => match *hybrid_val {
-                    HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (-re, -im))?,
-                    HybridValue::Float(v) => ctx.zregs.set(*dst, (-v, 0.0))?,
+                    HybridValue::Complex(C64(re, im)) => ctx.zregs.set(*dst, C64(-re, -im))?,
+                    HybridValue::Float(v) => ctx.zregs.set(*dst, C64(-v, 0.0))?,
                     _ => {
                         return Err(CqamError::TypeMismatch {
                             instruction: "HREDUCE/NEGATE_Z".to_string(),
@@ -631,7 +632,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     }
                 }
                 ReduceFn::ConjZ | ReduceFn::NegateZ => {
-                    if let Ok((re, im)) = ctx.zregs.get(*dst) {
+                    if let Ok(C64(re, im)) = ctx.zregs.get(*dst) {
                         ctx.psw.zf = re == 0.0 && im == 0.0;
                     }
                 }

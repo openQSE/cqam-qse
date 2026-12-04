@@ -14,6 +14,7 @@ use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
 use crate::thread_pool::SharedMemory;
+use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
@@ -37,7 +38,7 @@ pub struct ExecutionContext {
     /// Float register file: F0-F15 (16 x f64).
     pub fregs: FloatRegFile,
 
-    /// Complex register file: Z0-Z15 (16 x (f64, f64)).
+    /// Complex register file: Z0-Z15 (16 x C64).
     pub zregs: ComplexRegFile,
 
     /// Hybrid register file: H0-H7 (8 x HybridValue).
@@ -333,15 +334,17 @@ impl ExecutionContext {
         self.cmem_store(addr, val.to_bits() as i64)
     }
 
-    /// Load a complex (f64, f64) from two consecutive classical memory cells.
-    pub fn cmem_load_c64(&self, addr: u16) -> (f64, f64) {
+    /// Load a complex number from two consecutive classical memory cells
+    /// (real part first).
+    pub fn cmem_load_c64(&self, addr: u16) -> C64 {
         let re = self.cmem_load_f64(addr);
         let im = self.cmem_load_f64(addr.wrapping_add(1));
-        (re, im)
+        C64(re, im)
     }
 
-    /// Store a complex (f64, f64) to two consecutive classical memory cells.
-    pub fn cmem_store_c64(&mut self, addr: u16, val: (f64, f64)) -> Result<(), CqamError> {
+    /// Store a complex number to two consecutive classical memory cells
+    /// (real part first).
+    pub fn cmem_store_c64(&mut self, addr: u16, val: C64) -> Result<(), CqamError> {
         self.cmem_store_f64(addr, val.0)?;
         self.cmem_store_f64(addr.wrapping_add(1), val.1)
     }

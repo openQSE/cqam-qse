@@ -744,8 +744,8 @@ fn test_qkernelz_phase_shift() {
         .unwrap();
 
     // Load complex amplitude (1.0, 0.5) into Z[0], Z[1] = (0,0)
-    ctx.zregs.set(0, (1.0, 0.5)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 0.5)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     execute_qop(
         &mut ctx,
@@ -865,8 +865,8 @@ fn test_qkernelf_unknown_kernel_returns_error() {
 fn test_qkernelz_on_empty_register_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = test_backend();
-    ctx.zregs.set(0, (0.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(0.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     let result = execute_qop(
         &mut ctx,
@@ -1021,8 +1021,8 @@ fn test_qkernelz_phase_shift_nonzero_preserves_diag() {
         .unwrap();
 
     // amplitude = (0.0, 2.0) -> |z| = 2.0, purely imaginary
-    ctx.zregs.set(0, (0.0, 2.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(0.0, 2.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     execute_qop(
         &mut ctx,
@@ -1166,8 +1166,8 @@ fn test_qencode_from_complex() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = test_backend();
     // Z[0] = (1, 0), Z[1] = (0, 0) -> |0> state after normalization
-    ctx.zregs.set(0, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     execute_qop(
         &mut ctx,
@@ -1506,8 +1506,8 @@ fn test_qencode_z_file_complex_amplitudes() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = test_backend();
     let s = std::f64::consts::FRAC_1_SQRT_2;
-    ctx.zregs.set(0, (s, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, s)).unwrap();
+    ctx.zregs.set(0, C64(s, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, s)).unwrap();
 
     execute_qop(
         &mut ctx,

@@ -1,5 +1,6 @@
 //! Tests for all five register file types and `HybridValue`.
 
+use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::register::*;
 
@@ -118,30 +119,30 @@ fn test_float_reg_file_out_of_bounds_returns_err() {
 fn test_complex_reg_file_new_is_zeroed() {
     let regs = ComplexRegFile::new();
     for i in 0..16u8 {
-        assert_eq!(regs.get(i).unwrap(), (0.0, 0.0));
+        assert_eq!(regs.get(i).unwrap(), C64(0.0, 0.0));
     }
 }
 
 #[test]
 fn test_complex_reg_file_set_and_get() {
     let mut regs = ComplexRegFile::new();
-    regs.set(0, (1.5, -2.5)).unwrap();
-    assert_eq!(regs.get(0).unwrap(), (1.5, -2.5));
+    regs.set(0, C64(1.5, -2.5)).unwrap();
+    assert_eq!(regs.get(0).unwrap(), C64(1.5, -2.5));
 }
 
 #[test]
 fn test_complex_reg_file_overwrite() {
     let mut regs = ComplexRegFile::new();
-    regs.set(5, (1.0, 2.0)).unwrap();
-    regs.set(5, (3.0, 4.0)).unwrap();
-    assert_eq!(regs.get(5).unwrap(), (3.0, 4.0));
+    regs.set(5, C64(1.0, 2.0)).unwrap();
+    regs.set(5, C64(3.0, 4.0)).unwrap();
+    assert_eq!(regs.get(5).unwrap(), C64(3.0, 4.0));
 }
 
 #[test]
 fn test_complex_reg_file_default() {
     let regs = ComplexRegFile::default();
     for i in 0..16u8 {
-        assert_eq!(regs.get(i).unwrap(), (0.0, 0.0));
+        assert_eq!(regs.get(i).unwrap(), C64(0.0, 0.0));
     }
 }
 
@@ -177,8 +178,8 @@ fn test_hybrid_value_float() {
 
 #[test]
 fn test_hybrid_value_complex() {
-    let val = HybridValue::Complex(1.0, -1.0);
-    assert!(matches!(val, HybridValue::Complex(re, im) if re == 1.0 && im == -1.0));
+    let val = HybridValue::Complex(C64(1.0, -1.0));
+    assert!(matches!(val, HybridValue::Complex(C64(re, im)) if re == 1.0 && im == -1.0));
 }
 
 #[test]
@@ -268,7 +269,7 @@ fn test_float_reg_file_clone() {
 #[test]
 fn test_complex_reg_file_clone() {
     let mut regs = ComplexRegFile::new();
-    regs.set(5, (1.0, 2.0)).unwrap();
+    regs.set(5, C64(1.0, 2.0)).unwrap();
     let cloned = regs.clone();
     assert_eq!(regs, cloned);
 }
@@ -295,12 +296,12 @@ fn test_out_of_bounds_errors_name_each_file() {
     assert!(oob(f.get(16).map(|_| ()), RegFile::F, 16));
     assert!(oob(f.set(16, 1.0), RegFile::F, 16));
     assert!(oob(z.get(16).map(|_| ()), RegFile::Z, 16));
-    assert!(oob(z.set(16, (1.0, 0.0)), RegFile::Z, 16));
+    assert!(oob(z.set(16, C64(1.0, 0.0)), RegFile::Z, 16));
     assert!(oob(h.get(8).map(|_| ()), RegFile::H, 8));
     assert!(oob(h.set(8, HybridValue::Int(1)), RegFile::H, 8));
     // The last register of each is in range.
     assert!(r.set(15, 1).is_ok() && f.set(15, 1.0).is_ok());
-    assert!(z.set(15, (1.0, 0.0)).is_ok() && h.set(7, HybridValue::Int(1)).is_ok());
+    assert!(z.set(15, C64(1.0, 0.0)).is_ok() && h.set(7, HybridValue::Int(1)).is_ok());
 }
 
 #[test]

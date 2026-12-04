@@ -1,5 +1,6 @@
 //! Tests for `execute_instruction` and `run_program` across all instruction groups.
 
+use cqam_core::complex::C64;
 use cqam_core::instruction::Instruction;
 use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
@@ -408,8 +409,8 @@ fn test_zadd_zsub() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, 2.0)).unwrap();
-    ctx.zregs.set(1, (3.0, 4.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
+    ctx.zregs.set(1, C64(3.0, 4.0)).unwrap();
 
     execute_instruction(
         &mut ctx,
@@ -418,7 +419,7 @@ fn test_zadd_zsub() {
         &mut backend,
     )
     .unwrap();
-    assert_eq!(ctx.zregs.get(2).unwrap(), (4.0, 6.0));
+    assert_eq!(ctx.zregs.get(2).unwrap(), C64(4.0, 6.0));
 
     execute_instruction(
         &mut ctx,
@@ -427,7 +428,7 @@ fn test_zadd_zsub() {
         &mut backend,
     )
     .unwrap();
-    assert_eq!(ctx.zregs.get(3).unwrap(), (2.0, 2.0));
+    assert_eq!(ctx.zregs.get(3).unwrap(), C64(2.0, 2.0));
 }
 
 #[test]
@@ -435,8 +436,8 @@ fn test_zmul() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, 2.0)).unwrap();
-    ctx.zregs.set(1, (3.0, 4.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
+    ctx.zregs.set(1, C64(3.0, 4.0)).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::ZMul { dst: 2, lhs: 0, rhs: 1 },
@@ -444,7 +445,7 @@ fn test_zmul() {
         &mut backend,
     )
     .unwrap();
-    let (re, im) = ctx.zregs.get(2).unwrap();
+    let C64(re, im) = ctx.zregs.get(2).unwrap();
     assert!((re - (-5.0)).abs() < 1e-10);
     assert!((im - 10.0).abs() < 1e-10);
 }
@@ -454,8 +455,8 @@ fn test_zdiv_by_zero_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, 2.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::ZDiv { dst: 2, lhs: 0, rhs: 1 },
@@ -514,7 +515,7 @@ fn test_cvtfz() {
         &mut backend,
     )
     .unwrap();
-    assert_eq!(ctx.zregs.get(0).unwrap(), (5.0, 0.0));
+    assert_eq!(ctx.zregs.get(0).unwrap(), C64(5.0, 0.0));
 }
 
 #[test]
@@ -522,7 +523,7 @@ fn test_cvtzf() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (3.125, 2.625)).unwrap();
+    ctx.zregs.set(0, C64(3.125, 2.625)).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::CvtZF { dst_f: 0, src_z: 0 },
@@ -933,7 +934,7 @@ fn test_zldx_basic() {
         &mut backend,
     )
     .unwrap();
-    let (got_re, got_im) = ctx.zregs.get(0).unwrap();
+    let C64(got_re, got_im) = ctx.zregs.get(0).unwrap();
     assert!((got_re - 1.5).abs() < 1e-10);
     assert!((got_im - 2.5).abs() < 1e-10);
 }
@@ -943,7 +944,7 @@ fn test_zstrx_basic() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, 2.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
     ctx.iregs.set(1, 90).unwrap();
     execute_instruction(
         &mut ctx,
@@ -1011,7 +1012,7 @@ fn test_zldx_zstrx_roundtrip() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (-3.7, 4.2)).unwrap();
+    ctx.zregs.set(0, C64(-3.7, 4.2)).unwrap();
     ctx.iregs.set(1, 500).unwrap();
     execute_instruction(
         &mut ctx,
@@ -1027,7 +1028,7 @@ fn test_zldx_zstrx_roundtrip() {
         &mut backend,
     )
     .unwrap();
-    let (re, im) = ctx.zregs.get(2).unwrap();
+    let C64(re, im) = ctx.zregs.get(2).unwrap();
     assert!((re - (-3.7)).abs() < 1e-15);
     assert!((im - 4.2).abs() < 1e-15);
 }
@@ -1119,7 +1120,7 @@ fn test_zstrx_negative_address_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, 2.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
     ctx.iregs.set(1, -1).unwrap();
     let result = execute_instruction(
         &mut ctx,
@@ -1205,7 +1206,7 @@ fn test_zstrx_address_65535_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, 2.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
     ctx.iregs.set(1, 65535).unwrap();
     let result = execute_instruction(
         &mut ctx,
@@ -1287,7 +1288,7 @@ fn test_zldx_address_65534_succeeds() {
         &mut backend,
     )
     .unwrap();
-    let (got_re, got_im) = ctx.zregs.get(0).unwrap();
+    let C64(got_re, got_im) = ctx.zregs.get(0).unwrap();
     assert!((got_re - 5.0).abs() < 1e-10);
     assert!((got_im - 6.0).abs() < 1e-10);
 }
@@ -1297,7 +1298,7 @@ fn test_zstrx_address_65534_succeeds() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (7.0, 8.0)).unwrap();
+    ctx.zregs.set(0, C64(7.0, 8.0)).unwrap();
     ctx.iregs.set(1, 65534).unwrap();
     execute_instruction(
         &mut ctx,
@@ -1346,7 +1347,7 @@ fn test_zldx_address_zero_succeeds() {
         &mut backend,
     )
     .unwrap();
-    assert_eq!(ctx.zregs.get(0).unwrap(), (1.0, 2.0));
+    assert_eq!(ctx.zregs.get(0).unwrap(), C64(1.0, 2.0));
 }
 
 // ===========================================================================
@@ -2243,12 +2244,12 @@ fn test_zmov_copies_value() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.zregs.set(0, (1.0, -2.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, -2.0)).unwrap();
     execute_instruction(&mut ctx, &Instruction::ZMov { dst: 3, src: 0 }, &mut fm, &mut backend)
         .unwrap();
-    assert_eq!(ctx.zregs.get(3).unwrap(), (1.0, -2.0));
+    assert_eq!(ctx.zregs.get(3).unwrap(), C64(1.0, -2.0));
     // Source unchanged
-    assert_eq!(ctx.zregs.get(0).unwrap(), (1.0, -2.0));
+    assert_eq!(ctx.zregs.get(0).unwrap(), C64(1.0, -2.0));
 }
 
 #[test]
@@ -2264,7 +2265,7 @@ fn test_zmov_does_not_update_psw() {
     assert!(ctx.psw.zf);
 
     // ZMOV non-zero complex -- PSW should NOT change
-    ctx.zregs.set(0, (5.0, 3.0)).unwrap();
+    ctx.zregs.set(0, C64(5.0, 3.0)).unwrap();
     execute_instruction(&mut ctx, &Instruction::ZMov { dst: 1, src: 0 }, &mut fm, &mut backend)
         .unwrap();
     assert!(ctx.psw.zf); // Still set

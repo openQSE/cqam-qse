@@ -110,12 +110,12 @@ fn test_qpreps_all_zero_state() {
     // Z2 = alpha for qubit 1, Z3 = beta for qubit 1
     // Z4 = alpha for qubit 2, Z5 = beta for qubit 2
     // All in |0>: alpha=1, beta=0
-    ctx.zregs.set(0, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
-    ctx.zregs.set(2, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(3, (0.0, 0.0)).unwrap();
-    ctx.zregs.set(4, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(5, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
+    ctx.zregs.set(2, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(3, C64(0.0, 0.0)).unwrap();
+    ctx.zregs.set(4, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(5, C64(0.0, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 3 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();
@@ -145,8 +145,8 @@ fn test_qpreps_plus_state_qubit0() {
     prep_zero_3q(&mut ctx, &mut backend);
 
     let h = std::f64::consts::FRAC_1_SQRT_2;
-    ctx.zregs.set(0, (h, 0.0)).unwrap(); // alpha for qubit 0
-    ctx.zregs.set(1, (h, 0.0)).unwrap(); // beta for qubit 0
+    ctx.zregs.set(0, C64(h, 0.0)).unwrap(); // alpha for qubit 0
+    ctx.zregs.set(1, C64(h, 0.0)).unwrap(); // beta for qubit 0
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();
@@ -172,8 +172,8 @@ fn test_qpreps_normalization_warning() {
 
     // Unnormalized: |alpha|^2 + |beta|^2 = 1.49 (should be 1.0)
     // alpha = 1.0, beta = 0.7 → norm_sq = 1.49
-    ctx.zregs.set(0, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.7, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.7, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();
@@ -189,8 +189,8 @@ fn test_qpreps_zero_amplitude_trap() {
     prep_zero_3q(&mut ctx, &mut backend);
 
     // alpha = 0, beta = 0 → arithmetic trap
-    ctx.zregs.set(0, (0.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(0.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     let result = execute_qop(&mut ctx, &instr, &mut backend);
@@ -205,8 +205,8 @@ fn test_qpreps_uninitialized_register() {
     let mut backend = test_backend();
 
     // Q0 has no handle
-    ctx.zregs.set(0, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     let result = execute_qop(&mut ctx, &instr, &mut backend);
@@ -333,8 +333,8 @@ fn test_qpreps_clears_norm_warn_before_execution() {
     ctx.psw.norm_warn = true;
 
     // Execute with normalized amplitudes (should clear norm_warn)
-    ctx.zregs.set(0, (1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, (0.0, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();
@@ -352,8 +352,8 @@ fn test_qpreps_ef_is_false() {
     ctx.psw.ef = true; // set it to verify it gets cleared
 
     let h = std::f64::consts::FRAC_1_SQRT_2;
-    ctx.zregs.set(0, (h, 0.0)).unwrap();
-    ctx.zregs.set(1, (h, 0.0)).unwrap();
+    ctx.zregs.set(0, C64(h, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(h, 0.0)).unwrap();
 
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
     execute_qop(&mut ctx, &instr, &mut backend).unwrap();

@@ -35,7 +35,7 @@ Design philosophy:
 |------|----------|-------|--------------|-------------|
 | IntRegFile | `r0-r15` | 16 | i64 | Integer arithmetic, comparisons, predicates |
 | FloatRegFile | `f0-f15` | 16 | f64 | Floating-point arithmetic |
-| ComplexRegFile | `z0-z15` | 16 | (f64, f64) | Complex number arithmetic |
+| ComplexRegFile | `z0-z15` | 16 | C64 (re, im: f64) | Complex number arithmetic |
 | Quantum registers | `q0-q7` | 8 | Option\<QuantumRegister\> | Pure or mixed quantum state |
 | HybridRegFile | `h0-h7` | 8 | HybridValue | Measurement results (Dist, Int, Float, Complex, Empty) |
 

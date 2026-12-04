@@ -9,6 +9,7 @@
 //!
 //! File: cqam-vm/tests/it/dataflow_e2e_tests.rs
 
+use cqam_core::complex::C64;
 use cqam_core::instruction::*;
 use cqam_core::register::HybridValue;
 use cqam_sim::backend::SimulationBackend;
@@ -487,12 +488,12 @@ fn test_e2e_conj_z_and_negate_z_reductions() {
     }
 
     // Z0 = conj(1.0 + 0i) = (1.0, 0.0)
-    let (z0_re, z0_im) = ctx.zregs.get(0).unwrap();
+    let C64(z0_re, z0_im) = ctx.zregs.get(0).unwrap();
     assert!((z0_re - 1.0).abs() < 1e-10, "Z0.re={}, expected 1.0", z0_re);
     assert!(z0_im.abs() < 1e-10, "Z0.im={}, expected 0.0", z0_im);
 
     // Z1 = negate(1.0 + 0i) = (-1.0, 0.0)
-    let (z1_re, z1_im) = ctx.zregs.get(1).unwrap();
+    let C64(z1_re, z1_im) = ctx.zregs.get(1).unwrap();
     assert!((z1_re - (-1.0)).abs() < 1e-10, "Z1.re={}, expected -1.0", z1_re);
     assert!(z1_im.abs() < 1e-10, "Z1.im={}, expected 0.0", z1_im);
 }

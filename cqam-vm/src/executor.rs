@@ -5,6 +5,7 @@
 //! and hybrid fork/merge operations to `hybrid.rs`. PC advancement is the
 //! exclusive responsibility of this module.
 
+use cqam_core::complex::C64;
 use std::sync::Arc;
 
 use crate::context::ExecutionContext;
@@ -319,51 +320,51 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // Complex arithmetic (Z-file)
         // =====================================================================
         Instruction::ZAdd { dst, lhs, rhs } => {
-            let (ar, ai) = ctx.zregs.get(*lhs)?;
-            let (br, bi) = ctx.zregs.get(*rhs)?;
+            let C64(ar, ai) = ctx.zregs.get(*lhs)?;
+            let C64(br, bi) = ctx.zregs.get(*rhs)?;
             let (re, im) = (ar + br, ai + bi);
-            ctx.zregs.set(*dst, (re, im))?;
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.update_from_complex_arithmetic(re, im);
         }
 
         Instruction::ZSub { dst, lhs, rhs } => {
-            let (ar, ai) = ctx.zregs.get(*lhs)?;
-            let (br, bi) = ctx.zregs.get(*rhs)?;
+            let C64(ar, ai) = ctx.zregs.get(*lhs)?;
+            let C64(br, bi) = ctx.zregs.get(*rhs)?;
             let (re, im) = (ar - br, ai - bi);
-            ctx.zregs.set(*dst, (re, im))?;
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.update_from_complex_arithmetic(re, im);
         }
 
         Instruction::ZMul { dst, lhs, rhs } => {
-            let (ar, ai) = ctx.zregs.get(*lhs)?;
-            let (br, bi) = ctx.zregs.get(*rhs)?;
+            let C64(ar, ai) = ctx.zregs.get(*lhs)?;
+            let C64(br, bi) = ctx.zregs.get(*rhs)?;
             let (re, im) = (ar * br - ai * bi, ar * bi + ai * br);
-            ctx.zregs.set(*dst, (re, im))?;
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.update_from_complex_arithmetic(re, im);
         }
 
         Instruction::ZDiv { dst, lhs, rhs } => {
-            let (ar, ai) = ctx.zregs.get(*lhs)?;
-            let (br, bi) = ctx.zregs.get(*rhs)?;
+            let C64(ar, ai) = ctx.zregs.get(*lhs)?;
+            let C64(br, bi) = ctx.zregs.get(*rhs)?;
             let denom = br * br + bi * bi;
             if denom == 0.0 {
                 return Err(CqamError::DivisionByZero { instruction: "ZDIV".to_string() });
             }
             let re = (ar * br + ai * bi) / denom;
             let im = (ai * br - ar * bi) / denom;
-            ctx.zregs.set(*dst, (re, im))?;
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.update_from_complex_arithmetic(re, im);
         }
 
         Instruction::ZLdi { dst, imm_re, imm_im } => {
             let (re, im) = (*imm_re as f64, *imm_im as f64);
-            ctx.zregs.set(*dst, (re, im))?;
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.zf = re == 0.0 && im == 0.0;
         }
 
         Instruction::ZLdm { dst, addr } => {
-            let (re, im) = ctx.cmem_load_c64(*addr);
-            ctx.zregs.set(*dst, (re, im))?;
+            let C64(re, im) = ctx.cmem_load_c64(*addr);
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.zf = re == 0.0 && im == 0.0;
         }
 
@@ -408,8 +409,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::ZLdx { dst, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
             let addr = validate_indirect_addr(raw_addr, 0xFFFE, "ZLDX")?;
-            let (re, im) = ctx.cmem_load_c64(addr);
-            ctx.zregs.set(*dst, (re, im))?;
+            let C64(re, im) = ctx.cmem_load_c64(addr);
+            ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.zf = re == 0.0 && im == 0.0;
         }
 
@@ -441,12 +442,12 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
 
         Instruction::CvtFZ { dst_z, src_f } => {
             let result = ctx.fregs.get(*src_f)?;
-            ctx.zregs.set(*dst_z, (result, 0.0))?;
+            ctx.zregs.set(*dst_z, C64(result, 0.0))?;
             ctx.psw.zf = result == 0.0;
         }
 
         Instruction::CvtZF { dst_f, src_z } => {
-            let (re, im) = ctx.zregs.get(*src_z)?;
+            let C64(re, im) = ctx.zregs.get(*src_z)?;
             ctx.fregs.set(*dst_f, re)?;
             ctx.psw.zf = re == 0.0;
             ctx.psw.of = im != 0.0; // imaginary part discarded

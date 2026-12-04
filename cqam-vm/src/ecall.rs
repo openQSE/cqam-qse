@@ -10,6 +10,7 @@
 //! would print, including output from HFORK worker threads: workers clone the
 //! context, so they share the same capture buffer.
 
+use cqam_core::complex::C64;
 use std::sync::{Arc, Mutex};
 
 use cqam_core::constants::CMEM_SIZE;
@@ -104,7 +105,7 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             // Out-of-range indices (negative or >= 256 included) must reach
             // zregs.get's bounds error rather than wrap to a valid register.
             let z_idx = u8::try_from(ctx.iregs.get(0)?).unwrap_or(u8::MAX);
-            let (re, im) = ctx.zregs.get(z_idx)?;
+            let C64(re, im) = ctx.zregs.get(z_idx)?;
             stdout(format_complex(re, im))
         }
     })
@@ -150,7 +151,7 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
                     float_cursor += 1;
                 }
                 b'c' => {
-                    if let Ok((re, im)) = ctx.zregs.get(cmpx_cursor) {
+                    if let Ok(C64(re, im)) = ctx.zregs.get(cmpx_cursor) {
                         output.push_str(&format_complex(re, im));
                     }
                     cmpx_cursor += 1;
