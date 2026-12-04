@@ -45,14 +45,15 @@ cargo run --bin cqam2qasm -- examples/basic/ghz_verify.cqam --expand
 
 ## Emit Modes
 
-**Full mode (default):** Emits a complete, valid OpenQASM 3.0 file including
-the version header, `include "stdgates.inc"`, qubit and bit register
-declarations derived from the CQAM quantum register usage, gate stub
-definitions for each kernel invoked, and the translated circuit body.
+**Full mode (default):** Emits a complete OpenQASM 3.0 file: the version
+header, `include "stdgates.inc"`, a declaration for each register the
+program uses (quantum and hybrid registers as wide as its `#! qubits`
+pragma, 2 qubits without one), the subroutines its gates and kernels call,
+and the translated body.
 
 **Fragment mode (`--fragment`):** Emits only the circuit body. Useful when
 the CQAM snippet is to be embedded in a hand-written QASM context where
-declarations already exist.
+declarations and the subroutines it calls already exist.
 
 **Kernel expansion (`--expand`):** Rather than calling a subroutine such as
 `fourier(q0);`, the translator writes the kernel's circuit inline. init,

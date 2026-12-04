@@ -9,7 +9,11 @@ output. The emission follows a three-phase pipeline:
 2. **DECLARE** -- Emit one type declaration per used register (standalone mode only).
 3. **EMIT** -- Translate each instruction to QASM body lines.
 
-The entry point is `emit_qasm_program()` in `cqam-codegen/src/qasm.rs`.
+The entry point is `emit_qasm()` in `cqam-codegen/src/qasm/emit.rs`. It
+takes the parsed program, whose `#! qubits` pragma sizes the quantum
+registers, and returns the QASM with the list of instructions it does not
+implement (§7). `emit_qasm_program()` takes bare instructions and returns
+the QASM alone.
 
 ## 2. Emit Modes
 
@@ -27,9 +31,9 @@ In standalone mode, the emitter declares only registers that appear in the progr
 | R{n} | `int[64] R{n};` |
 | F{n} | `float[64] F{n};` |
 | Z{n} | `float[64] Z{n}_re;` and `float[64] Z{n}_im;` |
-| Q{n} | `qubit[16] q{n};` |
-| H{n} | `bit[16] H{n};` |
-| CMEM (if used) | `array[int[64], 65536] CMEM;` |
+| Q{n} | `qubit[N] q{n};`, N the `#! qubits` pragma, 2 without one (the VM's default) |
+| H{n} | `bit[N] H{n};` |
+| CMEM (if used) | `// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent` |
 
 Complex registers are lowered to paired floats (real and imaginary parts).
 A program with `zmul` or `zdiv` also declares their temporaries once:
@@ -56,7 +60,7 @@ A program with `zmul` or `zdiv` also declares their temporaries once:
 | `iand r2, r0, r1` | `R2 = R0 & R1;` |
 | `ior r2, r0, r1` | `R2 = R0 \| R1;` |
 | `ixor r2, r0, r1` | `R2 = R0 ^ R1;` |
-| `inot r2, r0` | `R2 = ~R0;` |
+| `inot r2, r0` | `R2 = R0 ^ -1;` |
 | `ishl r2, r0, 4` | `R2 = R0 << 4;` |
 | `ishr r2, r0, 4` | `R2 = R0 >> 4;` |
 
@@ -65,18 +69,18 @@ A program with `zmul` or `zdiv` also declares their temporaries once:
 | CQAM | QASM |
 |------|------|
 | `ildi r0, 42` | `R0 = 42;` |
-| `ildm r0, 100` | `R0 = CMEM[100];` |
-| `istr r0, 100` | `CMEM[100] = R0;` |
-| `ildx r1, r0` | `R1 = CMEM[R0];` |
-| `istrx r0, r1` | `CMEM[R1] = R0;` |
+| `ildm r0, 100` | `// @cqam.ldm R0, CMEM[100]` (no QASM equivalent; likewise `fldm`, `zldm`) |
+| `istr r0, 100` | `// @cqam.str CMEM[100], R0` (no QASM equivalent; likewise `fstr`, `zstr`) |
+| `ildx r1, r0` | `// @cqam.ldx R1, CMEM[R0]` (no QASM equivalent) |
+| `istrx r0, r1` | `// @cqam.strx CMEM[R1], R0` (no QASM equivalent) |
 
 ### 4.4 Integer Comparison
 
 | CQAM | QASM |
 |------|------|
-| `ieq r3, r0, r1` | `R3 = (R0 == R1) ? 1 : 0;` |
-| `ilt r3, r0, r1` | `R3 = (R0 < R1) ? 1 : 0;` |
-| `igt r3, r0, r1` | `R3 = (R0 > R1) ? 1 : 0;` |
+| `ieq r3, r0, r1` | `if (R0 == R1) { R3 = 1; } else { R3 = 0; }` |
+| `ilt r3, r0, r1` | `if (R0 < R1) { R3 = 1; } else { R3 = 0; }` |
+| `igt r3, r0, r1` | `if (R0 > R1) { R3 = 1; } else { R3 = 0; }` |
 
 ### 4.5 Float Arithmetic
 
@@ -116,12 +120,15 @@ Complex operations are lowered to paired float operations:
 
 | CQAM | QASM |
 |------|------|
-| `jmp target` | `goto target;` |
-| `jif r0, target` | `if (R0 != 0) goto target;` |
+| `jmp target` | `// @cqam.jmp target` |
+| `jif r0, target` | `// @cqam.jif R0, target` |
 | `call target` | `// CALL target [no QASM equivalent]` |
 | `ret` | `// RET [no QASM equivalent]` |
 | `halt` | `// HALT` |
-| `label: name` | `name:` |
+| `target:` | `// @cqam.label target` |
+
+OpenQASM 3 has no jumps or labels: jumps are comments, and the QASM does
+not branch where the program does.
 
 ### 4.10 Quantum State Preparation
 
@@ -131,18 +138,18 @@ Complex operations are lowered to paired float operations:
 | `qprep q0, uniform` | distribution comment, `reset q0;`, then `h` on each qubit |
 | `qprep q0, bell` | distribution comment, `reset q0;`, `h q0[0];`, `cx q0[0], q0[1];` (2-qubit registers only: the VM's bell register has 2 qubits) |
 | `qprep q0, ghz` | distribution comment, `reset q0;`, `h q0[0];`, then `cx q0[0], q0[i];` for each other qubit (at least 2 qubits) |
-| `qprepr q0, r0` | `// @cqam.qprepr q0 = prep(R[0]);` (distribution chosen at run time: no QASM equivalent) |
-| `qprepn q0, 0, r1` | `// @cqam.qprepn ...` (register size chosen at run time: no QASM equivalent) |
-| `qencode q0, f0, 4, 1` | `// @cqam.qencode: q0 = encode(F0..F3, file=F)` (no QASM equivalent) |
-| `qmixed q0, r5, r6` | `// @cqam.qmixed: q0 = mixed_state(CMEM[R5], count=R6)` (no QASM equivalent) |
+| `qprepr q0, r0` | `// @cqam.qprepr Q0 = prep(R[0]);` (distribution chosen at run time: no QASM equivalent) |
+| `qprepn q0, 0, r1` | `// @cqam.qprepn Q0 = prep(dist=zero, qubits=R1)` (register size chosen at run time: no QASM equivalent) |
+| `qencode q0, f0, 4, 1` | `// @cqam.qencode Q0 = encode(F, base=0, count=4);` (no QASM equivalent) |
+| `qmixed q0, r5, r6` | `// @cqam.qmixed Q0 = mixed_state(CMEM[R5], count=R6) [no QASM equivalent]` |
 
 ### 4.11 Quantum Kernel Operations
 
 | CQAM | QASM |
 |------|------|
 | `qkernel qfft, q1, q0, r0, r1` | Kernel header comment, then the kernel's circuit or a subroutine call (§5) |
-| `qkernelf drot, q1, q0, f0, f1` | Same as `qkernel` but params from F-file |
-| `qkernelz phsh, q1, q0, z0, z1` | Same as `qkernel` but params from Z-file |
+| `qkernelf drot, q0, q0, f0, f1` | `rotate(q0, F0);` (expanded: its circuit; the angle from F0, §5) |
+| `qkernelz phsh, q0, q0, z0, z1` | `phase_shift(q0, sqrt(Z0_re * Z0_re + Z0_im * Z0_im));` (expanded: its circuit, §5) |
 
 ### 4.12 Qubit-Level Gate Operations
 
@@ -156,7 +163,7 @@ Complex operations are lowered to paired float operations:
 | `qhadm q0, q0, r2` | `h_mask(q0, R2);` (H on each qubit i whose bit i of R2 is set) |
 | `qflip q0, q0, r2` | `x_mask(q0, R2);` |
 | `qphase q0, q0, r2` | `z_mask(q0, R2);` |
-| `qcustom q1, q0, r3, r4` | `// @cqam.qcustom: apply U from CMEM[R3] (dim=R4) to q0` (no QASM equivalent) |
+| `qcustom q1, q0, r3, r4` | `// @cqam.qcustom Q1 = custom_unitary(Q0, CMEM[R3], dim=R4)` (no QASM equivalent) |
 
 The qubits of these gates are R-register values, known at run time.
 OpenQASM 3 only requires implementations to index a quantum register with
@@ -198,11 +205,10 @@ observation does not exist in the ISA.
 
 | CQAM | QASM |
 |------|------|
-| `qtensor q2, q0, q1` | `// @cqam.qtensor: q2 = q0 tensor q1` (no QASM equivalent) |
-| `qptrace q1, q0, r0` | `// @cqam.qptrace: q1 = partial_trace_b(q0, num_qubits_a=R0)` |
-| `qreset q1, q0, r0` | `reset q0[R0]; // @cqam.qreset: qubit `r0` -> |0>` |
-| `qload q0, 10` | `// @cqam.qload: q0 = teleport(QMEM[10]); QMEM[10] consumed` (no QASM equivalent) |
-| `qstore q0, 10` | `// @cqam.qstore: QMEM[10] = teleport(q0); q0 consumed` (no QASM equivalent) |
+| `qtensor q2, q0, q1` | `// @cqam.qtensor Q2 = Q0 tensor Q1 [no QASM equivalent]` |
+| `qptrace q1, q0, r0` | `// @cqam.qptrace Q1 = Tr_B(Q0, qubits_a=R0) [no QASM equivalent]` |
+| `qload q0, 10` | `// QLOAD q0 from QMEM[10] [no QASM equivalent]` |
+| `qstore q0, 10` | `// QSTORE q0 to QMEM[10] [no QASM equivalent]` |
 
 ### 4.15 Hybrid Operations
 
@@ -219,8 +225,8 @@ All hybrid operations emit CQAM-specific annotation comments:
 
 | CQAM | QASM |
 |------|------|
-| `setiv 0, handler` | `// @cqam.setiv: trap[0] -> handler` (no QASM equivalent) |
-| `reti` | `// @cqam.reti: return from interrupt handler` (no QASM equivalent) |
+| `setiv 0, handler` | `// @cqam.setiv trap=arithmetic, target=handler` (no QASM equivalent) |
+| `reti` | `// @cqam.reti` (no QASM equivalent) |
 
 ## 5. Kernel Circuits
 
@@ -277,3 +283,19 @@ def rotate(qubit[2] q, float[64] theta) {
 
 Fragment mode defines nothing: the program the fragment is embedded in
 defines the subroutines it calls.
+
+## 7. What the QASM Does Not Implement
+
+An instruction with no OpenQASM 3.0 equivalent is written as a comment, so
+the output still reads in program order, but the QASM then does not do
+what the program does: classical memory, jumps and labels, threads,
+hybrid reductions, interrupts, host calls, `prob` and `sample`
+observations, quantum memory, and the quantum instructions marked "no QASM
+equivalent" above. So are a kernel or a distribution without a circuit
+(§5, §4.10), and a gate whose destination register differs from its source.
+
+`emit_qasm()` returns these with the QASM: each `Unsupported` holds the
+instruction's index and a reason that starts with its mnemonic, such as
+`ildm: classical memory (CMEM) has no QASM equivalent`. `cqam2qasm` prints
+them as warnings on stderr, one line per reason with its source lines;
+with `--strict` they are errors and it writes nothing.

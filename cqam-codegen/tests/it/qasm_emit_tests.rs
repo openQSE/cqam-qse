@@ -1501,3 +1501,30 @@ fn test_fatan2_uses_one_argument_arctan() {
         }
     }
 }
+
+/// Each row of reference/qasm.md §4 whose first cell is a CQAM instruction
+/// names QASM the emitter writes: the first code span of its second cell
+/// is in the instruction's fragment output.
+#[test]
+fn test_reference_tables_match_the_emitter() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../reference/qasm.md");
+    let reference = std::fs::read_to_string(path).unwrap();
+    let start = reference.find("## 4. Instruction Translation").unwrap();
+    let end = reference.find("## 5. Kernel Circuits").unwrap();
+    // A table cell escapes `|` as `\|`.
+    let span = |cell: &str| cell.split('`').nth(1).map(|code| code.replace("\\|", "|"));
+    let mut checked = 0;
+    for row in reference[start..end].lines().filter(|line| line.starts_with("| `")) {
+        let cells: Vec<&str> = row.split(" | ").collect();
+        let (Some(source), Some(qasm)) = (span(cells[0]), span(cells[1])) else {
+            continue;
+        };
+        let program = parse_program(&format!("{source}\n"))
+            .unwrap_or_else(|e| panic!("{row}: {e}"))
+            .instructions;
+        let output = emit_qasm_program(&program, &fragment_config());
+        assert!(output.contains(&qasm), "{row}\nwrites:\n{output}");
+        checked += 1;
+    }
+    assert!(checked >= 60, "{checked} rows");
+}
