@@ -11,6 +11,7 @@ use crate::prim::Prim;
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
+use cqam_core::sampling::pick;
 use std::ops::Range;
 
 pub use cqam_core::quantum_backend::{Capabilities, Precision};
@@ -108,14 +109,7 @@ pub trait StateEngine: Send + Sync {
     fn sample(&self, state: &Self::State, r: f64) -> Result<u64, CqamError> {
         let dim = 1usize << self.num_qubits(state);
         let probs = self.probabilities(state, 0..dim)?;
-        let mut cumulative = 0.0;
-        for (k, p) in probs.iter().enumerate() {
-            cumulative += p;
-            if r < cumulative {
-                return Ok(k as u64);
-            }
-        }
-        Ok(dim as u64 - 1)
+        Ok(pick(probs, r).unwrap_or(dim - 1) as u64)
     }
 
     /// Amplitudes of the basis states in `range`; sqrt(P(k)) for a mixed

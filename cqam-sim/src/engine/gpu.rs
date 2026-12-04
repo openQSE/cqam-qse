@@ -14,6 +14,7 @@ use crate::quantum_register::QuantumRegister;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
 use cqam_core::quantum_backend::{check_basis_index, check_basis_range};
+use cqam_core::sampling::pick;
 use cqam_engine::engine::{Capabilities, Precision, StateEngine};
 use cqam_engine::gpu::{Gpu, GpuVec, Layout, PROBABILITY_BLOCK};
 use cqam_engine::prim::Prim;
@@ -224,15 +225,8 @@ impl StateEngine for WgpuEngine {
         }
         // The CPU's rule, on weights normalised against f32 drift.
         let total: f64 = weights.iter().sum();
-        let mut selected = weights.iter().rposition(|&p| p > 0.0).unwrap_or(weights.len() - 1);
-        let mut cumulative = 0.0;
-        for (k, &p) in weights.iter().enumerate() {
-            cumulative += p / total;
-            if r < cumulative {
-                selected = k;
-                break;
-            }
-        }
+        let selected = pick(weights.iter().map(|p| p / total), r)
+            .unwrap_or_else(|| weights.iter().rposition(|&p| p > 0.0).unwrap_or(weights.len() - 1));
         let w = weights[selected];
         let scale = if w > 0.0 { 1.0 / w.sqrt() } else { 1.0 };
         let m: Vec<C64> = kraus[selected].iter().map(|z| z.scale(scale)).collect();

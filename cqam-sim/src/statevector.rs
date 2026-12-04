@@ -16,6 +16,7 @@ use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use cqam_core::error::CqamError;
 use cqam_core::quantum_state::QuantumState;
+use cqam_core::sampling::pick;
 use rand::Rng;
 use rayon::prelude::*;
 
@@ -430,15 +431,7 @@ impl Statevector {
         let mut rng = rand::thread_rng();
         let r: f64 = rng.r#gen();
 
-        let mut cumulative = 0.0;
-        let mut outcome = dim - 1;
-        for (k, &p) in probs.iter().enumerate() {
-            cumulative += p;
-            if r < cumulative {
-                outcome = k;
-                break;
-            }
-        }
+        let outcome = pick(probs, r).unwrap_or(dim - 1);
 
         // Collapsed state
         let mut amplitudes = vec![C64::ZERO; dim];

@@ -964,16 +964,13 @@ impl<Q: QpuBackend> CircuitQuantumBackend for CircuitBackend<Q> {
 // Helper: weighted pick from BTreeMap counts
 // =============================================================================
 
+/// Counts are integers, so their sums as f64 are exact.
 fn pick_weighted(counts: &std::collections::BTreeMap<u64, u32>, target: u32) -> u64 {
-    let mut cumulative: u32 = 0;
-    for (&bitstring, &count) in counts {
-        cumulative += count;
-        if target < cumulative {
-            return bitstring;
-        }
+    match cqam_core::sampling::pick(counts.values().map(|&c| f64::from(c)), f64::from(target)) {
+        Some(k) => *counts.keys().nth(k).expect("pick returns an index of the counts"),
+        // Fallback: return last key
+        None => *counts.keys().last().unwrap_or(&0),
     }
-    // Fallback: return last key
-    *counts.keys().last().unwrap_or(&0)
 }
 
 // =============================================================================

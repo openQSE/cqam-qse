@@ -6,6 +6,7 @@
 //! limits and draws every random number; the engine holds the states and
 //! does the arithmetic.
 
+use cqam_core::sampling::pick;
 use rand::SeedableRng;
 use rand::{Rng, RngCore};
 use rand_chacha::ChaCha8Rng;
@@ -495,16 +496,8 @@ impl<E: StateEngine> SimulationBackend<E> {
                     return Ok(ObserveResult::Sample(self.engine.sample(state, r)? as i64));
                 }
                 let probs = self.observed_probabilities(state)?;
-                let mut cumulative = 0.0;
-                let mut outcome = (probs.len() - 1) as i64;
-                for (k, p) in probs.iter().enumerate() {
-                    cumulative += p;
-                    if r < cumulative {
-                        outcome = k as i64;
-                        break;
-                    }
-                }
-                Ok(ObserveResult::Sample(outcome))
+                let outcome = pick(probs.iter().copied(), r).unwrap_or(probs.len() - 1);
+                Ok(ObserveResult::Sample(outcome as i64))
             }
         }
     }

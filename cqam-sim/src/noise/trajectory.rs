@@ -6,6 +6,7 @@
 //! using O(2^n) memory per trajectory instead of O(4^n) for density matrices.
 
 use crate::complex::C64;
+use cqam_core::sampling::pick;
 use cqam_engine::prim::Prim;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
@@ -117,15 +118,8 @@ pub fn apply_kraus_to_statevector_single_with_uniform(
     // If rounding leaves r beyond the accumulated total, fall back to the
     // last operator that can occur, never to one with zero probability
     // (which would annihilate the state).
-    let mut cumulative = 0.0;
-    let mut selected = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
-    for (k, &p) in probs.iter().enumerate() {
-        cumulative += p;
-        if r < cumulative {
-            selected = k;
-            break;
-        }
-    }
+    let selected = pick(probs.iter().copied(), r)
+        .unwrap_or_else(|| probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1));
 
     // Step 3: Apply the selected Kraus operator to the statevector.
     let [k00, k01, k10, k11] = kraus_ops[selected];
@@ -224,15 +218,8 @@ pub fn apply_kraus_to_statevector_two_with_uniform(
     // If rounding leaves r beyond the accumulated total, fall back to the
     // last operator that can occur, never to one with zero probability
     // (which would annihilate the state).
-    let mut cumulative = 0.0;
-    let mut selected = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
-    for (k, &p) in probs.iter().enumerate() {
-        cumulative += p;
-        if r < cumulative {
-            selected = k;
-            break;
-        }
-    }
+    let selected = pick(probs.iter().copied(), r)
+        .unwrap_or_else(|| probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1));
 
     // Step 3: Apply selected operator.
     let kraus = &kraus_ops[selected];

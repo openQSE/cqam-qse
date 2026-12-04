@@ -3,6 +3,7 @@
 use super::DensityMatrix;
 use crate::complex::C64;
 use crate::constants::PAR_THRESHOLD;
+use cqam_core::sampling::pick;
 use rand::Rng;
 use rayon::prelude::*;
 
@@ -97,15 +98,7 @@ impl DensityMatrix {
         let mut rng = rand::thread_rng();
         let r: f64 = rng.r#gen();
 
-        let mut cumulative = 0.0;
-        let mut outcome = dim - 1; // fallback
-        for (k, &p) in probs.iter().enumerate() {
-            cumulative += p;
-            if r < cumulative {
-                outcome = k;
-                break;
-            }
-        }
+        let outcome = pick(probs, r).unwrap_or(dim - 1);
 
         // Collapsed state: |outcome><outcome|
         let mut collapsed = DensityMatrix::new_zero_state(self.num_qubits);

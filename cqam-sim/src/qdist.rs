@@ -12,6 +12,7 @@
 //! - [`QDist::superposition_metric`] — normalised Shannon entropy H/log2(n).
 //! - [`QDist::concentration_metric`] — inverse HHI, measuring spread.
 
+use cqam_core::sampling::pick;
 use rand::Rng;
 
 /// A discrete probability distribution over a typed domain.
@@ -148,16 +149,9 @@ impl Measurable<u16> for QDist<u16> {
         let mut rng = rand::thread_rng();
         let r: f64 = rng.r#gen();
 
-        let mut cumulative = 0.0;
-        for (i, &p) in self.probabilities.iter().enumerate() {
-            cumulative += p;
-            if r < cumulative {
-                return Some(self.domain[i]);
-            }
-        }
-
-        // Fallback to last element (handles floating-point rounding)
-        Some(self.domain[self.domain.len() - 1])
+        // Fallback to the last element (floating-point rounding).
+        let i = pick(self.probabilities.iter().copied(), r).unwrap_or(self.domain.len() - 1);
+        Some(self.domain[i])
     }
 
     /// Deterministic measurement: return the state with the highest probability (argmax).
