@@ -542,18 +542,18 @@ fn test_all_state_inspection_methods_unsupported() {
 // Additional edge cases found during implementation
 // =============================================================================
 
-/// An invalid handle (never allocated) returns `UninitializedRegister` on
-/// observe, not a panic.
-///
-/// BUG CHECK: ensure error paths don't panic when given stale handles.
+/// A handle that was never allocated is an `UnknownHandle` error naming it,
+/// not a panic, on observe and on the other handle lookups.
 #[test]
 fn test_stale_handle_returns_error_not_panic() {
     use cqam_core::quantum_backend::QRegHandle;
     let mut cb = make_test_backend(8);
-    // Construct a handle ID that was never allocated
-    let stale_handle = QRegHandle(9999);
-    let err = cb.observe(stale_handle, ObserveMode::Dist, 0, 0);
-    assert!(err.is_err(), "observe() on a stale handle must return Err, not panic; got: {:?}", err);
+    let stale = QRegHandle(9999);
+    let unknown =
+        |r: Result<_, CqamError>| matches!(r, Err(CqamError::UnknownHandle { handle: 9999 }));
+    assert!(unknown(cb.observe(stale, ObserveMode::Dist, 0, 0).map(|_| ())));
+    assert!(unknown(cb.num_qubits(stale).map(|_| ())));
+    assert!(unknown(cb.apply_custom_unitary(stale, &[C64::ONE], 1).map(|_| ())));
 }
 
 /// A handle consumed by `observe()` cannot be re-observed.

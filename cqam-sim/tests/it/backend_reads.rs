@@ -32,6 +32,21 @@ fn ranged_reads_match_single_reads() {
     }
 }
 
+/// A handle the backend does not hold is an `UnknownHandle` error naming it:
+/// one never allocated, and one already consumed.
+#[test]
+fn unknown_handles_are_named() {
+    let mut backend = SimulationBackend::new();
+    let [a, b] = states(&mut backend);
+    let unknown = |r: Result<(), CqamError>, h: QRegHandle| matches!(r, Err(CqamError::UnknownHandle { handle }) if handle == h.0);
+    let never = QRegHandle(9999);
+    assert!(unknown(backend.num_qubits(never).map(|_| ()), never));
+    assert!(unknown(backend.replace_state(never, a), never));
+    backend.release(b);
+    assert!(unknown(backend.num_qubits(b).map(|_| ()), b));
+    assert!(unknown(backend.replace_state(a, b), b));
+}
+
 #[test]
 fn reads_past_the_dimension_are_errors() {
     let mut backend = SimulationBackend::new();

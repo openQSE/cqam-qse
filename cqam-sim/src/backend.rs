@@ -247,13 +247,13 @@ impl<E: StateEngine> SimulationBackend<E> {
     }
 
     /// The error for a handle with no state.
-    fn unknown_handle() -> CqamError {
-        CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 }
+    fn unknown_handle(handle: QRegHandle) -> CqamError {
+        CqamError::UnknownHandle { handle: handle.0 }
     }
 
     /// Get a reference to the state for a handle.
     fn get_state(&self, handle: QRegHandle) -> Result<&E::State, CqamError> {
-        self.states.get(&handle.0).ok_or_else(Self::unknown_handle)
+        self.states.get(&handle.0).ok_or_else(|| Self::unknown_handle(handle))
     }
 
     /// Apply `op` to `state` in place, followed by the noise the model
@@ -387,14 +387,14 @@ impl<E: StateEngine> SimulationBackend<E> {
     /// state's recorded purity is forgotten.
     fn engine_and_state(&mut self, handle: QRegHandle) -> Result<(&E, &mut E::State), CqamError> {
         self.purities.remove(&handle.0);
-        let state = self.states.get_mut(&handle.0).ok_or_else(Self::unknown_handle)?;
+        let state = self.states.get_mut(&handle.0).ok_or_else(|| Self::unknown_handle(handle))?;
         Ok((&self.engine, state))
     }
 
     /// Remove the state under `handle`.
     fn take_state(&mut self, handle: QRegHandle) -> Result<E::State, CqamError> {
         self.purities.remove(&handle.0);
-        self.states.remove(&handle.0).ok_or_else(Self::unknown_handle)
+        self.states.remove(&handle.0).ok_or_else(|| Self::unknown_handle(handle))
     }
 
     /// The number of qubits and dimension of the state under `handle`.
@@ -818,7 +818,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
 
     fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError> {
         if !self.states.contains_key(&dst.0) {
-            return Err(Self::unknown_handle());
+            return Err(Self::unknown_handle(dst));
         }
         let purity = self.known_purity(src);
         let state = self.take_state(src)?;

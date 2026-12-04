@@ -42,6 +42,11 @@ pub enum CqamError {
     /// Attempted to read an uninitialized register (e.g., empty quantum register).
     UninitializedRegister { file: String, index: u8 },
 
+    /// A backend was given a quantum-state handle it does not hold (one never
+    /// allocated, or already consumed). The VM only passes handles it got
+    /// from the backend, so this is an internal error.
+    UnknownHandle { handle: u64 },
+
     /// `qload` from a QMEM slot that holds no state.
     EmptyQMemSlot { addr: u8 },
 
@@ -139,6 +144,9 @@ impl fmt::Display for CqamError {
             }
             CqamError::UninitializedRegister { file, index } => {
                 write!(f, "Uninitialized register: {}[{}]", file, index)
+            }
+            CqamError::UnknownHandle { handle } => {
+                write!(f, "No quantum state for handle {}", handle)
             }
             CqamError::EmptyQMemSlot { addr } => {
                 write!(f, "Empty QMEM slot: QMEM[{}]", addr)

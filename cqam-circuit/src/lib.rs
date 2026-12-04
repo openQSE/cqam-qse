@@ -251,9 +251,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
 
     /// Validate that a handle exists, returning its wire list.
     fn validate_handle(&self, handle: QRegHandle) -> Result<&Vec<QWire>, CqamError> {
-        self.handle_wires
-            .get(&handle.0)
-            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })
+        self.handle_wires.get(&handle.0).ok_or(CqamError::UnknownHandle { handle: handle.0 })
     }
 
     /// Validate that a qubit index is in range for the given handle.
@@ -479,10 +477,11 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         unitary: &[C64],
         dim: usize,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let num_qubits =
-            self.handle_num_qubits.get(&handle.0).copied().ok_or_else(|| {
-                CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 }
-            })?;
+        let num_qubits = self
+            .handle_num_qubits
+            .get(&handle.0)
+            .copied()
+            .ok_or(CqamError::UnknownHandle { handle: handle.0 })?;
         let expected_dim = 1usize << num_qubits;
         if dim != expected_dim {
             return Err(CqamError::TypeMismatch {
@@ -754,7 +753,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.handle_num_qubits
             .get(&handle.0)
             .copied()
-            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })
+            .ok_or(CqamError::UnknownHandle { handle: handle.0 })
     }
 
     fn dimension(&self, handle: QRegHandle) -> Result<usize, CqamError> {
