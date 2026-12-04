@@ -953,7 +953,7 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         let gate = gate_fn();
 
         let mut current_handle = handle;
-        let mut last_purity = 1.0_f64;
+        let mut last_purity = None;
         for qubit in 0..n {
             if (mask >> qubit) & 1 == 1 {
                 let (new_handle, result) =
@@ -962,7 +962,7 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
                     backend.release(current_handle);
                 }
                 current_handle = new_handle;
-                last_purity = result.purity;
+                last_purity = Some(result.purity);
             }
         }
 
@@ -978,7 +978,12 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         } else {
             ctx.set_qreg(dst, current_handle, backend);
         }
-        ctx.psw.update_from_qmeta(last_purity, ctx.config.min_purity);
+        // An empty mask leaves the state as it was, mixed or not.
+        let purity = match last_purity {
+            Some(purity) => purity,
+            None => backend.purity(handle)?,
+        };
+        ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
         ctx.psw.sf = intent.0;
         ctx.psw.ef = intent.1;
         ctx.psw.inf = intent.2;

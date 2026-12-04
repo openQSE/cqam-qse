@@ -3482,3 +3482,39 @@ fn test_qcustom_qmixed_qprepsm_blocks_do_not_wrap_around() {
         );
     }
 }
+
+#[test]
+fn test_masked_gate_with_an_empty_mask_reports_the_registers_purity() {
+    // An empty mask reported purity 1.0 whatever the state: on a mixed
+    // register, DF stayed clear and the fidelity interrupt never fired,
+    // while any non-empty mask on the same register raised both.
+    for (dst, mask) in [(0, 0), (1, 0), (0, 0b01)] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        ctx.config.min_purity = 0.9;
+        let mut backend = test_backend();
+        // 1/2 |00><00| + 1/2 |11><11|: purity 1/2.
+        let (zero, one) = (1.0f64.to_bits() as i64, 0i64);
+        let cells = [
+            [0.5f64.to_bits() as i64, 4, zero, 0, one, 0, one, 0, one, 0],
+            [0.5f64.to_bits() as i64, 4, one, 0, one, 0, one, 0, zero, 0],
+        ];
+        for (i, v) in cells.iter().flatten().enumerate() {
+            ctx.cmem.store(100 + i as u16, *v);
+        }
+        ctx.iregs.set(0, 100).unwrap();
+        ctx.iregs.set(1, 2).unwrap();
+        execute_qop(
+            &mut ctx,
+            &Instruction::QMixed { dst: 0, base_addr_reg: 0, count_reg: 1 },
+            &mut backend,
+        )
+        .unwrap();
+        ctx.psw.df = false;
+        ctx.psw.int_quantum_err = false;
+        ctx.iregs.set(2, mask).unwrap();
+        execute_qop(&mut ctx, &Instruction::QHadM { dst, src: 0, mask_reg: 2 }, &mut backend)
+            .unwrap();
+        assert!(ctx.psw.df, "dst {} mask {:#b}: DF not set", dst, mask);
+        assert!(ctx.psw.int_quantum_err, "dst {} mask {:#b}: no fidelity interrupt", dst, mask);
+    }
+}
