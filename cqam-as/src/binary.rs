@@ -9,7 +9,8 @@
 //!   CQPV     (optional, per-thread private size)
 //!   CQDB     (optional, debug symbols — must be last)
 //!
-//! See `design/specs/BINARY_DATA_SPEC.md` for the full specification.
+//! Each section appears at most once, in this order; a version 1 file has
+//! only the code and CQDB.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -234,9 +235,10 @@ pub fn write_cqb_file(
 /// # Errors
 ///
 /// - `CqamError::InvalidBinary` if the magic bytes are wrong, the version
-///   is unsupported, the file is truncated (1-3 bytes after the last
-///   section count as a truncated section magic), or a CQDT/CQSH section
-///   does not fit in CMEM.
+///   is not 1 or 2, the file is truncated (1-3 bytes after the last
+///   section count as a truncated section magic), a section repeats or is
+///   out of order (CQDT, CQMD, CQSH, CQPV, CQDB; only CQDB in version 1),
+///   or a CQDT/CQSH section does not fit in CMEM.
 /// - `CqamError::IoError` on read failure.
 pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     // -- Read header (12 bytes) ----------------------------------------------
@@ -256,9 +258,9 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
 
     // Parse header fields
     let version = u16::from_le_bytes([header[4], header[5]]);
-    if version > 2 {
+    if !(1..=2).contains(&version) {
         return Err(CqamError::InvalidBinary(format!(
-            "Unsupported version: {} (max supported: 2)",
+            "Unsupported version: {} (supported: 1 and 2)",
             version
         )));
     }
@@ -283,8 +285,13 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     let mut private_size: u16 = 0;
     let mut debug_symbols: Option<HashMap<u16, String>> = None;
 
+    // Sections come at most once each, in the order the writer puts them;
+    // the position in SECTION_ORDER of the last one read.
+    let mut last: Option<usize> = None;
+
     // Until the clean end of input: no more sections.
     while let Some(magic_buf) = read_magic(reader)? {
+        check_section_order(version, magic_buf, &mut last)?;
         if magic_buf == DATA_MAGIC {
             let mut count_buf = [0u8; 4];
             reader
@@ -361,6 +368,46 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
         shared_base,
         private_size,
     })
+}
+
+/// The sections after the code, in the order a file must hold them.
+const SECTION_ORDER: [[u8; 4]; 5] =
+    [DATA_MAGIC, METADATA_MAGIC, SHARED_MAGIC, PRIVATE_MAGIC, DEBUG_MAGIC];
+
+/// Refuse a section that repeats, comes out of order, or (in a version 1
+/// file) is not the debug section; `last` is the position in
+/// [`SECTION_ORDER`] of the section before it, and becomes this one's. An
+/// unknown magic is left to the caller.
+fn check_section_order(
+    version: u16,
+    magic: [u8; 4],
+    last: &mut Option<usize>,
+) -> Result<(), CqamError> {
+    let Some(rank) = SECTION_ORDER.iter().position(|m| *m == magic) else {
+        return Ok(());
+    };
+    let name = |m: [u8; 4]| String::from_utf8_lossy(&m).into_owned();
+    if version == 1 && magic != DEBUG_MAGIC {
+        return Err(CqamError::InvalidBinary(format!(
+            "{} section in a version 1 file, which can only have CQDB after the code",
+            name(magic)
+        )));
+    }
+    match *last {
+        Some(prev) if prev == rank => {
+            return Err(CqamError::InvalidBinary(format!("{} section appears twice", name(magic))));
+        }
+        Some(prev) if prev > rank => {
+            return Err(CqamError::InvalidBinary(format!(
+                "{} section after {}: sections come in the order CQDT, CQMD, CQSH, CQPV, CQDB",
+                name(magic),
+                name(SECTION_ORDER[prev])
+            )));
+        }
+        _ => {}
+    }
+    *last = Some(rank);
+    Ok(())
 }
 
 /// Read the next section's 4-byte magic: `None` at a clean end of input (no

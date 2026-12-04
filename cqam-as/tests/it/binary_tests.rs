@@ -237,3 +237,41 @@ fn test_binary_size_with_debug() {
     //   + entry: id (2) + len (2) + "x" (1) = 12 + 8 + 7 + 4 + 2 + 5 = 38 bytes
     assert_eq!(buf.len(), 38);
 }
+
+/// Each section after the code appears at most once, in the order the
+/// writer puts them; a version 1 file has only CQDB there; versions 1 and
+/// 2 are the ones there are.
+#[test]
+fn test_read_refuses_repeated_and_misordered_sections() {
+    use cqam_core::error::CqamError;
+    let invalid = |buf: &[u8]| match read_cqb(&mut Cursor::new(buf)) {
+        Err(CqamError::InvalidBinary(message)) => message,
+        other => panic!("expected InvalidBinary, got {:?}", other.map(|image| image.version)),
+    };
+    // An empty program's header: version, entry 0, no code.
+    let header = |version: u16| {
+        let mut buf = b"CQAM".to_vec();
+        buf.extend_from_slice(&version.to_le_bytes());
+        buf.extend_from_slice(&[0; 6]);
+        buf
+    };
+    let data = [b"CQDT".as_slice(), &1u32.to_le_bytes(), &5i64.to_le_bytes()].concat();
+    let meta = [b"CQMD".as_slice(), &[3], &0u16.to_le_bytes()].concat();
+    let private = [b"CQPV".as_slice(), &4u16.to_le_bytes()].concat();
+    let debug = [b"CQDB".as_slice(), &0u16.to_le_bytes()].concat();
+
+    let in_order = [header(2), data.clone(), meta.clone(), private.clone(), debug.clone()].concat();
+    let image = read_cqb(&mut Cursor::new(&in_order)).unwrap();
+    assert_eq!((image.data_cells, image.private_size), (vec![5], 4));
+
+    let twice = [header(2), data.clone(), data.clone()].concat();
+    assert_eq!(invalid(&twice), "CQDT section appears twice");
+    let after_debug = [header(2), debug.clone(), meta.clone()].concat();
+    assert!(invalid(&after_debug).starts_with("CQMD section after CQDB"));
+    let swapped = [header(2), private, meta].concat();
+    assert!(invalid(&swapped).starts_with("CQMD section after CQPV"));
+
+    assert!(read_cqb(&mut Cursor::new([header(1), debug].concat())).is_ok());
+    assert!(invalid(&[header(1), data].concat()).starts_with("CQDT section in a version 1 file"));
+    assert!(invalid(&header(0)).starts_with("Unsupported version: 0"));
+}
