@@ -277,11 +277,12 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
         }
 
         Instruction::HReduce { src, dst, func } => {
-            let hybrid_val = ctx.hregs.get(*src)?.clone();
+            // Read in place: a distribution can hold 2^24 entries.
+            let hybrid_val = ctx.hregs.get(*src)?;
 
             macro_rules! hreduce_float_to_int {
                 ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
-                    match $val {
+                    match *$val {
                         HybridValue::Float(x) => {
                             $ctx.iregs.set($dst, ($body)(x))?;
                         }
@@ -323,7 +324,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
             macro_rules! hreduce_complex_to_float {
                 ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
-                    match $val {
+                    match *$val {
                         HybridValue::Complex(re, im) => {
                             $ctx.fregs.set($dst, ($body)(re, im))?;
                         }
@@ -343,7 +344,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
             macro_rules! hreduce_dist_to_float {
                 ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
-                    match $val {
+                    match *$val {
                         HybridValue::Dist(ref entries) => {
                             $ctx.fregs.set($dst, ($body)(entries))?;
                         }
@@ -369,7 +370,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
             macro_rules! hreduce_dist_to_int {
                 ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
-                    match $val {
+                    match *$val {
                         HybridValue::Dist(ref entries) => {
                             $ctx.iregs.set($dst, ($body)(entries))?;
                         }
@@ -517,7 +518,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     *dst
                 ),
 
-                ReduceFn::ConjZ => match hybrid_val {
+                ReduceFn::ConjZ => match *hybrid_val {
                     HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (re, -im))?,
                     HybridValue::Float(v) => ctx.zregs.set(*dst, (v, 0.0))?,
                     _ => {
@@ -528,7 +529,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     }
                 },
 
-                ReduceFn::NegateZ => match hybrid_val {
+                ReduceFn::NegateZ => match *hybrid_val {
                     HybridValue::Complex(re, im) => ctx.zregs.set(*dst, (-re, -im))?,
                     HybridValue::Float(v) => ctx.zregs.set(*dst, (-v, 0.0))?,
                     _ => {
@@ -541,9 +542,9 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
                 ReduceFn::Expect => {
                     let entries: Vec<(u64, f64)>;
-                    let entries_ref: &[(u64, f64)] = if let HybridValue::Dist(ref e) = hybrid_val {
+                    let entries_ref: &[(u64, f64)] = if let HybridValue::Dist(ref e) = *hybrid_val {
                         e
-                    } else if let HybridValue::Hist(ref hist) = hybrid_val {
+                    } else if let HybridValue::Hist(ref hist) = *hybrid_val {
                         entries = hist.to_dist();
                         &entries
                     } else {
