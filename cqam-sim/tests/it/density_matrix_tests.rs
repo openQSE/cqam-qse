@@ -6,6 +6,8 @@ use cqam_sim::density_matrix::DensityMatrix;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
+use crate::common::state;
+
 // =============================================================================
 // Construction tests
 // =============================================================================
@@ -665,4 +667,29 @@ fn test_display_does_not_panic() {
     let s = format!("{}", dm);
     assert!(s.contains("DensityMatrix"));
     assert!(s.contains("2 qubits"));
+}
+
+/// |a><a| (x) |b><b| is (|a>|b>)(<a|<b|): entry (i*dim_b + j, k*dim_b + l)
+/// is a_i b_j conj(a_k b_l), with complex a and b, the result small enough
+/// to be built serially and large enough to be built in parallel.
+#[test]
+fn test_tensor_product_of_pure_states_is_the_product_state() {
+    for (na, nb) in [(1u32, 1u32), (2, 1), (1, 3), (3, 2)] {
+        let (a, b) = (state(1 << na, 20 + u64::from(na)), state(1 << nb, 30 + u64::from(nb)));
+        let rho = DensityMatrix::from_statevector(&a)
+            .unwrap()
+            .tensor_product(&DensityMatrix::from_statevector(&b).unwrap());
+        let psi: Vec<C64> = a.iter().flat_map(|&x| b.iter().map(move |&y| x * y)).collect();
+        for r in 0..psi.len() {
+            for c in 0..psi.len() {
+                let want = psi[r] * psi[c].conj();
+                assert!(
+                    rho.get(r, c).approx_eq(want, 1e-12),
+                    "{na}+{nb} qubits: ({r}, {c}) = {:?}, want {:?}",
+                    rho.get(r, c),
+                    want
+                );
+            }
+        }
+    }
 }
