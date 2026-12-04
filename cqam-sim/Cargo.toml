@@ -13,5 +13,8 @@ rand.workspace = true
 rand_chacha.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+cqam-engine.workspace = true
+
 [lints]
 workspace = true

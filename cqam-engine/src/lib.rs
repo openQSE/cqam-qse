@@ -7,8 +7,11 @@
 //! these, so an engine for new hardware implements six operations, not
 //! eleven kernels.
 //!
-//! [`cpu`] applies them in place in f64, to amplitude vectors and to density
-//! matrices alike (a density matrix being a vector over twice the qubits).
+//! [`lower::lower`] turns a decoded kernel into primitives, with the
+//! simulator's semantics. [`cpu`] applies them in place in f64, to amplitude
+//! vectors and to density matrices alike (a density matrix being a vector
+//! over twice the qubits).
 
 pub mod cpu;
+pub mod lower;
 pub mod prim;
