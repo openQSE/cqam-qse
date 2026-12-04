@@ -1112,6 +1112,23 @@ mod tests {
         }
     }
 
+    /// QPREPS amplitudes reach the device with their relative phase:
+    /// (i, i)/sqrt(2) is |+> up to a global phase, so after H every shot reads
+    /// 0. (Dropping the phase of alpha prepared (1, i)/sqrt(2), which reads 0
+    /// half the time.)
+    #[test]
+    fn test_product_state_keeps_its_relative_phase() {
+        let mut cb = make_backend();
+        let (h, _) = cb.prep(DistId::Zero, 1, false).unwrap();
+        let s = std::f64::consts::FRAC_1_SQRT_2;
+        let (h, _) = cb.prep_product_state(h, &[(C64(0.0, s), C64(0.0, s))]).unwrap();
+        let (h, _) = cb.apply_single_gate(h, 0, &h_gate()).unwrap();
+        match cb.observe(h, ObserveMode::Prob, 0, 0).unwrap() {
+            ObserveResult::Prob(p) => assert!(p > 0.95, "P(|0>) = {}", p),
+            other => panic!("expected Prob, got {:?}", other),
+        }
+    }
+
     // (test_observe_amp_returns_error removed: AMP mode was removed from the ISA.)
 
     #[test]

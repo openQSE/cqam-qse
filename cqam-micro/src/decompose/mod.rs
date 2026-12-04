@@ -171,28 +171,23 @@ pub fn decompose_to_standard(
                 }
             }
             Op::PrepProduct(pp) => {
-                // Decompose into one U3 gate per qubit
+                // One U3 per qubit from |0>: U3(theta, phi, 0)|0> is
+                // (cos(theta/2), e^{i phi} sin(theta/2)), so theta sets the
+                // magnitudes, phi = arg(beta) - arg(alpha) the relative phase,
+                // and a global phase arg(alpha) makes the state exactly
+                // (alpha, beta).
                 for (wire, (alpha, beta)) in pp.wires.iter().zip(&pp.amplitudes) {
-                    let eps = 1e-12;
-                    let alpha_abs = (alpha.0 * alpha.0 + alpha.1 * alpha.1).sqrt();
-
-                    let (theta, phi, lambda) = if alpha_abs < eps {
-                        (std::f64::consts::PI, beta.1.atan2(beta.0), 0.0)
-                    } else {
-                        let theta = 2.0 * alpha_abs.acos();
-                        let phi = beta.1.atan2(beta.0);
-                        let lambda = -(alpha.1.atan2(alpha.0));
-                        (theta, phi, lambda)
-                    };
-
+                    let arg = |z: &C64| if z.norm() < 1e-12 { 0.0 } else { z.1.atan2(z.0) };
+                    let theta = 2.0 * alpha.norm().clamp(0.0, 1.0).acos();
                     out.push(Op::Gate1q(ApplyGate1q {
                         wire: *wire,
                         gate: Gate1q::U3(
                             Param::Resolved(theta),
-                            Param::Resolved(phi),
-                            Param::Resolved(lambda),
+                            Param::Resolved(arg(beta) - arg(alpha)),
+                            Param::Resolved(0.0),
                         ),
                     }));
+                    out.push(Op::GlobalPhase(arg(alpha)));
                 }
             }
             other => out.push(other.clone()),
@@ -1467,6 +1462,33 @@ mod tests {
     // =========================================================================
     // Prep distribution decomposition tests
     // =========================================================================
+
+    /// A product state's preparation gives each qubit exactly (alpha, beta),
+    /// relative phase included, whatever the phase of alpha.
+    #[test]
+    fn test_prep_product_prepares_each_qubit_exactly() {
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let pairs = [
+            (C64(0.0, h), C64(h, 0.0)),
+            (C64(0.0, h), C64(0.0, h)),
+            (C64(h, 0.0), C64(0.0, -h)),
+            (C64::exp_i(0.7).scale(0.6), C64::exp_i(-1.9).scale(0.8)),
+            (C64::ZERO, C64::exp_i(1.1)),
+            (C64::exp_i(2.2), C64::ZERO),
+        ];
+        for (alpha, beta) in pairs {
+            let mut mp = circuit_ir::MicroProgram::new(1);
+            mp.push(Op::PrepProduct(circuit_ir::PrepProduct {
+                wires: vec![QWire(0)],
+                amplitudes: vec![(alpha, beta)],
+            }));
+            let result = decompose_to_standard(&mp).unwrap();
+            let got = apply_ops_to_sv(&[C64::ONE, C64::ZERO], &result.ops, 1);
+            for (g, want) in got.iter().zip([alpha, beta]) {
+                assert!((*g - want).norm() < 1e-12, "({:?}, {:?}): got {:?}", alpha, beta, got);
+            }
+        }
+    }
 
     #[test]
     fn test_prep_zero_no_gates() {
