@@ -3,7 +3,7 @@
 //! Emits register declarations and kernel subroutine definitions for the
 //! OpenQASM 3.0 output.
 
-use super::kernels::{kernel_call, render};
+use super::circuits::{kernel_call, render};
 use super::types::{EmitConfig, EmitMode, UsedRegisters};
 use cqam_core::instruction::Instruction;
 use std::collections::BTreeSet;

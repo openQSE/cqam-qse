@@ -7,9 +7,9 @@
 //! which instructions those are, and why; [`emit_qasm`](super::emit_qasm)
 //! returns them with the QASM.
 
-use super::kernels::kernel_call;
+use super::circuits::{kernel_call, prep_circuit};
 use super::types::EmitConfig;
-use cqam_core::instruction::{DistId, Instruction, ObserveMode};
+use cqam_core::instruction::{Instruction, ObserveMode};
 
 /// An instruction the QASM output does not implement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,12 +117,9 @@ pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<St
         Instruction::HReduce { .. } => none("a hybrid reduction has"),
         Instruction::Reti | Instruction::SetIV { .. } => none("an interrupt has"),
 
-        Instruction::QPrep { dist: DistId::Zero, .. } => None,
-        Instruction::QPrep { dist, .. } => Some(format!(
-            "{}: the {} distribution is emitted as reset to |0>",
-            mnemonic(),
-            dist.name()
-        )),
+        Instruction::QPrep { dist, .. } => prep_circuit(*dist, config.register_qubits())
+            .err()
+            .map(|reason| format!("{}: {}", mnemonic(), reason)),
         Instruction::QKernel { dst, src, .. }
         | Instruction::QKernelF { dst, src, .. }
         | Instruction::QKernelZ { dst, src, .. } => moved(*dst, *src).or_else(|| {

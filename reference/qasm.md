@@ -124,9 +124,12 @@ Complex operations are lowered to paired float operations:
 
 | CQAM | QASM |
 |------|------|
-| `qprep q0, 0` | `reset q0;` followed by distribution comment |
-| `qprepr q0, r0` | `reset q0;` followed by distribution comment (dist ID from register) |
-| `qprepn q0, 0, r1` | `reset q0;` followed by qubit-count and distribution comment |
+| `qprep q0, zero` | distribution comment, then `reset q0;` |
+| `qprep q0, uniform` | distribution comment, `reset q0;`, then `h` on each qubit |
+| `qprep q0, bell` | distribution comment, `reset q0;`, `h q0[0];`, `cx q0[0], q0[1];` (2-qubit registers only: the VM's bell register has 2 qubits) |
+| `qprep q0, ghz` | distribution comment, `reset q0;`, `h q0[0];`, then `cx q0[0], q0[i];` for each other qubit (at least 2 qubits) |
+| `qprepr q0, r0` | `// @cqam.qprepr q0 = prep(R[0]);` (distribution chosen at run time: no QASM equivalent) |
+| `qprepn q0, 0, r1` | `// @cqam.qprepn ...` (register size chosen at run time: no QASM equivalent) |
 | `qencode q0, f0, 4, 1` | `// @cqam.qencode: q0 = encode(F0..F3, file=F)` (no QASM equivalent) |
 | `qmixed q0, r5, r6` | `// @cqam.qmixed: q0 = mixed_state(CMEM[R5], count=R6)` (no QASM equivalent) |
 

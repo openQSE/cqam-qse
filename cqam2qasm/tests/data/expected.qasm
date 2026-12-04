@@ -10,8 +10,8 @@ bit[2] H0;
 // === Program Body ===
 R0 = 5;
 R1 = R0 + R0;
-reset q0;
 // QPrep: initialize q0 with distribution 'zero'
+reset q0;
 H0 = measure q0;
 
 // === End CQAM Generated QASM ===

@@ -4,9 +4,9 @@
 //! `to_qasm()` match) and the `emit_qasm_program()` entry point that
 //! orchestrates the scan-declare-emit pipeline.
 
+use super::circuits::{kernel_call, prep_circuit, render};
 use super::declare::{emit_declarations, emit_kernel_definitions};
 use super::helpers::{emit_comparison, hreduce_dst_file};
-use super::kernels::{kernel_call, render};
 use super::scan::scan_registers;
 use super::support::{Unsupported, unsupported};
 use super::types::{EmitConfig, EmitMode, QasmFormat};
@@ -266,10 +266,17 @@ impl QasmFormat for Instruction {
 
             // -- Quantum operations ------------------------------------------
             Instruction::QPrep { dst, dist } => {
-                vec![
-                    format!("reset q{};", dst),
-                    format!("// QPrep: initialize q{} with distribution '{}'", dst, dist.name()),
-                ]
+                let mut lines = vec![format!(
+                    "// QPrep: initialize q{} with distribution '{}'",
+                    dst,
+                    dist.name()
+                )];
+                let reg = format!("q{}", dst);
+                match prep_circuit(*dist, config.register_qubits()) {
+                    Ok(gates) => lines.extend(gates.iter().map(|gate| render(gate, &reg, ""))),
+                    Err(reason) => lines.push(format!("// no QASM circuit: {}", reason)),
+                }
+                lines
             }
             Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
                 let header = format!(

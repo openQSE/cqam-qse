@@ -1,12 +1,13 @@
 //! The kernel circuits do what the simulator's kernels do: for registers of
 //! 1 to 5 qubits and several input states, applying a circuit's gates gives
-//! the kernel's output up to a global phase.
+//! the kernel's output up to a global phase. So do the preparation circuits
+//! of `qprep`, from any state.
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
-use cqam_codegen::qasm::{Gate, kernel_circuit, takes_angle};
+use cqam_codegen::qasm::{Gate, kernel_circuit, prep_circuit, takes_angle};
 use cqam_core::complex::C64;
-use cqam_core::instruction::KernelId;
+use cqam_core::instruction::{DistId, KernelId};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::KernelParams;
 use cqam_sim::kernel::from_spec;
@@ -141,4 +142,45 @@ fn kernel_circuits_match_the_simulator() {
         ["init", "entangle", "fourier", "diffuse", "rotate", "phase_shift", "fourier_inv"]
     );
     assert!(!with_circuit.contains(&(KernelId::Entangle, 1)));
+}
+
+#[test]
+fn prep_circuits_match_the_simulator() {
+    let mut prepared = Vec::new();
+    for dist in [DistId::Zero, DistId::Uniform, DistId::Bell, DistId::Ghz] {
+        for qubits in 1..=5u8 {
+            let expected = match dist {
+                DistId::Zero => Statevector::new_zero_state(qubits),
+                DistId::Uniform => Statevector::new_uniform(qubits),
+                DistId::Bell if qubits == 2 => Statevector::new_bell(),
+                DistId::Bell => {
+                    assert!(prep_circuit(dist, qubits).is_err(), "bell on {qubits} qubits");
+                    continue;
+                }
+                DistId::Ghz => match Statevector::new_ghz(qubits) {
+                    Ok(state) => state,
+                    Err(_) => {
+                        assert!(prep_circuit(dist, qubits).is_err(), "ghz on {qubits} qubits");
+                        continue;
+                    }
+                },
+            };
+            let gates = prep_circuit(dist, qubits).unwrap();
+            for seed in 1..=3 {
+                let mut circuit = state(qubits, seed);
+                for gate in &gates {
+                    apply(gate, 0.0, &mut circuit);
+                }
+                assert!(
+                    equal_up_to_phase(circuit.amplitudes(), expected.amplitudes()),
+                    "{} on {} qubits: {:?}",
+                    dist.name(),
+                    qubits,
+                    gates
+                );
+            }
+            prepared.push((dist, qubits));
+        }
+    }
+    assert_eq!(prepared.len(), 5 + 5 + 1 + 4);
 }

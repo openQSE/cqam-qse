@@ -1,4 +1,6 @@
-//! Kernels as circuits.
+//! Kernels and state preparations as circuits.
+//!
+//! [`prep_circuit`] gives the circuit of a `qprep` distribution.
 //!
 //! A kernel acts on a whole quantum register. For each kernel whose effect
 //! depends only on the register size and, for `rotate` and `phase_shift`,
@@ -10,7 +12,7 @@
 //! Qubit i of the circuit is qubit i of the VM's register: bit n-1-i of a
 //! basis state's index, so qubit 0 is the most significant.
 
-use cqam_core::instruction::{Instruction, KernelId};
+use cqam_core::instruction::{DistId, Instruction, KernelId};
 
 /// A gate of a kernel circuit, on the qubits of one register.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -52,6 +54,37 @@ pub enum Gate {
         /// The qubit.
         qubit: u8,
     },
+}
+
+/// The circuit that prepares `dist` on a register of `qubits` qubits, from
+/// any state, or why there is none. Each starts with [`Gate::Reset`].
+///
+/// - `zero`: the reset alone.
+/// - `uniform`: H on each qubit.
+/// - `bell`: (|00> + |11>)/sqrt(2), H then CNOT. The VM's bell register
+///   always has 2 qubits, so registers of another size have no circuit.
+/// - `ghz`: (|0...0> + |1...1>)/sqrt(2), H on qubit 0 then a CNOT from it
+///   to every other qubit; at least 2 qubits.
+pub fn prep_circuit(dist: DistId, qubits: u8) -> Result<Vec<Gate>, String> {
+    if qubits == 0 {
+        return Err("the registers have no qubits".to_string());
+    }
+    let mut gates = vec![Gate::Reset];
+    match dist {
+        DistId::Zero => {}
+        DistId::Uniform => gates.extend((0..qubits).map(Gate::H)),
+        DistId::Bell if qubits != 2 => {
+            return Err(format!("bell prepares a 2-qubit register; the registers have {}", qubits));
+        }
+        DistId::Ghz if qubits < 2 => {
+            return Err(format!("ghz needs at least 2 qubits; the registers have {}", qubits));
+        }
+        DistId::Bell | DistId::Ghz => {
+            gates.push(Gate::H(0));
+            gates.extend((1..qubits).map(|target| Gate::Cx { control: 0, target }));
+        }
+    }
+    Ok(gates)
 }
 
 /// Whether `kernel` takes an angle: `rotate` and `phase_shift`, whose

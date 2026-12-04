@@ -821,17 +821,37 @@ fn test_emit_halt() {
 fn test_emit_qprep() {
     let instr = Instruction::QPrep { dst: 0, dist: DistId::Uniform };
     let lines = instr.to_qasm(&fragment_config());
-    assert!(lines.len() >= 2);
-    assert_eq!(lines[0], "reset q0;");
-    assert!(lines[1].contains("uniform"));
+    assert!(lines[0].contains("uniform"));
+    assert_eq!(lines[1..], ["reset q0;", "h q0[0];", "h q0[1];"]);
 }
 
 #[test]
 fn test_emit_qprep_zero_dist() {
     let instr = Instruction::QPrep { dst: 1, dist: DistId::Zero };
     let lines = instr.to_qasm(&fragment_config());
-    assert_eq!(lines[0], "reset q1;");
-    assert!(lines[1].contains("zero"));
+    assert!(lines[0].contains("zero"));
+    assert_eq!(lines[1..], ["reset q1;"]);
+}
+
+/// bell and ghz are their circuits; bell, a 2-qubit register in the VM, has
+/// none on registers of another size.
+#[test]
+fn test_emit_qprep_entangled() {
+    let three = EmitConfig { qubits: Some(3), ..fragment_config() };
+    let ghz = Instruction::QPrep { dst: 2, dist: DistId::Ghz };
+    assert_eq!(
+        ghz.to_qasm(&three)[1..],
+        ["reset q2;", "h q2[0];", "cx q2[0], q2[1];", "cx q2[0], q2[2];"]
+    );
+    let bell = Instruction::QPrep { dst: 0, dist: DistId::Bell };
+    assert_eq!(
+        bell.to_qasm(&fragment_config())[1..],
+        ["reset q0;", "h q0[0];", "cx q0[0], q0[1];"]
+    );
+    assert_eq!(
+        bell.to_qasm(&three)[1],
+        "// no QASM circuit: bell prepares a 2-qubit register; the registers have 3"
+    );
 }
 
 #[test]
@@ -1242,7 +1262,7 @@ fn test_emit_qasm_lists_what_it_does_not_implement() {
         Instruction::ILdi { dst: 0, imm: 3 },
         Instruction::ILdm { dst: 1, addr: 4 },
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        Instruction::QPrep { dst: 0, dist: DistId::Uniform },
+        Instruction::QPrep { dst: 0, dist: DistId::Bell },
         Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 0, tgt_qubit_reg: 1 },
         Instruction::QCnot { dst: 1, src: 0, ctrl_qubit_reg: 0, tgt_qubit_reg: 1 },
         Instruction::Jif { pred: 0, target: "end".into() },
@@ -1251,7 +1271,8 @@ fn test_emit_qasm_lists_what_it_does_not_implement() {
         Instruction::Halt,
     ];
     let parsed = ParsedProgram { instructions: program.clone(), ..Default::default() };
-    let emitted = emit_qasm(&parsed, &EmitConfig::fragment());
+    let three = EmitConfig { qubits: Some(3), ..EmitConfig::fragment() };
+    let emitted = emit_qasm(&parsed, &three);
     let listed: Vec<(usize, &str)> = emitted
         .unsupported
         .iter()
@@ -1259,7 +1280,7 @@ fn test_emit_qasm_lists_what_it_does_not_implement() {
         .collect();
     assert_eq!(listed, [(1, "ildm"), (3, "qprep"), (5, "qcnot"), (6, "jif")]);
     assert!(emitted.unsupported[2].reason.contains("moves the state"), "{:?}", emitted.unsupported);
-    assert_eq!(emitted.qasm, emit_qasm_program(&program, &EmitConfig::fragment()));
+    assert_eq!(emitted.qasm, emit_qasm_program(&program, &three));
 }
 
 /// Every instruction whose QASM is only comments is listed as unsupported:

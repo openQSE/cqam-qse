@@ -260,8 +260,8 @@ fn test_qasm_qprep_all_distributions() {
     ] {
         let instr = Instruction::QPrep { dst: 0, dist };
         let lines = instr.to_qasm(&EmitConfig::fragment());
-        assert_eq!(lines[0], "reset q0;");
-        assert!(lines[1].contains(name), "Expected comment to contain '{}'", name);
+        assert!(lines[0].contains(name), "Expected comment to contain '{}'", name);
+        assert_eq!(lines[1], "reset q0;");
     }
 }
 
