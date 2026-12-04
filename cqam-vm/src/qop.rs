@@ -7,7 +7,9 @@ use crate::context::ExecutionContext;
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
-use cqam_core::quantum_backend::{KernelParams, ObserveResult, QuantumBackend};
+use cqam_core::quantum_backend::{
+    KernelParams, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
+};
 use cqam_core::register::HybridValue;
 use cqam_sim::complex::C64;
 
@@ -207,9 +209,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 let cmem_data = pre_read_cmem_int(ctx, *kernel, param0, param1, handle, backend)?;
 
                 let params = KernelParams::Int { param0, param1, cmem_data };
-                let (new_handle, result) = backend.apply_kernel(handle, *kernel, &params)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 let (sf, ef, inf) = kernel_intent(*kernel);
                 ctx.psw.sf = sf;
@@ -227,9 +234,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             if let Some(handle) = ctx.qregs[*src as usize] {
                 let params = KernelParams::Float { param0: fparam0, param1: fparam1 };
-                let (new_handle, result) = backend.apply_kernel(handle, *kernel, &params)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 let (sf, ef, inf) = kernel_intent(*kernel);
                 ctx.psw.sf = sf;
@@ -250,9 +262,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     param0: C64(zparam0.0, zparam0.1),
                     param1: C64(zparam1.0, zparam1.1),
                 };
-                let (new_handle, result) = backend.apply_kernel(handle, *kernel, &params)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 let (sf, ef, inf) = kernel_intent(*kernel);
                 ctx.psw.sf = sf;
@@ -461,10 +478,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 let gate = cnot_gate();
-                let (new_handle, result) =
-                    backend.apply_two_qubit_gate(handle, ctrl, tgt, &gate)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 ctx.psw.sf = false;
                 ctx.psw.ef = true;
@@ -489,9 +510,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     RotAxis::Z => rotation_z(theta),
                 };
 
-                let (new_handle, result) = backend.apply_single_gate(handle, qubit, &gate)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::SingleGate { qubit, gate }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 ctx.psw.sf = true;
                 ctx.psw.ef = false;
@@ -591,10 +617,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     .map(|&[re, im]| C64(f64::from_bits(re as u64), f64::from_bits(im as u64)))
                     .collect();
 
-                let (new_handle, result) =
-                    backend.apply_custom_unitary(handle, &unitary, dim_val)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::CustomUnitary { unitary: &unitary, dim: dim_val }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 ctx.psw.sf = true;
                 ctx.psw.ef = true;
@@ -621,10 +651,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 let gate = cz_gate();
-                let (new_handle, result) =
-                    backend.apply_two_qubit_gate(handle, ctrl, tgt, &gate)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 ctx.psw.sf = false;
                 ctx.psw.ef = true;
@@ -651,10 +685,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 }
 
                 let gate = swap_gate();
-                let (new_handle, result) =
-                    backend.apply_two_qubit_gate(handle, qubit_a, qubit_b, &gate)?;
-
-                ctx.set_qreg(*dst, new_handle, backend);
+                let result = apply_to_qreg(
+                    ctx,
+                    backend,
+                    *dst,
+                    *src,
+                    handle,
+                    &[RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }],
+                )?;
                 ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
                 ctx.psw.sf = false;
                 ctx.psw.ef = false;
@@ -952,37 +990,12 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         let n = backend.num_qubits(handle)?;
         let gate = gate_fn();
 
-        let mut current_handle = handle;
-        let mut last_purity = None;
-        for qubit in 0..n {
-            if (mask >> qubit) & 1 == 1 {
-                let (new_handle, result) =
-                    backend.apply_single_gate(current_handle, qubit, &gate)?;
-                if current_handle != handle {
-                    backend.release(current_handle);
-                }
-                current_handle = new_handle;
-                last_purity = Some(result.purity);
-            }
-        }
-
-        // If no gates were applied (mask was empty), current_handle == handle.
-        // When dst == src and no gate was applied, the state is unchanged -- skip set_qreg
-        // to avoid releasing the original handle and invalidating it.
-        if current_handle == handle && dst == src {
-            // No-op: nothing changed.
-        } else if current_handle == handle && dst != src {
-            // Need an independent copy for the destination.
-            let cloned = backend.clone_state(handle)?;
-            ctx.set_qreg(dst, cloned, backend);
-        } else {
-            ctx.set_qreg(dst, current_handle, backend);
-        }
+        let ops: Vec<RegisterOp<'_>> = (0..n)
+            .filter(|&qubit| (mask >> qubit) & 1 == 1)
+            .map(|qubit| RegisterOp::SingleGate { qubit, gate })
+            .collect();
         // An empty mask leaves the state as it was, mixed or not.
-        let purity = match last_purity {
-            Some(purity) => purity,
-            None => backend.purity(handle)?,
-        };
+        let purity = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?.purity;
         ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
         ctx.psw.sf = intent.0;
         ctx.psw.ef = intent.1;
@@ -996,6 +1009,44 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
 // =============================================================================
 // CMEM pre-reading for integer-context kernels
 // =============================================================================
+
+/// Apply `ops` to Q[`src`] (holding `handle`) and put the result in
+/// Q[`dst`]. When they are the same register the backend updates the state
+/// in place; otherwise the first op makes the copy that Q[`dst`] receives.
+/// On error Q[`dst`] is unchanged unless it is Q[`src`] (see
+/// [`QuantumBackend::apply_in_place`]).
+fn apply_to_qreg<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    dst: u8,
+    src: u8,
+    handle: QRegHandle,
+    ops: &[RegisterOp<'_>],
+) -> Result<QOpResult, CqamError> {
+    if dst == src {
+        return backend.apply_in_place(handle, ops);
+    }
+    let Some((&first, rest)) = ops.split_first() else {
+        // Nothing to apply: Q[dst] gets a copy.
+        let copy = backend.clone_state(handle)?;
+        let result =
+            QOpResult { purity: backend.purity(copy)?, num_qubits: backend.num_qubits(copy)? };
+        ctx.set_qreg(dst, copy, backend);
+        return Ok(result);
+    };
+    let (copy, mut result) = backend.apply(handle, first)?;
+    if !rest.is_empty() {
+        match backend.apply_in_place(copy, rest) {
+            Ok(last) => result = last,
+            Err(err) => {
+                backend.release(copy);
+                return Err(err);
+            }
+        }
+    }
+    ctx.set_qreg(dst, copy, backend);
+    Ok(result)
+}
 
 /// R-register value `raw` as a qubit of a register of `n` qubits. A value
 /// outside `0..n` is out of range; it is not narrowed, so 256 is not qubit 0.
@@ -1018,7 +1069,7 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
     kernel: KernelId,
     param0: i64,
     param1: i64,
-    handle: cqam_core::quantum_backend::QRegHandle,
+    handle: QRegHandle,
     backend: &B,
 ) -> Result<Vec<i64>, CqamError> {
     match kernel {

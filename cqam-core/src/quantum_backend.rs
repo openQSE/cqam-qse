@@ -97,6 +97,25 @@ pub enum KernelParams {
 }
 
 // =============================================================================
+// Register operations
+// =============================================================================
+
+/// One state-changing operation on a register, for
+/// [`QuantumBackend::apply`] and [`QuantumBackend::apply_in_place`].
+#[derive(Debug, Clone, Copy)]
+pub enum RegisterOp<'a> {
+    /// A named kernel ([`QuantumBackend::apply_kernel`]).
+    Kernel { kernel: KernelId, params: &'a KernelParams },
+    /// A 2x2 unitary on one qubit ([`QuantumBackend::apply_single_gate`]).
+    SingleGate { qubit: u8, gate: [C64; 4] },
+    /// A 4x4 unitary on two qubits ([`QuantumBackend::apply_two_qubit_gate`]).
+    TwoQubitGate { qubit_a: u8, qubit_b: u8, gate: [C64; 16] },
+    /// A `dim` x `dim` unitary on the whole register
+    /// ([`QuantumBackend::apply_custom_unitary`]).
+    CustomUnitary { unitary: &'a [C64], dim: usize },
+}
+
+// =============================================================================
 // Trait definition
 // =============================================================================
 
@@ -204,6 +223,74 @@ pub trait QuantumBackend: Send {
         dim: usize,
     ) -> Result<(QRegHandle, QOpResult), CqamError>;
 
+    /// Apply one operation, returning a new handle as the method for that
+    /// operation does; the source handle remains valid.
+    fn apply(
+        &mut self,
+        handle: QRegHandle,
+        op: RegisterOp<'_>,
+    ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        match op {
+            RegisterOp::Kernel { kernel, params } => self.apply_kernel(handle, kernel, params),
+            RegisterOp::SingleGate { qubit, gate } => self.apply_single_gate(handle, qubit, &gate),
+            RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
+                self.apply_two_qubit_gate(handle, qubit_a, qubit_b, &gate)
+            }
+            RegisterOp::CustomUnitary { unitary, dim } => {
+                self.apply_custom_unitary(handle, unitary, dim)
+            }
+        }
+    }
+
+    /// Apply `ops` in order to the register `handle`, which then holds the
+    /// result. The VM calls this when an instruction writes back to its
+    /// source register, so a backend can update the state in place rather
+    /// than copying it for every operation.
+    ///
+    /// If an operation fails, the register holds the state left by the
+    /// operations before it, and the error is returned. With no operations
+    /// the state is unchanged and its metadata is returned.
+    ///
+    /// The default applies each operation with [`Self::apply`], releases the
+    /// intermediate states, and moves the last into `handle` with
+    /// [`Self::replace_state`].
+    fn apply_in_place(
+        &mut self,
+        handle: QRegHandle,
+        ops: &[RegisterOp<'_>],
+    ) -> Result<QOpResult, CqamError> {
+        let mut current = handle;
+        let mut last = None;
+        let mut failure = None;
+        for &op in ops {
+            match self.apply(current, op) {
+                Ok((next, result)) => {
+                    if current != handle {
+                        self.release(current);
+                    }
+                    current = next;
+                    last = Some(result);
+                }
+                Err(err) => {
+                    failure = Some(err);
+                    break;
+                }
+            }
+        }
+        if current != handle {
+            self.replace_state(handle, current)?;
+        }
+        if let Some(err) = failure {
+            return Err(err);
+        }
+        match last {
+            Some(result) => Ok(result),
+            None => {
+                Ok(QOpResult { purity: self.purity(handle)?, num_qubits: self.num_qubits(handle)? })
+            }
+        }
+    }
+
     // =========================================================================
     // Observation / measurement
     // =========================================================================
@@ -307,6 +394,10 @@ pub trait QuantumBackend: Send {
     /// The original handle remains valid. The new handle refers to an
     /// independent copy of the quantum state.
     fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError>;
+
+    /// Move the state of `src` into `dst`: `dst` then refers to it, its
+    /// previous state is freed, and `src` is released.
+    fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError>;
 
     /// Release a handle, freeing the associated quantum state.
     ///

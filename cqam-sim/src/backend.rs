@@ -14,7 +14,7 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::{
-    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
+    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
 };
 
 use crate::complex::C64;
@@ -265,11 +265,98 @@ impl SimulationBackend {
         QRegHandle(id)
     }
 
+    /// The error for a handle with no state.
+    fn unknown_handle() -> CqamError {
+        CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 }
+    }
+
     /// Get a reference to the state for a handle.
     fn get_state(&self, handle: QRegHandle) -> Result<&QuantumRegister, CqamError> {
-        self.states
-            .get(&handle.0)
-            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })
+        self.states.get(&handle.0).ok_or_else(Self::unknown_handle)
+    }
+
+    /// Apply `op` to `qr` in place, followed by the noise the model attaches
+    /// to it. On error `qr` is unchanged.
+    fn apply_op_to(
+        &mut self,
+        qr: &mut QuantumRegister,
+        op: RegisterOp<'_>,
+    ) -> Result<(), CqamError> {
+        match op {
+            RegisterOp::Kernel { kernel, params } => {
+                let k = self.build_kernel(kernel, params, qr)?;
+                if matches!(qr, QuantumRegister::Pure(_)) && !k.supports_statevector() {
+                    // The kernel promotes the register to a density matrix.
+                    self.check_density_matrix_size("QKERNEL", qr.num_qubits())?;
+                }
+                *qr = qr.apply_kernel(k.as_ref())?;
+                if let Some(ref noise) = self.noise_model
+                    && self.noise_method == Some(NoiseMethod::DensityMatrix)
+                {
+                    Self::ensure_density_matrix(qr);
+                    noise.post_kernel(Self::as_density_matrix_mut(qr), 0, 0.0);
+                }
+            }
+            RegisterOp::SingleGate { qubit, gate } => {
+                qr.apply_single_qubit_gate(qubit, &gate);
+                self.inject_single_gate_noise(qr, qubit);
+            }
+            RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
+                qr.apply_two_qubit_gate(qubit_a, qubit_b, &gate);
+                self.inject_two_qubit_gate_noise(qr, qubit_a, qubit_b);
+            }
+            RegisterOp::CustomUnitary { unitary, dim } => {
+                Self::check_custom_unitary(qr, unitary, dim)?;
+                qr.apply_unitary(unitary);
+            }
+        }
+        Ok(())
+    }
+
+    /// Fail unless `unitary` is a `dim` x `dim` unitary on `qr`'s space.
+    fn check_custom_unitary(
+        qr: &QuantumRegister,
+        unitary: &[C64],
+        dim: usize,
+    ) -> Result<(), CqamError> {
+        let qr_dim = qr.dimension();
+        if dim != qr_dim || unitary.len() != dim * dim {
+            return Err(CqamError::TypeMismatch {
+                instruction: "QCUSTOM".to_string(),
+                detail: format!(
+                    "dim={} ({} entries) but Q[src] dimension={}",
+                    dim,
+                    unitary.len(),
+                    qr_dim
+                ),
+            });
+        }
+
+        // Validate unitarity: U^dagger * U ~= I
+        let tol = 1e-6;
+        for i in 0..dim {
+            for j in 0..dim {
+                let mut re_sum = 0.0_f64;
+                let mut im_sum = 0.0_f64;
+                for k in 0..dim {
+                    let a = unitary[k * dim + i];
+                    let b = unitary[k * dim + j];
+                    re_sum += a.0 * b.0 + a.1 * b.1;
+                    im_sum += a.0 * b.1 - a.1 * b.0;
+                }
+                let expected_re = if i == j { 1.0 } else { 0.0 };
+                if (re_sum - expected_re).abs() > tol || im_sum.abs() > tol {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "QCUSTOM".to_string(),
+                        detail: format!(
+                            "matrix is not unitary: (U^dagger*U)[{}][{}] = ({:.6}, {:.6}), expected ({:.1}, 0.0)",
+                            i, j, re_sum, im_sum, expected_re
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Make a QOpResult from a QuantumRegister reference.
@@ -449,24 +536,7 @@ impl QuantumBackend for SimulationBackend {
         kernel: KernelId,
         params: &KernelParams,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let qr = self.get_state(handle)?.clone();
-        let k = self.build_kernel(kernel, params, &qr)?;
-        if matches!(qr, QuantumRegister::Pure(_)) && !k.supports_statevector() {
-            // The kernel promotes the register to a density matrix.
-            self.check_density_matrix_size("QKERNEL", qr.num_qubits())?;
-        }
-        let mut result_qr = qr.apply_kernel(k.as_ref())?;
-        // Post-kernel noise
-        if let Some(ref noise) = self.noise_model
-            && self.noise_method == Some(NoiseMethod::DensityMatrix)
-        {
-            Self::ensure_density_matrix(&mut result_qr);
-            let dm = Self::as_density_matrix_mut(&mut result_qr);
-            noise.post_kernel(dm, 0, 0.0);
-        }
-        let result = Self::op_result(&result_qr);
-        let new_handle = self.alloc(result_qr);
-        Ok((new_handle, result))
+        self.apply(handle, RegisterOp::Kernel { kernel, params })
     }
 
     fn apply_single_gate(
@@ -475,12 +545,7 @@ impl QuantumBackend for SimulationBackend {
         target_qubit: u8,
         gate: &[C64; 4],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let mut qr = self.get_state(handle)?.clone();
-        qr.apply_single_qubit_gate(target_qubit, gate);
-        self.inject_single_gate_noise(&mut qr, target_qubit);
-        let result = Self::op_result(&qr);
-        let new_handle = self.alloc(qr);
-        Ok((new_handle, result))
+        self.apply(handle, RegisterOp::SingleGate { qubit: target_qubit, gate: *gate })
     }
 
     fn apply_two_qubit_gate(
@@ -490,12 +555,7 @@ impl QuantumBackend for SimulationBackend {
         qubit_b: u8,
         gate: &[C64; 16],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let mut qr = self.get_state(handle)?.clone();
-        qr.apply_two_qubit_gate(qubit_a, qubit_b, gate);
-        self.inject_two_qubit_gate_noise(&mut qr, qubit_a, qubit_b);
-        let result = Self::op_result(&qr);
-        let new_handle = self.alloc(qr);
-        Ok((new_handle, result))
+        self.apply(handle, RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate: *gate })
     }
 
     fn apply_custom_unitary(
@@ -504,45 +564,30 @@ impl QuantumBackend for SimulationBackend {
         unitary: &[C64],
         dim: usize,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let qr = self.get_state(handle)?;
-        let qr_dim = qr.dimension();
-        if dim != qr_dim {
-            return Err(CqamError::TypeMismatch {
-                instruction: "QCUSTOM".to_string(),
-                detail: format!("dim={} but Q[src] dimension={}", dim, qr_dim),
-            });
-        }
+        self.apply(handle, RegisterOp::CustomUnitary { unitary, dim })
+    }
 
-        // Validate unitarity: U^dagger * U ~= I
-        let tol = 1e-6;
-        for i in 0..dim {
-            for j in 0..dim {
-                let mut re_sum = 0.0_f64;
-                let mut im_sum = 0.0_f64;
-                for k in 0..dim {
-                    let a = unitary[k * dim + i];
-                    let b = unitary[k * dim + j];
-                    re_sum += a.0 * b.0 + a.1 * b.1;
-                    im_sum += a.0 * b.1 - a.1 * b.0;
-                }
-                let expected_re = if i == j { 1.0 } else { 0.0 };
-                if (re_sum - expected_re).abs() > tol || im_sum.abs() > tol {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QCUSTOM".to_string(),
-                        detail: format!(
-                            "matrix is not unitary: (U^dagger*U)[{}][{}] = ({:.6}, {:.6}), expected ({:.1}, 0.0)",
-                            i, j, re_sum, im_sum, expected_re
-                        ),
-                    });
-                }
-            }
-        }
+    fn apply(
+        &mut self,
+        handle: QRegHandle,
+        op: RegisterOp<'_>,
+    ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        let mut qr = self.get_state(handle)?.clone();
+        self.apply_op_to(&mut qr, op)?;
+        let result = Self::op_result(&qr);
+        Ok((self.alloc(qr), result))
+    }
 
-        let mut result_qr = qr.clone();
-        result_qr.apply_unitary(unitary);
-        let result = Self::op_result(&result_qr);
-        let new_handle = self.alloc(result_qr);
-        Ok((new_handle, result))
+    fn apply_in_place(
+        &mut self,
+        handle: QRegHandle,
+        ops: &[RegisterOp<'_>],
+    ) -> Result<QOpResult, CqamError> {
+        let mut qr = self.states.remove(&handle.0).ok_or_else(Self::unknown_handle)?;
+        let outcome = ops.iter().try_for_each(|&op| self.apply_op_to(&mut qr, op));
+        let result = Self::op_result(&qr);
+        self.states.insert(handle.0, qr);
+        outcome.map(|()| result)
     }
 
     fn observe(
@@ -778,6 +823,15 @@ impl QuantumBackend for SimulationBackend {
     fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError> {
         let qr = self.get_state(handle)?.clone();
         Ok(self.alloc(qr))
+    }
+
+    fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError> {
+        if !self.states.contains_key(&dst.0) {
+            return Err(Self::unknown_handle());
+        }
+        let qr = self.states.remove(&src.0).ok_or_else(Self::unknown_handle)?;
+        self.states.insert(dst.0, qr);
+        Ok(())
     }
 
     fn release(&mut self, handle: QRegHandle) {

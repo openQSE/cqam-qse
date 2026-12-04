@@ -3518,3 +3518,31 @@ fn test_masked_gate_with_an_empty_mask_reports_the_registers_purity() {
         assert!(ctx.psw.int_quantum_err, "dst {} mask {:#b}: no fidelity interrupt", dst, mask);
     }
 }
+
+#[test]
+fn test_writing_back_to_the_source_updates_the_register_in_place() {
+    // dst == src: the register keeps its handle; the backend no longer
+    // copies the state for each gate (a masked gate made one copy per
+    // selected qubit).
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+        .unwrap();
+    let handle = ctx.qregs[0];
+    ctx.iregs.set(0, 0b11).unwrap();
+    ctx.iregs.set(1, 1).unwrap();
+    for instr in [
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 0 },
+        Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 2, tgt_qubit_reg: 1 },
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
+    ] {
+        execute_qop(&mut ctx, &instr, &mut backend).unwrap();
+        assert_eq!(ctx.qregs[0], handle, "{:?}", instr);
+    }
+
+    // dst != src: Q[dst] gets a new state and Q[src] is unchanged.
+    execute_qop(&mut ctx, &Instruction::QFlip { dst: 1, src: 0, mask_reg: 0 }, &mut backend)
+        .unwrap();
+    assert_ne!(ctx.qregs[1], handle);
+    assert_eq!(ctx.qregs[0], handle);
+}

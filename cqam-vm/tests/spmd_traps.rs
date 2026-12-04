@@ -300,6 +300,9 @@ impl QuantumBackend for PanickingBackend {
     fn apply_custom_unitary(&mut self, _: QRegHandle, _: &[C64], _: usize) -> QOp {
         unreachable!()
     }
+    fn replace_state(&mut self, _: QRegHandle, _: QRegHandle) -> Result<(), CqamError> {
+        unreachable!()
+    }
     fn observe(
         &mut self,
         _: QRegHandle,

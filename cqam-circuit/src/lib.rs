@@ -760,6 +760,25 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         Ok(new_handle)
     }
 
+    fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError> {
+        self.validate_handle(dst)?;
+        let wires = self.validate_handle(src)?.clone();
+        let num_qubits = self.handle_num_qubits[&src.0];
+        let dist = self.handle_dist.get(&src.0).copied();
+        let evolved = self.evolved_handles.contains(&src.0);
+        self.release(src);
+        self.release(dst);
+        self.handle_wires.insert(dst.0, wires);
+        self.handle_num_qubits.insert(dst.0, num_qubits);
+        if let Some(dist) = dist {
+            self.handle_dist.insert(dst.0, dist);
+        }
+        if evolved {
+            self.evolved_handles.insert(dst.0);
+        }
+        Ok(())
+    }
+
     fn release(&mut self, handle: QRegHandle) {
         self.handle_wires.remove(&handle.0);
         self.handle_num_qubits.remove(&handle.0);
@@ -918,6 +937,7 @@ fn pick_weighted(counts: &std::collections::BTreeMap<u64, u32>, target: u32) -> 
 mod tests {
     use super::*;
     use cqam_core::instruction::KernelId;
+    use cqam_core::quantum_backend::RegisterOp;
 
     use cqam_core::native_ir::NativeGateSet;
     use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
@@ -1135,6 +1155,24 @@ mod tests {
         cb.apply_single_gate(h, 0, &gate).unwrap();
         let err_h = cb.clone_state(h);
         assert!(err_h.is_err(), "Cloning an evolved handle must fail");
+    }
+
+    #[test]
+    fn test_apply_in_place_keeps_the_handle() {
+        // CircuitBackend uses the trait's default apply_in_place.
+        let mut cb = make_backend();
+        let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let ops = [
+            RegisterOp::SingleGate { qubit: 0, gate: h_gate() },
+            RegisterOp::SingleGate { qubit: 1, gate: h_gate() },
+        ];
+        let result = cb.apply_in_place(h, &ops).unwrap();
+        assert_eq!(result.num_qubits, 2);
+        // The handle still names the register's wires, and no other handle
+        // is left behind.
+        assert_eq!(cb.handle_wires.keys().collect::<Vec<_>>(), vec![&h.0]);
+        let buf = cb.buffer.as_ref().unwrap();
+        assert_eq!(buf.ops.iter().filter(|op| matches!(op, Op::Gate1q(_))).count(), 2);
     }
 
     #[test]
