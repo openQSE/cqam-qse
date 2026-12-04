@@ -102,8 +102,8 @@ all registers start as Mixed regardless of the operation.
 Fidelity metrics available on density matrices:
 
 - `purity()`: Tr(rho^2), equals 1.0 for pure states, < 1.0 for mixed states.
-- `von_neumann_entropy()`: true S(rho) = -Tr(rho log rho) computed via Jacobi
-  eigendecomposition of rho, normalized to [0, 1].
+- `von_neumann_entropy()`: true S(rho) = -Tr(rho log rho) computed from the
+  eigenvalues of rho, normalized to [0, 1].
 - `diagonal_entropy()`: Shannon entropy of the measurement probability
   distribution (fast approximation, does not require eigendecomposition).
 - `entanglement_entropy()`: von Neumann entropy of the reduced density matrix
@@ -136,7 +136,7 @@ that threshold to avoid scheduling overhead on small registers.
 Operations parallelized in `cqam-sim`:
 
 - **Density matrix:** `apply_unitary`, `apply_two_qubit_gate`, `partial_trace_b`, `purity`,
-  `tensor_product`, `jacobi_eigenvalues`, `diagonal_probabilities`, `von_neumann_entropy`
+  `tensor_product`, `eigenvalues`, `diagonal_probabilities`, `von_neumann_entropy`
 - **Statevector:** `apply_unitary`, `apply_single_qubit_gate`, `apply_two_qubit_gate`,
   `measure_qubit`, `tensor_product`, `diagonal_probabilities`
 - **Kernels:** the `apply_sv` methods of the `grover_iter`, `diffuse`, `rotate`, `phase_shift`,

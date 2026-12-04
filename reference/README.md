@@ -14,7 +14,7 @@ Abstract Machine (CQAM).
 - [Machine Specification](./spec.md) — Formal machine model: register files,
   memory banks, program status word, interrupt model, quantum simulation model
   (dual Statevector/DensityMatrix backends, QuantumRegister enum, fidelity
-  metrics via Jacobi eigendecomposition), hybrid execution model, and formal
+  metrics from eigenvalues), hybrid execution model, and formal
   operational semantics.
 
 - [Binary Opcode Reference](./opcodes.md) — 32-bit instruction word encoding

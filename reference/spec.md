@@ -235,8 +235,9 @@ registers report purity = 1.0 by definition.
 
 - `purity()`: Tr(rho^2) = sum_{i,j} |rho[i][j]|^2. Equals 1.0 for pure
   states; strictly less than 1.0 for mixed states.
-- `von_neumann_entropy()`: True S(rho) = -Tr(rho log rho), computed via
-  Jacobi eigendecomposition of rho to obtain eigenvalues {lambda_k}.
+- `von_neumann_entropy()`: True S(rho) = -Tr(rho log rho), computed from
+  the eigenvalues {lambda_k} of rho (Householder reduction to tridiagonal
+  form, then implicit QL).
   S = -sum_k lambda_k * log(lambda_k) (zero terms skipped). Normalized to [0,1]
   by dividing by log(dim). Equals 0 for pure states; equals 1 for maximally
   mixed states.

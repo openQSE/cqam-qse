@@ -8,8 +8,8 @@
 mod construction;
 mod core;
 mod display;
+mod eigen;
 mod gates;
-mod jacobi;
 mod measurement;
 mod metrics;
 mod noise;

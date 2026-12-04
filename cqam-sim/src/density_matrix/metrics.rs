@@ -1,7 +1,7 @@
 //! Purity, entropy, partial trace, and validation metrics for `DensityMatrix`.
 
 use super::DensityMatrix;
-use super::jacobi::jacobi_eigenvalues;
+use super::eigen::hermitian_eigenvalues;
 use crate::complex::C64;
 use crate::constants::{EF_EPSILON, SF_EPSILON};
 use crate::par;
@@ -120,7 +120,8 @@ impl DensityMatrix {
         if max_entropy > 0.0 { entropy / max_entropy } else { 0.0 }
     }
 
-    /// Compute the eigenvalues of the density matrix via Jacobi iteration.
+    /// The eigenvalues of the density matrix, in O(dim^3): Householder
+    /// reduction to tridiagonal form, then implicit QL.
     ///
     /// Returns eigenvalues sorted in descending order. All eigenvalues are
     /// real (density matrices are Hermitian). Negative eigenvalues from
@@ -128,7 +129,7 @@ impl DensityMatrix {
     pub fn eigenvalues(&self) -> Vec<f64> {
         let dim = self.dimension();
         let mut matrix = self.data.clone();
-        jacobi_eigenvalues(&mut matrix, dim, 1e-12, 1000 * dim * dim)
+        hermitian_eigenvalues(&mut matrix, dim)
     }
 
     /// True von Neumann entropy: S(rho) = -Tr(rho log rho).
