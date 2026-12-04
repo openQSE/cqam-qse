@@ -9,7 +9,6 @@ license.workspace = true
 cqam-core.workspace = true
 cqam-sim.workspace = true
 log.workspace = true
-rayon.workspace = true
 
 [dev-dependencies]
 cqam-sim.workspace = true

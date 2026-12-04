@@ -12,11 +12,20 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ReduceFn};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::{DeviceDist, HybridValue};
-use cqam_sim::par::ordered_sum;
-use rayon::prelude::*;
+use cqam_sim::par;
 use std::sync::Arc;
 
-use cqam_sim::constants::PAR_THRESHOLD;
+/// The mean outcome of a distribution of (outcome, probability) entries.
+fn dist_mean(entries: &[(u64, f64)]) -> f64 {
+    par::ordered_sum(entries.len(), 0.0, |i| entries[i].0 as f64 * entries[i].1)
+}
+
+/// The most probable outcome of a distribution, the last of equally
+/// probable ones; 0 for an empty one.
+fn most_probable(entries: &[(u64, f64)]) -> i64 {
+    par::max_by(entries, |a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+        .map_or(0, |&(val, _)| val as i64)
+}
 
 /// Execute a hybrid instruction with fork/merge support.
 ///
@@ -291,21 +300,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                             $ctx.iregs.set($dst, ($body)(re))?;
                         }
                         HybridValue::Dist(ref entries) => {
-                            let mean: f64 = if entries.len() >= PAR_THRESHOLD {
-                                ordered_sum(entries.len(), 0.0, |i| {
-                                    let (val, prob) = entries[i];
-                                    val as f64 * prob
-                                })
-                            } else {
-                                entries.iter().map(|(val, prob)| *val as f64 * prob).sum()
-                            };
-                            $ctx.iregs.set($dst, ($body)(mean))?;
+                            $ctx.iregs.set($dst, ($body)(dist_mean(entries)))?;
                         }
                         HybridValue::Hist(ref hist) => {
-                            let entries = hist.to_dist();
-                            let mean: f64 =
-                                entries.iter().map(|(val, prob)| *val as f64 * prob).sum();
-                            $ctx.iregs.set($dst, ($body)(mean))?;
+                            $ctx.iregs.set($dst, ($body)(dist_mean(&hist.to_dist())))?;
                         }
                         HybridValue::Int(v) => {
                             $ctx.iregs.set($dst, ($body)(v as f64))?;
@@ -446,13 +444,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ReduceFn::Mean => hreduce_dist_to_float!(
                     hybrid_val,
                     "MEAN",
-                    |e: &[(u64, f64)]| {
-                        if e.len() >= PAR_THRESHOLD {
-                            ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1)
-                        } else {
-                            e.iter().map(|(val, prob)| *val as f64 * prob).sum::<f64>()
-                        }
-                    },
+                    dist_mean,
                     |d: &DeviceDist| d.0.mean(),
                     ctx,
                     *dst
@@ -462,74 +454,24 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     hybrid_val,
                     "VARIANCE",
                     |e: &[(u64, f64)]| {
-                        if e.len() >= PAR_THRESHOLD {
-                            let mean = ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1);
-                            ordered_sum(e.len(), 0.0, |i| {
-                                let d = e[i].0 as f64 - mean;
-                                d * d * e[i].1
-                            })
-                        } else {
-                            let mean: f64 = e.iter().map(|(val, prob)| *val as f64 * prob).sum();
-                            e.iter()
-                                .map(|(val, prob)| {
-                                    let d = *val as f64 - mean;
-                                    d * d * prob
-                                })
-                                .sum::<f64>()
-                        }
+                        let mean = dist_mean(e);
+                        par::ordered_sum(e.len(), 0.0, |i| {
+                            let d = e[i].0 as f64 - mean;
+                            d * d * e[i].1
+                        })
                     },
                     |d: &DeviceDist| d.0.variance(d.0.mean()?),
                     ctx,
                     *dst
                 ),
 
-                ReduceFn::Mode => hreduce_dist_to_int!(
-                    hybrid_val,
-                    "MODE",
-                    |e: &[(u64, f64)]| {
-                        if e.len() >= PAR_THRESHOLD {
-                            e.par_iter()
-                                .max_by(|a, b| {
-                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
-                                })
-                                .map(|(val, _)| *val as i64)
-                                .unwrap_or(0)
-                        } else {
-                            e.iter()
-                                .max_by(|a, b| {
-                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
-                                })
-                                .map(|(val, _)| *val as i64)
-                                .unwrap_or(0)
-                        }
-                    },
-                    ctx,
-                    *dst
-                ),
+                ReduceFn::Mode => {
+                    hreduce_dist_to_int!(hybrid_val, "MODE", most_probable, ctx, *dst)
+                }
 
-                ReduceFn::Argmax => hreduce_dist_to_int!(
-                    hybrid_val,
-                    "ARGMAX",
-                    |e: &[(u64, f64)]| {
-                        if e.len() >= PAR_THRESHOLD {
-                            e.par_iter()
-                                .max_by(|a, b| {
-                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
-                                })
-                                .map(|(val, _)| *val as i64)
-                                .unwrap_or(0)
-                        } else {
-                            e.iter()
-                                .max_by(|a, b| {
-                                    a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
-                                })
-                                .map(|(val, _)| *val as i64)
-                                .unwrap_or(0)
-                        }
-                    },
-                    ctx,
-                    *dst
-                ),
+                ReduceFn::Argmax => {
+                    hreduce_dist_to_int!(hybrid_val, "ARGMAX", most_probable, ctx, *dst)
+                }
 
                 ReduceFn::ConjZ => match *hybrid_val {
                     HybridValue::Complex(C64(re, im)) => ctx.zregs.set(*dst, C64(re, -im))?,
@@ -580,22 +522,11 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     }
                     let eigenvalue_addr = |k: u64| (base as usize + k as usize) as u16;
 
-                    let expectation = if entries_ref.len() >= PAR_THRESHOLD {
-                        let cmem = &ctx.cmem;
-                        ordered_sum(entries_ref.len(), 0.0, |i| {
-                            let (val, prob) = entries_ref[i];
-                            let eigenvalue = f64::from_bits(cmem.load(eigenvalue_addr(val)) as u64);
-                            eigenvalue * prob
-                        })
-                    } else {
-                        let mut exp = 0.0f64;
-                        for (val, prob) in entries_ref {
-                            let eigenvalue =
-                                f64::from_bits(ctx.cmem.load(eigenvalue_addr(*val)) as u64);
-                            exp += eigenvalue * prob;
-                        }
-                        exp
-                    };
+                    let cmem = &ctx.cmem;
+                    let expectation = par::ordered_sum(entries_ref.len(), 0.0, |i| {
+                        let (val, prob) = entries_ref[i];
+                        f64::from_bits(cmem.load(eigenvalue_addr(val)) as u64) * prob
+                    });
 
                     ctx.fregs.set(*dst, expectation)?;
                 }
