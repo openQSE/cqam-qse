@@ -485,8 +485,11 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 CqamError::UninitializedRegister { file: "Q".to_string(), index: *src1 }
             })?;
 
-            let (new_handle, result) = backend.tensor_product(h0, h1)?;
-            // tensor_product consumes both handles
+            // tensor_product consumes both handles, unless it fails.
+            let (new_handle, result) = backend.tensor_product(h0, h1).inspect_err(|_| {
+                ctx.qregs[*src0 as usize] = Some(h0);
+                ctx.qregs[*src1 as usize] = Some(h1);
+            })?;
 
             ctx.set_qreg(*dst, new_handle, backend);
             ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);

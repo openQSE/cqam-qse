@@ -144,3 +144,16 @@ fn partial_trace_respects_the_density_matrix_limit() {
         Err(CqamError::DensityMatrixTooLarge { qubits: 15, .. })
     ));
 }
+
+/// A tensor product over the statevector limit fails, and both registers
+/// are still there: the backend removed them before computing the product.
+#[test]
+fn a_failed_tensor_product_keeps_its_operands() {
+    let mut backend = SimulationBackend::new();
+    let (a, _) = backend.prep(DistId::Zero, 13, false).unwrap();
+    let (b, _) = backend.prep(DistId::Uniform, 13, false).unwrap();
+    assert!(matches!(backend.tensor_product(a, b), Err(CqamError::QubitLimitExceeded { .. })));
+    assert_eq!(backend.num_qubits(a).unwrap(), 13);
+    assert_eq!(backend.num_qubits(b).unwrap(), 13);
+    assert!((backend.amplitude(b, 0).unwrap().0 - (1.0 / 8192f64).sqrt()).abs() < 1e-12);
+}

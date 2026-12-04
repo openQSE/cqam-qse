@@ -679,9 +679,13 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             self.check_density_matrix_size("QTENSOR", qubits)?;
         }
 
-        let a = self.take_state(handle_a)?;
-        let b = self.take_state(handle_b)?;
-        let result = self.engine.tensor(&a, &b)?;
+        // Both handles are consumed, but only once the product exists: on
+        // error the operands stay. (The same handle twice is rho (x) rho.)
+        let result = self.engine.tensor(a, b)?;
+        self.take_state(handle_a)?;
+        if handle_b != handle_a {
+            self.take_state(handle_b)?;
+        }
         Ok(self.alloc_result(result, None))
     }
 

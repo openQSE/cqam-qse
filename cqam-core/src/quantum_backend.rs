@@ -335,7 +335,8 @@ pub trait QuantumBackend: Send {
     /// Tensor product of two quantum registers.
     ///
     /// Maps to: QTENSOR
-    /// Both source handles are consumed (invalidated).
+    /// Both source handles are consumed (invalidated) if it succeeds; on
+    /// error they remain valid.
     /// Returns a new handle for the combined register.
     fn tensor_product(
         &mut self,

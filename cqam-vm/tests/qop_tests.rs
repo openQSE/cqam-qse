@@ -3546,3 +3546,27 @@ fn test_writing_back_to_the_source_updates_the_register_in_place() {
     assert_ne!(ctx.qregs[1], handle);
     assert_eq!(ctx.qregs[0], handle);
 }
+
+/// A QTENSOR the backend refuses leaves Q[src0] and Q[src1] as they were
+/// (the debugger stops on the error with the registers on show). It used to
+/// empty both.
+#[test]
+fn test_failed_qtensor_keeps_source_registers() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    ctx.config.default_qubits = 13;
+    let mut backend = test_backend();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+        .unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 1, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
+
+    let err =
+        execute_qop(&mut ctx, &Instruction::QTensor { dst: 2, src0: 0, src1: 1 }, &mut backend);
+    assert!(matches!(err, Err(CqamError::QubitLimitExceeded { .. })), "{:?}", err);
+
+    assert!(ctx.qregs[2].is_none());
+    for q in [0, 1] {
+        let handle = ctx.qregs[q].expect("source register emptied");
+        assert_eq!(backend.num_qubits(handle).unwrap(), 13);
+    }
+}
