@@ -9,6 +9,7 @@
 //! permutation over GF(2) (XOR masks, bit reorderings, CNOT networks) becomes
 //! at most n^2 CX and n X gates.
 
+use super::Ancillas;
 use super::grover::decompose_multi_cx;
 use super::helpers::{cx, x};
 use crate::error::MicroError;
@@ -182,7 +183,7 @@ fn affine_circuit(wires: &[QWire], columns: &[usize], offset: usize) -> Vec<Op> 
 ///
 /// Bit `wires[i]` flips when all less-significant bits `wires[i+1..n-1]` are 1,
 /// i.e. carry has propagated all the way up to position i.
-fn increment_circuit(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
+fn increment_circuit(wires: &[QWire], ancilla: Ancillas) -> Vec<Op> {
     let n = wires.len();
     let mut ops = Vec::new();
 
@@ -202,7 +203,7 @@ fn increment_circuit(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
 ///
 /// Since every gate in the increment circuit is self-adjoint (MCX, X),
 /// the decrement is the increment sequence in reverse order.
-fn decrement_circuit(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
+fn decrement_circuit(wires: &[QWire], ancilla: Ancillas) -> Vec<Op> {
     let n = wires.len();
     let mut ops = Vec::new();
 
@@ -221,7 +222,7 @@ fn decrement_circuit(wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
 /// Emit a controlled increment (+1 mod 2^p) with `coin` as an extra control.
 ///
 /// Every gate in the increment circuit gets `coin` prepended to its control list.
-fn controlled_increment(coin: QWire, pos_wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
+fn controlled_increment(coin: QWire, pos_wires: &[QWire], ancilla: Ancillas) -> Vec<Op> {
     let p = pos_wires.len();
     let mut ops = Vec::new();
 
@@ -241,7 +242,7 @@ fn controlled_increment(coin: QWire, pos_wires: &[QWire], ancilla: Option<QWire>
 /// Emit a controlled decrement (-1 mod 2^p) with `coin` as an extra control.
 ///
 /// Adjoint of controlled increment: same cascade in reverse order.
-fn controlled_decrement(coin: QWire, pos_wires: &[QWire], ancilla: Option<QWire>) -> Vec<Op> {
+fn controlled_decrement(coin: QWire, pos_wires: &[QWire], ancilla: Ancillas) -> Vec<Op> {
     let p = pos_wires.len();
     let mut ops = Vec::new();
 
@@ -270,7 +271,7 @@ fn coin_conditioned_shift_circuit(
     wires: &[QWire],
     shift_0: i64,
     shift_1: i64,
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Vec<Op> {
     let coin = wires[0];
     let pos = &wires[1..];
@@ -339,7 +340,7 @@ fn decompose_transposition(
     n: usize,
     a: usize,
     b: usize,
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Vec<Op> {
     if a == b {
         return vec![];
@@ -374,7 +375,7 @@ fn decompose_single_bit_transposition(
     a: usize,
     _b: usize,
     target_bit: usize,
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Vec<Op> {
     // The target qubit is at bit position target_bit.
     // Controls: all other bits must match the common value (from a or b, they are the same
@@ -412,7 +413,7 @@ fn decompose_generic(
     wires: &[QWire],
     n: usize,
     table: &[usize],
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Result<Vec<Op>, MicroError> {
     let transpositions = permutation_to_transpositions(table);
     let mut ops = Vec::new();
@@ -439,7 +440,7 @@ fn decompose_generic(
 pub fn decompose_permutation(
     wires: &[QWire],
     table: &[usize],
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     if n > 10 {
@@ -632,7 +633,7 @@ mod tests {
     fn test_increment_circuit_2q() {
         // +1 mod 4: [1,2,3,0]
         let wires: Vec<QWire> = (0..2u32).map(QWire).collect();
-        let ops = increment_circuit(&wires, None);
+        let ops = increment_circuit(&wires, Ancillas::NONE);
         let u = gate_sequence_unitary(&ops, 2);
         let expected = perm_matrix(&[1, 2, 3, 0]);
         assert!(unitaries_equal(&u, &expected, 1e-9), "increment_circuit 2q unitary mismatch");
@@ -642,7 +643,7 @@ mod tests {
     fn test_decrement_circuit_2q() {
         // -1 mod 4: [3,0,1,2]
         let wires: Vec<QWire> = (0..2u32).map(QWire).collect();
-        let ops = decrement_circuit(&wires, None);
+        let ops = decrement_circuit(&wires, Ancillas::NONE);
         let u = gate_sequence_unitary(&ops, 2);
         let expected = perm_matrix(&[3, 0, 1, 2]);
         assert!(unitaries_equal(&u, &expected, 1e-9), "decrement_circuit 2q unitary mismatch");
@@ -652,7 +653,7 @@ mod tests {
     fn test_increment_circuit_3q() {
         // +1 mod 8: [1,2,3,4,5,6,7,0]
         let wires: Vec<QWire> = (0..3u32).map(QWire).collect();
-        let ops = increment_circuit(&wires, None);
+        let ops = increment_circuit(&wires, Ancillas::NONE);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = perm_matrix(&[1, 2, 3, 4, 5, 6, 7, 0]);
         assert!(unitaries_equal(&u, &expected, 1e-9), "increment_circuit 3q unitary mismatch");
@@ -662,7 +663,7 @@ mod tests {
     fn test_decrement_circuit_3q() {
         // -1 mod 8: [7,0,1,2,3,4,5,6]
         let wires: Vec<QWire> = (0..3u32).map(QWire).collect();
-        let ops = decrement_circuit(&wires, None);
+        let ops = decrement_circuit(&wires, Ancillas::NONE);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = perm_matrix(&[7, 0, 1, 2, 3, 4, 5, 6]);
         assert!(unitaries_equal(&u, &expected, 1e-9), "decrement_circuit 3q unitary mismatch");
@@ -673,7 +674,7 @@ mod tests {
         // +1 mod 16, with ancilla at QWire(4)
         let wires: Vec<QWire> = (0..4u32).map(QWire).collect();
         let ancilla = QWire(4);
-        let ops = increment_circuit(&wires, Some(ancilla));
+        let ops = increment_circuit(&wires, Ancillas::clean(ancilla));
         let proj = projected_unitary(&ops, 4);
         let expected: Vec<usize> = (1..16).chain(std::iter::once(0)).collect();
         let expected_mat = perm_matrix(&expected);
@@ -688,7 +689,7 @@ mod tests {
         // -1 mod 16, with ancilla at QWire(4)
         let wires: Vec<QWire> = (0..4u32).map(QWire).collect();
         let ancilla = QWire(4);
-        let ops = decrement_circuit(&wires, Some(ancilla));
+        let ops = decrement_circuit(&wires, Ancillas::clean(ancilla));
         let proj = projected_unitary(&ops, 4);
         let expected: Vec<usize> = std::iter::once(15).chain(0..15).collect();
         let expected_mat = perm_matrix(&expected);
@@ -708,7 +709,7 @@ mod tests {
         // Coin=0: decrement (-1 mod 4): table[0..4] = [3,0,1,2]
         // Coin=1: increment (+1 mod 4): table[4..8] = [5,6,7,4]
         let wires: Vec<QWire> = (0..3u32).map(QWire).collect();
-        let ops = coin_conditioned_shift_circuit(&wires, -1, 1, None);
+        let ops = coin_conditioned_shift_circuit(&wires, -1, 1, Ancillas::NONE);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = perm_matrix(&[3, 0, 1, 2, 5, 6, 7, 4]);
         assert!(unitaries_equal(&u, &expected, 1e-9), "coin_conditioned_shift 3q unitary mismatch");
@@ -721,7 +722,7 @@ mod tests {
         // Coin=1: increment (+1 mod 8): [9,10,11,12,13,14,15,8]
         let wires: Vec<QWire> = (0..4u32).map(QWire).collect();
         let ancilla = QWire(4);
-        let ops = coin_conditioned_shift_circuit(&wires, -1, 1, Some(ancilla));
+        let ops = coin_conditioned_shift_circuit(&wires, -1, 1, Ancillas::clean(ancilla));
         let proj = projected_unitary(&ops, 4);
         let expected_table = vec![7usize, 0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 8];
         let expected_mat = perm_matrix(&expected_table);
@@ -747,7 +748,7 @@ mod tests {
             .collect();
         let wires: Vec<QWire> = (0..10u32).map(QWire).collect();
         let ancilla = QWire(10);
-        let ops = decompose_permutation(&wires, &table, Some(ancilla)).unwrap();
+        let ops = decompose_permutation(&wires, &table, Ancillas::clean(ancilla)).unwrap();
         let cx_count = count_cx(&ops);
         assert!(cx_count < 5_000, "10q walk shift should use < 5,000 CX, got {cx_count}");
     }
@@ -770,7 +771,8 @@ mod tests {
         ];
         for (n, table) in cases {
             let wires: Vec<QWire> = (0..n as u32).map(QWire).collect();
-            let ops = decompose_permutation(&wires, &table, Some(QWire(n as u32))).unwrap();
+            let ops =
+                decompose_permutation(&wires, &table, Ancillas::clean(QWire(n as u32))).unwrap();
             assert!(
                 ops.iter().all(|op| match op {
                     Op::Gate1q(g) => matches!(g.gate, Gate1q::X) && g.wire.0 < n as u32,
@@ -800,7 +802,7 @@ mod tests {
             vec![5, 0, 1, 2], // out of range
             vec![1, 1, 2, 3], // not a bijection
         ] {
-            let result = decompose_permutation(&wires2, &table, None);
+            let result = decompose_permutation(&wires2, &table, Ancillas::NONE);
             assert!(
                 matches!(result, Err(MicroError::InvalidParams(_))),
                 "table {:?} should be rejected",
@@ -808,7 +810,7 @@ mod tests {
             );
         }
         // n = 1 has its own fast path; [0, 0] is not a permutation either.
-        let result = decompose_permutation(&[QWire(0)], &[0, 0], None);
+        let result = decompose_permutation(&[QWire(0)], &[0, 0], Ancillas::NONE);
         assert!(result.is_err());
     }
 }

@@ -850,6 +850,66 @@ fn controlled_grover_5q() {
     );
 }
 
+/// A kernel on part of a wider program borrows a wire it does not act on
+/// as a dirty ancilla for its multi-controlled gates with 4 or more controls
+/// (here the MCZ of Diffuse and GroverIter on 5 wires, and of a Diffuse on
+/// the 5 targets of a ControlledU), so the program needs no extra qubit. The
+/// borrowed wire may be in any state, so the gates must be exactly kernel x
+/// identity on all n + 1 wires, which is checked column by column. The idle
+/// wire is the first or the last; the control of the ControlledU is never
+/// borrowed.
+#[test]
+fn kernels_borrow_an_idle_wire_as_a_dirty_ancilla() {
+    let none = || KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let cases: Vec<(usize, KernelId, KernelParams, Box<dyn SimKernel>)> = vec![
+        (5, KernelId::Diffuse, none(), Box::new(Diffuse)),
+        (5, KernelId::GroverIter, none(), Box::new(GroverIter::single(0))),
+        (
+            6,
+            KernelId::ControlledU,
+            cu_params(KernelId::Diffuse, 0, 0.0, 0.0, &[]),
+            Box::new(cu_sim(KernelId::Diffuse, 0, 0.0, 0.0, None)),
+        ),
+    ];
+    for (n, kernel, params, sim) in cases {
+        let k = kernel_unitary(sim.as_ref(), n as u8);
+        let dim = 1usize << n;
+        for idle in [0, n] {
+            let wires: Vec<QWire> =
+                (0..=n as u32).filter(|&w| w != idle as u32).map(QWire).collect();
+            let mut mp = MicroProgram::new(n as u32 + 1);
+            mp.push(Op::Kernel(ApplyKernel { wires, kernel, params: params.clone() }));
+            let out = decompose_to_standard(&mp).unwrap();
+            assert_eq!(out.num_wires, n as u32 + 1, "{:?} grew the program", kernel);
+            // Basis index of (kernel index r, idle bit a): the idle wire is
+            // the MSB (wire 0) or the LSB (wire n).
+            let at = |r: usize, a: usize| if idle == 0 { a << n | r } else { r << 1 | a };
+            for c in 0..dim {
+                for b in 0..2 {
+                    let mut amps = vec![C64::ZERO; 2 * dim];
+                    amps[at(c, b)] = C64::ONE;
+                    let got = apply_ops_to_sv(&amps, &out.ops, n as u8 + 1);
+                    for r in 0..dim {
+                        for a in 0..2 {
+                            let want = if a == b { k[r * dim + c] } else { C64::ZERO };
+                            assert!(
+                                (got[at(r, a)] - want).norm() < 1e-10,
+                                "{:?}, idle wire {}: column ({}, {}), row ({}, {})",
+                                kernel,
+                                idle,
+                                c,
+                                b,
+                                r,
+                                a
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn controlled_permutation_5q() {
     let table: Vec<usize> = (0..16).map(|k| (k + 3) % 16).collect();

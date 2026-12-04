@@ -1,8 +1,8 @@
 //! Rotate, PhaseShift, and ControlledU kernel decomposers.
 
 use super::controlled::add_control;
-use super::decompose_spec;
 use super::helpers::{cx, rz};
+use super::{Ancillas, decompose_spec};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::complex::C64;
@@ -57,12 +57,13 @@ pub fn decompose_phase_shift(wires: &[QWire], amplitude: C64) -> Vec<Op> {
 /// phase ramps directly; every other sub-kernel is decomposed to standard
 /// gates and a control added to each gate.
 ///
-/// `ancilla` is the program's shared clean ancilla, if one was allocated; the
-/// sub-kernel uses it when it acts on >= 4 targets.
+/// `ancilla` holds the program's spare wires ([`Ancillas`]); the sub-kernel
+/// uses them when it acts on >= 4 targets. Neither is the control: the
+/// dirty one is a wire the whole ControlledU does not act on.
 pub fn decompose_controlled_u(
     wires: &[QWire],
     cu: &ControlledUSpec,
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     let control = cu.control as usize;
@@ -136,7 +137,7 @@ fn decompose_power_of_two(
     wires: &[QWire],
     spec: &KernelSpec,
     power: u32,
-    ancilla: Option<QWire>,
+    ancilla: Ancillas,
 ) -> Result<Vec<Op>, MicroError> {
     let once = |spec: &KernelSpec| decompose_spec(wires, spec, ancilla);
     if power == 0 {
