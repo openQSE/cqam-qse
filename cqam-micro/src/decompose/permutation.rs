@@ -443,7 +443,7 @@ pub fn decompose_permutation(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
+    use super::super::tests::{gate_sequence_unitary, unitaries_equal};
     use super::*;
     use cqam_core::circuit_ir::QWire;
     use cqam_core::complex::C64;
@@ -574,10 +574,7 @@ mod tests {
         let ops = increment_circuit(&wires, None);
         let u = gate_sequence_unitary(&ops, 2);
         let expected = perm_matrix(&[1, 2, 3, 0]);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "increment_circuit 2q unitary mismatch"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-9), "increment_circuit 2q unitary mismatch");
     }
 
     #[test]
@@ -587,10 +584,7 @@ mod tests {
         let ops = decrement_circuit(&wires, None);
         let u = gate_sequence_unitary(&ops, 2);
         let expected = perm_matrix(&[3, 0, 1, 2]);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "decrement_circuit 2q unitary mismatch"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-9), "decrement_circuit 2q unitary mismatch");
     }
 
     #[test]
@@ -600,10 +594,7 @@ mod tests {
         let ops = increment_circuit(&wires, None);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = perm_matrix(&[1, 2, 3, 4, 5, 6, 7, 0]);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "increment_circuit 3q unitary mismatch"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-9), "increment_circuit 3q unitary mismatch");
     }
 
     #[test]
@@ -613,10 +604,7 @@ mod tests {
         let ops = decrement_circuit(&wires, None);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = perm_matrix(&[7, 0, 1, 2, 3, 4, 5, 6]);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "decrement_circuit 3q unitary mismatch"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-9), "decrement_circuit 3q unitary mismatch");
     }
 
     #[test]
@@ -629,7 +617,7 @@ mod tests {
         let expected: Vec<usize> = (1..16).chain(std::iter::once(0)).collect();
         let expected_mat = perm_matrix(&expected);
         assert!(
-            unitaries_equal_up_to_phase(&proj, &expected_mat, 1e-9),
+            unitaries_equal(&proj, &expected_mat, 1e-9),
             "increment_circuit 4q (with ancilla) unitary mismatch"
         );
     }
@@ -644,7 +632,7 @@ mod tests {
         let expected: Vec<usize> = std::iter::once(15).chain(0..15).collect();
         let expected_mat = perm_matrix(&expected);
         assert!(
-            unitaries_equal_up_to_phase(&proj, &expected_mat, 1e-9),
+            unitaries_equal(&proj, &expected_mat, 1e-9),
             "decrement_circuit 4q (with ancilla) unitary mismatch"
         );
     }
@@ -662,10 +650,7 @@ mod tests {
         let ops = coin_conditioned_shift_circuit(&wires, -1, 1, None);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = perm_matrix(&[3, 0, 1, 2, 5, 6, 7, 4]);
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "coin_conditioned_shift 3q unitary mismatch"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-9), "coin_conditioned_shift 3q unitary mismatch");
     }
 
     #[test]
@@ -680,7 +665,7 @@ mod tests {
         let expected_table = vec![7usize, 0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 8];
         let expected_mat = perm_matrix(&expected_table);
         assert!(
-            unitaries_equal_up_to_phase(&proj, &expected_mat, 1e-9),
+            unitaries_equal(&proj, &expected_mat, 1e-9),
             "coin_conditioned_shift 4q unitary mismatch"
         );
     }

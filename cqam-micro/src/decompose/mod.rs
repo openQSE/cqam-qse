@@ -449,7 +449,6 @@ mod tests {
     /// The gate's matrix (cqam-core's), refusing gates the decomposer should not emit.
     pub(super) fn gate1q_matrix(gate: &Gate1q) -> [C64; 4] {
         match gate {
-            Gate1q::U3(..) => panic!("U3 not expected in decomposition output"),
             Gate1q::Custom(_) => panic!("Custom gate not expected in decomposition output"),
             _ => gate.matrix().expect("decomposition output has resolved parameters"),
         }
@@ -552,39 +551,13 @@ mod tests {
         unitary
     }
 
-    /// Compare two unitary matrices allowing global phase difference.
-    /// Returns true if they are equal up to a global phase factor.
-    pub(super) fn unitaries_equal_up_to_phase(a: &[C64], b: &[C64], tol: f64) -> bool {
+    /// Compare two unitaries exactly, global phase included:
+    /// ||A - B||_F < tol. Decompositions record their global phase
+    /// (`Op::GlobalPhase`), so a dropped or wrong phase fails here; once a
+    /// gate is controlled, that phase is a relative one.
+    pub(super) fn unitaries_equal(a: &[C64], b: &[C64], tol: f64) -> bool {
         assert_eq!(a.len(), b.len());
-        // Find global phase by comparing the first nonzero pair
-        let mut phase = C64::ONE;
-        let mut found = false;
-        for i in 0..a.len() {
-            if a[i].norm() > 1e-12 && b[i].norm() > 1e-12 {
-                // phase = b[i] / a[i]
-                let a_conj = a[i].conj();
-                let num = C64(
-                    b[i].0 * a_conj.0 - b[i].1 * a_conj.1,
-                    b[i].0 * a_conj.1 + b[i].1 * a_conj.0,
-                );
-                let denom = a[i].norm_sq();
-                phase = C64(num.0 / denom, num.1 / denom);
-                found = true;
-                break;
-            }
-        }
-        if !found {
-            // Both matrices are all-zero (shouldn't happen for unitaries)
-            return true;
-        }
-
-        // Compute Frobenius norm of (phase * a - b)
-        let mut frob_sq = 0.0;
-        for i in 0..a.len() {
-            let pa = phase * a[i];
-            let diff = C64(pa.0 - b[i].0, pa.1 - b[i].1);
-            frob_sq += diff.norm_sq();
-        }
+        let frob_sq: f64 = a.iter().zip(b).map(|(x, y)| (*x - *y).norm_sq()).sum();
         frob_sq.sqrt() < tol
     }
 
@@ -689,7 +662,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Entangle, 2);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10));
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10));
     }
 
     #[test]
@@ -700,7 +673,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Entangle, 3);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10));
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10));
     }
 
     #[test]
@@ -722,7 +695,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 1);
         let ref_u = kernel_unitary(&Fourier, 1);
-        assert!(unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10));
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10));
     }
 
     #[test]
@@ -733,10 +706,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Fourier, 2);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "QFT 2-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "QFT 2-qubit unitary mismatch");
     }
 
     #[test]
@@ -747,10 +717,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Fourier, 3);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "QFT 3-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "QFT 3-qubit unitary mismatch");
     }
 
     #[test]
@@ -761,10 +728,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let ref_u = kernel_unitary(&Fourier, 4);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "QFT 4-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "QFT 4-qubit unitary mismatch");
     }
 
     // =========================================================================
@@ -779,10 +743,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&FourierInv, 2);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "IQFT 2-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "IQFT 2-qubit unitary mismatch");
     }
 
     #[test]
@@ -793,10 +754,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&FourierInv, 3);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "IQFT 3-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "IQFT 3-qubit unitary mismatch");
     }
 
     // =========================================================================
@@ -811,10 +769,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Diffuse, 2);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Diffuse 2-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "Diffuse 2-qubit unitary mismatch");
     }
 
     #[test]
@@ -825,10 +780,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Diffuse, 3);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Diffuse 3-qubit unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "Diffuse 3-qubit unitary mismatch");
     }
 
     // =========================================================================
@@ -844,7 +796,7 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&GroverIter::single(0), 2);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "GroverIter 2q target=0 unitary mismatch"
         );
     }
@@ -858,7 +810,7 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&GroverIter::single(3), 2);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "GroverIter 2q target=3 unitary mismatch"
         );
     }
@@ -874,7 +826,7 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&GroverIter::multi(vec![2, 5]), 3);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "GroverIter 3q multi-target unitary mismatch"
         );
     }
@@ -891,10 +843,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&Rotate { theta: 1.0 }, 2);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Rotate 2q theta=1.0 unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "Rotate 2q theta=1.0 unitary mismatch");
     }
 
     #[test]
@@ -906,10 +855,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let ref_u = kernel_unitary(&Rotate { theta: PI }, 3);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Rotate 3q theta=pi unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "Rotate 3q theta=pi unitary mismatch");
     }
 
     // =========================================================================
@@ -925,7 +871,7 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&PhaseShift { amplitude: C64(1.0, 0.0) }, 2);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "PhaseShift 2q amp=(1,0) unitary mismatch"
         );
     }
@@ -958,10 +904,7 @@ mod tests {
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
         let ref_u = kernel_unitary(&DiagonalUnitary { diagonal: diag }, 2);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "DiagonalUnitary 2q unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "DiagonalUnitary 2q unitary mismatch");
     }
 
     // =========================================================================
@@ -980,10 +923,7 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 1);
         let perm = Permutation::new(vec![1, 0]).unwrap();
         let ref_u = kernel_unitary(&perm, 1);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
-            "Permutation 1q [1,0] unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "Permutation 1q [1,0] unitary mismatch");
     }
 
     #[test]
@@ -1009,7 +949,7 @@ mod tests {
         let perm = Permutation::new(vec![0, 2, 1, 3]).unwrap();
         let ref_u = kernel_unitary(&perm, 2);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "Permutation 2q [0,2,1,3] unitary mismatch"
         );
     }
@@ -1026,7 +966,7 @@ mod tests {
         let perm = Permutation::new(vec![1, 2, 3, 4, 5, 6, 7, 0]).unwrap();
         let ref_u = kernel_unitary(&perm, 3);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "Permutation 3q cyclic shift unitary mismatch"
         );
     }
@@ -1043,7 +983,7 @@ mod tests {
         let perm = Permutation::new(vec![1, 0, 3, 2, 4, 5, 6, 7]).unwrap();
         let ref_u = kernel_unitary(&perm, 3);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-10),
+            unitaries_equal(&decomp_u, &ref_u, 1e-10),
             "Permutation 3q disjoint swaps unitary mismatch"
         );
     }
@@ -1077,7 +1017,7 @@ mod tests {
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-6),
+            unitaries_equal(&decomp_u, &ref_u, 1e-6),
             "Permutation 4q walk shift unitary mismatch"
         );
     }
@@ -1112,7 +1052,7 @@ mod tests {
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 5);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-5),
+            unitaries_equal(&decomp_u, &ref_u, 1e-5),
             "Permutation 5q walk shift unitary mismatch"
         );
     }
@@ -1171,7 +1111,7 @@ mod tests {
             let mut expected = vec![C64::ZERO; dim];
             expected[expected_col] = C64::ONE;
             // Allow global phase
-            let ok = unitaries_equal_up_to_phase(&result, &expected, 1e-9);
+            let ok = unitaries_equal(&result, &expected, 1e-9);
             assert!(
                 ok,
                 "MCX(3ctrl) wrong on input |{:04b}>: got nonzero at unexpected position",
@@ -1196,7 +1136,7 @@ mod tests {
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
         assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
+            unitaries_equal(&decomp_u, &ref_u, 1e-9),
             "4q single transposition (0,15) unitary mismatch"
         );
     }
@@ -1218,10 +1158,7 @@ mod tests {
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
-            "4q 4-cycle unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-9), "4q 4-cycle unitary mismatch");
     }
 
     /// Diagnostic: test a 4-qubit SWAP of adjacent states (0,1) - uses 3 control bits, all 0-controlled.
@@ -1239,7 +1176,7 @@ mod tests {
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
         let ref_u = kernel_unitary(&perm, 4);
         // Debug: print the first few rows if there's a mismatch
-        if !unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9) {
+        if !unitaries_equal(&decomp_u, &ref_u, 1e-9) {
             println!("MISMATCH in 4q swap (0,1):");
             for row in 0..4 {
                 println!(
@@ -1270,10 +1207,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            unitaries_equal_up_to_phase(&decomp_u, &ref_u, 1e-9),
-            "4q swap (0,1) unitary mismatch"
-        );
+        assert!(unitaries_equal(&decomp_u, &ref_u, 1e-9), "4q swap (0,1) unitary mismatch");
     }
 
     /// Diagnostic: verify diagonal_to_gates directly for MCZ phases (4 wires).
@@ -1281,7 +1215,7 @@ mod tests {
     fn test_diagonal_to_gates_mcz_4wire() {
         use super::diagonal::diagonal_to_gates;
         use std::f64::consts::PI;
-        // All-zero phases except last entry = π. Should implement MCZ (up to global phase).
+        // All-zero phases except last entry = π: exactly MCZ.
         let wires = make_wires(4);
         let mut phases = vec![0.0f64; 16];
         phases[15] = PI;
@@ -1335,7 +1269,7 @@ mod tests {
             };
             let mut expected = vec![C64::ZERO; dim];
             expected[expected_col] = C64::ONE;
-            let ok = unitaries_equal_up_to_phase(&result, &expected, 1e-9);
+            let ok = unitaries_equal(&result, &expected, 1e-9);
             assert!(ok, "MCX(rev) wrong on input |{:04b}>: got {:?}", col, result);
         }
     }
@@ -1385,7 +1319,7 @@ mod tests {
             );
             println!("         phases: {:?}", phases);
         }
-        // The transposition should: 0<->1, all others fixed (up to global phase)
+        // The transposition swaps 0 and 1 and fixes the rest, exactly.
         for col in 0..dim {
             let mut amps = vec![C64::ZERO; dim];
             amps[col] = C64::ONE;
@@ -1399,7 +1333,7 @@ mod tests {
             };
             let mut expected = vec![C64::ZERO; dim];
             expected[expected_col] = C64::ONE;
-            let ok = unitaries_equal_up_to_phase(&result, &expected, 1e-9);
+            let ok = unitaries_equal(&result, &expected, 1e-9);
             assert!(
                 ok,
                 "transposition (0,1) wrong on input |{:04b}>={}. result: {:?}",

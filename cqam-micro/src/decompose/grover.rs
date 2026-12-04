@@ -405,7 +405,7 @@ pub fn decompose_grover(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
+    use super::super::tests::{gate_sequence_unitary, unitaries_equal};
     use super::*;
     use cqam_core::circuit_ir::QWire;
     use cqam_core::complex::C64;
@@ -454,10 +454,7 @@ mod tests {
         for i in 0..dim {
             expected[i * dim + i] = C64::ONE;
         }
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-9),
-            "RCCX applied twice should equal identity"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-9), "RCCX applied twice should equal identity");
     }
 
     // -----------------------------------------------------------------------
@@ -497,7 +494,7 @@ mod tests {
         let ops = decompose_mcz(&wires, None);
         let u = gate_sequence_unitary(&ops, 2);
         let expected = mcz_matrix(2);
-        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-9), "MCZ(n=2) unitary mismatch");
+        assert!(unitaries_equal(&u, &expected, 1e-9), "MCZ(n=2) unitary mismatch");
     }
 
     #[test]
@@ -506,7 +503,7 @@ mod tests {
         let ops = decompose_mcz(&wires, None);
         let u = gate_sequence_unitary(&ops, 3);
         let expected = mcz_matrix(3);
-        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-9), "MCZ(n=3) unitary mismatch");
+        assert!(unitaries_equal(&u, &expected, 1e-9), "MCZ(n=3) unitary mismatch");
     }
 
     // -----------------------------------------------------------------------
@@ -539,7 +536,7 @@ mod tests {
 
         let expected = mcz_matrix(n);
         assert!(
-            unitaries_equal_up_to_phase(&proj, &expected, 1e-9),
+            unitaries_equal(&proj, &expected, 1e-9),
             "MCZ(n={n}) unitary mismatch (ancilla projection)"
         );
     }
@@ -597,7 +594,7 @@ mod tests {
 
         let expected = mcx_matrix(n_controls);
         assert!(
-            unitaries_equal_up_to_phase(&proj, &expected, 1e-9),
+            unitaries_equal(&proj, &expected, 1e-9),
             "MCX({n_controls} controls) unitary mismatch"
         );
     }

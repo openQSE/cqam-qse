@@ -347,7 +347,7 @@ fn rz(wire: QWire, theta: f64) -> Op {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{gate_sequence_unitary, unitaries_equal_up_to_phase};
+    use super::super::tests::{gate_sequence_unitary, unitaries_equal};
     use super::*;
     use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, QWire};
     use cqam_core::complex::C64;
@@ -384,7 +384,7 @@ mod tests {
             C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
             C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
         ];
-        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-10), "controlled-X should equal CX");
+        assert!(unitaries_equal(&u, &expected, 1e-10), "controlled-X should equal CX");
     }
 
     // -------------------------------------------------------------------------
@@ -406,7 +406,7 @@ mod tests {
             C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
             C64::ZERO, C64::ZERO, C64::ZERO, C64(-1.0, 0.0),
         ];
-        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-10), "controlled-Z should equal CZ");
+        assert!(unitaries_equal(&u, &expected, 1e-10), "controlled-Z should equal CZ");
     }
 
     // -------------------------------------------------------------------------
@@ -430,7 +430,7 @@ mod tests {
             C64::ZERO, C64::ZERO,        C64(hv, 0.0),    C64(hv, 0.0),
             C64::ZERO, C64::ZERO,        C64(hv, 0.0),    C64(-hv, 0.0),
         ];
-        assert!(unitaries_equal_up_to_phase(&u, &expected, 1e-10), "controlled-H unitary mismatch");
+        assert!(unitaries_equal(&u, &expected, 1e-10), "controlled-H unitary mismatch");
     }
 
     // -------------------------------------------------------------------------
@@ -456,10 +456,7 @@ mod tests {
             C64::ZERO, C64::ZERO, m,         C64::ZERO,
             C64::ZERO, C64::ZERO, C64::ZERO, p,
         ];
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-10),
-            "controlled-Rz(pi/2) unitary mismatch"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-10), "controlled-Rz(pi/2) unitary mismatch");
     }
 
     // -------------------------------------------------------------------------
@@ -487,10 +484,7 @@ mod tests {
         expected[6 * dim + 7] = C64::ONE;
         expected[7 * dim + 6] = C64::ONE;
 
-        assert!(
-            unitaries_equal_up_to_phase(&u, &expected, 1e-10),
-            "controlled-CX should equal Toffoli"
-        );
+        assert!(unitaries_equal(&u, &expected, 1e-10), "controlled-CX should equal Toffoli");
     }
 
     // -------------------------------------------------------------------------
@@ -581,7 +575,7 @@ mod tests {
             }
         }
 
-        // Bottom-right 4x4 block (ctrl=|1>) should be ref_u (up to global phase).
+        // Bottom-right 4x4 block (ctrl=|1>) should be ref_u.
         // Indices 4..7 span {|100>,|101>,|110>,|111>}.
         let mut bottom_right = vec![C64::ZERO; sub * sub];
         for i in 0..sub {
