@@ -10,14 +10,10 @@ name: CI
 on:
   workflow_dispatch:
 
+# Commands without -p check the workspace's default-members: every crate
+# but cqam-qpu-ibm, whose build script clones and builds Qiskit's C library.
 env:
   CARGO_TERM_COLOR: always
-  # cqam-qpu-ibm is left out: its build script clones and builds Qiskit's C
-  # library. Every other crate is checked.
-  PACKAGES: >-
-    -p cqam-core -p cqam-engine -p cqam-as -p cqam-circuit -p cqam-codegen -p cqam2qasm -p cqam-sim
-    -p cqam-micro -p cqam-vm -p cqam-run -p cqam-dbg -p cqam-qpu
-    -p cqam-qpu-ionq -p cqam-qpu-iqm
 
 jobs:
   fmt:
@@ -38,7 +34,7 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets $PACKAGES -- -D warnings
+      - run: cargo clippy --all-targets -- -D warnings
       - run: cargo clippy --all-targets -p cqam-run --features ionq,iqm -- -D warnings
       - run: cargo clippy --all-targets -p cqam-engine -p cqam-sim -p cqam-run --features gpu -- -D warnings
 
@@ -52,7 +48,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --no-fail-fast $PACKAGES
+      - run: cargo test --no-fail-fast
       # GPU kernels against the CPU; skipped where the runner has no adapter.
       - run: cargo test --no-fail-fast -p cqam-engine -p cqam-sim -p cqam-run --features gpu
 
@@ -64,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --no-deps $PACKAGES
+      - run: cargo doc --no-deps
       - run: cargo doc --no-deps -p cqam-engine -p cqam-sim -p cqam-run --features gpu
 
   msrv:
@@ -74,4 +70,4 @@ jobs:
       # Keep in step with rust-version in Cargo.toml.
       - uses: dtolnay/rust-toolchain@1.88
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-targets $PACKAGES
+      - run: cargo check --all-targets

@@ -50,4 +50,4 @@ Abstract Machine (CQAM).
 
 For build instructions and a project overview, see the top-level
 [README.md](../README.md). API documentation is generated from inline Rust doc
-comments via `cargo doc --workspace --no-deps`.
+comments via `cargo doc --no-deps`.

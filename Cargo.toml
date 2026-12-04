@@ -17,6 +17,25 @@ members = [
     "cqam-vm",
     "cqam2qasm",
 ]
+# Cargo commands without -p or --workspace leave out cqam-qpu-ibm: its build
+# script clones and builds Qiskit's C library. `-p cqam-qpu-ibm`,
+# `--workspace` or `--features ibm` on cqam-run build it.
+default-members = [
+    "cqam-as",
+    "cqam-circuit",
+    "cqam-codegen",
+    "cqam-core",
+    "cqam-dbg",
+    "cqam-engine",
+    "cqam-micro",
+    "cqam-qpu",
+    "cqam-qpu-ionq",
+    "cqam-qpu-iqm",
+    "cqam-run",
+    "cqam-sim",
+    "cqam-vm",
+    "cqam2qasm",
+]
 
 [workspace.package]
 version = "0.1.0"

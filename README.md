@@ -186,21 +186,23 @@ Requires Rust 1.88 or newer (edition 2024).
 
 `cqam-qpu-ibm` links the Qiskit C library: the first build of that crate
 clones Qiskit into `~/.local/qiskit` and builds it (needs `git`, `make` and
-`python3`; see `cqam-qpu-ibm/build.rs`). To work without it, exclude it:
+`python3`; see `cqam-qpu-ibm/build.rs`). Cargo commands run without `-p`
+or `--workspace` leave it out (it is not one of the workspace's
+`default-members`):
 
 ```bash
 # Compile all crates except the IBM client
-cargo build --workspace --exclude cqam-qpu-ibm
+cargo build
 
 # Run the test suite
-cargo test --workspace --exclude cqam-qpu-ibm
+cargo test
 
 # Static analysis, as CI runs it
-cargo clippy --workspace --exclude cqam-qpu-ibm --all-targets -- -D warnings
-cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check --all
 
 # Generate and view API documentation
-cargo doc --workspace --exclude cqam-qpu-ibm --no-deps --open
+cargo doc --no-deps --open
 ```
 
 The GPU simulation engine (`--engine wgpu`) is behind the `gpu` feature. It
@@ -946,7 +948,7 @@ default implementation uses the `apply_*` methods and `replace_state`.
 API documentation from inline Rust doc comments:
 
 ```bash
-cargo doc --workspace --no-deps --open
+cargo doc --no-deps --open
 ```
 
 ## Disclaimers
