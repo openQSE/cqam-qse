@@ -1072,6 +1072,26 @@ mod tests {
         }
     }
 
+    /// A unitary on a whole three-qubit register is synthesized and runs
+    /// on the QPU: this one maps |001> to a phase times |110>.
+    #[test]
+    fn test_a_custom_three_qubit_unitary_runs() {
+        let table = [3usize, 6, 0, 7, 1, 2, 5, 4];
+        let mut u = vec![C64::ZERO; 64];
+        for (col, &row) in table.iter().enumerate() {
+            u[row * 8 + col] = C64::exp_i(0.4 * col as f64 - 1.0);
+        }
+        let x = [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+        let mut cb = make_backend();
+        let (h, _) = cb.prep(DistId::Zero, 3, false).unwrap();
+        let (h, _) = cb.apply_single_gate(h, 2, &x).unwrap();
+        let (h, _) = cb.apply_custom_unitary(h, &u, 8).unwrap();
+        match cb.observe(h, ObserveMode::Dist, 0, 0).unwrap() {
+            ObserveResult::Dist(dist) => assert_eq!(dist, [(0b110, 1.0)]),
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// The optimization level reaches the compiled circuit: X X is cancelled
     /// at Full and kept at Minimal.
     #[test]

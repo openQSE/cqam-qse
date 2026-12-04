@@ -1,5 +1,9 @@
-//! Synthesis of arbitrary two-qubit unitaries into one-qubit gates and at
-//! most three CX gates, by the KAK (Cartan) decomposition
+//! Synthesis of arbitrary unitaries into one-qubit gates, CX gates and a
+//! global phase.
+//!
+//! # Two qubits
+//!
+//! At most three CX gates, by the KAK (Cartan) decomposition
 //!
 //! ```text
 //! U = e^{iψ} (A0 ⊗ A1) · exp(i(a XX + b YY + c ZZ)) · (B0 ⊗ B1).
@@ -13,10 +17,29 @@
 //! The middle factor takes three CX gates (Vatan and Williams, "Optimal
 //! quantum circuits for general two-qubit gates", Phys. Rev. A 69, 032315,
 //! 2004); a product of one-qubit gates takes none.
+//!
+//! # More qubits
+//!
+//! The quantum Shannon decomposition (Shende, Bullock and Markov,
+//! "Synthesis of quantum-logic circuits", IEEE Trans. CAD 25, 1000, 2006).
+//! With the first wire selecting the 2x2 blocks of U, a cosine-sine
+//! decomposition gives
+//!
+//! ```text
+//! U = (A0 ⊕ A1) · [[C, -S], [S, C]] · (B0 ⊕ B1),
+//! ```
+//!
+//! whose middle factor is a Ry on the first wire multiplexed by the others.
+//! Each X0 ⊕ X1 is (I ⊗ V) (D ⊕ D†) (I ⊗ W), with X0 X1† = V D² V†: two
+//! unitaries on the other wires around an Rz on the first, multiplexed by
+//! them. The four unitaries recurse down to two qubits. A multiplexed
+//! rotation with k controls takes 2^k CX gates (Möttönen, Vartiainen,
+//! Bergholm and Salomaa, Phys. Rev. Lett. 93, 130502, 2004), so n qubits
+//! take c(n) = 4 c(n-1) + 3 2^(n-1) CX gates: 24 on three, 120 on four.
 
 use super::helpers::cx;
 use crate::error::MicroError;
-use cqam_core::circuit_ir::{ApplyGate1q, Gate2q, Op, QWire, Zyz};
+use cqam_core::circuit_ir::{ApplyGate1q, Gate1q, Gate2q, Op, Param, QWire, Zyz};
 use cqam_core::complex::C64;
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -333,6 +356,277 @@ fn swap_roles(m: &M4) -> M4 {
     std::array::from_fn(|n| m[s(n / 4) * 4 + s(n % 4)])
 }
 
+// =============================================================================
+// More qubits
+// =============================================================================
+
+/// A square matrix of order `d`, row-major.
+#[derive(Clone, Debug)]
+struct Mat {
+    d: usize,
+    e: Vec<C64>,
+}
+
+impl Mat {
+    fn at(&self, i: usize, j: usize) -> C64 {
+        self.e[i * self.d + j]
+    }
+
+    fn mul(&self, other: &Mat) -> Mat {
+        let d = self.d;
+        let mut e = vec![C64::ZERO; d * d];
+        for i in 0..d {
+            for k in 0..d {
+                let a = self.e[i * d + k];
+                if a == C64::ZERO {
+                    continue;
+                }
+                for j in 0..d {
+                    e[i * d + j] += a * other.e[k * d + j];
+                }
+            }
+        }
+        Mat { d, e }
+    }
+
+    fn adjoint(&self) -> Mat {
+        let d = self.d;
+        Mat { d, e: (0..d * d).map(|n| self.e[(n % d) * d + n / d].conj()).collect() }
+    }
+
+    /// Block (r, c) of the matrix cut in four.
+    fn quarter(&self, r: usize, c: usize) -> Mat {
+        let m = self.d / 2;
+        Mat { d: m, e: (0..m * m).map(|n| self.at(r * m + n / m, c * m + n % m)).collect() }
+    }
+
+    /// The matrix times diag(f(0), f(1), ...) on the right (`cols`) or on
+    /// the left.
+    fn scaled(&self, cols: bool, f: impl Fn(usize) -> C64) -> Mat {
+        let d = self.d;
+        let e = (0..d * d).map(|n| self.e[n] * f(if cols { n % d } else { n / d })).collect();
+        Mat { d, e }
+    }
+
+    fn column(&self, k: usize) -> Vec<C64> {
+        (0..self.d).map(|i| self.at(i, k)).collect()
+    }
+
+    fn max_diff(&self, other: &Mat) -> f64 {
+        self.e.iter().zip(&other.e).map(|(a, b)| (*a - *b).norm()).fold(0.0, f64::max)
+    }
+}
+
+fn norm(v: &[C64]) -> f64 {
+    v.iter().map(|z| z.norm_sq()).sum::<f64>().sqrt()
+}
+
+/// Remove from `v` its components along the orthonormal `basis`, twice.
+fn orthogonalize(v: &mut [C64], basis: &[Vec<C64>]) {
+    for _ in 0..2 {
+        for b in basis {
+            let dot = b.iter().zip(v.iter()).fold(C64::ZERO, |acc, (x, y)| acc + x.conj() * *y);
+            for (z, x) in v.iter_mut().zip(b) {
+                *z -= dot * *x;
+            }
+        }
+    }
+}
+
+/// A unitary whose column k is column k of `cols` over `norms[k]` for each
+/// k with `keep(k)`; each other column is the unit vector along its column
+/// of `cols`, made orthogonal to the rest (any unit vector that is, if
+/// nothing of it is left).
+fn complete(cols: &Mat, norms: &[f64], keep: impl Fn(usize) -> bool) -> Mat {
+    let m = cols.d;
+    let mut out: Vec<Option<Vec<C64>>> = (0..m)
+        .map(|k| keep(k).then(|| cols.column(k).iter().map(|z| z.scale(1.0 / norms[k])).collect()))
+        .collect();
+    for k in 0..m {
+        if out[k].is_some() {
+            continue;
+        }
+        let basis: Vec<Vec<C64>> = out.iter().flatten().cloned().collect();
+        let mut v = cols.column(k);
+        orthogonalize(&mut v, &basis);
+        if norm(&v) < 1e-13 {
+            v = (0..m)
+                .map(|j| {
+                    let mut e = vec![C64::ZERO; m];
+                    e[j] = C64::ONE;
+                    orthogonalize(&mut e, &basis);
+                    e
+                })
+                .max_by(|a, b| norm(a).total_cmp(&norm(b)))
+                .expect("m > 0");
+        }
+        let length = norm(&v);
+        out[k] = Some(v.iter().map(|z| z.scale(1.0 / length)).collect());
+    }
+    let columns: Vec<Vec<C64>> = out.into_iter().flatten().collect();
+    Mat { d: m, e: (0..m * m).map(|n| columns[n % m][n / m]).collect() }
+}
+
+/// A cosine-sine decomposition, U = (A0 ⊕ A1) · [[C, -S], [S, C]] ·
+/// (B0 ⊕ B1), with C = diag(cos φ) and S = diag(sin φ).
+struct CosineSine {
+    a0: Mat,
+    a1: Mat,
+    phi: Vec<f64>,
+    b0: Mat,
+    b1: Mat,
+}
+
+/// U00† U00 = Q C² Q†, so U00 Q = A0 C and U10 Q = A1 S have orthogonal
+/// columns, of lengths c_k and s_k. Of A0 and A1, the columns whose length
+/// is at least 1/√2 are those divided by it; the others are completed to a
+/// unitary (their lengths being small, how well they are known matters
+/// little). B0 = Q†, and B1 = C A1† U11 - S A0† U01.
+fn cosine_sine(u: &Mat) -> Option<CosineSine> {
+    let m = u.d / 2;
+    let (u00, u01, u10, u11) = (u.quarter(0, 0), u.quarter(0, 1), u.quarter(1, 0), u.quarter(1, 1));
+    let (_, q) = hermitian_eigen(&u00.adjoint().mul(&u00).e, m);
+    let q = Mat { d: m, e: q };
+    let (x, y) = (u00.mul(&q), u10.mul(&q));
+    let c: Vec<f64> = (0..m).map(|k| norm(&x.column(k))).collect();
+    let s: Vec<f64> = (0..m).map(|k| norm(&y.column(k))).collect();
+    let a0 = complete(&x, &c, |k| c[k] >= s[k]);
+    let a1 = complete(&y, &s, |k| c[k] < s[k]);
+    let phi: Vec<f64> = (0..m).map(|k| s[k].atan2(c[k])).collect();
+    let cos = |k: usize| C64(phi[k].cos(), 0.0);
+    let sin = |k: usize| C64(phi[k].sin(), 0.0);
+    let b0 = q.adjoint();
+    let (p, r) = (a1.adjoint().mul(&u11), a0.adjoint().mul(&u01));
+    let b1 =
+        Mat { d: m, e: (0..m * m).map(|n| p.e[n] * cos(n / m) - r.e[n] * sin(n / m)).collect() };
+
+    let neg_sin = |k: usize| -sin(k);
+    let ok = [
+        (&u00, a0.scaled(true, cos).mul(&b0)),
+        (&u10, a1.scaled(true, sin).mul(&b0)),
+        (&u01, a0.scaled(true, neg_sin).mul(&b1)),
+        (&u11, a1.scaled(true, cos).mul(&b1)),
+    ]
+    .iter()
+    .all(|(block, back)| block.max_diff(back) <= TOLERANCE);
+    ok.then_some(CosineSine { a0, a1, phi, b0, b1 })
+}
+
+/// X0 ⊕ X1 = (I ⊗ V) (D ⊕ D†) (I ⊗ W): V and D² from the eigenvectors and
+/// eigenvalues of the unitary X0 X1†, found as those of the Hermitian
+/// Re + r Im for a few fixed r (as for M in the two-qubit case), and
+/// W = D V† X1.
+fn demultiplex(x0: &Mat, x1: &Mat) -> Option<(Mat, Vec<C64>, Mat)> {
+    let m = x0.d;
+    let w = x0.mul(&x1.adjoint());
+    let wa = w.adjoint();
+    for r in [1.0, 0.618_033_988_7, 2.236_067_977, 0.414_213_562_4, 3.302_775_638] {
+        // (W + W†)/2 + r (W - W†)/(2i)
+        let h: Vec<C64> = (0..m * m)
+            .map(|n| (w.e[n] + wa.e[n]).scale(0.5) + (w.e[n] - wa.e[n]) * C64(0.0, -0.5 * r))
+            .collect();
+        let (_, v) = hermitian_eigen(&h, m);
+        let v = Mat { d: m, e: v };
+        // If V is not an eigenbasis of X0 X1†, the check below fails.
+        let lambda = v.adjoint().mul(&w).mul(&v);
+        let d: Vec<C64> = (0..m).map(|k| C64::exp_i(arg(lambda.at(k, k)) / 2.0)).collect();
+        let right = v.adjoint().mul(x1).scaled(false, |k| d[k]);
+        if v.scaled(true, |k| d[k]).mul(&right).max_diff(x0) <= TOLERANCE {
+            return Some((v, d, right));
+        }
+    }
+    None
+}
+
+/// The rotation about Y or Z on `target` by `angles[j]` when `controls`
+/// hold j (`controls[0]` the most significant bit): Gray-code order, each
+/// rotation's angle a Walsh-Hadamard coefficient of `angles`, and one CX
+/// between consecutive rotations; 2^k CX for k controls.
+fn multiplexed_rotation(target: QWire, controls: &[QWire], angles: &[f64], y: bool) -> Vec<Op> {
+    let k = controls.len();
+    let count = angles.len();
+    debug_assert_eq!(count, 1 << k);
+    let coefficient = |s: usize| {
+        (0..count)
+            .map(|j| if (s & j).count_ones().is_multiple_of(2) { angles[j] } else { -angles[j] })
+            .sum::<f64>()
+            / count as f64
+    };
+    let mut ops = Vec::new();
+    for i in 0..count {
+        if i > 0 {
+            // Code words i-1 and i differ in the lowest set bit of i.
+            ops.push(cx(controls[k - 1 - i.trailing_zeros() as usize], target));
+        }
+        let angle = coefficient(i ^ (i >> 1));
+        if angle.abs() > 1e-15 {
+            let p = Param::Resolved(angle);
+            let gate = if y { Gate1q::Ry(p) } else { Gate1q::Rz(p) };
+            ops.push(Op::Gate1q(ApplyGate1q { wire: target, gate }));
+        }
+    }
+    if k > 0 {
+        // The last code word is the top bit alone.
+        ops.push(cx(controls[0], target));
+    }
+    ops
+}
+
+/// Decompose a unitary on `wires`, row-major with `wires[0]` as the most
+/// significant bit, into U3, Ry, Rz and CX gates and global phases.
+pub(super) fn decompose_unitary(wires: &[QWire], matrix: &[C64]) -> Result<Vec<Op>, MicroError> {
+    let n = wires.len();
+    let failed =
+        |why: &str| MicroError::UnsupportedGate { gate: format!("{n}-qubit unitary: {why}") };
+    let d = 1usize << n;
+    if n == 0 || matrix.len() != d * d {
+        return Err(failed(&format!("a matrix of {} entries", matrix.len())));
+    }
+    let u = Mat { d, e: matrix.to_vec() };
+    let product = u.adjoint().mul(&u);
+    if (0..d * d)
+        .any(|i| (product.e[i] - if i / d == i % d { C64::ONE } else { C64::ZERO }).norm() > 1e-8)
+    {
+        return Err(failed("the matrix is not unitary"));
+    }
+    let mut ops = Vec::new();
+    shannon(wires, &u, &mut ops).ok_or_else(|| failed("a factorization did not converge"))?;
+    Ok(ops)
+}
+
+fn shannon(wires: &[QWire], u: &Mat, ops: &mut Vec<Op>) -> Option<()> {
+    match wires.len() {
+        1 => {
+            let m: M2 = u.e.as_slice().try_into().expect("a 2x2 matrix");
+            let zyz = Zyz::of(&m);
+            ops.push(Op::Gate1q(ApplyGate1q { wire: wires[0], gate: zyz.gate() }));
+            ops.push(Op::GlobalPhase(zyz.phase));
+        }
+        2 => {
+            let m: M4 = u.e.as_slice().try_into().expect("a 4x4 matrix");
+            ops.extend(decompose_two_qubit(wires[0], wires[1], &m).ok()?);
+        }
+        _ => {
+            let cs = cosine_sine(u)?;
+            let (first, rest) = (wires[0], &wires[1..]);
+            let demultiplexed = |x0: &Mat, x1: &Mat, ops: &mut Vec<Op>| -> Option<()> {
+                let (v, d, w) = demultiplex(x0, x1)?;
+                shannon(rest, &w, ops)?;
+                // D ⊕ D† is Rz(-2 arg d_j) on the first wire when the rest hold j.
+                let angles: Vec<f64> = d.iter().map(|z| -2.0 * arg(*z)).collect();
+                ops.extend(multiplexed_rotation(first, rest, &angles, false));
+                shannon(rest, &v, ops)
+            };
+            demultiplexed(&cs.b0, &cs.b1, ops)?;
+            // [[cos φ_j, -sin φ_j], [sin φ_j, cos φ_j]] is Ry(2 φ_j).
+            let angles: Vec<f64> = cs.phi.iter().map(|p| 2.0 * p).collect();
+            ops.extend(multiplexed_rotation(first, rest, &angles, true));
+            demultiplexed(&cs.a0, &cs.a1, ops)?;
+        }
+    }
+    Some(())
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::tests::{gate_sequence_unitary, make_wires, unitaries_equal};
@@ -492,10 +786,140 @@ pub(super) mod tests {
         assert!(unitaries_equal(&got, &want, 1e-9));
     }
 
+    fn cx_count(ops: &[Op]) -> usize {
+        ops.iter().filter(|op| matches!(op, Op::Gate2q(_))).count()
+    }
+
+    /// Synthesize `u` on n wires and check the circuit's matrix, global
+    /// phase included; the CX count.
+    fn check_n(n: usize, u: &[C64]) -> usize {
+        let ops = decompose_unitary(&make_wires(n), u).unwrap();
+        assert!(unitaries_equal(&gate_sequence_unitary(&ops, n as u8), u, 1e-9));
+        cx_count(&ops)
+    }
+
+    /// The matrix of a permutation of basis states, with a phase on each.
+    fn permutation(table: &[usize], phases: &[f64]) -> Vec<C64> {
+        let d = table.len();
+        let mut u = vec![C64::ZERO; d * d];
+        for (col, &row) in table.iter().enumerate() {
+            u[row * d + col] = C64::exp_i(phases[col]);
+        }
+        u
+    }
+
+    #[test]
+    fn test_multiplexed_rotation() {
+        let mut seed = 3u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64 * 6.0 - 3.0
+        };
+        for k in 0..=3usize {
+            for y in [true, false] {
+                let angles: Vec<f64> = (0..1 << k).map(|_| next()).collect();
+                let wires = make_wires(k + 1);
+                let ops = multiplexed_rotation(wires[0], &wires[1..], &angles, y);
+                assert_eq!(cx_count(&ops), if k == 0 { 0 } else { 1 << k });
+                // The rotation by angles[j] on the first wire, the rest holding j.
+                let d = 2usize << k;
+                let mut want = vec![C64::ZERO; d * d];
+                for (j, &a) in angles.iter().enumerate() {
+                    let r = if y { ry_matrix(a) } else { rz_matrix(a) };
+                    for (t, s) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                        want[((t << k) | j) * d + ((s << k) | j)] = r[t * 2 + s];
+                    }
+                }
+                let got = gate_sequence_unitary(&ops, k as u8 + 1);
+                assert!(unitaries_equal(&got, &want, 1e-12), "k = {k}, y = {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_random_unitaries_on_more_qubits() {
+        let bound = |n: usize| -> usize { (3..=n).fold(3, |c, k| 4 * c + 3 * (1 << (k - 1))) };
+        assert_eq!((bound(3), bound(4)), (24, 120));
+        for (n, seeds) in [(3usize, 0..20u64), (4, 20..24), (5, 24..25)] {
+            for seed in seeds {
+                let u = random_unitary(1 << n, seed);
+                assert!(check_n(n, &u) <= bound(n), "n = {n}, seed {seed}");
+            }
+        }
+    }
+
+    /// Matrices with exactly degenerate cosine-sine and demultiplexing
+    /// steps: blocks that are zero, equal, or the identity.
+    #[test]
+    fn test_structured_unitaries_on_three_qubits() {
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let hadamard: M2 = [C64(h, 0.0), C64(h, 0.0), C64(h, 0.0), C64(-h, 0.0)];
+        let x: M2 = [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+        let kron_n = |a: &M2, b: &[C64]| -> Vec<C64> {
+            let m = (b.len() as f64).sqrt() as usize;
+            let d = 2 * m;
+            (0..d * d)
+                .map(|n| {
+                    let (r, c) = (n / d, n % d);
+                    a[(r / m) * 2 + c / m] * b[(r % m) * m + c % m]
+                })
+                .collect()
+        };
+        let direct_sum = |a: &[C64], b: &[C64]| -> Vec<C64> {
+            let m = (a.len() as f64).sqrt() as usize;
+            let d = 2 * m;
+            (0..d * d)
+                .map(|n| {
+                    let (r, c) = (n / d, n % d);
+                    match (r < m, c < m) {
+                        (true, true) => a[r * m + c],
+                        (false, false) => b[(r - m) * m + c - m],
+                        _ => C64::ZERO,
+                    }
+                })
+                .collect()
+        };
+        let identity4: Vec<C64> =
+            (0..16).map(|n| if n % 5 == 0 { C64::ONE } else { C64::ZERO }).collect();
+        let zeros = [0.0; 8];
+        let random4 = random_unitary(4, 90);
+        let phases: Vec<f64> = (0..8).map(|k| 0.37 * k as f64 - 1.0).collect();
+        let cases: Vec<(&str, Vec<C64>)> = vec![
+            ("identity", permutation(&[0, 1, 2, 3, 4, 5, 6, 7], &zeros)),
+            ("toffoli", permutation(&[0, 1, 2, 3, 4, 5, 7, 6], &zeros)),
+            ("fredkin", permutation(&[0, 1, 2, 3, 4, 6, 5, 7], &zeros)),
+            (
+                "ccz",
+                permutation(&[0, 1, 2, 3, 4, 5, 6, 7], &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, PI]),
+            ),
+            ("diagonal", permutation(&[0, 1, 2, 3, 4, 5, 6, 7], &phases)),
+            ("cycle", permutation(&[3, 6, 0, 7, 1, 2, 5, 4], &phases)),
+            ("hhh", kron_n(&hadamard, &kron_n(&hadamard, &hadamard))),
+            ("x first", kron_n(&x, &random4)),
+            ("h first", kron_n(&hadamard, &random4)),
+            ("controlled", direct_sum(&identity4, &random4)),
+            ("equal blocks", direct_sum(&random4, &random4)),
+            (
+                "i x random",
+                direct_sum(&random4, &random4.iter().map(|z| *z * C64::I).collect::<Vec<_>>()),
+            ),
+        ];
+        for (name, u) in cases {
+            let ops =
+                decompose_unitary(&make_wires(3), &u).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(unitaries_equal(&gate_sequence_unitary(&ops, 3), &u, 1e-9), "{name}");
+            assert!(cx_count(&ops) <= 24, "{name}");
+        }
+    }
+
     #[test]
     fn test_not_unitary_is_refused() {
         let mut u: M4 = random_unitary(4, 5).try_into().unwrap();
         u[3] += C64(0.01, 0.0);
         assert!(decompose_two_qubit(QWire(0), QWire(1), &u).is_err());
+        let mut v = random_unitary(8, 6);
+        v[9] += C64(0.0, 0.01);
+        assert!(decompose_unitary(&make_wires(3), &v).is_err());
+        assert!(decompose_unitary(&make_wires(3), &v[..63]).is_err());
     }
 }

@@ -16,9 +16,7 @@ mod rotation;
 mod unitary;
 
 use crate::error::MicroError;
-use cqam_core::circuit_ir::{
-    self, ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, Param, QWire, Zyz,
-};
+use cqam_core::circuit_ir::{self, ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, Param, QWire};
 use cqam_core::complex::C64;
 use cqam_core::instruction::{DistId, KernelId};
 use cqam_core::kernel_spec::KernelSpec;
@@ -36,10 +34,10 @@ use cqam_core::quantum_backend::KernelParams;
 /// - Prep: a Zero-state prep (hardware assumes |0> reset), then the gates
 ///   that create the distribution.
 /// - PrepProduct: one U3 and its global phase per qubit.
-/// - CustomUnitary on one qubit: a U3 and its global phase; on two, and a
-///   custom two-qubit gate: at most three CX gates, one-qubit gates and a
-///   global phase (the KAK decomposition); on more,
-///   MicroError::UnsupportedGate.
+/// - CustomUnitary: on one qubit, a U3 and its global phase; on two, and a
+///   custom two-qubit gate, at most three CX gates (the KAK decomposition);
+///   on more, the quantum Shannon decomposition (see `unitary`). A matrix
+///   that is not unitary is refused.
 /// - Measure, Barrier, Reset, MeasQubit, GlobalPhase: pass through unchanged.
 ///
 /// Decompositions are exact, global phase included.
@@ -96,38 +94,8 @@ pub fn decompose_to_standard(
                 }
             }
             Op::CustomUnitary { wires, matrix } => {
-                if wires.len() == 1 {
-                    // Single-qubit custom unitary: U3 and its global phase,
-                    // which becomes relative if the op is ever controlled.
-                    let m: &[C64; 4] =
-                        matrix.as_slice().try_into().map_err(|_| MicroError::UnsupportedGate {
-                            gate: format!(
-                                "CustomUnitary: a 1-qubit matrix has 4 entries, not {}",
-                                matrix.len()
-                            ),
-                        })?;
-                    let zyz = Zyz::of(m);
-                    out.push(Op::Gate1q(ApplyGate1q { wire: wires[0], gate: zyz.gate() }));
-                    out.push(Op::GlobalPhase(zyz.phase));
-                } else if wires.len() == 2 {
-                    let m: &[C64; 16] =
-                        matrix.as_slice().try_into().map_err(|_| MicroError::UnsupportedGate {
-                            gate: format!(
-                                "CustomUnitary: a 2-qubit matrix has 16 entries, not {}",
-                                matrix.len()
-                            ),
-                        })?;
-                    for g in unitary::decompose_two_qubit(wires[0], wires[1], m)? {
-                        out.push(g);
-                    }
-                } else {
-                    // Multi-qubit custom unitaries require KAK decomposition (future work)
-                    return Err(MicroError::UnsupportedGate {
-                        gate: format!(
-                            "CustomUnitary ({}-qubit KAK decomposition not implemented)",
-                            wires.len()
-                        ),
-                    });
+                for g in unitary::decompose_unitary(wires, matrix)? {
+                    out.push(g);
                 }
             }
             Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate: Gate2q::Custom(m) }) => {
@@ -1404,9 +1372,9 @@ pub(crate) mod tests {
     }
 
     /// A two-qubit CustomUnitary and a custom two-qubit gate decompose
-    /// exactly, global phase included, into standard gates with three CX;
-    /// a matrix that is not unitary, or a CustomUnitary on three qubits, is
-    /// refused.
+    /// exactly, global phase included, into standard gates with three CX,
+    /// and a three-qubit CustomUnitary with 24; a matrix that is not
+    /// unitary, or of the wrong size, is refused.
     #[test]
     fn test_decompose_custom_unitary_2q() {
         let u = unitary::tests::random_unitary(4, 11);
@@ -1432,11 +1400,14 @@ pub(crate) mod tests {
         });
         assert!(decompose_to_standard(&not_unitary).is_err());
         let mut three = circuit_ir::MicroProgram::new(3);
-        three.push(Op::CustomUnitary {
-            wires: make_wires(3),
-            matrix: unitary::tests::random_unitary(8, 12),
-        });
-        assert!(decompose_to_standard(&three).is_err());
+        let u3 = unitary::tests::random_unitary(8, 12);
+        three.push(Op::CustomUnitary { wires: make_wires(3), matrix: u3.clone() });
+        let ops = decompose_to_standard(&three).unwrap().ops;
+        assert_eq!(ops.iter().filter(|op| matches!(op, Op::Gate2q(_))).count(), 24);
+        assert!(unitaries_equal(&gate_sequence_unitary(&ops, 3), &u3, 1e-9));
+        let mut short = circuit_ir::MicroProgram::new(3);
+        short.push(Op::CustomUnitary { wires: make_wires(3), matrix: u });
+        assert!(decompose_to_standard(&short).is_err());
     }
 
     // =========================================================================
