@@ -46,6 +46,7 @@ pub mod backend;
 pub mod complex;
 pub mod constants;
 pub mod density_matrix;
+pub mod engine;
 pub mod kernel;
 pub mod noise;
 pub mod par;

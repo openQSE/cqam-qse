@@ -1,8 +1,10 @@
 //! SimulationBackend: concrete QuantumBackend implementation using cqam-sim.
 //!
-//! Stores quantum states internally as `QuantumRegister` values, keyed by
-//! monotonically increasing `QRegHandle` IDs. All quantum operations are
-//! delegated to the existing kernel infrastructure in `cqam-sim`.
+//! Keeps quantum states in a [`StateEngine`] (by default the CPU engine,
+//! [`CpuEngine`]), keyed by monotonically increasing `QRegHandle` IDs. The
+//! backend decodes and lowers kernels, applies noise models, enforces size
+//! limits and draws every random number; the engine holds the states and
+//! does the arithmetic.
 
 use rand::SeedableRng;
 use rand::{Rng, RngCore};
@@ -16,25 +18,29 @@ use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::{
     KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
-    check_basis_index, check_basis_range,
+    check_basis_index,
 };
+use cqam_engine::engine::{Capabilities, StateEngine};
+use cqam_engine::prim::Prim;
 use std::ops::Range;
 
 use crate::complex::C64;
 use crate::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
-use crate::constants::{MAX_QUBITS, MAX_SV_QUBITS};
-use crate::density_matrix::DensityMatrix;
+use crate::engine::CpuEngine;
 use crate::noise::profile::density_matrix_bytes;
-use crate::noise::{NoiseMethod, NoiseModel, channels};
-use crate::quantum_register::QuantumRegister;
+use crate::noise::{NoiseMethod, NoiseModel, channel, channels};
 
 /// Concrete QuantumBackend implementation using the cqam-sim simulation engine.
 ///
 /// Stores quantum states in a HashMap keyed by monotonically increasing handle IDs.
 /// Owns its own RNG for reproducible measurements.
-pub struct SimulationBackend {
-    /// State storage: handle -> QuantumRegister.
-    states: HashMap<u64, QuantumRegister>,
+pub struct SimulationBackend<E: StateEngine = CpuEngine> {
+    /// Holds the states and applies operations to them.
+    engine: E,
+    /// The engine's capabilities, read once.
+    capabilities: Capabilities,
+    /// State storage: handle -> engine state.
+    states: HashMap<u64, E::State>,
     /// Purity of mixed states, where known: computed once, then carried
     /// through operations that preserve it (noiseless unitaries).
     purities: HashMap<u64, f64>,
@@ -58,9 +64,19 @@ pub struct SimulationBackend {
 }
 
 impl SimulationBackend {
-    /// Create a new SimulationBackend with default settings.
+    /// Create a new SimulationBackend on the CPU engine, with default
+    /// settings.
     pub fn new() -> Self {
+        Self::with_engine(CpuEngine)
+    }
+}
+
+impl<E: StateEngine> SimulationBackend<E> {
+    /// Create a SimulationBackend whose states live in `engine`.
+    pub fn with_engine(engine: E) -> Self {
         Self {
+            capabilities: engine.capabilities(),
+            engine,
             states: HashMap::new(),
             purities: HashMap::new(),
             next_id: 0,
@@ -71,6 +87,16 @@ impl SimulationBackend {
             idle_noise: false,
             density_matrix_limit: Some(DEFAULT_DENSITY_MATRIX_LIMIT),
         }
+    }
+
+    /// The engine holding the states.
+    pub fn engine(&self) -> &E {
+        &self.engine
+    }
+
+    /// The engine's precision and limits.
+    pub fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
     }
 
     /// Apply idle decoherence: while a gate acts, every other qubit of its
@@ -144,127 +170,80 @@ impl SimulationBackend {
         self.noise_model.is_some()
     }
 
-    /// Ensure a QuantumRegister is in Mixed form.
-    fn ensure_density_matrix(qr: &mut QuantumRegister) {
-        if let QuantumRegister::Pure(_) = qr {
-            qr.ensure_mixed().expect("noise model requires density matrix but promotion failed");
-        }
-    }
-
-    /// Extract &mut DensityMatrix from a QuantumRegister that has been promoted.
-    fn as_density_matrix_mut(qr: &mut QuantumRegister) -> &mut DensityMatrix {
-        match qr {
-            QuantumRegister::Mixed(dm) => dm,
-            QuantumRegister::Pure(_) => {
-                panic!("expected Mixed variant after ensure_density_matrix")
+    /// Apply noise `channels` by the configured method: exactly on a density
+    /// matrix (the density-matrix method first makes the state one), or one
+    /// sampled branch of each, in order, on a statevector under the
+    /// trajectory method.
+    fn apply_noise(&mut self, state: &mut E::State, channels: &[Prim]) -> Result<(), CqamError> {
+        match self.noise_method {
+            Some(NoiseMethod::DensityMatrix) => {
+                self.engine.promote(state)?;
+                self.engine.apply(state, channels)
             }
-        }
-    }
-
-    /// Apply post-gate noise to a quantum register for a single-qubit gate.
-    fn inject_single_gate_noise(&mut self, qr: &mut QuantumRegister, target_qubit: u8) {
-        if let Some(ref noise) = self.noise_model {
-            let gate_time = noise.single_gate_time();
-            match self.noise_method {
-                Some(NoiseMethod::DensityMatrix) => {
-                    Self::ensure_density_matrix(qr);
-                    let dm = Self::as_density_matrix_mut(qr);
-                    noise.post_single_gate(dm, target_qubit, gate_time);
-                }
-                Some(NoiseMethod::Trajectory) => match qr {
-                    QuantumRegister::Pure(sv) => {
-                        let n = sv.num_qubits();
-                        noise.trajectory_single_gate(
-                            sv.amplitudes_mut(),
-                            n,
-                            target_qubit,
-                            gate_time,
-                            &mut self.rng,
-                        );
-                    }
-                    // A mixed register has no trajectory to sample: apply
-                    // the same channels exactly (the trajectories' average).
-                    QuantumRegister::Mixed(dm) => {
-                        for channel in noise.kraus_single_gate(target_qubit, gate_time) {
-                            dm.apply_single_qubit_channel(target_qubit, &channel);
-                        }
-                    }
-                },
-                None => {}
+            // A mixed register has no trajectory to sample: apply the
+            // channels exactly (the trajectories' average).
+            Some(NoiseMethod::Trajectory) if self.engine.is_mixed(state) => {
+                self.engine.apply(state, channels)
             }
-            self.inject_idle_noise(qr, &[target_qubit], gate_time);
+            Some(NoiseMethod::Trajectory) => channels.iter().try_for_each(|c| {
+                let r = self.rng.r#gen();
+                self.engine.sample_channel(state, c, r)
+            }),
+            None => Ok(()),
         }
     }
 
-    /// With idle noise on, let every qubit not in `busy` decay for `duration`.
-    fn inject_idle_noise(&mut self, qr: &mut QuantumRegister, busy: &[u8], duration: f64) {
+    /// Apply post-gate noise to a register for a single-qubit gate.
+    fn inject_single_gate_noise(
+        &mut self,
+        state: &mut E::State,
+        target_qubit: u8,
+    ) -> Result<(), CqamError> {
+        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+        let gate_time = noise.single_gate_time();
+        self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
+        self.inject_idle_noise(state, &[target_qubit], gate_time)
+    }
+
+    /// Apply post-gate noise to a register for a two-qubit gate.
+    fn inject_two_qubit_gate_noise(
+        &mut self,
+        state: &mut E::State,
+        qubit_a: u8,
+        qubit_b: u8,
+    ) -> Result<(), CqamError> {
+        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+        let gate_time = noise.two_gate_time();
+        self.apply_noise(state, &noise.two_qubit_gate_channels(qubit_a, qubit_b, gate_time))?;
+        self.inject_idle_noise(state, &[qubit_a, qubit_b], gate_time)
+    }
+
+    /// Apply idle decoherence to the qubits of `state` not in `busy`, if
+    /// idle noise is enabled: exactly on a density matrix, sampled on a
+    /// statevector under the trajectory method.
+    fn inject_idle_noise(
+        &mut self,
+        state: &mut E::State,
+        busy: &[u8],
+        duration: f64,
+    ) -> Result<(), CqamError> {
         if !self.idle_noise {
-            return;
+            return Ok(());
         }
-        let Some(ref noise) = self.noise_model else { return };
-        let kraus = noise.kraus_idle(duration);
-        let n = qr.num_qubits();
-        for q in (0..n).filter(|q| !busy.contains(q)) {
-            match (self.noise_method, &mut *qr) {
-                (Some(NoiseMethod::Trajectory), QuantumRegister::Pure(sv)) => {
-                    crate::noise::trajectory::apply_kraus_to_statevector_single(
-                        sv.amplitudes_mut(),
-                        n,
-                        q,
-                        &kraus,
-                        &mut self.rng,
-                    );
-                }
-                (Some(_), QuantumRegister::Mixed(dm)) => dm.apply_single_qubit_channel(q, &kraus),
-                // Density-matrix method: the gate noise already promoted it.
-                (Some(NoiseMethod::DensityMatrix), QuantumRegister::Pure(_)) | (None, _) => {}
-            }
-        }
-    }
-
-    /// Apply post-gate noise to a quantum register for a two-qubit gate.
-    fn inject_two_qubit_gate_noise(&mut self, qr: &mut QuantumRegister, qubit_a: u8, qubit_b: u8) {
-        if let Some(ref noise) = self.noise_model {
-            let gate_time = noise.two_gate_time();
-            match self.noise_method {
-                Some(NoiseMethod::DensityMatrix) => {
-                    Self::ensure_density_matrix(qr);
-                    let dm = Self::as_density_matrix_mut(qr);
-                    noise.post_two_qubit_gate(dm, qubit_a, qubit_b, gate_time);
-                }
-                Some(NoiseMethod::Trajectory) => match qr {
-                    QuantumRegister::Pure(sv) => {
-                        let n = sv.num_qubits();
-                        noise.trajectory_two_qubit_gate(
-                            sv.amplitudes_mut(),
-                            n,
-                            qubit_a,
-                            qubit_b,
-                            gate_time,
-                            &mut self.rng,
-                        );
-                    }
-                    // Mixed: the channels trajectory_two_qubit_gate samples,
-                    // in the same order, applied exactly.
-                    QuantumRegister::Mixed(dm) => {
-                        for channel in noise.kraus_two_qubit_per_qubit(gate_time) {
-                            for q in [qubit_a, qubit_b] {
-                                dm.apply_single_qubit_channel(q, &channel);
-                            }
-                        }
-                        for channel in noise.kraus_two_qubit_gate(qubit_a, qubit_b, gate_time) {
-                            dm.apply_two_qubit_channel(qubit_a, qubit_b, &channel);
-                        }
-                    }
-                },
-                None => {}
-            }
-            self.inject_idle_noise(qr, &[qubit_a, qubit_b], gate_time);
+        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+        let n = self.engine.num_qubits(state);
+        let idle: Vec<u8> = (0..n).filter(|q| !busy.contains(q)).collect();
+        let channels = noise.idle_channels(&idle, duration);
+        match (self.noise_method, self.engine.is_mixed(state)) {
+            (Some(_), true) => self.engine.apply(state, &channels),
+            (Some(NoiseMethod::Trajectory), false) => self.apply_noise(state, &channels),
+            // Density-matrix method: the gate noise already promoted it.
+            (Some(NoiseMethod::DensityMatrix), false) | (None, _) => Ok(()),
         }
     }
 
     /// Allocate a new handle and store the given state.
-    fn alloc(&mut self, state: QuantumRegister) -> QRegHandle {
+    fn alloc(&mut self, state: E::State) -> QRegHandle {
         let id = self.next_id;
         self.next_id += 1;
         self.states.insert(id, state);
@@ -277,19 +256,20 @@ impl SimulationBackend {
     }
 
     /// Get a reference to the state for a handle.
-    fn get_state(&self, handle: QRegHandle) -> Result<&QuantumRegister, CqamError> {
+    fn get_state(&self, handle: QRegHandle) -> Result<&E::State, CqamError> {
         self.states.get(&handle.0).ok_or_else(Self::unknown_handle)
     }
 
-    /// Apply `op` to `qr` in place, followed by the noise the model attaches
-    /// to it, and return the purity after it given `purity` before it (if
-    /// either is known). On error `qr` is unchanged.
+    /// Apply `op` to `state` in place, followed by the noise the model
+    /// attaches to it, and return the purity after it given `purity` before
+    /// it (if either is known). If the operation itself fails, `state` is
+    /// unchanged; if its noise fails, the operation has been applied.
     ///
     /// Every kernel and gate is unitary except INIT, whose result is pure;
     /// only noise changes the purity.
     fn apply_op_to(
         &mut self,
-        qr: &mut QuantumRegister,
+        state: &mut E::State,
         op: &RegisterOp<'_>,
         purity: Option<f64>,
     ) -> Result<Option<f64>, CqamError> {
@@ -299,44 +279,46 @@ impl SimulationBackend {
             _ if noiseless => purity,
             _ => None,
         };
+        let n = self.engine.num_qubits(state);
+        let mat = |targets: Vec<u8>, m: Vec<C64>| Prim::Mat { targets, controls: vec![], m };
         match op {
             RegisterOp::Kernel { kernel, params } => {
                 // Kernels run in place as engine primitives, in the state's
                 // own representation; INIT replaces the state.
-                let n = qr.num_qubits();
                 match KernelSpec::decode(*kernel, params, n)? {
-                    KernelSpec::Init => *qr = qr.apply_kernel(&crate::kernels::init::Init)?,
-                    spec => qr.apply_prims(&cqam_engine::lower::lower(&spec, n)?)?,
+                    KernelSpec::Init => {
+                        let mixed = self.engine.is_mixed(state);
+                        *state = self.engine.prepare(DistId::Uniform, n, mixed)?;
+                    }
+                    spec => self.engine.apply(state, &cqam_engine::lower::lower(&spec, n)?)?,
                 }
                 // Kernels carry no noise channel of their own, but under the
                 // density-matrix method the register becomes one.
                 if self.noise_needs_density_matrices() {
-                    Self::ensure_density_matrix(qr);
+                    self.engine.promote(state)?;
                 }
             }
             RegisterOp::SingleGate { qubit, gate } => {
-                qr.apply_single_qubit_gate(*qubit, &gate.try_matrix()?);
-                self.inject_single_gate_noise(qr, *qubit);
+                let m = gate.try_matrix()?.to_vec();
+                self.engine.apply(state, &[mat(vec![*qubit], m)])?;
+                self.inject_single_gate_noise(state, *qubit)?;
             }
             RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
-                qr.apply_two_qubit_gate(*qubit_a, *qubit_b, &gate.matrix());
-                self.inject_two_qubit_gate_noise(qr, *qubit_a, *qubit_b);
+                let m = gate.matrix().to_vec();
+                self.engine.apply(state, &[mat(vec![*qubit_a, *qubit_b], m)])?;
+                self.inject_two_qubit_gate_noise(state, *qubit_a, *qubit_b)?;
             }
             RegisterOp::CustomUnitary { unitary, dim } => {
-                Self::check_custom_unitary(qr, unitary, *dim)?;
-                qr.apply_unitary(unitary);
+                Self::check_custom_unitary(1 << n, unitary, *dim)?;
+                self.engine.apply(state, &[mat((0..n).collect(), unitary.to_vec())])?;
             }
         }
         Ok(after)
     }
 
-    /// Fail unless `unitary` is a `dim` x `dim` unitary on `qr`'s space.
-    fn check_custom_unitary(
-        qr: &QuantumRegister,
-        unitary: &[C64],
-        dim: usize,
-    ) -> Result<(), CqamError> {
-        let qr_dim = qr.dimension();
+    /// Fail unless `unitary` is a `dim` x `dim` unitary on a space of
+    /// dimension `qr_dim`.
+    fn check_custom_unitary(qr_dim: usize, unitary: &[C64], dim: usize) -> Result<(), CqamError> {
         if dim != qr_dim || unitary.len() != dim * dim {
             return Err(CqamError::TypeMismatch {
                 instruction: "QCUSTOM".to_string(),
@@ -379,31 +361,25 @@ impl SimulationBackend {
     /// The metadata of the state under `handle`. A mixed state's purity,
     /// an O(dim^2) reduction, is computed only if it is not already known.
     fn op_result(&mut self, handle: QRegHandle) -> QOpResult {
-        let qr = &self.states[&handle.0];
-        let purity = match qr {
-            QuantumRegister::Pure(_) => 1.0,
-            QuantumRegister::Mixed(dm) => {
-                *self.purities.entry(handle.0).or_insert_with(|| dm.purity())
-            }
+        let state = &self.states[&handle.0];
+        let engine = &self.engine;
+        let purity = if engine.is_mixed(state) {
+            *self.purities.entry(handle.0).or_insert_with(|| engine.purity(state))
+        } else {
+            1.0
         };
-        QOpResult { purity, num_qubits: qr.num_qubits() }
+        QOpResult { purity, num_qubits: engine.num_qubits(state) }
     }
 
     /// The purity of the state under `handle`, if known without computing it.
     fn known_purity(&self, handle: QRegHandle) -> Option<f64> {
-        match self.states.get(&handle.0)? {
-            QuantumRegister::Pure(_) => Some(1.0),
-            QuantumRegister::Mixed(_) => self.purities.get(&handle.0).copied(),
-        }
+        let state = self.states.get(&handle.0)?;
+        if self.engine.is_mixed(state) { self.purities.get(&handle.0).copied() } else { Some(1.0) }
     }
 
     /// Store a state whose purity is `known` (if it is), returning its
     /// handle and metadata.
-    fn alloc_result(
-        &mut self,
-        state: QuantumRegister,
-        known: Option<f64>,
-    ) -> (QRegHandle, QOpResult) {
+    fn alloc_result(&mut self, state: E::State, known: Option<f64>) -> (QRegHandle, QOpResult) {
         let handle = self.alloc(state);
         if let Some(purity) = known {
             self.purities.insert(handle.0, purity);
@@ -411,24 +387,58 @@ impl SimulationBackend {
         (handle, self.op_result(handle))
     }
 
+    /// The engine, and the state under `handle` to change in place. The
+    /// state's recorded purity is forgotten.
+    fn engine_and_state(&mut self, handle: QRegHandle) -> Result<(&E, &mut E::State), CqamError> {
+        self.purities.remove(&handle.0);
+        let state = self.states.get_mut(&handle.0).ok_or_else(Self::unknown_handle)?;
+        Ok((&self.engine, state))
+    }
+
     /// Remove the state under `handle`.
-    fn take_state(&mut self, handle: QRegHandle) -> Result<QuantumRegister, CqamError> {
+    fn take_state(&mut self, handle: QRegHandle) -> Result<E::State, CqamError> {
         self.purities.remove(&handle.0);
         self.states.remove(&handle.0).ok_or_else(Self::unknown_handle)
+    }
+
+    /// The number of qubits and dimension of the state under `handle`.
+    fn shape(&self, handle: QRegHandle) -> Result<(u8, usize), CqamError> {
+        let n = self.engine.num_qubits(self.get_state(handle)?);
+        Ok((n, 1usize << n))
+    }
+
+    /// Fail unless `qubit` is a qubit of the state under `handle`.
+    fn check_qubit(
+        &self,
+        handle: QRegHandle,
+        qubit: u8,
+        instruction: &str,
+    ) -> Result<(), CqamError> {
+        let (n, _) = self.shape(handle)?;
+        if qubit < n {
+            Ok(())
+        } else {
+            Err(CqamError::QuantumIndexOutOfRange {
+                instruction: instruction.to_string(),
+                index: qubit as usize,
+                limit: n as usize,
+            })
+        }
     }
 
     /// Internal observe implementation (shared between observe and sample).
     fn observe_impl(
         &self,
-        qr: &QuantumRegister,
+        state: &E::State,
         mode: ObserveMode,
         ctx0: usize,
         _ctx1: usize,
         rng: Option<&mut ChaCha8Rng>,
     ) -> Result<ObserveResult, CqamError> {
+        let dim = 1usize << self.engine.num_qubits(state);
         match mode {
             ObserveMode::Dist => {
-                let mut probs = qr.diagonal_probabilities();
+                let mut probs = self.engine.probabilities(state, 0..dim)?;
                 // Apply readout noise to the full probability vector
                 if let Some(ref noise) = self.noise_model
                     && noise.has_readout_noise()
@@ -444,7 +454,6 @@ impl SimulationBackend {
                 Ok(ObserveResult::Dist(dist_pairs))
             }
             ObserveMode::Prob => {
-                let dim = qr.dimension();
                 if ctx0 >= dim {
                     return Err(CqamError::QuantumIndexOutOfRange {
                         instruction: "QOBSERVE/PROB".to_string(),
@@ -452,11 +461,10 @@ impl SimulationBackend {
                         limit: dim,
                     });
                 }
-                let prob = qr.get_element(ctx0, ctx0).0;
-                Ok(ObserveResult::Prob(prob))
+                Ok(ObserveResult::Prob(self.engine.probabilities(state, ctx0..ctx0 + 1)?[0]))
             }
             ObserveMode::Sample => {
-                let mut probs = qr.diagonal_probabilities();
+                let mut probs = self.engine.probabilities(state, 0..dim)?;
                 // Apply readout noise before sampling
                 if let Some(ref noise) = self.noise_model
                     && noise.has_readout_noise()
@@ -489,10 +497,19 @@ impl Default for SimulationBackend {
     }
 }
 
-impl Clone for SimulationBackend {
+impl<E: StateEngine + Clone> Clone for SimulationBackend<E> {
     fn clone(&self) -> Self {
+        let states = self
+            .states
+            .iter()
+            .map(|(&id, state)| {
+                (id, self.engine.duplicate(state).expect("the engine could not copy a state"))
+            })
+            .collect();
         Self {
-            states: self.states.clone(),
+            engine: self.engine.clone(),
+            capabilities: self.capabilities.clone(),
+            states,
             purities: self.purities.clone(),
             next_id: self.next_id,
             rng: self.rng.clone(),
@@ -505,7 +522,7 @@ impl Clone for SimulationBackend {
     }
 }
 
-impl QuantumBackend for SimulationBackend {
+impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
     fn prep(
         &mut self,
         dist: DistId,
@@ -516,32 +533,14 @@ impl QuantumBackend for SimulationBackend {
             let qubits = if dist == DistId::Bell { 2 } else { num_qubits };
             self.check_density_matrix_size("QPREP", qubits)?;
         }
-        let mut qr = match dist {
-            DistId::Uniform => QuantumRegister::new_uniform(num_qubits, force_mixed),
-            DistId::Zero => QuantumRegister::new_zero_state(num_qubits, force_mixed),
-            DistId::Bell => QuantumRegister::new_bell(force_mixed),
-            DistId::Ghz => QuantumRegister::new_ghz(num_qubits, force_mixed)?,
-        };
+        let mut state = self.engine.prepare(dist, num_qubits, force_mixed)?;
         // Prep noise: exact channels on a density matrix, or one sampled
         // trajectory of them on a statevector.
-        if let Some(ref noise) = self.noise_model {
-            match self.noise_method {
-                Some(NoiseMethod::DensityMatrix) => {
-                    Self::ensure_density_matrix(&mut qr);
-                    let dm = Self::as_density_matrix_mut(&mut qr);
-                    noise.prep_noise(dm);
-                }
-                Some(NoiseMethod::Trajectory) => match &mut qr {
-                    QuantumRegister::Pure(sv) => {
-                        let n = sv.num_qubits();
-                        noise.trajectory_prep(sv.amplitudes_mut(), n, &mut self.rng);
-                    }
-                    QuantumRegister::Mixed(dm) => noise.prep_noise(dm),
-                },
-                None => {}
-            }
+        if let Some(noise) = self.noise_model.clone() {
+            let channels = noise.prep_channels(self.engine.num_qubits(&state));
+            self.apply_noise(&mut state, &channels)?;
         }
-        Ok(self.alloc_result(qr, None))
+        Ok(self.alloc_result(state, None))
     }
 
     fn prep_from_amplitudes(
@@ -551,8 +550,8 @@ impl QuantumBackend for SimulationBackend {
         if self.noise_needs_density_matrices() {
             self.check_density_matrix_size("QENCODE", amplitudes.len().trailing_zeros() as u8)?;
         }
-        let qr = QuantumRegister::from_amplitudes(amplitudes.to_vec())?;
-        Ok(self.alloc_result(qr, None))
+        let state = self.engine.prepare_amplitudes(amplitudes.to_vec())?;
+        Ok(self.alloc_result(state, None))
     }
 
     fn prep_mixed(
@@ -562,9 +561,8 @@ impl QuantumBackend for SimulationBackend {
         if let Some((_, state)) = ensemble.first() {
             self.check_density_matrix_size("QMIXED", state.len().trailing_zeros() as u8)?;
         }
-        let dm = DensityMatrix::from_mixture(ensemble)?;
-        let qr = QuantumRegister::Mixed(dm);
-        Ok(self.alloc_result(qr, None))
+        let state = self.engine.prepare_mixture(ensemble)?;
+        Ok(self.alloc_result(state, None))
     }
 
     fn apply_kernel(
@@ -611,9 +609,9 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         op: &RegisterOp<'_>,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let mut qr = self.get_state(handle)?.clone();
-        let purity = self.apply_op_to(&mut qr, op, self.known_purity(handle))?;
-        Ok(self.alloc_result(qr, purity))
+        let mut state = self.engine.duplicate(self.get_state(handle)?)?;
+        let purity = self.apply_op_to(&mut state, op, self.known_purity(handle))?;
+        Ok(self.alloc_result(state, purity))
     }
 
     fn apply_in_place(
@@ -622,12 +620,12 @@ impl QuantumBackend for SimulationBackend {
         ops: &[RegisterOp<'_>],
     ) -> Result<QOpResult, CqamError> {
         let mut purity = self.known_purity(handle);
-        let mut qr = self.take_state(handle)?;
+        let mut state = self.take_state(handle)?;
         let outcome = ops.iter().try_for_each(|op| {
-            purity = self.apply_op_to(&mut qr, op, purity)?;
+            purity = self.apply_op_to(&mut state, op, purity)?;
             Ok(())
         });
-        self.states.insert(handle.0, qr);
+        self.states.insert(handle.0, state);
         if let Some(purity) = purity.filter(|_| outcome.is_ok()) {
             self.purities.insert(handle.0, purity);
         }
@@ -641,9 +639,9 @@ impl QuantumBackend for SimulationBackend {
         ctx0: usize,
         ctx1: usize,
     ) -> Result<ObserveResult, CqamError> {
-        let qr = self.take_state(handle)?;
+        let state = self.take_state(handle)?;
         let mut rng = self.rng.clone();
-        let result = self.observe_impl(&qr, mode, ctx0, ctx1, Some(&mut rng));
+        let result = self.observe_impl(&state, mode, ctx0, ctx1, Some(&mut rng));
         // Advance the real RNG if Sample mode was used (to keep determinism)
         if matches!(mode, ObserveMode::Sample) {
             self.rng = rng;
@@ -656,21 +654,12 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         target_qubit: u8,
     ) -> Result<(QRegHandle, MeasResult), CqamError> {
-        // Pre-check qubit bounds before removing
-        {
-            let qr = self.get_state(handle)?;
-            if target_qubit >= qr.num_qubits() {
-                return Err(CqamError::QuantumIndexOutOfRange {
-                    instruction: "QMEAS".to_string(),
-                    index: target_qubit as usize,
-                    limit: qr.num_qubits() as usize,
-                });
-            }
-        }
-
-        let qr = self.take_state(handle)?;
-        let (outcome, post_qr) = qr.measure_qubit_with_rng(target_qubit, &mut self.rng);
-        let (new_handle, result) = self.alloc_result(post_qr, None);
+        self.check_qubit(handle, target_qubit, "QMEAS")?;
+        let r = self.rng.r#gen();
+        let (engine, state) = self.engine_and_state(handle)?;
+        let outcome = engine.measure(state, target_qubit, r)?;
+        let state = self.take_state(handle)?;
+        let (new_handle, result) = self.alloc_result(state, None);
         Ok((new_handle, MeasResult { outcome, purity: result.purity }))
     }
 
@@ -680,22 +669,20 @@ impl QuantumBackend for SimulationBackend {
         handle_b: QRegHandle,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         // Pre-check both handles exist
-        let qr_a = self.get_state(handle_a)?;
-        let qr_b = self.get_state(handle_b)?;
-        let mixed = matches!(qr_a, QuantumRegister::Mixed(_))
-            || matches!(qr_b, QuantumRegister::Mixed(_))
+        let a = self.get_state(handle_a)?;
+        let b = self.get_state(handle_b)?;
+        let mixed = self.engine.is_mixed(a)
+            || self.engine.is_mixed(b)
             || self.noise_needs_density_matrices();
         if mixed {
-            let qubits = qr_a.num_qubits().saturating_add(qr_b.num_qubits());
+            let qubits = self.engine.num_qubits(a).saturating_add(self.engine.num_qubits(b));
             self.check_density_matrix_size("QTENSOR", qubits)?;
         }
 
-        let qr_a = self.take_state(handle_a)?;
-        let qr_b = self.take_state(handle_b)?;
-
-        let result_qr = qr_a.tensor_product(&qr_b)?;
-
-        Ok(self.alloc_result(result_qr, None))
+        let a = self.take_state(handle_a)?;
+        let b = self.take_state(handle_b)?;
+        let result = self.engine.tensor(&a, &b)?;
+        Ok(self.alloc_result(result, None))
     }
 
     fn partial_trace(
@@ -703,13 +690,13 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         num_qubits_a: u8,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let qr = self.get_state(handle)?;
-        if num_qubits_a < qr.num_qubits() {
+        let (n, _) = self.shape(handle)?;
+        if num_qubits_a < n {
             // The reduced state is a density matrix: fail before allocating it.
             self.check_density_matrix_size("QPTRACE", num_qubits_a)?;
         }
-        let result_qr = qr.partial_trace_b(num_qubits_a)?;
-        Ok(self.alloc_result(result_qr, None))
+        let result = self.engine.partial_trace(self.get_state(handle)?, num_qubits_a)?;
+        Ok(self.alloc_result(result, None))
     }
 
     fn reset_qubit(
@@ -717,32 +704,17 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         target_qubit: u8,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        // Pre-check bounds
-        {
-            let qr = self.get_state(handle)?;
-            if target_qubit >= qr.num_qubits() {
-                return Err(CqamError::QuantumIndexOutOfRange {
-                    instruction: "QRESET".to_string(),
-                    index: target_qubit as usize,
-                    limit: qr.num_qubits() as usize,
-                });
-            }
-        }
-
-        let qr = self.take_state(handle)?;
-
-        let (outcome, mut post_qr) = qr.measure_qubit_with_rng(target_qubit, &mut self.rng);
-        if outcome == 1 {
+        self.check_qubit(handle, target_qubit, "QRESET")?;
+        let r = self.rng.r#gen();
+        let (engine, state) = self.engine_and_state(handle)?;
+        if engine.measure(state, target_qubit, r)? == 1 {
             // Pauli-X to flip back to |0>
-            #[rustfmt::skip]
-            let x_gate: [C64; 4] = [
-                C64(0.0, 0.0), C64(1.0, 0.0),
-                C64(1.0, 0.0), C64(0.0, 0.0),
-            ];
-            post_qr.apply_single_qubit_gate(target_qubit, &x_gate);
+            let x = vec![C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+            let flip = Prim::Mat { targets: vec![target_qubit], controls: vec![], m: x };
+            engine.apply(state, &[flip])?;
         }
-
-        Ok(self.alloc_result(post_qr, None))
+        let state = self.take_state(handle)?;
+        Ok(self.alloc_result(state, None))
     }
 
     fn prep_product_state(
@@ -750,16 +722,15 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         amplitudes: &[(C64, C64)],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let mut qr = self.take_state(handle)?;
-
-        let n = qr.num_qubits() as usize;
-        if amplitudes.len() > n {
+        let (n, _) = self.shape(handle)?;
+        if amplitudes.len() > n as usize {
             return Err(CqamError::QuantumIndexOutOfRange {
                 instruction: "prep_product_state".to_string(),
                 index: amplitudes.len(),
-                limit: n,
+                limit: n as usize,
             });
         }
+        let mut state = self.take_state(handle)?;
 
         // Apply U3 gate per qubit via single-qubit gate application.
         // For each qubit, compute U3(theta, phi, lambda) from (alpha, beta)
@@ -778,9 +749,6 @@ impl QuantumBackend for SimulationBackend {
                 (theta, phi, lambda)
             };
 
-            // Build U3 matrix:
-            // U3 = [[cos(t/2), -e^{i*l}*sin(t/2)],
-            //        [e^{i*p}*sin(t/2), e^{i*(p+l)}*cos(t/2)]]
             let ct = (theta / 2.0).cos();
             let st = (theta / 2.0).sin();
             let (cos_l, sin_l) = (lambda.cos(), lambda.sin());
@@ -788,24 +756,25 @@ impl QuantumBackend for SimulationBackend {
             let pl = phi + lambda;
             let (cos_pl, sin_pl) = (pl.cos(), pl.sin());
 
-            let gate: [C64; 4] = [
+            let gate = vec![
                 C64(ct, 0.0),
                 C64(-cos_l * st, -sin_l * st),
                 C64(cos_p * st, sin_p * st),
                 C64(cos_pl * ct, sin_pl * ct),
             ];
 
-            qr.apply_single_qubit_gate(i as u8, &gate);
-            self.inject_single_gate_noise(&mut qr, i as u8);
+            let q = i as u8;
+            let u3 = Prim::Mat { targets: vec![q], controls: vec![], m: gate };
+            self.engine.apply(&mut state, &[u3])?;
+            self.inject_single_gate_noise(&mut state, q)?;
         }
 
-        Ok(self.alloc_result(qr, None))
+        Ok(self.alloc_result(state, None))
     }
 
     fn apply_teleportation_noise(&mut self, handle: QRegHandle) -> Result<(), CqamError> {
-        // Extract fidelity and method before borrowing states mutably
-        let (fidelity, method) = match self.noise_model {
-            Some(ref noise) => (noise.bell_pair_fidelity(), self.noise_method),
+        let fidelity = match self.noise_model {
+            Some(ref noise) => noise.bell_pair_fidelity(),
             None => return Ok(()),
         };
         if fidelity >= 1.0 {
@@ -813,46 +782,17 @@ impl QuantumBackend for SimulationBackend {
         }
         let p = 1.0 - fidelity; // depolarizing parameter
         let kraus = channels::depolarizing_single(p);
-        self.purities.remove(&handle.0);
-        let qr = self
-            .states
-            .get_mut(&handle.0)
-            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })?;
-        let n = qr.num_qubits();
-        match method {
-            Some(NoiseMethod::DensityMatrix) => {
-                Self::ensure_density_matrix(qr);
-                let dm = Self::as_density_matrix_mut(qr);
-                for q in 0..n {
-                    dm.apply_single_qubit_channel(q, &kraus);
-                }
-            }
-            Some(NoiseMethod::Trajectory) => match qr {
-                QuantumRegister::Pure(sv) => {
-                    for q in 0..n {
-                        crate::noise::trajectory::apply_kraus_to_statevector_single(
-                            sv.amplitudes_mut(),
-                            n,
-                            q,
-                            &kraus,
-                            &mut self.rng,
-                        );
-                    }
-                }
-                QuantumRegister::Mixed(dm) => {
-                    for q in 0..n {
-                        dm.apply_single_qubit_channel(q, &kraus);
-                    }
-                }
-            },
-            None => {}
-        }
-        Ok(())
+        let mut state = self.take_state(handle)?;
+        let n = self.engine.num_qubits(&state);
+        let channels: Vec<Prim> = (0..n).map(|q| channel(&[q], kraus.clone())).collect();
+        let outcome = self.apply_noise(&mut state, &channels);
+        self.states.insert(handle.0, state);
+        outcome
     }
 
     fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError> {
-        let qr = self.get_state(handle)?.clone();
-        Ok(self.alloc(qr))
+        let state = self.engine.duplicate(self.get_state(handle)?)?;
+        Ok(self.alloc(state))
     }
 
     fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError> {
@@ -860,9 +800,9 @@ impl QuantumBackend for SimulationBackend {
             return Err(Self::unknown_handle());
         }
         let purity = self.known_purity(src);
-        let qr = self.take_state(src)?;
+        let state = self.take_state(src)?;
         self.take_state(dst)?;
-        self.states.insert(dst.0, qr);
+        self.states.insert(dst.0, state);
         if let Some(purity) = purity {
             self.purities.insert(dst.0, purity);
         }
@@ -874,15 +814,19 @@ impl QuantumBackend for SimulationBackend {
     }
 
     fn num_qubits(&self, handle: QRegHandle) -> Result<u8, CqamError> {
-        Ok(self.get_state(handle)?.num_qubits())
+        Ok(self.shape(handle)?.0)
     }
 
     fn dimension(&self, handle: QRegHandle) -> Result<usize, CqamError> {
-        Ok(self.get_state(handle)?.dimension())
+        Ok(self.shape(handle)?.1)
     }
 
     fn max_qubits(&self) -> u8 {
-        if self.force_density_matrix { MAX_QUBITS } else { MAX_SV_QUBITS }
+        if self.force_density_matrix {
+            self.capabilities.max_mixed_qubits
+        } else {
+            self.capabilities.max_pure_qubits
+        }
     }
 
     fn fork_rng(&mut self, thread_id: u16) {
@@ -903,33 +847,28 @@ impl QuantumBackend for SimulationBackend {
 
     fn purity(&self, handle: QRegHandle) -> Result<f64, CqamError> {
         let state = self.get_state(handle)?;
-        Ok(self.known_purity(handle).unwrap_or_else(|| state.purity()))
+        Ok(self.known_purity(handle).unwrap_or_else(|| self.engine.purity(state)))
     }
 
     fn is_pure(&self, handle: QRegHandle) -> Result<bool, CqamError> {
-        let state = self.get_state(handle)?;
-        Ok(matches!(state, QuantumRegister::Pure(_)))
+        Ok(!self.engine.is_mixed(self.get_state(handle)?))
     }
 
     fn diagonal_probabilities(&self, handle: QRegHandle) -> Result<Vec<f64>, CqamError> {
-        let state = self.get_state(handle)?;
-        Ok(state.diagonal_probabilities())
+        let (_, dim) = self.shape(handle)?;
+        self.engine.probabilities(self.get_state(handle)?, 0..dim)
     }
 
     fn get_element(&self, handle: QRegHandle, row: usize, col: usize) -> Result<C64, CqamError> {
-        let state = self.get_state(handle)?;
-        check_basis_index(col, state.dimension())?;
-        check_basis_index(row, state.dimension())?;
-        Ok(state.get_element(row, col))
+        let (_, dim) = self.shape(handle)?;
+        check_basis_index(col, dim)?;
+        Ok(self.engine.row(self.get_state(handle)?, row, col..col + 1)?[0])
     }
 
     fn amplitude(&self, handle: QRegHandle, index: usize) -> Result<C64, CqamError> {
-        let state = self.get_state(handle)?;
-        check_basis_index(index, state.dimension())?;
-        Ok(match state {
-            QuantumRegister::Pure(sv) => sv.amplitude(index),
-            QuantumRegister::Mixed(dm) => C64(dm.get(index, index).0.sqrt(), 0.0),
-        })
+        let (_, dim) = self.shape(handle)?;
+        check_basis_index(index, dim)?;
+        Ok(self.engine.amplitudes(self.get_state(handle)?, index..index + 1)?[0])
     }
 
     fn probabilities_in(
@@ -937,14 +876,7 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         range: Range<usize>,
     ) -> Result<Vec<f64>, CqamError> {
-        let state = self.get_state(handle)?;
-        check_basis_range(&range, state.dimension())?;
-        Ok(match state {
-            QuantumRegister::Pure(sv) => {
-                sv.amplitudes()[range].iter().map(|a| a.norm_sq()).collect()
-            }
-            QuantumRegister::Mixed(dm) => range.map(|k| dm.get(k, k).0).collect(),
-        })
+        self.engine.probabilities(self.get_state(handle)?, range)
     }
 
     fn amplitudes_in(
@@ -952,12 +884,7 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         range: Range<usize>,
     ) -> Result<Vec<C64>, CqamError> {
-        let state = self.get_state(handle)?;
-        check_basis_range(&range, state.dimension())?;
-        Ok(match state {
-            QuantumRegister::Pure(sv) => sv.amplitudes()[range].to_vec(),
-            QuantumRegister::Mixed(dm) => range.map(|k| C64(dm.get(k, k).0.sqrt(), 0.0)).collect(),
-        })
+        self.engine.amplitudes(self.get_state(handle)?, range)
     }
 
     fn row_elements(
@@ -966,15 +893,6 @@ impl QuantumBackend for SimulationBackend {
         row: usize,
         cols: Range<usize>,
     ) -> Result<Vec<C64>, CqamError> {
-        let state = self.get_state(handle)?;
-        check_basis_index(row, state.dimension())?;
-        check_basis_range(&cols, state.dimension())?;
-        Ok(match state {
-            QuantumRegister::Pure(sv) => {
-                let a = sv.amplitude(row);
-                sv.amplitudes()[cols].iter().map(|b| a * b.conj()).collect()
-            }
-            QuantumRegister::Mixed(dm) => dm.row(row)[cols].to_vec(),
-        })
+        self.engine.row(self.get_state(handle)?, row, cols)
     }
 }

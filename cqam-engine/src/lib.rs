@@ -10,8 +10,10 @@
 //! [`lower::lower`] turns a decoded kernel into primitives, with the
 //! simulator's semantics. [`cpu`] applies them in place in f64, to amplitude
 //! vectors and to density matrices alike (a density matrix being a vector
-//! over twice the qubits).
+//! over twice the qubits). [`engine::StateEngine`] is the interface a
+//! simulator drives an engine through.
 
 pub mod cpu;
+pub mod engine;
 pub mod lower;
 pub mod prim;
