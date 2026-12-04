@@ -28,6 +28,7 @@ use cqam_core::quantum_backend::{
     QRegHandle, QuantumBackend, RegisterOp,
 };
 
+pub use cqam_micro::pass::OptLevel;
 use cqam_micro::pipeline::CompilationPipeline;
 use cqam_qpu::traits::{CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics};
 
@@ -230,6 +231,12 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             metrics: QpuMetrics::default(),
             rng: ChaCha8Rng::from_entropy(),
         }
+    }
+
+    /// Compile with the passes of `level` from now on (by default
+    /// [`OptLevel::Full`]).
+    pub fn set_opt_level(&mut self, level: OptLevel) {
+        self.pipeline.set_opt_level(level);
     }
 
     /// Allocate a new handle with the given wires and qubit count. Returns the handle.
@@ -1012,6 +1019,24 @@ mod tests {
         } else {
             panic!("Expected Gate2q op");
         }
+    }
+
+    /// The optimization level reaches the compiled circuit: X X is cancelled
+    /// at Full and kept at Minimal.
+    #[test]
+    fn test_opt_level_reaches_the_circuit() {
+        let depth = |level| {
+            let mut cb = make_backend();
+            cb.set_opt_level(level);
+            let (h, _) = cb.prep(DistId::Zero, 1, false).unwrap();
+            let x = [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+            let (h, _) = cb.apply_single_gate(h, 0, &x).unwrap();
+            let (h, _) = cb.apply_single_gate(h, 0, &x).unwrap();
+            cb.observe(h, ObserveMode::Dist, 0, 0).unwrap();
+            cb.metrics().circuit_depth
+        };
+        assert_eq!(depth(OptLevel::Full), 0);
+        assert_eq!(depth(OptLevel::Minimal), 2);
     }
 
     #[test]

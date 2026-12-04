@@ -1,14 +1,12 @@
-//! Compilation pipeline: decompose -> route -> native_map -> optimize -> cache.
+//! Compilation pipeline: the passes of a [`PassManager`] (by default
+//! decompose, route, lower to native gates, optimize), with a cache.
 //!
 //! `CompilationPipeline::synthesize()` is the main entry point, transforming
 //! a `circuit_ir::MicroProgram` into a hardware-ready `native_ir::Circuit`.
 
 use crate::cache::{CircuitCache, program_key};
-use crate::decompose::decompose_to_standard;
 use crate::error::MicroError;
-use crate::native_map::map_to_native;
-use crate::optimize::optimize;
-use crate::routing::route;
+use crate::pass::{OptLevel, PassContext, PassManager};
 use cqam_core::circuit_ir;
 use cqam_core::native_ir::{self, Circuit, NativeGateSet};
 use cqam_qpu::traits::{CalibrationData, ConnectivityGraph, QpuMetrics};
@@ -16,11 +14,13 @@ use cqam_qpu::traits::{CalibrationData, ConnectivityGraph, QpuMetrics};
 pub struct CompilationPipeline {
     gate_set: NativeGateSet,
     connectivity: ConnectivityGraph,
+    passes: PassManager,
     cache: CircuitCache,
     metrics: QpuMetrics,
 }
 
 impl CompilationPipeline {
+    /// A pipeline running the passes of [`OptLevel::Full`].
     pub fn new(
         gate_set: NativeGateSet,
         connectivity: ConnectivityGraph,
@@ -29,9 +29,27 @@ impl CompilationPipeline {
         Self {
             gate_set,
             connectivity,
+            passes: PassManager::default(),
             cache: CircuitCache::new(cache_capacity),
             metrics: QpuMetrics::default(),
         }
+    }
+
+    /// The passes the pipeline runs.
+    pub fn passes(&self) -> &PassManager {
+        &self.passes
+    }
+
+    /// Run `passes` from now on. The cache is emptied, since it holds
+    /// circuits the old passes compiled.
+    pub fn set_passes(&mut self, passes: PassManager) {
+        self.passes = passes;
+        self.cache = CircuitCache::new(self.cache.capacity());
+    }
+
+    /// Run the passes of `level` from now on (see [`Self::set_passes`]).
+    pub fn set_opt_level(&mut self, level: OptLevel) {
+        self.set_passes(PassManager::new(level));
     }
 
     pub fn synthesize(
@@ -49,27 +67,19 @@ impl CompilationPipeline {
             return Ok(cached.clone());
         }
 
-        // 3. Full compilation pipeline
-        // 3a. Decompose kernels to standard gate set
-        let decomposed = decompose_to_standard(program)?;
-
-        // 3b. Route on connectivity graph
-        let (routed, routing_result) = route(&decomposed, &self.connectivity, calibration)?;
-
-        // 3c. Map to native gate set
-        let mut native = map_to_native(&routed, &self.gate_set)?;
-
-        // 3d. Optimize
-        optimize(&mut native);
+        // 3. Run the passes, and check that the circuit fits the device:
+        // the passes are configurable, and may not route.
+        let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
+        let mut native = self.passes.run(program, &mut ctx)?;
+        check_fits(&native, &self.connectivity)?;
 
         // 4. Update metrics
-        native.swap_count = routing_result.swaps_inserted;
-        native.qubit_map = routing_result
-            .virtual_to_physical
-            .iter()
-            .map(|&p| native_ir::PhysicalQubit(p))
-            .collect();
-        self.metrics.swap_count += routing_result.swaps_inserted;
+        if let Some(routing) = ctx.routing {
+            native.swap_count = routing.swaps_inserted;
+            native.qubit_map =
+                routing.virtual_to_physical.iter().map(|&p| native_ir::PhysicalQubit(p)).collect();
+        }
+        self.metrics.swap_count += native.swap_count;
         self.metrics.circuit_depth = native.depth;
         self.metrics.physical_qubits_used = native.num_physical_qubits;
         self.metrics.compilations += 1;
@@ -85,6 +95,30 @@ impl CompilationPipeline {
     }
 }
 
+/// Check that `circuit` fits on the device: no wider than it, and every
+/// two-qubit gate on coupled qubits.
+fn check_fits(circuit: &Circuit, connectivity: &ConnectivityGraph) -> Result<(), MicroError> {
+    if circuit.num_physical_qubits > connectivity.num_qubits {
+        return Err(MicroError::TooManyQubits {
+            required: circuit.num_physical_qubits,
+            available: connectivity.num_qubits,
+        });
+    }
+    for op in &circuit.ops {
+        if let native_ir::Op::Gate2q(g) = op
+            && !connectivity.are_connected(g.qubit_a.0, g.qubit_b.0)
+        {
+            return Err(MicroError::RoutingFailed {
+                detail: format!(
+                    "a two-qubit gate on qubits {} and {}, which are not coupled",
+                    g.qubit_a.0, g.qubit_b.0
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 impl Clone for CompilationPipeline {
     /// Clone the pipeline, but start with a fresh empty cache.
     ///
@@ -94,6 +128,7 @@ impl Clone for CompilationPipeline {
         Self {
             gate_set: self.gate_set.clone(),
             connectivity: self.connectivity.clone(),
+            passes: self.passes.clone(),
             cache: CircuitCache::new(self.cache.capacity()),
             metrics: self.metrics.clone(),
         }
@@ -257,6 +292,76 @@ mod tests {
         let mut pipeline = CompilationPipeline::new(NativeGateSet::Superconducting, conn, 16);
         let circuit = pipeline.synthesize(&mp, None).unwrap();
         assert!(!circuit.is_empty());
+    }
+
+    fn program(n: u32, ops: Vec<Op>) -> MicroProgram {
+        let mut mp = MicroProgram::new(n);
+        for op in ops {
+            mp.push(op);
+        }
+        mp
+    }
+
+    fn x(w: u32) -> Op {
+        Op::Gate1q(CApplyGate1q { wire: QWire(w), gate: Gate1q::X })
+    }
+
+    fn cx(a: u32, b: u32) -> Op {
+        Op::Gate2q(CApplyGate2q { wire_a: QWire(a), wire_b: QWire(b), gate: Gate2q::Cx })
+    }
+
+    /// Minimal routes from the identity layout and keeps every gate; Full
+    /// finds a layout that needs no SWAP, and cancels X X.
+    #[test]
+    fn test_opt_levels() {
+        let mp = program(3, vec![x(0), x(0), cx(0, 2)]);
+        let compile = |level| {
+            let mut pipeline = CompilationPipeline::new(
+                NativeGateSet::Superconducting,
+                ConnectivityGraph::linear(3),
+                16,
+            );
+            pipeline.set_opt_level(level);
+            pipeline.synthesize(&mp, None).unwrap()
+        };
+        let minimal = compile(OptLevel::Minimal);
+        assert_eq!(minimal.swap_count, 1);
+        assert_eq!(minimal.gate1q_count(), 2);
+        let full = compile(OptLevel::Full);
+        assert_eq!(full.swap_count, 0);
+        assert_eq!(full.gate1q_count(), 0);
+        assert_eq!(full.gate2q_count(), 1);
+    }
+
+    /// The cache holds circuits compiled by the passes in use.
+    #[test]
+    fn test_changing_the_passes_empties_the_cache() {
+        let mp = program(1, vec![x(0), x(0)]);
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::all_to_all(1),
+            16,
+        );
+        assert_eq!(pipeline.synthesize(&mp, None).unwrap().ops.len(), 0);
+        pipeline.set_opt_level(OptLevel::Minimal);
+        assert_eq!(pipeline.synthesize(&mp, None).unwrap().ops.len(), 2);
+        assert_eq!(pipeline.metrics().cache_hits, 0);
+    }
+
+    /// Passes that do not route cannot put a gate on uncoupled qubits.
+    #[test]
+    fn test_a_circuit_that_does_not_fit_is_refused() {
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::linear(3),
+            16,
+        );
+        let mut passes = PassManager::new(OptLevel::Full);
+        passes.program_passes.retain(|p| p.name() != "route");
+        pipeline.set_passes(passes);
+        let err = pipeline.synthesize(&program(3, vec![cx(0, 2)]), None).unwrap_err();
+        assert!(matches!(&err, MicroError::RoutingFailed { detail } if detail.contains("0 and 2")));
+        assert!(pipeline.synthesize(&program(3, vec![cx(0, 1)]), None).is_ok());
     }
 
     #[test]

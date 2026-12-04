@@ -66,7 +66,19 @@ const LAYOUT_ROUNDS: usize = 2;
 /// with 0.2 (worse than hop-count routing on 3, 4, 1 and 2 circuits).
 const SWAP_EDGE_WEIGHT: f64 = 0.1;
 
-/// Route a circuit onto a device connectivity graph.
+/// Where routing starts the program's qubits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InitialLayout {
+    /// Virtual qubit i on physical qubit i.
+    Identity,
+    /// The cheapest of the identity and the layouts found by routing
+    /// forward and backward (see the module documentation).
+    #[default]
+    Search,
+}
+
+/// Route a circuit onto a device connectivity graph, searching for its
+/// initial layout.
 ///
 /// When every pair of the program's qubits is coupled (all-to-all devices
 /// and simulators) the program is returned unchanged. Otherwise see the
@@ -76,13 +88,24 @@ pub fn route(
     connectivity: &ConnectivityGraph,
     calibration: Option<&dyn CalibrationData>,
 ) -> Result<(circuit_ir::MicroProgram, RoutingResult), MicroError> {
-    route_with(program, Router::new(connectivity, calibration))
+    route_from(program, connectivity, calibration, InitialLayout::Search)
 }
 
-/// [`route`] with a given router.
+/// [`route`], starting from the given kind of initial layout.
+pub fn route_from(
+    program: &circuit_ir::MicroProgram,
+    connectivity: &ConnectivityGraph,
+    calibration: Option<&dyn CalibrationData>,
+    layout: InitialLayout,
+) -> Result<(circuit_ir::MicroProgram, RoutingResult), MicroError> {
+    route_with(program, Router::new(connectivity, calibration), layout)
+}
+
+/// [`route_from`] with a given router.
 fn route_with(
     program: &circuit_ir::MicroProgram,
     router: Router<'_>,
+    layout: InitialLayout,
 ) -> Result<(circuit_ir::MicroProgram, RoutingResult), MicroError> {
     let connectivity = router.graph;
     let n = program.num_wires as usize;
@@ -109,20 +132,22 @@ fn route_with(
     let dag = Dag::of_program(program)?;
 
     // The initial layout, from passes over the two-qubit gates alone.
-    let pairs: Vec<(usize, usize)> = dag.two_qubit.iter().flatten().copied().collect();
-    let forward = Dag::of_pairs(pairs.iter().copied(), n);
-    let backward = Dag::of_pairs(pairs.iter().rev().copied(), n);
-    let mut seeds = vec![Layout::identity(device)];
-    if router.calibrated {
-        seeds.push(router.reliable_layout(&pairs, n));
-    }
     let mut starts = vec![Layout::identity(device)];
-    for mut layout in seeds {
-        for _ in 0..LAYOUT_ROUNDS {
-            router.run(&forward, &mut layout)?;
-            router.run(&backward, &mut layout)?;
+    if layout == InitialLayout::Search {
+        let pairs: Vec<(usize, usize)> = dag.two_qubit.iter().flatten().copied().collect();
+        let forward = Dag::of_pairs(pairs.iter().copied(), n);
+        let backward = Dag::of_pairs(pairs.iter().rev().copied(), n);
+        let mut seeds = vec![Layout::identity(device)];
+        if router.calibrated {
+            seeds.push(router.reliable_layout(&pairs, n));
         }
-        starts.push(layout);
+        for mut layout in seeds {
+            for _ in 0..LAYOUT_ROUNDS {
+                router.run(&forward, &mut layout)?;
+                router.run(&backward, &mut layout)?;
+            }
+            starts.push(layout);
+        }
     }
 
     let mut best: Option<(Layout, Vec<Event>, f64)> = None;
@@ -900,7 +925,7 @@ mod tests {
         for (seed, (n, conn)) in cases.into_iter().enumerate() {
             let mp = random_program(n, 60, seed as u64 + 7);
             let impatient = Router { patience: 0, ..Router::new(&conn, None) };
-            let (routed, result) = route_with(&mp, impatient).unwrap();
+            let (routed, result) = route_with(&mp, impatient, InitialLayout::Search).unwrap();
             assert!(result.swaps_inserted >= 1);
             assert_equivalent(&mp, &routed, &result, &conn);
             assert_same_ops_per_wire(&mp, &routed, &result);
