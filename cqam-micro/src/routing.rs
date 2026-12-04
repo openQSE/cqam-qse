@@ -19,8 +19,23 @@
 //! backward, twice, each pass starting where the last ended, so the end of
 //! a backward pass is a layout suited to the start of the circuit. The
 //! program is then routed from that layout and from the identity, and the
-//! one with fewer SWAPs is kept; a tie keeps the identity, which keeps the
-//! circuit on the device's lowest-numbered qubits.
+//! routing with the lower cost is kept; a tie keeps the identity, which
+//! keeps the circuit on the device's lowest-numbered qubits.
+//!
+//! Calibration data, when there is some, gives each edge a cost: the
+//! log-infidelity of a two-qubit gate on it, -ln(1 - error), relative to the
+//! mean over the device's edges (at least 0.1 of it; an edge without a
+//! finite error rate costs the mean). Without calibration every edge costs
+//! one. A routing's cost, its two-qubit gates' edges plus three times its
+//! SWAPs', estimates the fidelity it loses, and decides between layouts.
+//! Distances stay hop counts, since SWAPs dominate that loss: weighting
+//! them by cost made routings take 21% to 53% more SWAPs and lose more. A
+//! SWAP's edge instead adds `SWAP_EDGE_WEIGHT` (0.1) times its cost to the SWAP
+//! choice, which also breaks ties toward reliable edges. With calibration,
+//! the layout search also starts from the most reliable region of the
+//! device: grown from its best edge along its best edges, and filled with
+//! the program's qubits in breadth-first order of their interactions.
+//! Readout and one-qubit errors are not used.
 
 use std::collections::VecDeque;
 
@@ -44,6 +59,12 @@ const EXTENDED_SET_SIZE: usize = 20;
 const EXTENDED_SET_WEIGHT: f64 = 0.5;
 /// Forward-and-backward passes that choose the initial layout.
 const LAYOUT_ROUNDS: usize = 2;
+/// With calibration, a SWAP's cost adds this times its edge's relative cost
+/// (1 for an average edge). On random circuits on heavy-hex 27 with error
+/// rates from 0.2% to 5%, the predicted loss over 12 circuits was 0.921 of
+/// hop-count routing's with 0, 0.917 with 0.05, 0.892 with 0.1 and 0.888
+/// with 0.2 (worse than hop-count routing on 3, 4, 1 and 2 circuits).
+const SWAP_EDGE_WEIGHT: f64 = 0.1;
 
 /// Route a circuit onto a device connectivity graph.
 ///
@@ -53,9 +74,9 @@ const LAYOUT_ROUNDS: usize = 2;
 pub fn route(
     program: &circuit_ir::MicroProgram,
     connectivity: &ConnectivityGraph,
-    _calibration: Option<&dyn CalibrationData>,
+    calibration: Option<&dyn CalibrationData>,
 ) -> Result<(circuit_ir::MicroProgram, RoutingResult), MicroError> {
-    route_with(program, Router::new(connectivity))
+    route_with(program, Router::new(connectivity, calibration))
 }
 
 /// [`route`] with a given router.
@@ -91,21 +112,29 @@ fn route_with(
     let pairs: Vec<(usize, usize)> = dag.two_qubit.iter().flatten().copied().collect();
     let forward = Dag::of_pairs(pairs.iter().copied(), n);
     let backward = Dag::of_pairs(pairs.iter().rev().copied(), n);
-    let mut searched = Layout::identity(device);
-    for _ in 0..LAYOUT_ROUNDS {
-        router.run(&forward, &mut searched)?;
-        router.run(&backward, &mut searched)?;
+    let mut seeds = vec![Layout::identity(device)];
+    if router.calibrated {
+        seeds.push(router.reliable_layout(&pairs, n));
+    }
+    let mut starts = vec![Layout::identity(device)];
+    for mut layout in seeds {
+        for _ in 0..LAYOUT_ROUNDS {
+            router.run(&forward, &mut layout)?;
+            router.run(&backward, &mut layout)?;
+        }
+        starts.push(layout);
     }
 
-    let mut best: Option<(Layout, Vec<Event>, usize)> = None;
-    for start in [Layout::identity(device), searched] {
+    let mut best: Option<(Layout, Vec<Event>, f64)> = None;
+    for start in starts {
         let events = router.run(&dag, &mut start.clone())?;
-        let swaps = events.iter().filter(|e| matches!(e, Event::Swap(..))).count();
-        if best.as_ref().is_none_or(|(_, _, fewest)| swaps < *fewest) {
-            best = Some((start, events, swaps));
+        let cost = router.routing_cost(&dag, &start, &events);
+        if best.as_ref().is_none_or(|(_, _, lowest)| cost < *lowest) {
+            best = Some((start, events, cost));
         }
     }
-    let (initial, events, swaps) = best.expect("two layouts were tried");
+    let (initial, events, _) = best.expect("the identity layout is always tried");
+    let swaps = events.iter().filter(|e| matches!(e, Event::Swap(..))).count();
 
     // Replay the chosen routing.
     let mut layout = initial.clone();
@@ -306,20 +335,49 @@ fn map_op(op: &Op, v2p: &[u32]) -> Op {
     }
 }
 
-/// A device's coupling graph with the distance between every two qubits.
+/// A device's coupling graph with the cost of a gate on each edge and the
+/// distance between every two qubits.
 struct Router<'a> {
     graph: &'a ConnectivityGraph,
     size: usize,
     /// SWAPs with no gate run before the shortest-path fallback.
     patience: usize,
+    /// Whether `weight` comes from calibration data.
+    calibrated: bool,
+    /// The cost of a two-qubit gate on the edge p-q at `p * size + q`
+    /// (see the module documentation); infinite where there is no edge.
+    weight: Vec<f64>,
     /// Hops between physical qubits p and q at `p * size + q`; infinite
     /// between components.
     distance: Vec<f64>,
 }
 
 impl<'a> Router<'a> {
-    fn new(graph: &'a ConnectivityGraph) -> Router<'a> {
+    fn new(graph: &'a ConnectivityGraph, calibration: Option<&dyn CalibrationData>) -> Router<'a> {
         let size = graph.num_qubits as usize;
+        let edges: Vec<(u32, u32)> =
+            graph.edges().iter().copied().filter(|&(a, b)| a != b && (b as usize) < size).collect();
+        // Log-infidelity of a two-qubit gate on each edge, where known.
+        let losses: Vec<Option<f64>> = edges
+            .iter()
+            .map(|&(a, b)| {
+                let error = calibration?.two_gate_error(a, b);
+                error.is_finite().then(|| -(1.0 - error.clamp(0.0, 0.999)).ln())
+            })
+            .collect();
+        let known: Vec<f64> = losses.iter().flatten().copied().collect();
+        let mean = known.iter().sum::<f64>() / known.len().max(1) as f64;
+        let calibrated = mean > 0.0;
+        let mut weight = vec![f64::INFINITY; size * size];
+        for (&(a, b), loss) in edges.iter().zip(&losses) {
+            let w = match loss {
+                Some(loss) if calibrated => (loss / mean).max(0.1),
+                _ => 1.0,
+            };
+            weight[a as usize * size + b as usize] = w;
+            weight[b as usize * size + a as usize] = w;
+        }
+
         let mut distance = vec![f64::INFINITY; size * size];
         let mut queue = VecDeque::new();
         for source in 0..size {
@@ -336,11 +394,99 @@ impl<'a> Router<'a> {
                 }
             }
         }
-        Router { graph, size, patience: size, distance }
+        Router { graph, size, patience: size, calibrated, weight, distance }
     }
 
     fn distance(&self, p: u32, q: u32) -> f64 {
         self.distance[p as usize * self.size + q as usize]
+    }
+
+    fn weight(&self, p: u32, q: u32) -> f64 {
+        self.weight[p as usize * self.size + q as usize]
+    }
+
+    /// The cost of a routing from `start`: each two-qubit gate's edge, and
+    /// three times each SWAP's.
+    fn routing_cost(&self, dag: &Dag, start: &Layout, events: &[Event]) -> f64 {
+        let mut layout = start.clone();
+        let mut cost = 0.0;
+        for &event in events {
+            match event {
+                Event::Swap(p, q) => {
+                    cost += 3.0 * self.weight(p, q);
+                    layout.swap(p, q);
+                }
+                Event::Op(i) => {
+                    if let Some((a, b)) = dag.two_qubit[i] {
+                        cost += self.weight(layout.v2p[a], layout.v2p[b]);
+                    }
+                }
+            }
+        }
+        cost
+    }
+
+    /// A layout on the most reliable region of the device: grown from its
+    /// cheapest edge, one qubit at a time, along the cheapest edge leaving
+    /// it, and holding the program's `n` qubits in breadth-first order of
+    /// their interactions `pairs`, starting from the busiest.
+    fn reliable_layout(&self, pairs: &[(usize, usize)], n: usize) -> Layout {
+        let cheapest = |from: &[u32], taken: &[bool]| {
+            from.iter()
+                .flat_map(|&p| self.neighbors(p).map(move |q| (p, q)))
+                .filter(|&(_, q)| !taken[q as usize])
+                .min_by(|&(a, b), &(c, d)| self.weight(a, b).total_cmp(&self.weight(c, d)))
+        };
+        let mut taken = vec![false; self.size];
+        let all: Vec<u32> = (0..self.size as u32).collect();
+        let mut region = Vec::new();
+        if let Some((p, q)) = cheapest(&all, &taken) {
+            region.extend([p, q]);
+            taken[p as usize] = true;
+            taken[q as usize] = true;
+        }
+        while region.len() < n {
+            let Some((_, q)) = cheapest(&region, &taken) else { break };
+            region.push(q);
+            taken[q as usize] = true;
+        }
+        // The rest of the device, for a disconnected region and the
+        // placeholders.
+        region.extend(all.iter().copied().filter(|&p| !taken[p as usize]));
+
+        let mut partners = vec![Vec::new(); n];
+        for &(a, b) in pairs {
+            partners[a].push(b);
+            partners[b].push(a);
+        }
+        let mut order = Vec::with_capacity(self.size);
+        let mut placed = vec![false; n];
+        let mut by_activity: Vec<usize> = (0..n).collect();
+        by_activity.sort_by_key(|&v| std::cmp::Reverse(partners[v].len()));
+        for root in by_activity {
+            if placed[root] {
+                continue;
+            }
+            placed[root] = true;
+            let mut queue = VecDeque::from([root]);
+            while let Some(v) = queue.pop_front() {
+                order.push(v as u32);
+                for &u in &partners[v] {
+                    if !placed[u] {
+                        placed[u] = true;
+                        queue.push_back(u);
+                    }
+                }
+            }
+        }
+        order.extend(n as u32..self.size as u32);
+
+        let mut layout = Layout { v2p: vec![0; self.size], p2v: vec![0; self.size] };
+        for (&v, &p) in order.iter().zip(&region) {
+            layout.v2p[v as usize] = p;
+            layout.p2v[p as usize] = v;
+        }
+        layout
     }
 
     fn neighbors(&self, p: u32) -> impl Iterator<Item = u32> + '_ {
@@ -427,7 +573,10 @@ impl<'a> Router<'a> {
             candidates.dedup();
             let mut best: Option<((u32, u32), f64)> = None;
             for &(p, q) in &candidates {
-                let cost = self.cost(dag, &front, &extended, layout, p, q);
+                let mut cost = self.cost(dag, &front, &extended, layout, p, q);
+                if self.calibrated {
+                    cost += SWAP_EDGE_WEIGHT * self.weight(p, q);
+                }
                 if best.is_none_or(|(_, lowest)| cost < lowest) {
                     best = Some(((p, q), cost));
                 }
@@ -750,7 +899,7 @@ mod tests {
         ];
         for (seed, (n, conn)) in cases.into_iter().enumerate() {
             let mp = random_program(n, 60, seed as u64 + 7);
-            let impatient = Router { patience: 0, ..Router::new(&conn) };
+            let impatient = Router { patience: 0, ..Router::new(&conn, None) };
             let (routed, result) = route_with(&mp, impatient).unwrap();
             assert!(result.swaps_inserted >= 1);
             assert_equivalent(&mp, &routed, &result, &conn);
@@ -869,6 +1018,106 @@ mod tests {
         let (routed, result) = route(&mp, &conn, None).unwrap();
         assert!(result.swaps_inserted >= 1);
         assert_equivalent(&mp, &routed, &result, &conn);
+    }
+
+    /// Calibration with a two-qubit error rate per edge (0.01 by default).
+    struct EdgeErrors(Vec<((u32, u32), f64)>);
+
+    impl CalibrationData for EdgeErrors {
+        fn t1(&self, _: u32) -> f64 {
+            1e-4
+        }
+        fn t2(&self, _: u32) -> f64 {
+            1e-4
+        }
+        fn single_gate_error(&self, _: u32) -> f64 {
+            1e-4
+        }
+        fn two_gate_error(&self, a: u32, b: u32) -> f64 {
+            let edge = (a.min(b), a.max(b));
+            self.0.iter().find(|(e, _)| *e == edge).map_or(0.01, |&(_, error)| error)
+        }
+        fn readout_error(&self, _: u32) -> f64 {
+            0.01
+        }
+        fn single_gate_time(&self) -> f64 {
+            3.5e-8
+        }
+        fn two_gate_time(&self) -> f64 {
+            3e-7
+        }
+        fn estimate_circuit_fidelity(&self, _: &cqam_core::native_ir::Circuit) -> f64 {
+            1.0
+        }
+    }
+
+    /// -ln of the success probability the calibration predicts for the
+    /// routed circuit's two-qubit gates, a SWAP being three.
+    fn log_loss(routed: &MicroProgram, calibration: &dyn CalibrationData) -> f64 {
+        routed
+            .ops
+            .iter()
+            .map(|op| match op {
+                Op::Gate2q(g) => {
+                    let times = if matches!(g.gate, Gate2q::Swap) { 3.0 } else { 1.0 };
+                    -times * (1.0 - calibration.two_gate_error(g.wire_a.0, g.wire_b.0)).ln()
+                }
+                _ => 0.0,
+            })
+            .sum()
+    }
+
+    /// On a 6-ring whose edge 0-1 fails 30% of the time, a chain of five
+    /// qubits fits with no SWAP either way; the identity layout puts it on
+    /// the bad edge, the calibrated routing on the other five.
+    #[test]
+    fn test_calibration_keeps_gates_off_a_bad_edge() {
+        let ring6: Vec<(u32, u32)> = (0..6).map(|q| (q, (q + 1) % 6)).collect();
+        let conn = ConnectivityGraph::from_edges(6, &ring6);
+        let calibration = EdgeErrors(vec![((0, 1), 0.3)]);
+        let chain: Vec<(u32, u32)> =
+            (0..5).flat_map(|_| [(0, 1), (1, 2), (2, 3), (3, 4)]).collect();
+        let mp = cx_program(5, &chain);
+        let on_bad_edge = |routed: &MicroProgram| {
+            routed.ops.iter().any(|op| matches!(op, Op::Gate2q(g) if g.wire_a.0.min(g.wire_b.0) == 0 && g.wire_a.0.max(g.wire_b.0) == 1))
+        };
+
+        let (blind, _) = route(&mp, &conn, None).unwrap();
+        assert!(on_bad_edge(&blind));
+        let (routed, result) = route(&mp, &conn, Some(&calibration)).unwrap();
+        assert!(!on_bad_edge(&routed), "{:?}", routed.ops);
+        assert_eq!(result.swaps_inserted, 0);
+        assert_equivalent(&mp, &routed, &result, &conn);
+    }
+
+    /// On heavy-hex 27 with error rates from 0.2% to 5%, calibrated routing
+    /// of 12 random circuits predicts at most 0.91 of the loss of routing by
+    /// hop count (-ln of the success probability, summed; measured 0.892,
+    /// and 0.921 without [`SWAP_EDGE_WEIGHT`]).
+    #[test]
+    fn test_calibration_lowers_predicted_loss() {
+        let conn = ConnectivityGraph::heavy_hex(27);
+        let mut s = 99u64;
+        let errors: Vec<((u32, u32), f64)> = conn
+            .edges()
+            .iter()
+            .map(|&e| {
+                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (e, 0.002 + 0.048 * ((s >> 11) as f64 / (1u64 << 53) as f64))
+            })
+            .collect();
+        let calibration = EdgeErrors(errors);
+        let (mut blind_loss, mut aware_loss) = (0.0, 0.0);
+        for seed in 1..=12 {
+            let mp = cx_program(10, &random_pairs(10, 150, seed));
+            let (blind, _) = route(&mp, &conn, None).unwrap();
+            let (aware, result) = route(&mp, &conn, Some(&calibration)).unwrap();
+            assert_all_2q_gates_coupled(&aware, &conn);
+            assert_same_ops_per_wire(&mp, &aware, &result);
+            blind_loss += log_loss(&blind, &calibration);
+            aware_loss += log_loss(&aware, &calibration);
+        }
+        assert!(aware_loss <= 0.91 * blind_loss, "{aware_loss} against {blind_loss}");
     }
 
     #[test]
