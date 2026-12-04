@@ -133,9 +133,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let mut backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    if let Some(seed) = config.rng_seed {
-                        backend.set_rng_seed(seed);
-                    }
+                    backend.set_rng_seed(config.seed_or_random());
                     run_with_backend(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(feature = "ibm")]
@@ -218,9 +216,11 @@ where
     E: StateEngine + Clone + 'static,
     E::State: 'static,
 {
-    let noise_method = configure_sim_backend(&mut backend, config, metadata)?;
+    let seed = config.seed_or_random();
+    let noise_method = configure_sim_backend(&mut backend, config, metadata, seed)?;
     let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
-    run_sim_with_backend(program, config, metadata, data, shared, backend, trajectory_noise)
+    let run = SimRun { seed, trajectory_noise };
+    run_sim_with_backend(program, config, metadata, data, shared, backend, run)
 }
 
 /// Run with a `SimulationBackend`, handling shots mode if configured.
@@ -228,8 +228,7 @@ where
 /// Shots mode is simulation-specific: it replays quantum sections using the
 /// exact state-vector distributions. QPU backends handle shots internally
 /// via their own shot-sampling mechanism, so this wrapper is only used for
-/// the `Simulation` backend choice. `trajectory_noise` says whether the
-/// backend draws noise trajectories, which makes every quantum section random.
+/// the `Simulation` backend choice.
 fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     program: Vec<Instruction>,
     config: &SimConfig,
@@ -237,7 +236,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     data: Option<&DataSection>,
     shared: &SharedSection,
     mut backend: B,
-    trajectory_noise: bool,
+    run: SimRun,
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
         let mut ctx = ExecutionContext::new(program);
@@ -246,17 +245,13 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
 
         let mut fork_mgr = ForkManager::new();
 
-        let base_seed = config.rng_seed.unwrap_or_else(|| {
-            use std::time::{SystemTime, UNIX_EPOCH};
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64
-        });
         let stop = run_with_shots(
             &mut ctx,
             &mut backend,
             &mut fork_mgr,
             shots,
-            base_seed,
-            trajectory_noise,
+            run.seed,
+            run.trajectory_noise,
         )?;
         backend.flush()?;
         ctx.hregs_to_host()?;
@@ -265,6 +260,16 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
 
     // Non-shots path: delegate to the generic helper
     run_with_backend(program, config, metadata, data, shared, backend)
+}
+
+/// How a simulation run draws its random numbers.
+#[derive(Debug, Clone, Copy)]
+struct SimRun {
+    /// The run's seed: the simulator's, and the base of its shots' streams.
+    seed: u64,
+    /// Whether the backend draws noise trajectories, which makes every
+    /// quantum section random.
+    trajectory_noise: bool,
 }
 
 /// Configure simulation-specific settings on a `SimulationBackend`.
@@ -277,6 +282,7 @@ fn configure_sim_backend<E: StateEngine>(
     backend: &mut SimulationBackend<E>,
     config: &SimConfig,
     metadata: &ProgramMetadata,
+    seed: u64,
 ) -> Result<Option<cqam_sim::noise::NoiseMethod>, CqamError> {
     backend.set_force_density_matrix(config.force_density_matrix);
     backend.set_density_matrix_limit(config.density_matrix_limit());
@@ -297,9 +303,7 @@ fn configure_sim_backend<E: StateEngine>(
         backend.set_noise_model(Some(noise), method);
         backend.set_idle_noise(config.idle_noise);
     }
-    if let Some(seed) = config.rng_seed {
-        backend.set_rng_seed(seed);
-    }
+    backend.set_rng_seed(seed);
     Ok(noise_method)
 }
 
@@ -885,12 +889,12 @@ mod tests {
             SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
         let big = ProgramMetadata { qubits: Some(16), ..ProgramMetadata::default() };
         let mut backend = SimulationBackend::new();
-        configure_sim_backend(&mut backend, &config, &big).unwrap();
+        configure_sim_backend(&mut backend, &config, &big, 1).unwrap();
         assert!(!backend.force_density_matrix(), "16 qubits: trajectory method");
 
         let small = ProgramMetadata { qubits: Some(3), ..ProgramMetadata::default() };
         let mut backend = SimulationBackend::new();
-        configure_sim_backend(&mut backend, &config, &small).unwrap();
+        configure_sim_backend(&mut backend, &config, &small, 1).unwrap();
         assert!(backend.force_density_matrix(), "3 qubits: density-matrix method");
     }
 

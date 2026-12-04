@@ -6,7 +6,9 @@
 //! cqam-run. QPU settings are ignored, as are `engine` and `precision`: the
 //! debugger always simulates on the CPU, in f64.
 
-pub use cqam_run::simconfig::{DEFAULT_FIDELITY_THRESHOLD, DEFAULT_MAX_CYCLES, SimConfig};
+pub use cqam_run::simconfig::{
+    DEFAULT_FIDELITY_THRESHOLD, DEFAULT_MAX_CYCLES, SimConfig, random_seed,
+};
 
 #[cfg(test)]
 mod tests {

@@ -107,7 +107,8 @@ pub struct SimConfig {
     pub default_threads: Option<u16>,
 
     /// RNG seed for reproducible quantum measurements.
-    /// Default: None (use entropy-based RNG).
+    /// Default: None (a random seed for each run, see
+    /// [`seed_or_random`](Self::seed_or_random)).
     pub rng_seed: Option<u64>,
 
     /// Number of shots for QPU-realistic sampling mode.
@@ -261,6 +262,12 @@ impl SimConfig {
         }
     }
 
+    /// A run's seed: `rng_seed`, or a [`random_seed`]. Drawn once for a run,
+    /// it seeds its simulator and its shots' streams.
+    pub fn seed_or_random(&self) -> u64 {
+        self.rng_seed.unwrap_or_else(random_seed)
+    }
+
     /// The cycle limit in effect (`max_cycles`, or [`DEFAULT_MAX_CYCLES`]).
     pub fn max_cycles_or_default(&self) -> usize {
         self.max_cycles.unwrap_or(DEFAULT_MAX_CYCLES)
@@ -336,6 +343,17 @@ impl SimConfig {
 
         vm
     }
+}
+
+/// A random seed, for runs that did not ask for one.
+pub fn random_seed() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u64(nanos);
+    hasher.finish()
 }
 
 /// Construct a noise model from a model name string or a `.toml` file path.

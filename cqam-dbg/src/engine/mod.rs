@@ -262,17 +262,6 @@ fn init_context(
     ctx
 }
 
-/// A random seed, for sessions that did not ask for one and `set seed random`.
-pub fn random_seed() -> u64 {
-    use std::hash::{BuildHasher, Hasher};
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos() as u64);
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u64(nanos);
-    hasher.finish()
-}
-
 /// The debugger engine: wraps the VM with debugging instrumentation.
 pub struct DebuggerEngine {
     /// The VM execution context.
@@ -400,7 +389,7 @@ impl DebuggerEngine {
             .map(|spec| build_noise_model(spec).map_err(|e| e.to_string()))
             .transpose()?;
         let noise_method = sim_config.requested_noise_method()?;
-        let seed = sim_config.rng_seed.unwrap_or_else(random_seed);
+        let seed = sim_config.seed_or_random();
 
         let output = OutputCollector::new();
         let ctx = init_context(program, &sim_config, metadata, data, shared, output.capture());

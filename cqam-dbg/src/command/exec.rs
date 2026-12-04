@@ -118,7 +118,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             apply_backend_change(app)
         }
         Command::SetSeed(seed) => {
-            let seed = seed.unwrap_or_else(crate::engine::random_seed);
+            let seed = seed.unwrap_or_else(crate::simconfig::random_seed);
             app.engine.set_seed(seed);
             apply_backend_change(app)
         }
