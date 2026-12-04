@@ -83,40 +83,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 ) -> Result<(), CqamError> {
     match instr {
         Instruction::QPrep { dst, dist } => {
-            let num_qubits = ctx.config.default_qubits;
-            let force_dm = ctx.config.force_density_matrix;
-            let (handle, _result) = backend.prep(*dist, num_qubits, force_dm)?;
-            let (sf, ef) = dist_intent(*dist);
-            ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.qf = true;
-            ctx.psw.sf = sf;
-            ctx.psw.ef = ef;
-            ctx.psw.inf = false;
-            ctx.psw.clear_decoherence();
-            ctx.psw.cf = false;
-            Ok(())
+            prep_qreg(ctx, backend, *dst, *dist, ctx.config.default_qubits)
         }
 
         Instruction::QPrepR { dst, dist_reg } => {
             // The ISA defines the distribution as R[dist_reg] as u8.
-            let dist_id_val = DistId::try_from(ctx.iregs.get(*dist_reg)? as u8)?;
-            let num_qubits = ctx.config.default_qubits;
-            let force_dm = ctx.config.force_density_matrix;
-            let (handle, _result) = backend.prep(dist_id_val, num_qubits, force_dm)?;
-            let (sf, ef) = dist_intent(dist_id_val);
-            ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.qf = true;
-            ctx.psw.sf = sf;
-            ctx.psw.ef = ef;
-            ctx.psw.inf = false;
-            ctx.psw.clear_decoherence();
-            ctx.psw.cf = false;
-            Ok(())
+            let dist = DistId::try_from(ctx.iregs.get(*dist_reg)? as u8)?;
+            prep_qreg(ctx, backend, *dst, dist, ctx.config.default_qubits)
         }
 
         Instruction::QPrepN { dst, dist, qubit_count_reg } => {
             let count_raw = ctx.iregs.get(*qubit_count_reg)?;
-            let force_dm = ctx.config.force_density_matrix;
             let max_qubits = backend.max_qubits();
 
             // A count beyond u8 is reported as 255, the most a register holds.
@@ -128,17 +105,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                     max: max_qubits,
                 });
             }
-
-            let (handle, _result) = backend.prep(*dist, num_qubits, force_dm)?;
-            let (sf, ef) = dist_intent(*dist);
-            ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.qf = true;
-            ctx.psw.sf = sf;
-            ctx.psw.ef = ef;
-            ctx.psw.inf = false;
-            ctx.psw.clear_decoherence();
-            ctx.psw.cf = false;
-            Ok(())
+            prep_qreg(ctx, backend, *dst, *dist, num_qubits)
         }
 
         Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
@@ -670,137 +637,26 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QPreps { dst, z_start, count } => {
-            let count_val = *count as usize;
-
-            // Validate Qdst holds a valid handle
-            let handle = require_qreg(ctx, *dst)?;
-
-            // Validate count does not exceed register qubit count
-            let n = backend.num_qubits(handle)?;
-            if count_val > n as usize {
-                return Err(CqamError::QuantumIndexOutOfRange {
-                    instruction: "QPREPS".to_string(),
-                    index: count_val,
-                    limit: n as usize,
-                });
-            }
-
-            // Clear norm_warn before processing
-            ctx.psw.norm_warn = false;
-            let mut any_beta_nonzero = false;
-
-            // Extract and normalize amplitudes from Z-registers
-            let mut amplitudes: Vec<(C64, C64)> = Vec::with_capacity(count_val);
-            for i in 0..count_val {
-                let alpha_reg = *z_start + (2 * i) as u8;
-                let beta_reg = *z_start + (2 * i + 1) as u8;
-                let alpha_z = ctx.zregs.get(alpha_reg)?;
-                let beta_z = ctx.zregs.get(beta_reg)?;
-                let mut alpha = C64(alpha_z.0, alpha_z.1);
-                let mut beta = C64(beta_z.0, beta_z.1);
-
-                // Zero check
-                let norm_sq =
-                    alpha.0 * alpha.0 + alpha.1 * alpha.1 + beta.0 * beta.0 + beta.1 * beta.1;
-                if norm_sq < 1e-30 {
-                    ctx.psw.trap_arith = true;
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QPREPS".to_string(),
-                        detail: format!("qubit {}: (alpha, beta) = (0, 0)", i),
-                    });
-                }
-
-                // Normalization check
-                if (norm_sq - 1.0).abs() > 1e-10 {
-                    let inv_norm = 1.0 / norm_sq.sqrt();
-                    alpha = C64(alpha.0 * inv_norm, alpha.1 * inv_norm);
-                    beta = C64(beta.0 * inv_norm, beta.1 * inv_norm);
-                    ctx.psw.norm_warn = true;
-                }
-
-                if beta.0 * beta.0 + beta.1 * beta.1 > 1e-30 {
-                    any_beta_nonzero = true;
-                }
-
-                amplitudes.push((alpha, beta));
-            }
-
-            // Call backend
-            let old_handle = ctx.take_qreg(*dst).unwrap();
-            let (new_handle, result) = backend.prep_product_state(old_handle, &amplitudes)?;
-            ctx.set_qreg(*dst, new_handle, backend);
-
-            // PSW updates
-            finish_qop(ctx, result.purity, (any_beta_nonzero, false, false));
-            Ok(())
+            let count = *count as usize;
+            check_product_target(ctx, backend, "QPREPS", *dst, count)?;
+            prep_product(ctx, backend, "QPREPS", *dst, count, |ctx, i| {
+                let alpha = ctx.zregs.get(*z_start + (2 * i) as u8)?;
+                let beta = ctx.zregs.get(*z_start + (2 * i + 1) as u8)?;
+                Ok((C64(alpha.0, alpha.1), C64(beta.0, beta.1)))
+            })
         }
 
         Instruction::QPrepsm { dst, r_base, r_count } => {
             let base = ctx.iregs.get(*r_base)?;
-            let count_val = ctx.iregs.get(*r_count)? as usize;
-
-            // Validate Qdst holds a valid handle
-            let handle = require_qreg(ctx, *dst)?;
-
-            // Validate count does not exceed register qubit count
-            let n = backend.num_qubits(handle)?;
-            if count_val > n as usize {
-                return Err(CqamError::QuantumIndexOutOfRange {
-                    instruction: "QPREPSM".to_string(),
-                    index: count_val,
-                    limit: n as usize,
-                });
-            }
-
+            let count = ctx.iregs.get(*r_count)? as usize;
+            check_product_target(ctx, backend, "QPREPSM", *dst, count)?;
             // (alpha.re, alpha.im, beta.re, beta.im) per qubit, inside CMEM
-            let cells = cmem_block(ctx, "QPREPSM", base, 4 * count_val)?;
-
-            // Clear norm_warn before processing
-            ctx.psw.norm_warn = false;
-            let mut any_beta_nonzero = false;
-
-            // Extract and normalize amplitudes from CMEM
-            let mut amplitudes: Vec<(C64, C64)> = Vec::with_capacity(count_val);
-            for (i, &[re_a, im_a, re_b, im_b]) in cells.as_chunks::<4>().0.iter().enumerate() {
-                let [re_a, im_a, re_b, im_b] =
-                    [re_a, im_a, re_b, im_b].map(|bits| f64::from_bits(bits as u64));
-                let mut alpha = C64(re_a, im_a);
-                let mut beta = C64(re_b, im_b);
-
-                // Zero check
-                let norm_sq =
-                    alpha.0 * alpha.0 + alpha.1 * alpha.1 + beta.0 * beta.0 + beta.1 * beta.1;
-                if norm_sq < 1e-30 {
-                    ctx.psw.trap_arith = true;
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QPREPSM".to_string(),
-                        detail: format!("qubit {}: (alpha, beta) = (0, 0)", i),
-                    });
-                }
-
-                // Normalization check
-                if (norm_sq - 1.0).abs() > 1e-10 {
-                    let inv_norm = 1.0 / norm_sq.sqrt();
-                    alpha = C64(alpha.0 * inv_norm, alpha.1 * inv_norm);
-                    beta = C64(beta.0 * inv_norm, beta.1 * inv_norm);
-                    ctx.psw.norm_warn = true;
-                }
-
-                if beta.0 * beta.0 + beta.1 * beta.1 > 1e-30 {
-                    any_beta_nonzero = true;
-                }
-
-                amplitudes.push((alpha, beta));
-            }
-
-            // Call backend
-            let old_handle = ctx.take_qreg(*dst).unwrap();
-            let (new_handle, result) = backend.prep_product_state(old_handle, &amplitudes)?;
-            ctx.set_qreg(*dst, new_handle, backend);
-
-            // PSW updates
-            finish_qop(ctx, result.purity, (any_beta_nonzero, false, false));
-            Ok(())
+            let cells = cmem_block(ctx, "QPREPSM", base, 4 * count)?;
+            let qubits = cells.as_chunks::<4>().0;
+            prep_product(ctx, backend, "QPREPSM", *dst, count, |_, i| {
+                let [re_a, im_a, re_b, im_b] = qubits[i].map(|bits| f64::from_bits(bits as u64));
+                Ok((C64(re_a, im_a), C64(re_b, im_b)))
+            })
         }
 
         _ => Err(CqamError::TypeMismatch {
@@ -808,6 +664,96 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             detail: "Invalid instruction passed to execute_qop".to_string(),
         }),
     }
+}
+
+// =============================================================================
+// Preparation
+// =============================================================================
+
+/// Prepare `dist` on `num_qubits` qubits in Q[`dst`] (QPREP, QPREPR,
+/// QPREPN): a new quantum section, with the distribution's intent flags.
+fn prep_qreg<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    dst: u8,
+    dist: DistId,
+    num_qubits: u8,
+) -> Result<(), CqamError> {
+    let (handle, _result) = backend.prep(dist, num_qubits, ctx.config.force_density_matrix)?;
+    let (sf, ef) = dist_intent(dist);
+    ctx.set_qreg(dst, handle, backend);
+    ctx.psw.qf = true;
+    ctx.psw.sf = sf;
+    ctx.psw.ef = ef;
+    ctx.psw.inf = false;
+    ctx.psw.clear_decoherence();
+    ctx.psw.cf = false;
+    Ok(())
+}
+
+/// Check that Q[`dst`] holds a state of at least `count` qubits, for a
+/// product-state preparation of `count` of them (QPREPS, QPREPSM).
+fn check_product_target<B: QuantumBackend + ?Sized>(
+    ctx: &ExecutionContext,
+    backend: &B,
+    instruction: &str,
+    dst: u8,
+    count: usize,
+) -> Result<(), CqamError> {
+    let n = backend.num_qubits(require_qreg(ctx, dst)?)?;
+    if count > n as usize {
+        return Err(CqamError::QuantumIndexOutOfRange {
+            instruction: instruction.to_string(),
+            index: count,
+            limit: n as usize,
+        });
+    }
+    Ok(())
+}
+
+/// Prepare the first `count` qubits of Q[`dst`] in a product state, qubit
+/// i in alpha|0> + beta|1> with (alpha, beta) = `amplitudes(ctx, i)`. A
+/// pair that is not normalised is normalised, and sets NW; a (0, 0) pair
+/// raises the arithmetic trap and fails. SF is set when some qubit has a
+/// |1> part.
+fn prep_product<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    instruction: &str,
+    dst: u8,
+    count: usize,
+    mut amplitudes: impl FnMut(&ExecutionContext, usize) -> Result<(C64, C64), CqamError>,
+) -> Result<(), CqamError> {
+    ctx.psw.norm_warn = false;
+    let mut any_beta_nonzero = false;
+    let mut pairs: Vec<(C64, C64)> = Vec::with_capacity(count);
+    for i in 0..count {
+        let (mut alpha, mut beta) = amplitudes(ctx, i)?;
+        let norm_sq = alpha.0 * alpha.0 + alpha.1 * alpha.1 + beta.0 * beta.0 + beta.1 * beta.1;
+        if norm_sq < 1e-30 {
+            ctx.psw.trap_arith = true;
+            return Err(CqamError::TypeMismatch {
+                instruction: instruction.to_string(),
+                detail: format!("qubit {}: (alpha, beta) = (0, 0)", i),
+            });
+        }
+        if (norm_sq - 1.0).abs() > 1e-10 {
+            let inv_norm = 1.0 / norm_sq.sqrt();
+            alpha = C64(alpha.0 * inv_norm, alpha.1 * inv_norm);
+            beta = C64(beta.0 * inv_norm, beta.1 * inv_norm);
+            ctx.psw.norm_warn = true;
+        }
+        if beta.0 * beta.0 + beta.1 * beta.1 > 1e-30 {
+            any_beta_nonzero = true;
+        }
+        pairs.push((alpha, beta));
+    }
+
+    let old_handle = take_required_qreg(ctx, dst)?;
+    let (new_handle, result) = backend.prep_product_state(old_handle, &pairs)?;
+    ctx.set_qreg(dst, new_handle, backend);
+    finish_qop(ctx, result.purity, (any_beta_nonzero, false, false));
+    Ok(())
 }
 
 // =============================================================================
