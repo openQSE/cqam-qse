@@ -434,7 +434,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ReduceFn::Mean => hreduce_dist_to_float!(
                     hybrid_val,
                     "MEAN",
-                    |e: &[(u32, f64)]| {
+                    |e: &[(u64, f64)]| {
                         if e.len() >= PAR_THRESHOLD {
                             ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1)
                         } else {
@@ -448,7 +448,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ReduceFn::Variance => hreduce_dist_to_float!(
                     hybrid_val,
                     "VARIANCE",
-                    |e: &[(u32, f64)]| {
+                    |e: &[(u64, f64)]| {
                         if e.len() >= PAR_THRESHOLD {
                             let mean = ordered_sum(e.len(), 0.0, |i| e[i].0 as f64 * e[i].1);
                             ordered_sum(e.len(), 0.0, |i| {
@@ -472,7 +472,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ReduceFn::Mode => hreduce_dist_to_int!(
                     hybrid_val,
                     "MODE",
-                    |e: &[(u32, f64)]| {
+                    |e: &[(u64, f64)]| {
                         if e.len() >= PAR_THRESHOLD {
                             e.par_iter()
                                 .max_by(|a, b| {
@@ -496,7 +496,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 ReduceFn::Argmax => hreduce_dist_to_int!(
                     hybrid_val,
                     "ARGMAX",
-                    |e: &[(u32, f64)]| {
+                    |e: &[(u64, f64)]| {
                         if e.len() >= PAR_THRESHOLD {
                             e.par_iter()
                                 .max_by(|a, b| {
@@ -540,8 +540,8 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 },
 
                 ReduceFn::Expect => {
-                    let entries: Vec<(u32, f64)>;
-                    let entries_ref: &[(u32, f64)] = if let HybridValue::Dist(ref e) = hybrid_val {
+                    let entries: Vec<(u64, f64)>;
+                    let entries_ref: &[(u64, f64)] = if let HybridValue::Dist(ref e) = hybrid_val {
                         e
                     } else if let HybridValue::Hist(ref hist) = hybrid_val {
                         entries = hist.to_dist();
@@ -561,7 +561,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         cmem_addr("HREDUCE/EXPECT", base, lo)?;
                         cmem_addr("HREDUCE/EXPECT", base, hi)?;
                     }
-                    let eigenvalue_addr = |k: u32| (base as usize + k as usize) as u16;
+                    let eigenvalue_addr = |k: u64| (base as usize + k as usize) as u16;
 
                     let expectation = if entries_ref.len() >= PAR_THRESHOLD {
                         let cmem = &ctx.cmem;

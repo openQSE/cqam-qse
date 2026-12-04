@@ -167,7 +167,7 @@ pub fn print_report(result: &RunResult, print_state: bool, print_psw: bool, prin
 /// needs them.
 fn shot_histogram_lines(hist: &cqam_core::shot::ShotHistogram, min_qubits: u8) -> Vec<String> {
     let max_state = hist.counts.keys().last().copied().unwrap_or(0);
-    let needed = (u32::BITS - max_state.leading_zeros()).max(1) as usize;
+    let needed = (u64::BITS - max_state.leading_zeros()).max(1) as usize;
     let width = needed.max(min_qubits as usize);
     hist.counts
         .iter()

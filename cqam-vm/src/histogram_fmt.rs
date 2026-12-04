@@ -22,7 +22,7 @@ pub fn format_histogram(
         HybridValue::Empty => format!("H{}: (empty)", h_index),
         HybridValue::Int(k) => {
             let width = num_qubits as usize;
-            format!("H{}: |{:0width$b}> (single sample)", h_index, *k as u32, width = width,)
+            format!("H{}: |{:0width$b}> (single sample)", h_index, *k as u64, width = width,)
         }
         HybridValue::Float(f) => format!("H{}: {:.6}", h_index, f),
         HybridValue::Complex(re, im) => {
@@ -39,7 +39,7 @@ pub fn format_histogram(
 
 fn format_dist(
     h_index: u8,
-    entries: &[(u32, f64)],
+    entries: &[(u64, f64)],
     mode: u32,
     top_k: u32,
     num_qubits: u8,
@@ -48,7 +48,7 @@ fn format_dist(
     let mut lines = Vec::new();
 
     // Sort entries
-    let mut sorted: Vec<(u32, f64)> = entries.to_vec();
+    let mut sorted: Vec<(u64, f64)> = entries.to_vec();
     match mode {
         2 => sorted.sort_by_key(|(state, _)| *state),
         _ => sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)),
@@ -117,7 +117,7 @@ fn format_hist(h_index: u8, hist: &ShotHistogram, mode: u32, top_k: u32, num_qub
     let mut lines = Vec::new();
 
     // Sort entries
-    let mut sorted: Vec<(u32, u32)> = hist.counts.iter().map(|(&s, &c)| (s, c)).collect();
+    let mut sorted: Vec<(u64, u32)> = hist.counts.iter().map(|(&s, &c)| (s, c)).collect();
     match mode {
         2 => sorted.sort_by_key(|(state, _)| *state),
         _ => sorted.sort_by_key(|&(_, count)| std::cmp::Reverse(count)),

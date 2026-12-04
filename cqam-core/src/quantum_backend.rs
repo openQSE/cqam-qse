@@ -54,7 +54,7 @@ pub struct QOpResult {
 pub enum ObserveResult {
     /// Full probability distribution: Vec of (basis_state_index, probability)
     /// with near-zero entries filtered out.
-    Dist(Vec<(u32, f64)>),
+    Dist(Vec<(u64, f64)>),
     /// Single probability value (for PROB mode).
     Prob(f64),
     /// Sampled measurement outcome (for SAMPLE mode).

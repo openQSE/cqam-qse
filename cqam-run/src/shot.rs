@@ -77,7 +77,7 @@ pub fn derive_seed(base: u64, section: u64, shot: u64, purpose: u64) -> u64 {
 }
 
 /// Sample one outcome from a probability distribution.
-pub fn sample_from_dist(dist: &[(u32, f64)], rng: &mut ChaCha8Rng) -> u32 {
+pub fn sample_from_dist(dist: &[(u64, f64)], rng: &mut ChaCha8Rng) -> u64 {
     let r: f64 = rng.gen_range(0.0..1.0);
     let mut cumulative = 0.0;
     for &(state, prob) in dist {
@@ -90,13 +90,13 @@ pub fn sample_from_dist(dist: &[(u32, f64)], rng: &mut ChaCha8Rng) -> u32 {
 }
 
 /// Sample one outcome from a probability distribution using a seed.
-pub fn sample_from_dist_seeded(dist: &[(u32, f64)], seed: u64) -> u32 {
+pub fn sample_from_dist_seeded(dist: &[(u64, f64)], seed: u64) -> u64 {
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
     sample_from_dist(dist, &mut rng)
 }
 
 /// Resample an exact distribution N times into a ShotHistogram.
-pub fn resample_dist(dist: &[(u32, f64)], shots: u32, base_seed: u64) -> ShotHistogram {
+pub fn resample_dist(dist: &[(u64, f64)], shots: u32, base_seed: u64) -> ShotHistogram {
     let mut rng = ChaCha8Rng::seed_from_u64(base_seed);
     let mut hist = ShotHistogram::new(shots);
     for _ in 0..shots {

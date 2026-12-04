@@ -69,7 +69,7 @@ fn make_circuit_backend(shot_budget: u32) -> CircuitBackend<MockQpuBackend> {
 // =============================================================================
 
 /// Extract (outcome -> probability) map from an ObserveResult::Dist.
-fn extract_dist(result: ObserveResult) -> BTreeMap<u32, f64> {
+fn extract_dist(result: ObserveResult) -> BTreeMap<u64, f64> {
     match result {
         ObserveResult::Dist(pairs) => pairs.into_iter().collect(),
         other => panic!("expected ObserveResult::Dist, got {:?}", other),
@@ -88,15 +88,15 @@ fn extract_dist(result: ObserveResult) -> BTreeMap<u32, f64> {
 /// `total_shots`    - total shots used by CircuitBackend (for count recovery)
 /// `label`          - test label for assertion messages
 fn chi_squared_test(
-    exact: &BTreeMap<u32, f64>,
-    observed_probs: &BTreeMap<u32, f64>,
+    exact: &BTreeMap<u64, f64>,
+    observed_probs: &BTreeMap<u64, f64>,
     total_shots: u32,
     label: &str,
 ) {
     let n = total_shots as f64;
 
     // Collect all unique outcomes from both distributions
-    let mut all_outcomes: Vec<u32> = exact.keys().chain(observed_probs.keys()).copied().collect();
+    let mut all_outcomes: Vec<u64> = exact.keys().chain(observed_probs.keys()).copied().collect();
     all_outcomes.sort();
     all_outcomes.dedup();
 

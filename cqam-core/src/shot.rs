@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 /// A histogram of measurement outcomes from N shots.
 ///
-/// Keys are basis state indices (u32), values are counts.
+/// Keys are basis state indices (u64, so any register a backend can run
+/// fits), values are counts.
 /// The sum of all counts equals the total number of shots.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShotHistogram {
     /// Outcome counts: basis_state -> count.
-    pub counts: BTreeMap<u32, u32>,
+    pub counts: BTreeMap<u64, u32>,
     /// Total number of shots (sum of all counts).
     pub total_shots: u32,
 }
@@ -20,18 +21,18 @@ impl ShotHistogram {
     }
 
     /// Record a single shot outcome.
-    pub fn record(&mut self, outcome: u32) {
+    pub fn record(&mut self, outcome: u64) {
         *self.counts.entry(outcome).or_insert(0) += 1;
     }
 
     /// Get the empirical probability of a basis state.
-    pub fn probability(&self, state: u32) -> f64 {
+    pub fn probability(&self, state: u64) -> f64 {
         let count = self.counts.get(&state).copied().unwrap_or(0);
         count as f64 / self.total_shots as f64
     }
 
     /// Convert to a probability distribution (same format as HybridValue::Dist).
-    pub fn to_dist(&self) -> Vec<(u32, f64)> {
+    pub fn to_dist(&self) -> Vec<(u64, f64)> {
         self.counts
             .iter()
             .map(|(&state, &count)| (state, count as f64 / self.total_shots as f64))

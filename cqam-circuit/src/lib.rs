@@ -632,12 +632,12 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let result = match mode {
             ObserveMode::Dist => {
                 let total = raw.total_shots as f64;
-                let dist: Vec<(u32, f64)> = raw
+                let dist: Vec<(u64, f64)> = raw
                     .counts
                     .iter()
                     .filter_map(|(&bitstring, &count)| {
                         let prob = count as f64 / total;
-                        if prob >= 1e-15 { Some((bitstring as u32, prob)) } else { None }
+                        if prob >= 1e-15 { Some((bitstring, prob)) } else { None }
                     })
                     .collect();
                 ObserveResult::Dist(dist)
@@ -1503,6 +1503,70 @@ mod tests {
             let (h, _) = cb.prep(DistId::Uniform, 1, false).unwrap();
             assert!(cb.observe(h, mode, 0, 0).is_err(), "{:?} with no shots", mode);
         }
+    }
+
+    /// A QPU that runs nothing and reports every shot as `outcome`.
+    struct FixedOutcomeQpu {
+        inner: MockQpuBackend,
+        outcome: u64,
+    }
+
+    impl QpuBackend for FixedOutcomeQpu {
+        fn gate_set(&self) -> &NativeGateSet {
+            self.inner.gate_set()
+        }
+        fn connectivity(&self) -> &ConnectivityGraph {
+            self.inner.connectivity()
+        }
+        fn max_qubits(&self) -> u32 {
+            self.inner.max_qubits()
+        }
+        fn compile(&self, circuit: &cqam_core::native_ir::Circuit) -> Result<(), CqamError> {
+            self.inner.compile(circuit)
+        }
+        fn submit(
+            &mut self,
+            _circuit: &cqam_core::native_ir::Circuit,
+            _convergence: &ConvergenceCriterion,
+            shot_budget: u32,
+        ) -> Result<cqam_qpu::traits::RawResults, CqamError> {
+            Ok(cqam_qpu::traits::RawResults {
+                counts: [(self.outcome, shot_budget)].into(),
+                total_shots: shot_budget,
+                metrics: Default::default(),
+            })
+        }
+        fn poll_results(
+            &self,
+            _job_id: &str,
+        ) -> Result<Option<cqam_qpu::traits::RawResults>, CqamError> {
+            Ok(None)
+        }
+        fn calibration(&self) -> Result<Box<dyn cqam_qpu::traits::CalibrationData>, CqamError> {
+            self.inner.calibration()
+        }
+    }
+
+    #[test]
+    fn test_outcomes_above_32_bits_are_kept() {
+        // Dist keys were narrowed to u32, so 2^40 came back as 0.
+        let outcome = 1u64 << 40;
+        let inner = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(48),
+            NativeGateSet::Superconducting,
+            48,
+            MockCalibrationData::default(),
+            Some(1),
+        );
+        let qpu = FixedOutcomeQpu { inner, outcome };
+        let mut cb = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 100);
+        cb.set_rng_seed(3);
+        let (h, _) = cb.prep(DistId::Zero, 41, false).unwrap();
+        let dist = cb.observe(h, ObserveMode::Dist, 0, 0).unwrap();
+        assert!(matches!(&dist, ObserveResult::Dist(d) if d == &[(outcome, 1.0)]), "{:?}", dist);
+        let (h, _) = cb.prep(DistId::Zero, 41, false).unwrap();
+        let sample = cb.observe(h, ObserveMode::Sample, 0, 0).unwrap();
+        assert!(matches!(sample, ObserveResult::Sample(v) if v == outcome as i64), "{:?}", sample);
     }
 
     #[test]

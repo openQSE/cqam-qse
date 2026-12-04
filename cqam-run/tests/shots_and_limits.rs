@@ -58,7 +58,7 @@ fn replays_after_a_mid_circuit_measurement_sample_independently() {
     }
 }
 
-fn histogram(result: &RunResult, h: u8) -> std::collections::BTreeMap<u32, u32> {
+fn histogram(result: &RunResult, h: u8) -> std::collections::BTreeMap<u64, u32> {
     match result.ctx().hregs.get(h) {
         Ok(HybridValue::Hist(hist)) => hist.counts.clone(),
         other => panic!("H{} is not a histogram: {:?}", h, other),
@@ -66,7 +66,7 @@ fn histogram(result: &RunResult, h: u8) -> std::collections::BTreeMap<u32, u32> 
 }
 
 /// Each of `outcomes` holds about half of the shots, and nothing else occurs.
-fn assert_even_split(result: &RunResult, n: u32, outcomes: [u32; 2], what: &str) {
+fn assert_even_split(result: &RunResult, n: u32, outcomes: [u64; 2], what: &str) {
     let counts = histogram(result, 0);
     assert_eq!(counts.keys().copied().collect::<Vec<_>>(), outcomes, "{}: {:?}", what, counts);
     for (&outcome, &count) in &counts {

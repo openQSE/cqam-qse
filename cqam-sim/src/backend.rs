@@ -445,11 +445,11 @@ impl SimulationBackend {
                 {
                     noise.readout_noise(&mut probs, 0);
                 }
-                let dist_pairs: Vec<(u32, f64)> = probs
+                let dist_pairs: Vec<(u64, f64)> = probs
                     .iter()
                     .enumerate()
                     .filter(|(_, p)| **p >= 1e-15)
-                    .map(|(k, p)| (k as u32, *p))
+                    .map(|(k, p)| (k as u64, *p))
                     .collect();
                 Ok(ObserveResult::Dist(dist_pairs))
             }

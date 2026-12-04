@@ -231,7 +231,7 @@ fn test_hreduce_real_imag() {
 #[test]
 fn test_hreduce_mean_of_distribution() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -250,7 +250,7 @@ fn test_hreduce_mean_of_distribution() {
 #[test]
 fn test_hreduce_mode_of_distribution() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.1), (1, 0.7), (2, 0.2)];
+    let dist = vec![(0u64, 0.1), (1, 0.7), (2, 0.2)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -326,7 +326,7 @@ fn test_hreduce_type_mismatch_returns_error() {
 #[test]
 fn test_hreduce_mode_with_nan_does_not_panic() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, f64::NAN), (1, 0.5), (2, 0.5)];
+    let dist = vec![(0u64, f64::NAN), (1, 0.5), (2, 0.5)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -827,7 +827,7 @@ fn test_hreduce_negate_z_type_mismatch() {
 #[test]
 fn test_hreduce_round_dist_fallback() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -846,7 +846,7 @@ fn test_hreduce_round_dist_fallback() {
 #[test]
 fn test_hreduce_floor_dist_fallback() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -865,7 +865,7 @@ fn test_hreduce_floor_dist_fallback() {
 #[test]
 fn test_hreduce_ceil_dist_fallback() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -884,7 +884,7 @@ fn test_hreduce_ceil_dist_fallback() {
 #[test]
 fn test_hreduce_negate_dist_fallback() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -903,7 +903,7 @@ fn test_hreduce_negate_dist_fallback() {
 #[test]
 fn test_hreduce_trunc_dist_fallback() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -922,7 +922,7 @@ fn test_hreduce_trunc_dist_fallback() {
 #[test]
 fn test_hreduce_abs_dist_fallback() {
     let mut ctx = ExecutionContext::new(vec![]);
-    let dist = vec![(0u32, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
+    let dist = vec![(0u64, 0.25), (1, 0.25), (2, 0.25), (3, 0.25)];
     ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
 
     let mut fm = ForkManager::new();
@@ -943,7 +943,7 @@ fn test_hreduce_abs_dist_fallback() {
 #[test]
 fn test_hreduce_all_six_dist_fallback_skewed() {
     // Distribution: mean = 1*0.1 + 2*0.2 + 3*0.7 = 0.1 + 0.4 + 2.1 = 2.6
-    let dist = vec![(1u32, 0.1), (2, 0.2), (3, 0.7)];
+    let dist = vec![(1u64, 0.1), (2, 0.2), (3, 0.7)];
     let mean = 2.6_f64;
 
     let funcs_and_expected: Vec<(ReduceFn, i64)> = vec![

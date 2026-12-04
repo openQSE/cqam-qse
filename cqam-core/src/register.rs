@@ -200,9 +200,9 @@ pub enum HybridValue {
     Complex(f64, f64),
 
     /// Probability distribution over basis states.
-    /// Each entry is (basis_state: u32, probability: f64).
+    /// Each entry is (basis_state: u64, probability: f64).
     /// This is the primary output of QObserve.
-    Dist(Vec<(u32, f64)>),
+    Dist(Vec<(u64, f64)>),
 
     /// Shot histogram from QPU-realistic sampling.
     Hist(ShotHistogram),

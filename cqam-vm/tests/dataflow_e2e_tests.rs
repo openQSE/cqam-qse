@@ -431,7 +431,7 @@ fn test_e2e_qphase_preserves_probabilities() {
 
     if let HybridValue::Dist(entries) = ctx.hregs.get(0).unwrap() {
         // All 4 states should have probability ~0.25
-        for state_idx in 0u32..4 {
+        for state_idx in 0u64..4 {
             let prob =
                 entries.iter().find(|(k, _)| *k == state_idx).map(|(_, p)| *p).unwrap_or(0.0);
             assert!((prob - 0.25).abs() < 1e-10, "P({})={}, expected 0.25", state_idx, prob);

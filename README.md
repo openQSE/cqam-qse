@@ -884,7 +884,7 @@ cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threa
 `HybridValue` variants:
 - `Scalar(i64)` — integer scalar from `hreduce`
 - `Prob(f64)` — single probability
-- `Dist(Vec<(u32, f64)>)` — full Born-rule distribution over basis states
+- `Dist(Vec<(u64, f64)>)` — full Born-rule distribution over basis states
 - `Hist(ShotHistogram)` — shot-sampled outcome histogram (from `--shots N`)
 
 ## Quantum Backend Interface

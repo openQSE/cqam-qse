@@ -297,7 +297,7 @@ fn test_qobserve_zero_state_single_entry() {
             1,
             "Zero-state distribution should have exactly 1 entry (others filtered)"
         );
-        assert_eq!(d[0].0, 0u32, "Only entry should be state 0");
+        assert_eq!(d[0].0, 0u64, "Only entry should be state 0");
         assert!((d[0].1 - 1.0).abs() < 1e-10, "Probability should be 1.0");
     } else {
         panic!("Expected HybridValue::Dist after QObserve");
@@ -539,7 +539,7 @@ fn test_qobserve_ghz_state_distribution_shape() {
         assert!((total - 1.0).abs() < 1e-10, "Total probability should be 1.0");
 
         // Verify the states are 0 and 3 (or dim-1)
-        let states: Vec<u32> = pairs.iter().map(|(s, _)| *s).collect();
+        let states: Vec<u64> = pairs.iter().map(|(s, _)| *s).collect();
         assert!(states.contains(&0), "GHZ distribution should contain state 0");
         assert!(states.contains(&3), "GHZ distribution should contain state 3 (dim-1)");
 

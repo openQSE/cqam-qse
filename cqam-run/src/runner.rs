@@ -660,7 +660,7 @@ fn run_with_shots(
 
             if section_random {
                 // Slow path: replay section N-1 more times
-                let mut accumulators: [BTreeMap<u32, u32>; 8] = Default::default();
+                let mut accumulators: [BTreeMap<u64, u32>; 8] = Default::default();
 
                 // Collect first shot outcomes
                 for i in 0..8u8 {
@@ -677,7 +677,7 @@ fn run_with_shots(
                                     ),
                                 ))
                             }
-                            HybridValue::Int(k) => Some(*k as u32),
+                            HybridValue::Int(k) => Some(*k as u64),
                             _ => None,
                         };
                         if let Some(o) = outcome {
@@ -754,7 +754,7 @@ fn run_with_shots(
                                         ),
                                     ))
                                 }
-                                HybridValue::Int(k) => Some(*k as u32),
+                                HybridValue::Int(k) => Some(*k as u64),
                                 _ => None,
                             };
                             if let Some(o) = outcome {
@@ -792,7 +792,7 @@ fn run_with_shots(
                         }
                         Ok(HybridValue::Int(k)) => {
                             let mut hist = ShotHistogram::new(shots);
-                            hist.counts.insert(*k as u32, shots);
+                            hist.counts.insert(*k as u64, shots);
                             let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
                         }
                         _ => {}
@@ -821,7 +821,7 @@ fn run_with_shots(
             }
             Ok(HybridValue::Int(k)) => {
                 let mut hist = ShotHistogram::new(shots);
-                hist.counts.insert(*k as u32, shots);
+                hist.counts.insert(*k as u64, shots);
                 let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
             }
             _ => {}
