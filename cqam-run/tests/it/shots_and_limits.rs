@@ -267,6 +267,23 @@ fn binary_exits_with_status_4_at_the_cycle_limit() {
 }
 
 #[test]
+fn a_result_observed_after_its_section_closed_is_resampled_at_exit() {
+    // QOBSERVE h0 ends the section (QF goes off); h1, observed after it,
+    // is resampled when the program ends.
+    let src = "#! qubits 2\nqprep q0, uniform\nqprep q1, uniform\nqobserve h0, q0\n\
+               qobserve h1, q1\nhalt\n";
+    let result = run(src, &shots(64, 3));
+    for h in [0, 1] {
+        match result.ctx().hregs.get(h) {
+            Ok(HybridValue::Hist(hist)) => {
+                assert_eq!(hist.counts.values().sum::<u32>(), 64, "H{}", h);
+            }
+            other => panic!("H{}: {:?}", h, other),
+        }
+    }
+}
+
+#[test]
 fn an_ecall_in_a_replayed_section_runs_once() {
     // The section is random (a measurement): its other shots replay it,
     // skipping the ECALL, whose output is the first run's.
