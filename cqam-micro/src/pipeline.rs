@@ -227,8 +227,16 @@ mod tests {
 
     #[test]
     fn test_synthesize_linear_connectivity_swaps() {
+        // A triangle of interactions does not fit on a line, whatever the
+        // initial layout.
         let mut mp = MicroProgram::new(3);
-        mp.push(Op::Gate2q(CApplyGate2q { wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx }));
+        for (a, b) in [(0, 1), (1, 2), (0, 2)] {
+            mp.push(Op::Gate2q(CApplyGate2q {
+                wire_a: QWire(a),
+                wire_b: QWire(b),
+                gate: Gate2q::Cx,
+            }));
+        }
 
         let conn = ConnectivityGraph::linear(3);
         let mut pipeline = CompilationPipeline::new(NativeGateSet::Superconducting, conn, 16);

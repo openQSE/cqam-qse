@@ -333,7 +333,7 @@ fn decompose_entangle(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
 // =============================================================================
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Decode and decompose one kernel, as `decompose_to_standard` does.
@@ -364,7 +364,7 @@ mod tests {
     // =========================================================================
 
     /// Apply a sequence of circuit_ir Ops to a statevector (big-endian convention).
-    pub(super) fn apply_ops_to_sv(amps: &[C64], ops: &[Op], n: u8) -> Vec<C64> {
+    pub(crate) fn apply_ops_to_sv(amps: &[C64], ops: &[Op], n: u8) -> Vec<C64> {
         let mut state = amps.to_vec();
         for op in ops {
             match op {
