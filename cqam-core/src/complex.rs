@@ -9,8 +9,21 @@ use std::fmt;
 use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 /// 64-bit complex number: re + im*i.
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// Laid out as two `f64`, real part first, with no padding, so a `[C64]`
+/// can be viewed as `[f64]` or bytes (`bytemuck::cast_slice`) and uploaded
+/// to a device without copying.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+#[repr(C)]
 pub struct C64(pub f64, pub f64);
+
+const _: () = assert!(size_of::<C64>() == 2 * size_of::<f64>());
+
+// SAFETY: C64 is #[repr(C)] over two f64, which are Pod: it has no padding
+// (asserted above), every bit pattern is a valid value, and zero is 0 + 0i.
+unsafe impl bytemuck::Zeroable for C64 {}
+// SAFETY: as above; C64 is also Copy and 'static.
+unsafe impl bytemuck::Pod for C64 {}
 
 // =============================================================================
 // Associated Constants
@@ -190,6 +203,14 @@ impl fmt::Display for C64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c64_slices_are_f64_pairs() {
+        let z = [C64(1.0, 2.0), C64(-3.0, 0.5)];
+        assert_eq!(bytemuck::cast_slice::<C64, f64>(&z), &[1.0, 2.0, -3.0, 0.5]);
+        assert_eq!(bytemuck::cast_slice::<f64, C64>(&[0.0, 1.0]), &[C64::I]);
+        assert_eq!(C64::default(), C64::ZERO);
+    }
 
     #[test]
     fn test_add() {
