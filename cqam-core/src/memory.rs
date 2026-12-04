@@ -1,9 +1,9 @@
 //! Classical and quantum memory abstractions for the CQAM virtual machine.
 //!
 //! Provides `CMem` (64K cells of i64, addressed by u16) and `QMem<Q>` (256
-//! slots of generic quantum state, addressed by u8). `QMem` is generic over
-//! `Q: QuantumState` so that `cqam-core` has no compile-time dependency on the
-//! concrete simulation backend in `cqam-sim`.
+//! slots, addressed by u8). `QMem` is generic over what a slot holds (the VM
+//! keeps backend handles there), so that `cqam-core` has no compile-time
+//! dependency on a backend.
 
 use crate::constants::{CMEM_SIZE, QMEM_SLOTS};
 use crate::error::CqamError;
@@ -50,8 +50,8 @@ impl CMem {
         self.cells.len()
     }
 
-    /// Check if any cell has been written (useful for reporting).
-    /// NOTE: This is O(n). For frequent use, consider tracking dirty addresses.
+    /// Whether every cell is zero; a cell written with 0 counts as unwritten.
+    /// O(n): it scans all 65536 cells.
     pub fn is_empty(&self) -> bool {
         self.cells.iter().all(|&c| c == 0)
     }

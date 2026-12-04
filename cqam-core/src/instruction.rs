@@ -1,7 +1,8 @@
 //! ISA instruction set for the CQAM virtual machine.
 //!
-//! Defines the complete `Instruction` enum and the named-constant sub-modules
-//! for distribution IDs, kernel IDs, flag IDs, trap IDs, and reduction functions.
+//! Defines the complete `Instruction` enum and the enums of its selector
+//! operands: [`DistId`], [`KernelId`], [`FlagId`], [`TrapId`],
+//! [`ObserveMode`], [`ReduceFn`], [`RotAxis`], [`FileSel`] and [`ProcId`].
 
 /// A single operation in the CQAM ISA.
 ///
@@ -254,15 +255,15 @@ pub enum Instruction {
     /// Halt execution. Sets trap_halt flag in PSW.
     Halt,
 
-    // -- Quantum (Q-file: QDist<u16> x 8) ------------------------------------
+    // -- Quantum (Q-file: 8 handles to backend-held states) ------------------
     /// Prepare quantum register with distribution.
-    /// `Q[dst] = new_qdist(dist)`
-    /// dist: 0=zero, 1=uniform, 2=bell, 3=ghz (see dist_id module)
+    /// `Q[dst] = prep(dist)`
+    /// dist: 0=zero, 1=uniform, 2=bell, 3=ghz (see [`DistId`])
     QPrep { dst: u8, dist: DistId },
 
     /// Apply quantum kernel transformation.
     /// `Q[dst] = kernel(Q[src], R[ctx0], R[ctx1])`
-    /// kernel: kernel ID (see kernel_id module)
+    /// kernel: kernel ID (see [`KernelId`])
     /// ctx0, ctx1: integer register indices providing classical context
     QKernel { dst: u8, src: u8, kernel: KernelId, ctx0: u8, ctx1: u8 },
 
@@ -273,38 +274,40 @@ pub enum Instruction {
     /// ctx0, ctx1: integer register indices providing classical context for PROB mode
     QObserve { dst_h: u8, src_q: u8, mode: ObserveMode, ctx0: u8, ctx1: u8 },
 
-    /// Load quantum distribution from QMEM into quantum register.
-    /// `Q[dst_q] = QMEM[addr]`
+    /// Teleport the state in a QMEM slot into a quantum register.
+    /// `Q[dst_q] = QMEM[addr]`; the slot is emptied, and one Bell pair of the
+    /// budget is spent.
     QLoad { dst_q: u8, addr: u8 },
 
-    /// Store quantum register into QMEM slot.
-    /// `QMEM[addr] = Q[src_q]`
+    /// Teleport a quantum register's state into a QMEM slot.
+    /// `QMEM[addr] = Q[src_q]`; the register is consumed, and one Bell pair
+    /// of the budget is spent.
     QStore { src_q: u8, addr: u8 },
 
     /// Apply quantum kernel with float context parameters from F-file.
     /// `Q[dst] = kernel(Q[src], F[fctx0], F[fctx1])`
-    /// kernel: kernel ID (see kernel_id module)
+    /// kernel: kernel ID (see [`KernelId`])
     /// fctx0, fctx1: float register indices providing classical context
     QKernelF { dst: u8, src: u8, kernel: KernelId, fctx0: u8, fctx1: u8 },
 
     /// Apply quantum kernel with complex context parameters from Z-file.
     /// `Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1])`
-    /// kernel: kernel ID (see kernel_id module)
+    /// kernel: kernel ID (see [`KernelId`])
     /// zctx0, zctx1: complex register indices providing classical context
     QKernelZ { dst: u8, src: u8, kernel: KernelId, zctx0: u8, zctx1: u8 },
 
     /// Prepare quantum register with distribution ID from integer register.
-    /// `Q[dst] = new_qdist(R[dist_reg] as u8)`
-    /// dist_reg: integer register index whose value is interpreted as a dist_id.
-    /// At runtime, the value is cast to u8 and dispatched through the same
-    /// dist_id table as QPrep (ZERO=0, UNIFORM=1, BELL=2, GHZ=3).
+    /// `Q[dst] = prep(R[dist_reg] as u8)`
+    /// dist_reg: integer register index whose value is a [`DistId`].
+    /// At runtime, the value is cast to u8 and read as QPrep's
+    /// (ZERO=0, UNIFORM=1, BELL=2, GHZ=3).
     QPrepR { dst: u8, dist_reg: u8 },
 
     /// Encode classical register values as quantum state amplitudes.
     /// `Q[dst] = from_statevector(read_regs(file_sel, src_base, count))`
     /// src_base: first register index in the selected file (R, F, or Z)
     /// count: number of consecutive registers to read (must be power of 2)
-    /// file_sel: register file selector (0=R, 1=F, 2=Z; see file_sel module)
+    /// file_sel: register file selector (0=R, 1=F, 2=Z; see [`FileSel`])
     QEncode { dst: u8, src_base: u8, count: u8, file_sel: FileSel },
 
     /// Apply Hadamard gate to each qubit selected by a classical bitmask.
@@ -338,7 +341,7 @@ pub enum Instruction {
     /// Apply parameterized single-qubit rotation to a specific qubit.
     ///
     /// `Q[dst] = R_axis(F[angle_freg])(Q[src], qubit=R[qubit_reg])`
-    /// axis: 0=X, 1=Y, 2=Z (see rot_axis module)
+    /// axis: 0=X, 1=Y, 2=Z (see [`RotAxis`])
     /// The rotation angle theta is read from `F[angle_freg]` in radians.
     /// The target qubit index is read from `R[qubit_reg]`.
     QRot { dst: u8, src: u8, qubit_reg: u8, axis: RotAxis, angle_freg: u8 },
@@ -390,7 +393,7 @@ pub enum Instruction {
 
     /// Prepare quantum register with a specified number of qubits.
     ///
-    /// `Q[dst] = new_qdist(dist, num_qubits=R[qubit_count_reg])`
+    /// `Q[dst] = prep(dist, num_qubits=R[qubit_count_reg])`
     /// dist: distribution ID (0=zero, 1=uniform, 2=bell, 3=ghz)
     /// The qubit count is read from `R[qubit_count_reg]` at runtime.
     QPrepN { dst: u8, dist: DistId, qubit_count_reg: u8 },
@@ -466,7 +469,7 @@ pub enum Instruction {
 
     /// Conditional execution based on PSW flag.
     /// If `PSW.flag[flag]`: `PC = address_of(target)`
-    /// flag: flag ID (see flag_id module)
+    /// flag: flag ID (see [`FlagId`])
     JmpF { flag: FlagId, target: String },
 
     /// Conditional jump if PSW flag is NOT set.
@@ -480,11 +483,14 @@ pub enum Instruction {
     Jle { target: String },
 
     /// Reduce hybrid value to classical value.
-    /// The output register file depends on the reduction function:
-    /// - round/floor/ceil/trunc/abs/negate (0-5): `H[src]` -> `R[dst]` (int)
-    /// - magnitude/phase/real/imag (6-9): `H[src]` -> `F[dst]` (float)
-    /// - mean/mode/argmax/variance (10-13): `H[src]` -> `F[dst]` or `R[dst]`
-    ///   func: reduction function ID (see reduce_fn module)
+    /// The output register file depends on the reduction function
+    /// ([`ReduceFn::output_file`]):
+    /// - round, floor, ceil, trunc, abs, negate (0-5), mode, argmax (11, 12):
+    ///   `H[src]` -> `R[dst]` (int)
+    /// - magnitude, phase, real, imag (6-9), mean, variance (10, 13),
+    ///   expect (16): `H[src]` -> `F[dst]` (float)
+    /// - conjz, negatez (14, 15): `H[src]` -> `Z[dst]` (complex)
+    ///   func: reduction function ID (see [`ReduceFn`])
     HReduce { src: u8, dst: u8, func: ReduceFn },
 
     // -- Interrupt handling ---------------------------------------------------

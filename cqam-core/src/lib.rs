@@ -1,8 +1,9 @@
 //! Core ISA definitions for the CQAM virtual machine.
 //!
 //! `cqam-core` is the foundational crate depended upon by every other crate in
-//! the workspace. It contains no simulation logic and no I/O; it is a pure
-//! in-memory definition layer.
+//! the workspace. It does no I/O and holds no simulator: it is the in-memory
+//! definition layer, with one small reference for applying gate matrices
+//! ([`gate_sim`]).
 //!
 //! # Key types
 //!
@@ -15,7 +16,15 @@
 //! | [`register`] | `IntRegFile`, `FloatRegFile`, `ComplexRegFile`, `HybridRegFile` | Register files |
 //! | [`sampling`] | [`pick`](sampling::pick), [`Cdf`](sampling::Cdf) | Drawing outcomes from weights |
 //! | [`memory`] | [`CMem`](memory::CMem), [`QMem`](memory::QMem) | Classical and quantum memory |
-//! | [`quantum_state`] | [`QuantumState`](quantum_state::QuantumState) | Abstraction trait for QMEM |
+//! | [`quantum_state`] | [`QuantumState`](quantum_state::QuantumState) | Common interface of simulated states |
+//! | [`quantum_backend`] | [`QuantumBackend`](quantum_backend::QuantumBackend) | What the VM runs quantum instructions on |
+//! | [`circuit_ir`] | [`MicroProgram`](circuit_ir::MicroProgram) | Circuit IR that QPU programs are buffered in |
+//! | [`native_ir`] | [`Circuit`](native_ir::Circuit) | A device's native gates on physical qubits |
+//! | [`gate_sim`] | [`apply_1q`](gate_sim::apply_1q), [`apply_2q`](gate_sim::apply_2q) | Gate matrices on a statevector |
+//! | [`complex`] | [`C64`](complex::C64) | Complex numbers |
+//! | [`shot`] | [`ShotHistogram`](shot::ShotHistogram) | Outcome counts |
+//! | [`config`] | [`VmConfig`](config::VmConfig) | Machine configuration |
+//! | [`constants`] | | Register and memory sizes |
 //! | [`error`] | [`CqamError`](error::CqamError) | Unified error type |
 //!
 //! # Usage patterns
