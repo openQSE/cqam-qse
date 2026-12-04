@@ -120,7 +120,7 @@ fn test_file_roundtrip() {
 /// error names that word's position.
 #[test]
 fn test_load_rejects_reserved_bits_and_says_where() {
-    let source = "ILDI R0, 99\nNOP\nHALT\n";
+    let source = "ildi r0, 99\nnop\nhalt\n";
     let mut result = assemble_source(source).unwrap();
     let halt = result.code.len() - 1;
     result.code[halt] |= 1;
