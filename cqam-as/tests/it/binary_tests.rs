@@ -342,7 +342,7 @@ start:
 .code
 start:
 ildi r0, 1
-jmp @0
+jmp start
 "
     );
     let again = assemble_source(&text).unwrap();

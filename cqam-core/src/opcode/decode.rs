@@ -35,8 +35,8 @@ pub fn decode(word: u32) -> Result<Instruction, CqamError> {
 /// synthetic name `_L{id}` is generated.
 ///
 /// For jump/call instructions, addresses are formatted as `@{addr}` strings.
-/// A future enhancement could resolve addresses back to label names using
-/// a reverse lookup.
+/// (cqam-as's `disassemble`, which sees the whole program, names a target
+/// that lands on a label.)
 ///
 /// # Errors
 ///

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use cqam_core::error::CqamError;
+use cqam_core::instruction::{Instruction, address_target};
 
 use crate::binary::CqbImage;
 use cqam_core::opcode;
@@ -16,12 +17,15 @@ use cqam_core::opcode;
 /// Each instruction is decoded and formatted as one line. The output is
 /// suitable for re-assembly (round-trip property).
 ///
+/// A jump, call or `setiv` target is an address. When a label word is at
+/// that address, the target is written as the label's name (unless another
+/// label has the same name); otherwise as `@{addr}`.
+///
 /// # Arguments
 ///
 /// * `code` - The encoded instruction words.
 /// * `debug_map` - Optional debug symbol table mapping label IDs to names.
-///   If `None`, labels are given synthetic names `_L{id}` and jump targets
-///   are formatted as `@{addr}`.
+///   If `None`, labels are given synthetic names `_L{id}`.
 ///
 /// # Output format
 ///
@@ -39,9 +43,11 @@ use cqam_core::opcode;
 /// ```text
 /// _L0:
 /// ildi r0, 42
-/// jmp @0
+/// jmp _L0
 /// halt
 /// ```
+///
+/// A stripped binary has no label words, so its targets stay `@{addr}`.
 ///
 /// # Errors
 ///
@@ -52,10 +58,37 @@ pub fn disassemble(
 ) -> Result<String, CqamError> {
     let empty = HashMap::new();
     let dmap = debug_map.unwrap_or(&empty);
+    let mut instructions = code
+        .iter()
+        .map(|&word| opcode::decode_with_debug(word, dmap))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    // The label at each address, if its name is used once.
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    for instr in &instructions {
+        if let Instruction::Label(name) = instr {
+            *uses.entry(name).or_default() += 1;
+        }
+    }
+    let label_at: HashMap<usize, String> = instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(addr, instr)| match instr {
+            Instruction::Label(name) if uses[name.as_str()] == 1 => Some((addr, name.clone())),
+            _ => None,
+        })
+        .collect();
+    for instr in &mut instructions {
+        if let Some(target) = instr.target_mut()
+            && let Some(name) = address_target(target).and_then(|addr| label_at.get(&addr))
+        {
+            *target = name.clone();
+        }
+    }
 
     let mut text = String::new();
-    for &word in code {
-        text.push_str(&disassemble_one(word, Some(dmap))?);
+    for instr in &instructions {
+        text.push_str(&instr.to_string());
         text.push('\n'); // every line, the last included, ends with a newline
     }
     Ok(text)
@@ -153,7 +186,29 @@ pub fn disassemble_one(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::instruction::Instruction;
+
+    /// A target on a label word is written as the label's name; a target
+    /// elsewhere, or on a label whose name repeats, as `@N`.
+    #[test]
+    fn test_disassemble_names_targets_on_labels() {
+        let labels = HashMap::from([("top".to_string(), 0), ("mid".to_string(), 2)]);
+        let code: Vec<u32> = [
+            opcode::encode_label(0),
+            opcode::encode(&Instruction::Jmp { target: "top".into() }, &labels).unwrap(),
+            opcode::encode_label(1),
+            opcode::encode(&Instruction::Call { target: "mid".into() }, &labels).unwrap(),
+            opcode::encode(&Instruction::Jmp { target: "@1".into() }, &labels).unwrap(),
+        ]
+        .into();
+        let named = HashMap::from([(0, "top".to_string()), (1, "mid".to_string())]);
+        assert_eq!(
+            disassemble(&code, Some(&named)).unwrap(),
+            "top:\njmp top\nmid:\ncall mid\njmp @1\n"
+        );
+        assert_eq!(disassemble(&code, None).unwrap(), "_L0:\njmp _L0\n_L1:\ncall _L1\njmp @1\n");
+        let same = HashMap::from([(0, "x".to_string()), (1, "x".to_string())]);
+        assert_eq!(disassemble(&code, Some(&same)).unwrap(), "x:\njmp @0\nx:\ncall @2\njmp @1\n");
+    }
 
     #[test]
     fn test_disassemble_empty() {
