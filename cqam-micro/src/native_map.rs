@@ -143,13 +143,12 @@ fn map_gate1q_superconducting(
             let t = p
                 .value()
                 .ok_or_else(|| MicroError::UnresolvedParam { context: "Ry".to_string() })?;
-            // Ry(t) = Rz(pi/2).SX.Rz(t-pi).SX.Rz(-pi/2)
+            // Ry(t) = U3(t, 0, 0) = SX.Rz(t+pi).SX.Rz(pi), as U3 below.
             Ok(vec![
-                g1(q, NativeGate1::Rz(PI / 2.0)),
                 g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(t - PI)),
+                g1(q, NativeGate1::Rz(t + PI)),
                 g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(-PI / 2.0)),
+                g1(q, NativeGate1::Rz(PI)),
             ])
         }
         Gate1q::Rz(p) => {
@@ -315,7 +314,72 @@ mod tests {
     fn test_ry_to_native() {
         let mp = make_program_with_gate1q(Gate1q::Ry(Param::Resolved(1.0)));
         let circuit = map_to_native(&mp, &NativeGateSet::Superconducting).unwrap();
-        assert_eq!(circuit.ops.len(), 5);
+        assert_eq!(circuit.ops.len(), 4);
+    }
+
+    /// Each one-qubit gate lowers to native gates whose product is its
+    /// matrix, up to a global phase.
+    #[test]
+    fn test_one_qubit_lowerings_keep_the_matrix() {
+        use cqam_core::complex::C64;
+        let mul = |a: [C64; 4], b: [C64; 4]| {
+            [
+                a[0] * b[0] + a[1] * b[2],
+                a[0] * b[1] + a[1] * b[3],
+                a[2] * b[0] + a[3] * b[2],
+                a[2] * b[1] + a[3] * b[3],
+            ]
+        };
+        let native = |g: &NativeGate1| {
+            let (o, l) = (C64::ZERO, C64::ONE);
+            match *g {
+                NativeGate1::X => [o, l, l, o],
+                NativeGate1::Sx => {
+                    let (p, m) = (C64(0.5, 0.5), C64(0.5, -0.5));
+                    [p, m, m, p]
+                }
+                NativeGate1::Rz(t) => [C64::exp_i(-t / 2.0), o, o, C64::exp_i(t / 2.0)],
+                NativeGate1::Id => [l, o, o, l],
+            }
+        };
+        let r = Param::Resolved;
+        for t in [0.0, 0.3, -1.1, 2.0, PI] {
+            for gate in [
+                Gate1q::H,
+                Gate1q::X,
+                Gate1q::Y,
+                Gate1q::Z,
+                Gate1q::S,
+                Gate1q::Sdg,
+                Gate1q::T,
+                Gate1q::Tdg,
+                Gate1q::Rx(r(t)),
+                Gate1q::Ry(r(t)),
+                Gate1q::Rz(r(t)),
+                Gate1q::U3(r(t), r(0.4 - t), r(1.7 * t)),
+            ] {
+                let ops = map_gate1q_superconducting(PhysicalQubit(0), &gate).unwrap();
+                let product =
+                    ops.iter().fold([C64::ONE, C64::ZERO, C64::ZERO, C64::ONE], |m, op| {
+                        let native_ir::Op::Gate1q(g) = op else { unreachable!() };
+                        mul(native(&g.gate), m)
+                    });
+                let expected = gate.matrix().unwrap();
+                let k = (0..4)
+                    .max_by(|&i, &j| expected[i].norm().total_cmp(&expected[j].norm()))
+                    .unwrap();
+                let phase = product[k] * expected[k].conj().scale(1.0 / expected[k].norm_sq());
+                for i in 0..4 {
+                    assert!(
+                        (phase * expected[i] - product[i]).norm() < 1e-12,
+                        "{:?}: {:?} is not {:?}",
+                        gate,
+                        product,
+                        expected
+                    );
+                }
+            }
+        }
     }
 
     #[test]
