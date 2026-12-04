@@ -121,17 +121,33 @@ pub struct CqbImage {
 ///
 /// # Errors
 ///
-/// Returns `CqamError::IoError` on write failure.
+/// - `CqamError::OperandOverflow`, before anything is written, if a count
+///   does not fit its field: the code length or a CQDT/CQSH cell count in
+///   a u32, or (with `include_debug`) the number of debug symbols or a
+///   symbol's length in bytes in a u16.
+/// - `CqamError::IoError` on write failure.
 pub fn write_cqb<W: Write>(
     writer: &mut W,
     result: &AssemblyResult,
     include_debug: bool,
 ) -> Result<(), CqamError> {
+    // Every count must fit its field; checked before anything is written.
+    let code_len = count_field::<u32>(result.code.len(), "code length")?;
+    let data_len = count_field::<u32>(result.data_cells.len(), "CQDT cell count")?;
+    let shared_len = count_field::<u32>(result.shared_cells.len(), "CQSH cell count")?;
+    let debug = include_debug && !result.debug_symbols.is_empty();
+    if debug {
+        count_field::<u16>(result.debug_symbols.len(), "CQDB entry count")?;
+        for (_, name) in &result.debug_symbols {
+            count_field::<u16>(name.len(), &format!("length of debug symbol '{:.40}'", name))?;
+        }
+    }
+
     // -- Header (12 bytes) ---------------------------------------------------
     writer.write_all(&CQB_MAGIC)?;
     writer.write_all(&CQB_VERSION.to_le_bytes())?;
     writer.write_all(&result.entry_point.to_le_bytes())?;
-    writer.write_all(&(result.code.len() as u32).to_le_bytes())?;
+    writer.write_all(&code_len.to_le_bytes())?;
 
     // -- Code section --------------------------------------------------------
     for &word in &result.code {
@@ -141,7 +157,7 @@ pub fn write_cqb<W: Write>(
     // -- Data section (present when data_cells is non-empty) -----------------
     if !result.data_cells.is_empty() {
         writer.write_all(&DATA_MAGIC)?;
-        writer.write_all(&(result.data_cells.len() as u32).to_le_bytes())?;
+        writer.write_all(&data_len.to_le_bytes())?;
         for &cell in &result.data_cells {
             writer.write_all(&cell.to_le_bytes())?;
         }
@@ -156,7 +172,7 @@ pub fn write_cqb<W: Write>(
     if !result.shared_cells.is_empty() {
         writer.write_all(&SHARED_MAGIC)?;
         writer.write_all(&result.shared_base.to_le_bytes())?;
-        writer.write_all(&(result.shared_cells.len() as u32).to_le_bytes())?;
+        writer.write_all(&shared_len.to_le_bytes())?;
         for &cell in &result.shared_cells {
             writer.write_all(&cell.to_le_bytes())?;
         }
@@ -169,14 +185,28 @@ pub fn write_cqb<W: Write>(
     }
 
     // -- Optional debug section (must remain last) ---------------------------
-    if include_debug && !result.debug_symbols.is_empty() {
+    if debug {
         write_debug_section(writer, &result.debug_symbols)?;
     }
 
     Ok(())
 }
 
-/// Write the debug section to a writer.
+/// `len` as the unsigned integer type (u16 or u32) of its field in the
+/// file, or [`CqamError::OperandOverflow`] naming `field` if it does not fit.
+fn count_field<T: TryFrom<usize>>(len: usize, field: &str) -> Result<T, CqamError> {
+    T::try_from(len).map_err(|_| {
+        let max = (1u64 << (8 * size_of::<T>())) - 1;
+        CqamError::OperandOverflow {
+            field: field.to_string(),
+            value: u32::try_from(len).unwrap_or(u32::MAX),
+            max: u32::try_from(max).unwrap_or(u32::MAX),
+        }
+    })
+}
+
+/// Write the debug section to a writer; the caller has checked that its
+/// counts fit their u16 fields.
 ///
 /// # Layout
 ///
@@ -191,12 +221,14 @@ fn write_debug_section<W: Write>(
     symbols: &[(u16, String)],
 ) -> Result<(), CqamError> {
     writer.write_all(&DEBUG_MAGIC)?;
-    writer.write_all(&(symbols.len() as u16).to_le_bytes())?;
+    writer.write_all(&count_field::<u16>(symbols.len(), "CQDB entry count")?.to_le_bytes())?;
 
     for (id, name) in symbols {
         let name_bytes = name.as_bytes();
         writer.write_all(&id.to_le_bytes())?;
-        writer.write_all(&(name_bytes.len() as u16).to_le_bytes())?;
+        writer.write_all(
+            &count_field::<u16>(name_bytes.len(), "debug symbol length")?.to_le_bytes(),
+        )?;
         writer.write_all(name_bytes)?;
     }
 

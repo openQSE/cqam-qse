@@ -275,3 +275,28 @@ fn test_read_refuses_repeated_and_misordered_sections() {
     assert!(invalid(&[header(1), data].concat()).starts_with("CQDT section in a version 1 file"));
     assert!(invalid(&header(0)).starts_with("Unsupported version: 0"));
 }
+
+/// A debug symbol longer than its u16 length field, or more symbols than
+/// the u16 count, is an error before anything is written; without debug
+/// symbols the same program is written.
+#[test]
+fn test_write_refuses_counts_past_their_fields() {
+    use cqam_core::error::CqamError;
+    let mut result = assemble_source("halt\n").unwrap();
+
+    result.debug_symbols = vec![(0, "x".repeat(1 << 16))];
+    let mut buf = Vec::new();
+    let err = write_cqb(&mut buf, &result, true).unwrap_err();
+    assert!(matches!(err, CqamError::OperandOverflow { value: 65536, max: 65535, .. }), "{err}");
+    assert!(buf.is_empty());
+    write_cqb(&mut buf, &result, false).unwrap();
+
+    result.debug_symbols = (0..=u16::MAX as u32).map(|i| (i as u16, "x".to_string())).collect();
+    result.debug_symbols.push((0, "y".to_string()));
+    let mut buf = Vec::new();
+    let err = write_cqb(&mut buf, &result, true).unwrap_err();
+    assert!(
+        matches!(err, CqamError::OperandOverflow { ref field, value: 65537, .. } if field == "CQDB entry count")
+    );
+    assert!(buf.is_empty());
+}
