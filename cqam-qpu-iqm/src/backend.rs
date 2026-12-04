@@ -289,6 +289,10 @@ mod tests {
                         Err(e) => panic!("mock server accept failed: {e}"),
                     }
                 };
+                // On macOS the stream inherits the listener's nonblocking
+                // mode, and a read before the request arrives fails with
+                // WouldBlock; the timeout applies only to a blocking read.
+                stream.set_nonblocking(false).unwrap();
                 stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
