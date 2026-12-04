@@ -601,7 +601,6 @@ fn main() {
         &parsed.metadata,
         &parsed.data_section,
         &parsed.shared_section,
-        &parsed.private_section,
     ) {
         Ok(r) => r,
         Err(e) => {

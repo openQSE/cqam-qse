@@ -2,7 +2,7 @@
 //! `--engine`): "cpu" by default, "wgpu" with the `gpu` feature.
 
 use cqam_core::error::CqamError;
-use cqam_core::parser::{PrivateSection, SharedSection, parse_program};
+use cqam_core::parser::{SharedSection, parse_program};
 use cqam_run::runner::run_program_with_data;
 use cqam_run::shot::RunResult;
 use cqam_run::simconfig::SimConfig;
@@ -27,7 +27,6 @@ fn run_parsed(src: &str, config: &SimConfig) -> Result<RunResult, CqamError> {
         &parsed.metadata,
         &parsed.data_section,
         &SharedSection::default(),
-        &PrivateSection::default(),
     )
 }
 

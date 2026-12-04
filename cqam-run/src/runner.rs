@@ -23,7 +23,7 @@ use cqam_circuit::CircuitBackend;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::native_ir::NativeGateSet;
-use cqam_core::parser::{DataSection, PrivateSection, ProgramMetadata, SharedSection};
+use cqam_core::parser::{DataSection, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::{Precision, QuantumBackend};
 use cqam_core::register::HybridValue;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
@@ -61,16 +61,8 @@ pub fn run_program_with_data(
     metadata: &ProgramMetadata,
     data: &DataSection,
     shared: &SharedSection,
-    private: &PrivateSection,
 ) -> Result<RunResult, CqamError> {
-    run_program_with_config_metadata_and_data(
-        program,
-        config,
-        metadata,
-        Some(data),
-        shared,
-        private,
-    )
+    run_program_with_config_metadata_and_data(program, config, metadata, Some(data), shared)
 }
 
 /// Run a complete CQAM program with configuration and program metadata.
@@ -90,7 +82,6 @@ pub fn run_program_with_config_and_metadata(
         metadata,
         None,
         &SharedSection::default(),
-        &PrivateSection::default(),
     )
 }
 
@@ -100,11 +91,10 @@ fn run_program_with_config_metadata_and_data(
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: &SharedSection,
-    private: &PrivateSection,
 ) -> Result<RunResult, CqamError> {
     match config.backend_choice() {
         BackendChoice::Simulation => {
-            let sections = (data, shared, private);
+            let sections = (data, shared);
             let precision = config.requested_precision().map_err(CqamError::ConfigError)?;
             match config.engine.as_deref().unwrap_or("cpu") {
                 "cpu" => {
@@ -144,7 +134,7 @@ fn run_program_with_config_metadata_and_data(
                     if let Some(seed) = config.rng_seed {
                         backend.set_rng_seed(seed);
                     }
-                    run_with_backend(program, config, metadata, data, shared, private, backend)
+                    run_with_backend(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(feature = "ibm")]
                 "ibm" => {
@@ -155,7 +145,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    run_with_backend(program, config, metadata, data, shared, private, backend)
+                    run_with_backend(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "ibm"))]
                 "ibm" => Err(CqamError::ConfigError(
@@ -169,7 +159,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    run_with_backend(program, config, metadata, data, shared, private, backend)
+                    run_with_backend(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "ionq"))]
                 "ionq" => Err(CqamError::ConfigError(
@@ -195,7 +185,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    run_with_backend(program, config, metadata, data, shared, private, backend)
+                    run_with_backend(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "iqm"))]
                 "iqm" => Err(CqamError::ConfigError(
@@ -220,7 +210,7 @@ fn run_simulation<E>(
     program: Vec<Instruction>,
     config: &SimConfig,
     metadata: &ProgramMetadata,
-    (data, shared, private): (Option<&DataSection>, &SharedSection, &PrivateSection),
+    (data, shared): (Option<&DataSection>, &SharedSection),
 ) -> Result<RunResult, CqamError>
 where
     E: StateEngine + Clone + 'static,
@@ -228,16 +218,7 @@ where
 {
     let noise_method = configure_sim_backend(&mut backend, config, metadata)?;
     let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
-    run_sim_with_backend(
-        program,
-        config,
-        metadata,
-        data,
-        shared,
-        private,
-        backend,
-        trajectory_noise,
-    )
+    run_sim_with_backend(program, config, metadata, data, shared, backend, trajectory_noise)
 }
 
 /// Run with a `SimulationBackend`, handling shots mode if configured.
@@ -247,14 +228,12 @@ where
 /// via their own shot-sampling mechanism, so this wrapper is only used for
 /// the `Simulation` backend choice. `trajectory_noise` says whether the
 /// backend draws noise trajectories, which makes every quantum section random.
-#[allow(clippy::too_many_arguments)]
 fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     program: Vec<Instruction>,
     config: &SimConfig,
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: &SharedSection,
-    private: &PrivateSection,
     mut backend: B,
     trajectory_noise: bool,
 ) -> Result<RunResult, CqamError> {
@@ -264,8 +243,6 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         ctx.apply_config(config.to_vm_config(metadata));
 
         let mut fork_mgr = ForkManager::new();
-
-        let _ = private;
 
         let base_seed = config.rng_seed.unwrap_or_else(|| {
             use std::time::{SystemTime, UNIX_EPOCH};
@@ -285,7 +262,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     }
 
     // Non-shots path: delegate to the generic helper
-    run_with_backend(program, config, metadata, data, shared, private, backend)
+    run_with_backend(program, config, metadata, data, shared, backend)
 }
 
 /// Configure simulation-specific settings on a `SimulationBackend`.
@@ -505,7 +482,6 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: &SharedSection,
-    private: &PrivateSection,
     mut backend: B,
 ) -> Result<RunResult, CqamError> {
     let mut ctx = ExecutionContext::new(program);
@@ -514,9 +490,6 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     ctx.apply_config(config.to_vm_config(metadata));
 
     let mut fork_mgr = ForkManager::new();
-
-    // Store private section size
-    let _ = private;
 
     let stop = match step::run(&mut ctx, &mut fork_mgr, &mut backend) {
         Ok(StepOutcome::CycleLimit { limit }) => Some(out_of_cycles(&ctx, limit, None)),

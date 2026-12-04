@@ -47,7 +47,6 @@ fn shared_section_with_org_runs_threaded() {
         &parsed.metadata,
         &parsed.data_section,
         &parsed.shared_section,
-        &parsed.private_section,
     )
     .unwrap_or_else(|e| panic!("program failed: {:?}", e));
     let ctx = result.ctx();

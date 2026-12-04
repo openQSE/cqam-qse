@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use cqam_core::parser::{PrivateSection, SharedSection, parse_program};
+use cqam_core::parser::{SharedSection, parse_program};
 use cqam_core::register::HybridValue;
 use cqam_run::report::EXIT_CYCLE_LIMIT;
 use cqam_run::runner::run_program_with_data;
@@ -20,7 +20,6 @@ fn run(src: &str, config: &SimConfig) -> RunResult {
         &parsed.metadata,
         &parsed.data_section,
         &SharedSection::default(),
-        &PrivateSection::default(),
     )
     .unwrap()
 }

@@ -3,7 +3,7 @@
 
 use std::process::Command;
 
-use cqam_core::parser::{PrivateSection, ProgramMetadata, SharedSection, parse_program};
+use cqam_core::parser::{ProgramMetadata, SharedSection, parse_program};
 use cqam_run::report::EXIT_UNHANDLED_TRAP;
 use cqam_run::runner::run_program_with_data;
 use cqam_run::simconfig::SimConfig;
@@ -35,7 +35,6 @@ fn run(src: &str, config: &SimConfig) -> Vec<UnhandledTrap> {
         &ProgramMetadata { qubits: parsed.metadata.qubits, ..ProgramMetadata::default() },
         &parsed.data_section,
         &SharedSection::default(),
-        &PrivateSection::default(),
     )
     .unwrap();
     result.ctx().unhandled_traps.clone()
@@ -102,7 +101,6 @@ fn density_matrix_limit_setting() {
         &parsed.metadata,
         &parsed.data_section,
         &SharedSection::default(),
-        &PrivateSection::default(),
     )
     .err()
     .expect("QPREP over the limit must fail");

@@ -43,7 +43,6 @@ fn run_source(source: &str) -> cqam_run::shot::RunResult {
         &parsed.metadata,
         &parsed.data_section,
         &parsed.shared_section,
-        &parsed.private_section,
     )
     .unwrap_or_else(|e| panic!("Program returned error: {:?}", e))
 }
@@ -170,7 +169,6 @@ amps:
         &parsed.metadata,
         &parsed.data_section,
         &parsed.shared_section,
-        &parsed.private_section,
     )
     .unwrap();
     let ctx = result.ctx();
@@ -238,7 +236,6 @@ amps:
         &parsed.metadata,
         &parsed.data_section,
         &parsed.shared_section,
-        &parsed.private_section,
     )
     .unwrap();
     let ctx = result.ctx();

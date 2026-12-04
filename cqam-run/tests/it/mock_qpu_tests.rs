@@ -69,7 +69,6 @@ fn run_mock(name: &str) -> cqam_run::shot::RunResult {
         &parsed.metadata,
         &parsed.data_section,
         &parsed.shared_section,
-        &parsed.private_section,
     )
     .unwrap_or_else(|e| panic!("Program '{}' returned error: {:?}", name, e))
 }
