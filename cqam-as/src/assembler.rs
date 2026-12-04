@@ -15,65 +15,11 @@ use cqam_core::opcode;
 use cqam_core::parser;
 use cqam_core::parser::{ParsedProgram, ProgramMetadata};
 
+use crate::program::Program;
+
 // =============================================================================
 // Public types
 // =============================================================================
-
-/// The result of a successful assembly.
-///
-/// Contains the encoded binary, label metadata, and debug information
-/// needed to write a `.cqb` file.
-///
-/// When `strip_labels` is enabled:
-/// - `code` contains only non-label instruction words.
-/// - `labels` maps label names to their *stripped* word addresses.
-/// - `debug_symbols` is still populated for debug section output.
-/// - `entry_point` is always 0.
-#[derive(Debug, Clone)]
-pub struct AssemblyResult {
-    /// The encoded instruction words.
-    ///
-    /// When assembled without stripping, includes label pseudo-instruction
-    /// words (one u32 per instruction, including labels).
-    /// When assembled with stripping, contains only non-label words.
-    pub code: Vec<u32>,
-
-    /// Map from label name to word address (0-based).
-    ///
-    /// When assembled without stripping, addresses are original indices.
-    /// When assembled with stripping, addresses are stripped (recomputed)
-    /// indices that account for removed label words.
-    pub labels: HashMap<String, u32>,
-
-    /// Debug symbol table: (numeric_id, label_name) pairs.
-    ///
-    /// The numeric ID is assigned sequentially during pass 1 (0, 1, 2, ...).
-    /// Written to the optional debug section of `.cqb` files.
-    /// Populated regardless of strip_labels setting.
-    pub debug_symbols: Vec<(u16, String)>,
-
-    /// Word offset of the first executable instruction.
-    ///
-    /// When assembled without stripping: index of first non-label instruction.
-    /// When assembled with stripping: always 0 (labels are removed, so the
-    /// first word is always a non-label instruction).
-    pub entry_point: u16,
-
-    /// Pre-loaded data cells from the `.data` section (empty if none).
-    pub data_cells: Vec<i64>,
-
-    /// Program metadata from `#!` pragma directives.
-    pub metadata: ProgramMetadata,
-
-    /// Pre-loaded data cells from the `.shared` section (empty if none).
-    pub shared_cells: Vec<i64>,
-
-    /// Base address of the shared section in CMEM.
-    pub shared_base: u16,
-
-    /// Per-thread private memory size in cells (0 if no `.private` section).
-    pub private_size: u16,
-}
 
 /// Options controlling assembler behavior.
 ///
@@ -116,7 +62,7 @@ pub struct AssemblyOptions {
 pub fn assemble_with_options(
     instructions: &[Instruction],
     options: &AssemblyOptions,
-) -> Result<AssemblyResult, CqamError> {
+) -> Result<Program, CqamError> {
     assemble_lines(instructions, &[], options)
 }
 
@@ -127,7 +73,7 @@ fn assemble_lines(
     instructions: &[Instruction],
     lines: &[usize],
     options: &AssemblyOptions,
-) -> Result<AssemblyResult, CqamError> {
+) -> Result<Program, CqamError> {
     let at = |index: usize| {
         move |error: CqamError| match lines.get(index) {
             Some(&line) => CqamError::AtLine { line, error: Box::new(error) },
@@ -251,7 +197,7 @@ fn assemble_lines(
         }
     }
 
-    Ok(AssemblyResult {
+    Ok(Program {
         code,
         labels,
         debug_symbols,
@@ -272,7 +218,7 @@ fn assemble_lines(
 pub fn assemble_source_with_options(
     source: &str,
     options: &AssemblyOptions,
-) -> Result<AssemblyResult, CqamError> {
+) -> Result<Program, CqamError> {
     assemble_parsed(parser::parse_program(source)?, options)
 }
 
@@ -285,7 +231,7 @@ pub fn assemble_source_with_options(
 pub fn assemble_parsed(
     parsed: ParsedProgram,
     options: &AssemblyOptions,
-) -> Result<AssemblyResult, CqamError> {
+) -> Result<Program, CqamError> {
     let mut result = assemble_lines(&parsed.instructions, &parsed.source_lines, options)?;
 
     // Carry through sections that the instruction assembler does not touch.
@@ -303,7 +249,7 @@ pub fn assemble_parsed(
 /// Wrapper around `assemble_with_options` with default options (labels
 /// retained in the code stream).
 ///
-pub fn assemble(instructions: &[Instruction]) -> Result<AssemblyResult, CqamError> {
+pub fn assemble(instructions: &[Instruction]) -> Result<Program, CqamError> {
     assemble_with_options(instructions, &AssemblyOptions::default())
 }
 
@@ -328,7 +274,7 @@ pub fn assemble(instructions: &[Instruction]) -> Result<AssemblyResult, CqamErro
 /// assert_eq!(result.code.len(), 2);
 /// assert_eq!(result.entry_point, 0);
 /// ```
-pub fn assemble_source(source: &str) -> Result<AssemblyResult, CqamError> {
+pub fn assemble_source(source: &str) -> Result<Program, CqamError> {
     assemble_source_with_options(source, &AssemblyOptions::default())
 }
 

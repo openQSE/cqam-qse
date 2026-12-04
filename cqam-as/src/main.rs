@@ -193,10 +193,9 @@ fn run_disassemble(input: &Path, output: Option<&Path>) -> Result<(), CqamError>
     let image = binary::read_cqb_file(input)?;
 
     eprintln!(
-        "Loaded {} instruction words (entry at word {}, version {})",
+        "Loaded {} instruction words (entry at word {})",
         image.code.len(),
         image.entry_point,
-        image.version,
     );
 
     let text = disassembler::disassemble_image(&image)?;

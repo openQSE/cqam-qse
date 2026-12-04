@@ -19,10 +19,9 @@ fn test_roundtrip_minimal_program() {
     write_cqb(&mut buf, &result, false).unwrap();
 
     let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
-    assert_eq!(image.version, 2);
     assert_eq!(image.entry_point, result.entry_point);
     assert_eq!(image.code, result.code);
-    assert!(image.debug_symbols.is_none());
+    assert!(image.debug_symbols.is_empty());
 }
 
 #[test]
@@ -42,7 +41,7 @@ HALT
     write_cqb(&mut buf, &result, true).unwrap();
 
     let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
-    let debug = image.debug_symbols.expect("debug symbols should be present");
+    let debug = image.debug_map();
     assert_eq!(debug.get(&0), Some(&"main".to_string()));
     assert_eq!(debug.get(&1), Some(&"loop".to_string()));
 }
@@ -56,7 +55,7 @@ fn test_roundtrip_no_debug_when_disabled() {
     write_cqb(&mut buf, &result, false).unwrap();
 
     let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
-    assert!(image.debug_symbols.is_none());
+    assert!(image.debug_symbols.is_empty());
 }
 
 // =============================================================================
@@ -84,7 +83,7 @@ HALT
     assert_eq!(image.code, result1.code);
 
     // Disassemble
-    let text = disassemble(&image.code, image.debug_symbols.as_ref()).unwrap();
+    let text = disassemble(&image.code, Some(&image.debug_map())).unwrap();
 
     // Reassemble from disassembled text
     let result2 = assemble_source(&text).unwrap();
@@ -125,7 +124,7 @@ fn test_load_keeps_targets_on_repeated_label_names_as_addresses() {
     use cqam_core::instruction::Instruction;
     let mut result = assemble_source("a:\n    nop\nb:\n    jmp a\n    jmp b\n").unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let load = |result: &cqam_as::AssemblyResult, name: &str| {
+    let load = |result: &cqam_as::Program, name: &str| {
         let path = dir.path().join(name);
         write_cqb_file(&path, result, true).unwrap();
         cqam_as::loader::load_program(path.to_str().unwrap()).unwrap().instructions
@@ -206,7 +205,7 @@ fn test_read_empty_program() {
     buf.extend_from_slice(&0u32.to_le_bytes()); // 0 words
     let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
     assert!(image.code.is_empty());
-    assert!(image.debug_symbols.is_none());
+    assert!(image.debug_symbols.is_empty());
 }
 
 // =============================================================================
@@ -268,7 +267,7 @@ fn test_read_refuses_repeated_and_misordered_sections() {
     use cqam_core::error::CqamError;
     let invalid = |buf: &[u8]| match read_cqb(&mut Cursor::new(buf)) {
         Err(CqamError::InvalidBinary(message)) => message,
-        other => panic!("expected InvalidBinary, got {:?}", other.map(|image| image.version)),
+        other => panic!("expected InvalidBinary, got {:?}", other.map(|image| image.code.len())),
     };
     // An empty program's header: version, entry 0, no code.
     let header = |version: u16| {
@@ -371,4 +370,24 @@ jmp start
     let mut rebuilt = Vec::new();
     write_cqb(&mut rebuilt, &again, true).unwrap();
     assert_eq!(rebuilt, buf);
+}
+
+/// A program read from a file is the type the writer takes: written
+/// again, it gives the same bytes; written without its debug section, the
+/// bytes of a build without --debug.
+#[test]
+fn test_read_program_writes_back() {
+    let source =
+        "#! qubits 2\n.data\n    .i64 4, 5\n.code\nstart:\n    ildi r0, 1\n    jmp start\n";
+    let result = assemble_source(source).unwrap();
+    let (mut with_debug, mut without) = (Vec::new(), Vec::new());
+    write_cqb(&mut with_debug, &result, true).unwrap();
+    write_cqb(&mut without, &result, false).unwrap();
+
+    let read = read_cqb(&mut Cursor::new(&with_debug)).unwrap();
+    let (mut again, mut stripped) = (Vec::new(), Vec::new());
+    write_cqb(&mut again, &read, true).unwrap();
+    write_cqb(&mut stripped, &read, false).unwrap();
+    assert_eq!(again, with_debug);
+    assert_eq!(stripped, without);
 }

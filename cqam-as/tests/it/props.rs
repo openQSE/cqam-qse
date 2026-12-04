@@ -243,5 +243,5 @@ fn the_sample_image_reads() {
     assert_eq!(image.metadata.qubits, Some(2));
     assert_eq!(image.private_size, 4);
     assert_eq!(image.shared_cells, vec![5]);
-    assert!(image.debug_symbols.is_some_and(|d| d.values().any(|name| name == "start")));
+    assert!(image.debug_symbols.iter().any(|(_, name)| name == "start"));
 }

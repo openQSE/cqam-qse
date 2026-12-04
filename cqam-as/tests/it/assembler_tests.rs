@@ -2,9 +2,9 @@
 
 use std::io::Cursor;
 
+use cqam_as::Program;
 use cqam_as::assembler::{
-    AssemblyOptions, AssemblyResult, assemble, assemble_source, assemble_source_with_options,
-    assemble_with_options,
+    AssemblyOptions, assemble, assemble_source, assemble_source_with_options, assemble_with_options,
 };
 use cqam_as::binary::{read_cqb, write_cqb};
 use cqam_core::instruction::*;
@@ -15,12 +15,12 @@ use cqam_core::opcode;
 // =============================================================================
 
 /// Assemble a program and assert it succeeds.
-fn assemble_ok(instrs: Vec<Instruction>) -> AssemblyResult {
+fn assemble_ok(instrs: Vec<Instruction>) -> Program {
     assemble(&instrs).expect("assembly should succeed")
 }
 
 /// Assemble source text and assert it succeeds.
-fn assemble_source_ok(source: &str) -> AssemblyResult {
+fn assemble_source_ok(source: &str) -> Program {
     assemble_source(source).expect("assembly should succeed")
 }
 
@@ -370,13 +370,13 @@ HALT
 // --- Configurable label stripping stress tests ---
 
 /// Assemble with strip_labels=true and assert success.
-fn assemble_stripped(instrs: Vec<Instruction>) -> AssemblyResult {
+fn assemble_stripped(instrs: Vec<Instruction>) -> Program {
     let opts = AssemblyOptions { strip_labels: true };
     assemble_with_options(&instrs, &opts).expect("stripped assembly should succeed")
 }
 
-/// Write an AssemblyResult to .cqb bytes in memory, then read it back.
-fn cqb_roundtrip(result: &AssemblyResult, include_debug: bool) -> cqam_as::binary::CqbImage {
+/// Write a Program to .cqb bytes in memory, then read it back.
+fn cqb_roundtrip(result: &Program, include_debug: bool) -> Program {
     let mut buf = Vec::new();
     write_cqb(&mut buf, result, include_debug).expect("write_cqb should succeed");
     read_cqb(&mut Cursor::new(&buf)).expect("read_cqb should succeed")
@@ -427,7 +427,7 @@ fn test_strip_cqb_roundtrip_with_debug_symbols() {
     // Code should match
     assert_eq!(image.code, result.code);
     // Debug symbols should be present even though labels are stripped from code
-    let debug = image.debug_symbols.expect("debug symbols should be present");
+    let debug = image.debug_map();
     assert_eq!(debug.get(&0), Some(&"alpha".to_string()));
     assert_eq!(debug.get(&1), Some(&"beta".to_string()));
 }
@@ -731,7 +731,7 @@ fn test_strip_complex_program_all_branch_types() {
     let image = cqb_roundtrip(&result, true);
     assert_eq!(image.code, result.code);
     assert_eq!(image.entry_point, 0);
-    let debug = image.debug_symbols.expect("debug symbols should be present");
+    let debug = image.debug_map();
     assert_eq!(debug.len(), 4);
 }
 

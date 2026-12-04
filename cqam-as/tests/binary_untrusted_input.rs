@@ -177,7 +177,7 @@ fn valid_images_still_read() {
     assert_eq!(image.metadata.qubits, Some(3));
     assert_eq!(image.metadata.threads, Some(2));
     assert_eq!(image.code.len(), 3);
-    assert_eq!(image.debug_symbols.unwrap()[&0], "start");
+    assert_eq!(image.debug_map()[&0], "start");
 
     // Header only: no sections.
     let image = read_cqb(&mut &header(0)[..]).unwrap();

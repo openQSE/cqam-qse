@@ -3,9 +3,12 @@
 //! `cqam-as` converts between three representations:
 //!
 //! 1. **Text source** (`.cqam`) — parsed by `cqam-core` into `Vec<Instruction>`.
-//! 2. **Binary image** (`.cqb`) — 32-bit little-endian instruction words preceded
-//!    by a 12-byte header and an optional debug section.
-//! 3. **Disassembled text** — human-readable dump of instruction words.
+//! 2. **Binary image** (`.cqb`) — 32-bit little-endian instruction words after
+//!    a 12-byte header, then the data, metadata and debug sections
+//!    (reference/isa.md §6). In memory it is a [`Program`], from assembly to
+//!    the file and back.
+//! 3. **Disassembled text** — lowercase assembly that reassembles to the
+//!    same program.
 //!
 //! # Key types
 //!
@@ -13,10 +16,10 @@
 //! |--------|---------------------|---------|
 //! | [`assembler`] | [`assemble_source`] | Parse + assemble in one step |
 //! | [`assembler`] | [`assemble`] | Assemble a `Vec<Instruction>` |
-//! | [`assembler`] | [`AssemblyResult`] | Encoded words + label map + debug |
 //! | [`assembler`] | [`AssemblyOptions`] | Toggle label stripping |
+//! | [`program`] | [`Program`] | Encoded words, sections, labels, debug symbols |
 //! | [`binary`] | [`write_cqb`] / [`read_cqb`] | Serialise / deserialise `.cqb` |
-//! | [`binary`] | [`CqbImage`] | Loaded binary image |
+//! | [`disassembler`] | [`disassemble_image`] | A whole program as text |
 //! | [`disassembler`] | [`disassemble`] | Decode `Vec<u32>` to text |
 //! | [`loader`] | [`loader::load_program`] | Load text or binary programs from disk |
 //!
@@ -25,7 +28,7 @@
 //! ```
 //! use cqam_as::{assemble_source, write_cqb};
 //!
-//! let result = assemble_source("ILDI R0, 42\nHALT\n").unwrap();
+//! let result = assemble_source("ildi r0, 42\nhalt\n").unwrap();
 //! assert_eq!(result.code.len(), 2);
 //!
 //! let mut buf: Vec<u8> = Vec::new();
@@ -37,11 +40,12 @@ pub mod assembler;
 pub mod binary;
 pub mod disassembler;
 pub mod loader;
+pub mod program;
 
 // Re-export primary types and functions for convenience.
 pub use assembler::{
-    AssemblyOptions, AssemblyResult, assemble, assemble_source, assemble_source_with_options,
-    assemble_with_options,
+    AssemblyOptions, assemble, assemble_source, assemble_source_with_options, assemble_with_options,
 };
-pub use binary::{CqbImage, read_cqb, read_cqb_file, write_cqb, write_cqb_file};
+pub use binary::{read_cqb, read_cqb_file, write_cqb, write_cqb_file};
 pub use disassembler::{decode_program, disassemble, disassemble_image, disassemble_one};
+pub use program::Program;

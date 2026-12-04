@@ -3,14 +3,12 @@
 //! Provides [`load_program`], which reads either a `.cqam` text-format source
 //! file or a `.cqb` binary file from disk and returns a [`ParsedProgram`].
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use crate::binary::read_cqb_file;
-use crate::disassembler::decode_program;
 use cqam_core::error::CqamError;
-use cqam_core::parser::{DataSection, ParsedProgram, PrivateSection, SharedSection};
+use cqam_core::parser::ParsedProgram;
 
 /// Load a CQAM program from a text (`.cqam`) or binary (`.cqb`) file.
 ///
@@ -29,27 +27,8 @@ fn load_text(path: &str) -> Result<ParsedProgram, CqamError> {
     cqam_core::parser::parse_program(&content)
 }
 
-/// Load a `.cqb` binary file: its words decoded as
-/// [`decode_program`] does, jump targets on uniquely named labels written
-/// as the names.
+/// Load a `.cqb` binary file: see
+/// [`Program::into_parsed`](crate::program::Program::into_parsed).
 fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
-    let image = read_cqb_file(Path::new(path))?;
-    let instructions = decode_program(&image.code, image.debug_symbols.as_ref())?;
-
-    Ok(ParsedProgram {
-        instructions,
-        source_lines: Vec::new(), // .cqb carries no source line information
-        metadata: image.metadata,
-        data_section: DataSection {
-            cells: image.data_cells,
-            labels: HashMap::new(), // labels are resolved at assembly time
-        },
-        shared_section: SharedSection {
-            base: image.shared_base,
-            cells: image.shared_cells,
-            labels: HashMap::new(), // labels are resolved at assembly time
-        },
-        private_section: PrivateSection { size: image.private_size },
-        warnings: Vec::new(),
-    })
+    read_cqb_file(Path::new(path))?.into_parsed()
 }

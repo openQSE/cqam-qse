@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
 
-use crate::binary::CqbImage;
+use crate::program::Program;
 use cqam_core::opcode;
 
 // =============================================================================
@@ -128,7 +128,7 @@ pub fn decode_program(
 /// # Errors
 ///
 /// As [`disassemble`].
-pub fn disassemble_image(image: &CqbImage) -> Result<String, CqamError> {
+pub fn disassemble_image(image: &Program) -> Result<String, CqamError> {
     let mut text = String::new();
     if let Some(qubits) = image.metadata.qubits {
         text.push_str(&format!("#! qubits {}\n", qubits));
@@ -150,7 +150,7 @@ pub fn disassemble_image(image: &CqbImage) -> Result<String, CqamError> {
     if !text.is_empty() {
         text.push_str(".code\n");
     }
-    text.push_str(&disassemble(&image.code, image.debug_symbols.as_ref())?);
+    text.push_str(&disassemble(&image.code, Some(&image.debug_map()))?);
     Ok(text)
 }
 

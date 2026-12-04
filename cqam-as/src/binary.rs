@@ -20,7 +20,7 @@ use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
 
-use crate::assembler::AssemblyResult;
+use crate::program::Program;
 
 // =============================================================================
 // Constants
@@ -53,46 +53,6 @@ const HEADER_SIZE: usize = 12;
 // =============================================================================
 // Public types
 // =============================================================================
-
-/// A fully loaded .cqb binary image.
-///
-/// This is the in-memory representation of a .cqb file after reading.
-/// It can be passed to the VM for execution or to the disassembler for
-/// text output.
-#[derive(Debug, Clone)]
-pub struct CqbImage {
-    /// Binary format version (1 or 2).
-    pub version: u16,
-
-    /// Word offset of the first non-label instruction.
-    ///
-    /// The VM should set the initial PC to this value.
-    pub entry_point: u16,
-
-    /// Encoded instruction words (one per instruction).
-    pub code: Vec<u32>,
-
-    /// Optional debug symbol table: label_id -> label_name.
-    ///
-    /// Present only if the .cqb file was assembled with `--debug`.
-    /// Used by the disassembler to restore human-readable label names.
-    pub debug_symbols: Option<HashMap<u16, String>>,
-
-    /// Pre-loaded data cells from the `.data` section (empty if absent).
-    pub data_cells: Vec<i64>,
-
-    /// Program metadata from `#!` pragma directives.
-    pub metadata: ProgramMetadata,
-
-    /// Pre-loaded data cells from the `.shared` section (empty if absent).
-    pub shared_cells: Vec<i64>,
-
-    /// Base address of the shared section in CMEM.
-    pub shared_base: u16,
-
-    /// Per-thread private memory size in cells (0 if no `.private` section).
-    pub private_size: u16,
-}
 
 // =============================================================================
 // Writing
@@ -128,7 +88,7 @@ pub struct CqbImage {
 /// - `CqamError::IoError` on write failure.
 pub fn write_cqb<W: Write>(
     writer: &mut W,
-    result: &AssemblyResult,
+    result: &Program,
     include_debug: bool,
 ) -> Result<(), CqamError> {
     // Every count must fit its field; checked before anything is written.
@@ -242,11 +202,7 @@ fn write_debug_section<W: Write>(
 /// # Errors
 ///
 /// Returns `CqamError::IoError` if the file cannot be created or written.
-pub fn write_cqb_file(
-    path: &Path,
-    result: &AssemblyResult,
-    include_debug: bool,
-) -> Result<(), CqamError> {
+pub fn write_cqb_file(path: &Path, result: &Program, include_debug: bool) -> Result<(), CqamError> {
     let mut file = std::fs::File::create(path)?;
     write_cqb(&mut file, result, include_debug)
 }
@@ -272,7 +228,7 @@ pub fn write_cqb_file(
 ///   out of order (CQDT, CQMD, CQSH, CQPV, CQDB; only CQDB in version 1),
 ///   or a CQDT/CQSH section does not fit in CMEM.
 /// - `CqamError::IoError` on read failure.
-pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
+pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
     // -- Read header (12 bytes) ----------------------------------------------
     let mut header = [0u8; HEADER_SIZE];
     reader
@@ -315,7 +271,7 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
     let mut shared_cells: Vec<i64> = Vec::new();
     let mut shared_base: u16 = 0;
     let mut private_size: u16 = 0;
-    let mut debug_symbols: Option<HashMap<u16, String>> = None;
+    let mut debug_symbols: Vec<(u16, String)> = Vec::new();
 
     // Sections come at most once each, in the order the writer puts them;
     // the position in SECTION_ORDER of the last one read.
@@ -389,11 +345,11 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<CqbImage, CqamError> {
         }
     }
 
-    Ok(CqbImage {
-        version,
-        entry_point,
+    Ok(Program {
         code,
+        labels: HashMap::new(),
         debug_symbols,
+        entry_point,
         data_cells,
         metadata,
         shared_cells,
@@ -480,10 +436,8 @@ fn read_le<R: Read, T, const N: usize>(
 
 /// Read the body of a debug section (after the magic has already been consumed).
 ///
-/// Returns `Some(map)` on success.
-fn read_debug_section_body<R: Read>(
-    reader: &mut R,
-) -> Result<Option<HashMap<u16, String>>, CqamError> {
+/// Returns the (id, name) entries in file order.
+fn read_debug_section_body<R: Read>(reader: &mut R) -> Result<Vec<(u16, String)>, CqamError> {
     // Read number of entries
     let mut count_buf = [0u8; 2];
     reader
@@ -491,7 +445,7 @@ fn read_debug_section_body<R: Read>(
         .map_err(|_| CqamError::InvalidBinary("Debug section truncated at count".to_string()))?;
     let num_entries = u16::from_le_bytes(count_buf);
 
-    let mut map = HashMap::with_capacity(num_entries as usize);
+    let mut symbols = Vec::new();
     for _ in 0..num_entries {
         // Read id
         let mut id_buf = [0u8; 2];
@@ -517,10 +471,10 @@ fn read_debug_section_body<R: Read>(
             CqamError::InvalidBinary(format!("Invalid UTF-8 in debug entry {}: {}", id, e))
         })?;
 
-        map.insert(id, name);
+        symbols.push((id, name));
     }
 
-    Ok(Some(map))
+    Ok(symbols)
 }
 
 /// Read a .cqb file from a filesystem path.
@@ -531,7 +485,7 @@ fn read_debug_section_body<R: Read>(
 ///
 /// Returns `CqamError::IoError` if the file cannot be opened, or
 /// `CqamError::InvalidBinary` if the file content is malformed.
-pub fn read_cqb_file(path: &Path) -> Result<CqbImage, CqamError> {
+pub fn read_cqb_file(path: &Path) -> Result<Program, CqamError> {
     let mut file = std::fs::File::open(path)?;
     read_cqb(&mut file)
 }
@@ -544,9 +498,9 @@ pub fn read_cqb_file(path: &Path) -> Result<CqbImage, CqamError> {
 mod tests {
     use super::*;
 
-    /// Build a minimal AssemblyResult for testing.
-    fn minimal_result() -> AssemblyResult {
-        AssemblyResult {
+    /// Build a minimal Program for testing.
+    fn minimal_result() -> Program {
+        Program {
             code: vec![0x0C00002A, 0x2B000000], // ILDI R0, 42; HALT
             labels: HashMap::new(),
             debug_symbols: Vec::new(),
@@ -560,10 +514,10 @@ mod tests {
     }
 
     /// Build a result with debug symbols for testing.
-    fn result_with_debug() -> AssemblyResult {
+    fn result_with_debug() -> Program {
         let mut labels = HashMap::new();
         labels.insert("start".to_string(), 0);
-        AssemblyResult {
+        Program {
             code: vec![0x2C000000, 0x0C00002A, 0x2B000000],
             labels,
             debug_symbols: vec![(0, "start".to_string())],
@@ -583,10 +537,9 @@ mod tests {
         write_cqb(&mut buf, &result, false).unwrap();
 
         let image = read_cqb(&mut &buf[..]).unwrap();
-        assert_eq!(image.version, CQB_VERSION);
         assert_eq!(image.entry_point, 0);
         assert_eq!(image.code, result.code);
-        assert!(image.debug_symbols.is_none());
+        assert!(image.debug_symbols.is_empty());
     }
 
     #[test]
@@ -596,11 +549,10 @@ mod tests {
         write_cqb(&mut buf, &result, true).unwrap();
 
         let image = read_cqb(&mut &buf[..]).unwrap();
-        assert_eq!(image.version, CQB_VERSION);
         assert_eq!(image.entry_point, 1);
         assert_eq!(image.code, result.code);
 
-        let debug = image.debug_symbols.unwrap();
+        let debug = image.debug_map();
         assert_eq!(debug.get(&0), Some(&"start".to_string()));
     }
 
@@ -667,7 +619,6 @@ mod tests {
         buf.extend_from_slice(name);
 
         let image = read_cqb(&mut &buf[..]).unwrap();
-        assert_eq!(image.version, 1);
         assert_eq!(image.code.len(), 1);
         assert!(image.data_cells.is_empty());
         assert!(image.metadata.qubits.is_none());
@@ -675,7 +626,7 @@ mod tests {
         assert!(image.shared_cells.is_empty());
         assert_eq!(image.shared_base, 0);
         assert_eq!(image.private_size, 0);
-        let debug = image.debug_symbols.unwrap();
+        let debug = image.debug_map();
         assert_eq!(debug.get(&0), Some(&"main".to_string()));
     }
 
@@ -771,7 +722,7 @@ mod tests {
         assert_eq!(image.shared_cells, vec![100, 200]);
         assert_eq!(image.shared_base, 128);
         assert_eq!(image.private_size, 8);
-        let debug = image.debug_symbols.unwrap();
+        let debug = image.debug_map();
         assert_eq!(debug.get(&0), Some(&"start".to_string()));
     }
 

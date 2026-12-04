@@ -15,7 +15,7 @@ fn roundtrip_parse(source: &str) -> Vec<Instruction> {
     let mut buf = Vec::new();
     write_cqb(&mut buf, &result, true).unwrap();
     let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
-    let text = disassemble(&image.code, image.debug_symbols.as_ref()).unwrap();
+    let text = disassemble(&image.code, Some(&image.debug_map())).unwrap();
     parse_program(&text).unwrap().instructions
 }
 
@@ -95,7 +95,5 @@ fn test_binary_cqb_header_valid() {
     let mut buf = Vec::new();
     write_cqb(&mut buf, &result, false).unwrap();
     let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
-
-    assert_eq!(image.version, 2);
     assert!((image.entry_point as usize) < image.code.len() || image.code.is_empty());
 }
