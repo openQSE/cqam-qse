@@ -11,11 +11,15 @@
 //! - `NativeGate1::Id`   → omitted (identity has no observable effect)
 //! - `NativeGate2::Cx`   → `{"gate": "cnot", "control": a, "target": b}`
 //! - `Op::Measure` at the end of its qubit, and `Op::Barrier` → omitted (IonQ
-//!   measures all qubits implicitly at the end of the circuit)
+//!   measures all qubits implicitly at the end of the circuit, and keys its
+//!   histogram by qubit: qubit q is bit q; [`counts_by_clbit`] rekeys it by
+//!   the circuit's classical bits)
 //! - `Op::Reset` of a qubit nothing has acted on yet → omitted (it is in |0>)
 //! - any other `Op::Reset`, or a `Op::Measure` followed by an operation on
 //!   its qubit → `IonQError::ConversionError`: the QIS gateset has no
 //!   mid-circuit reset or measurement, and dropping one changes the result
+
+use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
@@ -143,6 +147,35 @@ pub fn circuit_to_ionq_json(circuit: &Circuit) -> Result<Value, IonQError> {
 // Tests
 // ---------------------------------------------------------------------------
 
+/// Rekey counts that IonQ keyed by qubit (qubit q is bit q) by the
+/// circuit's classical bits (classical bit c is bit c,
+/// `cqam_qpu::traits::RawResults::counts`): each `Measure` op reads its
+/// qubit's bit into its classical bit, and qubits no `Measure` op reads are
+/// dropped, their counts summed. Without `Measure` ops qubit q is
+/// classical bit q already, and the counts are returned unchanged.
+pub fn counts_by_clbit(circuit: &Circuit, counts: BTreeMap<u64, u32>) -> BTreeMap<u64, u32> {
+    let reads: Vec<(u32, u32)> = circuit
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::Measure(m) => Some((m.qubit.0, m.clbit)),
+            _ => None,
+        })
+        .collect();
+    if reads.is_empty() {
+        return counts;
+    }
+    let mut out = BTreeMap::new();
+    for (key, count) in counts {
+        let outcome = reads.iter().fold(0u64, |outcome, &(q, c)| {
+            let bit = key.checked_shr(q).unwrap_or(0) & 1;
+            (outcome & !(1u64 << c)) | (bit << c)
+        });
+        *out.entry(outcome).or_insert(0) += count;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +183,28 @@ mod tests {
         ApplyGate1q, ApplyGate2q, Barrier, NativeGate1, NativeGate2, Observe, PhysicalQubit,
         QubitReset,
     };
+
+    #[test]
+    fn test_counts_by_clbit() {
+        let read = |q, c| Op::Measure(Observe { qubit: PhysicalQubit(q), clbit: c });
+        let mut circuit = Circuit::new(3);
+        // Qubit 0 into classical bit 1, qubit 1 into bit 0; qubit 2 unread.
+        circuit.ops = vec![read(0, 1), read(1, 0)];
+        let counts = BTreeMap::from([(0b001, 3), (0b101, 4), (0b010, 5), (0b111, 6)]);
+        assert_eq!(
+            counts_by_clbit(&circuit, counts.clone()),
+            BTreeMap::from([(0b10, 7), (0b01, 5), (0b11, 6)])
+        );
+        // Two reads of one classical bit: the last one counts.
+        circuit.ops = vec![read(0, 0), read(1, 0)];
+        assert_eq!(
+            counts_by_clbit(&circuit, BTreeMap::from([(0b01, 2), (0b10, 3)])),
+            BTreeMap::from([(0, 2), (1, 3)])
+        );
+        // Without Measure ops qubit q is classical bit q already.
+        circuit.ops.clear();
+        assert_eq!(counts_by_clbit(&circuit, counts.clone()), counts);
+    }
 
     fn gate1(qubit: u32, gate: NativeGate1) -> Op {
         Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(qubit), gate })

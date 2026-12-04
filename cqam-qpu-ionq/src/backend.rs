@@ -24,7 +24,7 @@ use cqam_qpu::traits::{
 };
 
 use crate::calibration::IonQCalibrationData;
-use crate::circuit::circuit_to_ionq_json;
+use crate::circuit::{circuit_to_ionq_json, counts_by_clbit};
 use crate::error::IonQError;
 use crate::rest::IonQRestClient;
 
@@ -292,6 +292,8 @@ impl QpuBackend for IonQQpuBackend {
                 None => (BTreeMap::new(), 0),
             };
 
+            let batch_counts = counts_by_clbit(circuit, batch_counts);
+
             total_shots += batch_shots;
             remaining_budget = remaining_budget.saturating_sub(batch_shots);
             estimator.update(&batch_counts);
@@ -318,6 +320,9 @@ impl QpuBackend for IonQQpuBackend {
         })
     }
 
+    /// The job's counts are keyed as IonQ keys them, qubit q as bit q: the
+    /// circuit, and so its classical bits, are not known here. That is
+    /// [`RawResults::counts`]'s order for a circuit without `Measure` ops.
     fn poll_results(&self, job_id: &str) -> Result<Option<RawResults>, CqamError> {
         let job = self.rest.get_job(job_id).map_err(CqamError::from)?;
 
@@ -733,6 +738,47 @@ mod tests {
         assert_eq!(raw.counts[&0], 128);
         assert_eq!(raw.counts[&3], 128);
         assert_eq!(raw.metrics.shots_used, 256);
+    }
+
+    /// IonQ keys outcomes by qubit; submit rekeys them by the circuit's
+    /// classical bits.
+    #[test]
+    fn test_submit_keys_counts_by_classical_bit() {
+        let mut server = mockito::Server::new();
+        let _submit = server
+            .mock("POST", "/jobs")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"id": "clbit-job", "status": "submitted"}"#)
+            .create();
+        let _poll = server
+            .mock("GET", "/jobs/clbit-job")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{
+                "id": "clbit-job",
+                "status": "completed",
+                "shots": 256,
+                "results": {"probabilities": {"url": "/v0.4/jobs/clbit-job/results/probabilities"}}
+            }"#,
+            )
+            .create();
+        // Qubit 0 read 1, qubit 1 read 0.
+        let _probs = server
+            .mock("GET", "/v0.4/jobs/clbit-job/results/probabilities")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"1": 1.0}"#)
+            .create();
+
+        let mut backend = make_backend_at(&server.url());
+        let mut c = Circuit::new(2);
+        c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::X }));
+        c.ops.push(Op::Measure(native_ir::Observe { qubit: PhysicalQubit(0), clbit: 1 }));
+        c.ops.push(Op::Measure(native_ir::Observe { qubit: PhysicalQubit(1), clbit: 0 }));
+        let raw = backend.submit(&c, &ConvergenceCriterion::default(), 256).unwrap();
+        assert_eq!(raw.counts, BTreeMap::from([(0b10, 256)]));
     }
 
     #[test]
