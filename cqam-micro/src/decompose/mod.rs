@@ -1177,6 +1177,40 @@ pub(crate) mod tests {
         assert!(unitaries_equal(&decomp_u, &ref_u, 1e-9), "4q swap (0,1) unitary mismatch");
     }
 
+    /// Generic diagonals on 1 to 6 qubits (past the old cap of 4) decompose
+    /// exactly, global phase included, into 2^n - 2 CX gates; one with
+    /// only one-qubit terms needs none.
+    #[test]
+    fn test_diagonal_gray_code_network() {
+        use cqam_sim::kernels::diagonal::DiagonalUnitary;
+        let mut seed = 5u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for n in 1..=6u8 {
+            let diag: Vec<C64> = (0..1 << n).map(|_| C64::exp_i(6.0 * next() - 3.0)).collect();
+            let ops = diagonal::decompose_diagonal_unitary(&make_wires(n as usize), &diag).unwrap();
+            let cx = ops.iter().filter(|op| matches!(op, Op::Gate2q(_))).count();
+            assert_eq!(cx, (1 << n) - 2, "n = {n}");
+            let reference = kernel_unitary(&DiagonalUnitary { diagonal: diag }, n);
+            assert!(unitaries_equal(&gate_sequence_unitary(&ops, n), &reference, 1e-10), "n = {n}");
+        }
+        // A product of one-qubit phases, 0.3, 0.8 and 1.3 (summing below pi,
+        // so that no entry's phase wraps around).
+        let product: Vec<C64> = (0..8)
+            .map(|k: u32| {
+                C64::exp_i(
+                    (0..3).map(|b| if k >> b & 1 == 1 { 0.3 + 0.5 * b as f64 } else { 0.0 }).sum(),
+                )
+            })
+            .collect();
+        let ops = diagonal::decompose_diagonal_unitary(&make_wires(3), &product).unwrap();
+        assert!(!ops.iter().any(|op| matches!(op, Op::Gate2q(_))));
+        let reference = kernel_unitary(&DiagonalUnitary { diagonal: product }, 3);
+        assert!(unitaries_equal(&gate_sequence_unitary(&ops, 3), &reference, 1e-10));
+    }
+
     /// Diagnostic: verify diagonal_to_gates directly for MCZ phases (4 wires).
     #[test]
     fn test_diagonal_to_gates_mcz_4wire() {

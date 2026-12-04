@@ -1,6 +1,10 @@
 //! DiagonalUnitary kernel decomposer.
 //!
-//! Implements the Walsh-Hadamard Rz+CNOT synthesis for diagonal unitary matrices.
+//! Implements the Walsh-Hadamard Rz+CNOT synthesis for diagonal unitary
+//! matrices, as a Gray-code parity network (Welch, Greenbaum, Mostame and
+//! Aspuru-Guzik, "Efficient quantum circuits for diagonal unitaries without
+//! ancillas", New J. Phys. 16, 2014): 2^n - 2 CX gates and at most 2^n - 1
+//! Rz gates on n qubits.
 
 use super::helpers::{cx, rz};
 use crate::error::MicroError;
@@ -13,19 +17,11 @@ use cqam_core::instruction::KernelId;
 // =============================================================================
 
 /// Decompose a diagonal unitary using the Walsh-Hadamard Rz+CNOT synthesis.
-///
-/// Limited to n <= 4 qubits in Phase 2. Returns an error for larger sizes.
 pub fn decompose_diagonal_unitary(
     wires: &[QWire],
     diagonal: &[C64],
 ) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
-    if n > 4 {
-        return Err(MicroError::DecompositionFailed {
-            kernel: KernelId::DiagonalUnitary,
-            detail: format!("Phase 2 supports n <= 4, got {}", n),
-        });
-    }
     if n == 0 {
         return Ok(vec![]);
     }
@@ -65,12 +61,8 @@ pub(super) fn diagonal_to_gates(wires: &[QWire], phases: &[f64]) -> Vec<Op> {
     //   exp(i * alpha[k] * Z_{b0} otimes ... otimes Z_{bm-1})
     // where {b0,...,bm-1} are the bits set in k.
     //
-    // Implementation: for each k with bits {b0,...,bm-1}, pick the
-    // lowest bit as "target" and the rest as "sources". Apply CX from
-    // each source to the target (this XORs the parity of all set bits
-    // onto the target), apply Rz(-2*alpha[k]) on the target, then undo
-    // the CX gates. This is self-inverse, so the undo is the same set
-    // of CX gates in the same order.
+    // Each term is an Rz on a wire holding the parity of the bits in k
+    // (see gray_code_synthesis).
     //
     // Rz convention: Rz(t) = diag(e^{-it/2}, e^{+it/2}).
     // For a target qubit holding parity p = parity(j & k) in {0,1}:
@@ -78,7 +70,7 @@ pub(super) fn diagonal_to_gates(wires: &[QWire], phases: &[f64]) -> Vec<Op> {
     //   p=1 → phase e^{+i*(-alpha)} = e^{-i*alpha} = exp(i*alpha*(-1)^1). ✓
     // So Rz(-2*alpha) correctly implements exp(i*alpha*(-1)^{parity}).
     let alpha = wht_coefficients(phases);
-    let mut ops = direct_parity_synthesis(wires, &alpha);
+    let mut ops = gray_code_synthesis(wires, &alpha);
     // alpha[0] is the mean phase, common to every basis state.
     ops.push(Op::GlobalPhase(alpha[0]));
     ops
@@ -110,48 +102,44 @@ fn wht_coefficients(phases: &[f64]) -> Vec<f64> {
     alpha
 }
 
-/// Direct parity synthesis of diagonal unitary from WHT coefficients.
+/// Gray-code parity network for the terms `alpha[1..]` of a Walsh-Hadamard
+/// expansion: each term k becomes Rz(-2 alpha[k]) on a wire holding the
+/// parity of the bits set in k (bit b is wire `wires[n-1-b]`).
 ///
-/// For each k from 1..dim with nonzero alpha[k]:
-///   1. Let target_bit = lowest set bit of k, sources = all other set bits of k.
-///      Big-endian mapping: bit b → wires[n-1-b].
-///   2. Apply CX(source → target) for each source bit (computes parity onto target).
-///   3. Apply Rz(-2*alpha[k]) on target_wire.
-///   4. Apply the same CX gates again to undo (CX is self-inverse).
-///
-/// This is O(n * 2^n) CX gates but is guaranteed correct: the target qubit
-/// always holds the exact parity of the bits in k, regardless of qubit state
-/// modifications from prior steps, because we explicitly compute it fresh.
-fn direct_parity_synthesis(wires: &[QWire], alpha: &[f64]) -> Vec<Op> {
+/// The terms whose highest bit is t are taken together, on the wire of bit
+/// t: the lower bits of their k, in Gray-code order, change by one bit from
+/// each term to the next, so one CX from that bit's wire updates the parity
+/// the wire holds. The last code word has only bit t-1 set, so one more CX
+/// restores the wire. That is 2^t CX gates for t >= 1, and 2^n - 2 in all,
+/// against n 2^n - 2^(n+1) + 2 for computing each parity separately (34
+/// against 14 on four qubits). A group with no nonzero term but its
+/// one-qubit one needs no CX.
+fn gray_code_synthesis(wires: &[QWire], alpha: &[f64]) -> Vec<Op> {
     let n = wires.len();
-    let dim = 1usize << n;
+    let wire = |b: usize| wires[n - 1 - b];
     let mut ops = Vec::new();
-
-    for (k, &a) in alpha[..dim].iter().enumerate().skip(1) {
-        let angle = -2.0 * a;
-        if angle.abs() <= 1e-15 {
+    for t in 0..n {
+        let terms = 1usize << t;
+        let angle = |i: usize| -2.0 * alpha[(i ^ (i >> 1)) | terms];
+        if (1..terms).all(|i| angle(i).abs() <= 1e-15) {
+            // Only the one-qubit term, which needs no parity.
+            if angle(0).abs() > 1e-15 {
+                ops.push(rz(wire(t), angle(0)));
+            }
             continue;
         }
-
-        // Collect all bit positions set in k (LSB=0).
-        let bits: Vec<usize> = (0..n).filter(|&b| (k >> b) & 1 == 1).collect();
-
-        // Target = lowest set bit of k; sources = the rest.
-        let target_bit = bits[0];
-        let source_bits = &bits[1..];
-
-        // Big-endian: bit b → wires[n-1-b]
-        let target_wire = wires[n - 1 - target_bit];
-
-        // Build CX(source → target) for each source bit.
-        let cx_ops: Vec<Op> =
-            source_bits.iter().map(|&sb| cx(wires[n - 1 - sb], target_wire)).collect();
-
-        // Apply CX gates to compute parity, then Rz, then CX again to undo.
-        ops.extend_from_slice(&cx_ops);
-        ops.push(rz(target_wire, angle));
-        ops.extend_from_slice(&cx_ops);
+        for i in 0..terms {
+            if i > 0 {
+                // Code words i-1 and i differ in the lowest set bit of i.
+                ops.push(cx(wire(i.trailing_zeros() as usize), wire(t)));
+            }
+            if angle(i).abs() > 1e-15 {
+                ops.push(rz(wire(t), angle(i)));
+            }
+        }
+        if t > 0 {
+            ops.push(cx(wire(t - 1), wire(t)));
+        }
     }
-
     ops
 }
