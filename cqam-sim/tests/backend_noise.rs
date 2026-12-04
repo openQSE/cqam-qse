@@ -203,3 +203,18 @@ fn both_noise_methods_apply_the_same_two_qubit_channels() {
         }
     }
 }
+
+/// Under the density-matrix method with no size limit, a register too
+/// large to become a density matrix is an error when noise would promote
+/// it. Promotion used to `expect` success and panicked.
+#[test]
+fn promoting_a_register_over_the_qubit_limit_is_an_error() {
+    let mut backend = backend(NoiseMethod::DensityMatrix);
+    backend.set_density_matrix_limit(None);
+    let err = backend.prep(DistId::Zero, 17, false).unwrap_err();
+    assert!(
+        matches!(err, cqam_core::error::CqamError::QubitLimitExceeded { required: 17, .. }),
+        "{:?}",
+        err
+    );
+}
