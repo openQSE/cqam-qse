@@ -206,13 +206,19 @@ impl QuantumRegister {
 impl QuantumRegister {
     /// Measure a single qubit using a caller-supplied RNG, returning (outcome, post-measurement register).
     pub fn measure_qubit_with_rng(&self, target: u8, rng: &mut impl Rng) -> (u8, QuantumRegister) {
+        self.measure_qubit_with_uniform(target, rng.r#gen())
+    }
+
+    /// Measure qubit `target` given a uniform draw `r` in [0, 1): the outcome
+    /// is 0 when `r` < P(0).
+    pub fn measure_qubit_with_uniform(&self, target: u8, r: f64) -> (u8, QuantumRegister) {
         match self {
             QuantumRegister::Pure(sv) => {
-                let (out, sv2) = sv.measure_qubit_with_rng(target, rng);
+                let (out, sv2) = sv.measure_qubit_with_uniform(target, r);
                 (out, QuantumRegister::Pure(sv2))
             }
             QuantumRegister::Mixed(dm) => {
-                let (out, dm2) = dm.measure_qubit_with_rng(target, rng);
+                let (out, dm2) = dm.measure_qubit_with_uniform(target, r);
                 (out, QuantumRegister::Mixed(dm2))
             }
         }

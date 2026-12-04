@@ -22,6 +22,17 @@ pub fn sample_channel(
     channel: &Prim,
     rng: &mut ChaCha8Rng,
 ) -> bool {
+    sample_channel_with_uniform(amplitudes, num_qubits, channel, rng.r#gen())
+}
+
+/// [`sample_channel`] given the uniform draw `r` in [0, 1) that picks the
+/// branch.
+pub fn sample_channel_with_uniform(
+    amplitudes: &mut [C64],
+    num_qubits: u8,
+    channel: &Prim,
+    r: f64,
+) -> bool {
     let Prim::Channel { targets, kraus } = channel else {
         panic!("{:?} is not a channel", channel)
     };
@@ -29,12 +40,12 @@ pub fn sample_channel(
         [q] => {
             let ops: Vec<[C64; 4]> =
                 kraus.iter().map(|k| k.as_slice().try_into().expect("2x2")).collect();
-            apply_kraus_to_statevector_single(amplitudes, num_qubits, q, &ops, rng)
+            apply_kraus_to_statevector_single_with_uniform(amplitudes, num_qubits, q, &ops, r)
         }
         [a, b] => {
             let ops: Vec<[C64; 16]> =
                 kraus.iter().map(|k| k.as_slice().try_into().expect("4x4")).collect();
-            apply_kraus_to_statevector_two(amplitudes, num_qubits, a, b, &ops, rng)
+            apply_kraus_to_statevector_two_with_uniform(amplitudes, num_qubits, a, b, &ops, r)
         }
         _ => panic!("trajectories sample one- and two-qubit channels, not {:?}", targets),
     }
@@ -55,6 +66,24 @@ pub fn apply_kraus_to_statevector_single(
     target: u8,
     kraus_ops: &[[C64; 4]],
     rng: &mut ChaCha8Rng,
+) -> bool {
+    apply_kraus_to_statevector_single_with_uniform(
+        amplitudes,
+        num_qubits,
+        target,
+        kraus_ops,
+        rng.r#gen(),
+    )
+}
+
+/// [`apply_kraus_to_statevector_single`] given the uniform draw `r` in [0, 1)
+/// that picks the branch.
+pub fn apply_kraus_to_statevector_single_with_uniform(
+    amplitudes: &mut [C64],
+    num_qubits: u8,
+    target: u8,
+    kraus_ops: &[[C64; 4]],
+    r: f64,
 ) -> bool {
     let n = num_qubits as usize;
     let dim = 1usize << n;
@@ -88,7 +117,6 @@ pub fn apply_kraus_to_statevector_single(
     // If rounding leaves r beyond the accumulated total, fall back to the
     // last operator that can occur, never to one with zero probability
     // (which would annihilate the state).
-    let r: f64 = rng.r#gen();
     let mut cumulative = 0.0;
     let mut selected = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
     for (k, &p) in probs.iter().enumerate() {
@@ -139,6 +167,26 @@ pub fn apply_kraus_to_statevector_two(
     kraus_ops: &[[C64; 16]],
     rng: &mut ChaCha8Rng,
 ) -> bool {
+    apply_kraus_to_statevector_two_with_uniform(
+        amplitudes,
+        num_qubits,
+        qubit_a,
+        qubit_b,
+        kraus_ops,
+        rng.r#gen(),
+    )
+}
+
+/// [`apply_kraus_to_statevector_two`] given the uniform draw `r` in [0, 1)
+/// that picks the branch.
+pub fn apply_kraus_to_statevector_two_with_uniform(
+    amplitudes: &mut [C64],
+    num_qubits: u8,
+    qubit_a: u8,
+    qubit_b: u8,
+    kraus_ops: &[[C64; 16]],
+    r: f64,
+) -> bool {
     let n = num_qubits as usize;
     let dim = 1usize << n;
     let bit_a = n - 1 - qubit_a as usize;
@@ -176,7 +224,6 @@ pub fn apply_kraus_to_statevector_two(
     // If rounding leaves r beyond the accumulated total, fall back to the
     // last operator that can occur, never to one with zero probability
     // (which would annihilate the state).
-    let r: f64 = rng.r#gen();
     let mut cumulative = 0.0;
     let mut selected = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
     for (k, &p) in probs.iter().enumerate() {

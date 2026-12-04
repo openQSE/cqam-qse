@@ -26,6 +26,12 @@ impl DensityMatrix {
     /// # Panics
     /// Panics if `target >= self.num_qubits`.
     pub fn measure_qubit_with_rng(&self, target: u8, rng: &mut impl Rng) -> (u8, DensityMatrix) {
+        self.measure_qubit_with_uniform(target, rng.r#gen())
+    }
+
+    /// Measure qubit `target` given a uniform draw `r` in [0, 1): the outcome
+    /// is 0 when `r` < P(0). The rest is [`DensityMatrix::measure_qubit_with_rng`].
+    pub fn measure_qubit_with_uniform(&self, target: u8, r: f64) -> (u8, DensityMatrix) {
         let n = self.num_qubits as usize;
         let dim = self.dimension();
         assert!(
@@ -50,7 +56,6 @@ impl DensityMatrix {
         let p1 = 1.0 - p0;
 
         // Step 2: Sample outcome
-        let r: f64 = rng.r#gen();
         let outcome: u8 = if r < p0 { 0 } else { 1 };
         let p_outcome = if outcome == 0 { p0 } else { p1 };
 
