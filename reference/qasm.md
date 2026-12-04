@@ -89,7 +89,7 @@ are written to integer registers (since the result is boolean 0 or 1).
 |------|------|
 | `fsin f1, f0` | `F1 = sin(F0);` |
 | `fcos f1, f0` | `F1 = cos(F0);` |
-| `fatan2 f2, f0, f1` | `F2 = atan2(F0, F1);` |
+| `fatan2 f2, f0, f1` | atan2(F0, F1) by quadrant: `if (F1 > 0.0) { F2 = arctan(F0 / F1); }`, then `else if` branches adding or subtracting `pi` for `F1 < 0.0`, and `pi / 2.0`, `-pi / 2.0` or `0.0` for `F1 == 0.0` (QASM's `arctan` takes one argument) |
 | `fsqrt f1, f0` | `F1 = sqrt(F0);` |
 
 ### 4.7 Complex Arithmetic

@@ -1460,3 +1460,44 @@ fn test_examples_index_qubits_with_constants() {
         }
     }
 }
+
+/// fatan2 is atan2(F[lhs], F[rhs]) by quadrant, through one-argument
+/// arctan, the only one QASM has.
+#[test]
+fn test_fatan2_uses_one_argument_arctan() {
+    let instr = Instruction::FAtan2 { dst: 0, lhs: 1, rhs: 2 };
+    assert_eq!(
+        instr.to_qasm(&fragment_config()),
+        [
+            "if (F2 > 0.0) { F0 = arctan(F1 / F2); }",
+            "else if (F2 < 0.0 && F1 >= 0.0) { F0 = arctan(F1 / F2) + pi; }",
+            "else if (F2 < 0.0) { F0 = arctan(F1 / F2) - pi; }",
+            "else if (F1 > 0.0) { F0 = pi / 2.0; }",
+            "else if (F1 < 0.0) { F0 = -pi / 2.0; }",
+            "else { F0 = 0.0; }",
+        ]
+    );
+    // The same branches, in Rust, are atan2 at points in every quadrant
+    // and on the axes.
+    let by_quadrant = |y: f64, x: f64| {
+        use std::f64::consts::PI;
+        if x > 0.0 {
+            (y / x).atan()
+        } else if x < 0.0 && y >= 0.0 {
+            (y / x).atan() + PI
+        } else if x < 0.0 {
+            (y / x).atan() - PI
+        } else if y > 0.0 {
+            PI / 2.0
+        } else if y < 0.0 {
+            -PI / 2.0
+        } else {
+            0.0
+        }
+    };
+    for y in [-2.5, -1.0, 0.0, 0.5, 3.0] {
+        for x in [-4.0, -0.5, 0.0, 1.0, 2.0] {
+            assert!((by_quadrant(y, x) - f64::atan2(y, x)).abs() < 1e-12, "atan2({y}, {x})");
+        }
+    }
+}

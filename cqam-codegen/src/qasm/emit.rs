@@ -375,9 +375,19 @@ impl QasmFormat for Instruction {
             Instruction::FCos { dst, src } => {
                 vec![format!("F{} = cos(F{});", dst, src)]
             }
-            Instruction::FAtan2 { dst, lhs, rhs } => {
-                vec![format!("F{} = arctan(F{}, F{});", dst, lhs, rhs)]
-            }
+            // QASM's arctan takes one argument: atan2(y, x), y = F[lhs] and
+            // x = F[rhs], by quadrant. Each branch reads its operands before
+            // writing F[dst], which may be one of them.
+            Instruction::FAtan2 { dst, lhs: y, rhs: x } => vec![
+                format!("if (F{x} > 0.0) {{ F{dst} = arctan(F{y} / F{x}); }}"),
+                format!(
+                    "else if (F{x} < 0.0 && F{y} >= 0.0) {{ F{dst} = arctan(F{y} / F{x}) + pi; }}"
+                ),
+                format!("else if (F{x} < 0.0) {{ F{dst} = arctan(F{y} / F{x}) - pi; }}"),
+                format!("else if (F{y} > 0.0) {{ F{dst} = pi / 2.0; }}"),
+                format!("else if (F{y} < 0.0) {{ F{dst} = -pi / 2.0; }}"),
+                format!("else {{ F{dst} = 0.0; }}"),
+            ],
             Instruction::FSqrt { dst, src } => {
                 vec![format!("F{} = sqrt(F{});", dst, src)]
             }
