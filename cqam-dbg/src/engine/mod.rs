@@ -19,6 +19,7 @@ use crate::simconfig::SimConfig;
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::QuantumBackend;
+use cqam_run::runner::build_context;
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::noise::profile::{build_noise_model, density_matrix_bytes};
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
@@ -243,9 +244,8 @@ fn resolve_line_in(source_lines: &[usize], line: usize) -> Option<(usize, usize)
     source_lines.iter().position(|&l| l >= line).map(|addr| (addr, source_lines[addr]))
 }
 
-/// Build a fresh execution context for `program`, set up the way the
-/// cqam-run runner does it: preload `.data` and `.shared` into CMEM and apply
-/// the VM config (CLI > pragma > default). ECALL output goes to `capture`.
+/// A fresh execution context for `program`, the one cqam-run starts from
+/// ([`build_context`]), with ECALL output going to `capture`.
 fn init_context(
     program: Vec<Instruction>,
     sim_config: &SimConfig,
@@ -254,10 +254,9 @@ fn init_context(
     shared: Option<&SharedSection>,
     capture: OutputCapture,
 ) -> ExecutionContext {
-    let mut ctx = ExecutionContext::new(program);
-    ctx.load_sections(data, shared.unwrap_or(&SharedSection::default()))
+    let no_shared = SharedSection::default();
+    let mut ctx = build_context(program, sim_config, metadata, data, shared.unwrap_or(&no_shared))
         .expect(".data section larger than CMEM");
-    ctx.apply_config(sim_config.to_vm_config(metadata));
     ctx.output_capture = Some(capture);
     ctx
 }

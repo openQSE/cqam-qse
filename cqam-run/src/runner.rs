@@ -239,10 +239,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     run: SimRun,
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
-        let mut ctx = ExecutionContext::new(program);
-        ctx.load_sections(data, shared)?;
-        ctx.apply_config(config.to_vm_config(metadata));
-
+        let mut ctx = build_context(program, config, metadata, data, shared)?;
         let mut fork_mgr = ForkManager::new();
 
         let stop = run_with_shots(
@@ -260,6 +257,27 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
 
     // Non-shots path: delegate to the generic helper
     run_with_backend(program, config, metadata, data, shared, backend)
+}
+
+/// The context a run starts from: `program`, with its `.data` and
+/// `.shared` sections loaded into CMEM, and the VM configuration from
+/// `config` and the program's pragmas (command line > pragma > default).
+/// The debugger starts from the same.
+///
+/// # Errors
+///
+/// A section that does not fit in CMEM.
+pub fn build_context(
+    program: Vec<Instruction>,
+    config: &SimConfig,
+    metadata: &ProgramMetadata,
+    data: Option<&DataSection>,
+    shared: &SharedSection,
+) -> Result<ExecutionContext, CqamError> {
+    let mut ctx = ExecutionContext::new(program);
+    ctx.load_sections(data, shared)?;
+    ctx.apply_config(config.to_vm_config(metadata));
+    Ok(ctx)
 }
 
 /// How a simulation run draws its random numbers.
@@ -485,10 +503,7 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     shared: &SharedSection,
     mut backend: B,
 ) -> Result<RunResult, CqamError> {
-    let mut ctx = ExecutionContext::new(program);
-    ctx.load_sections(data, shared)?;
-    // Unified VmConfig from SimConfig + metadata (CLI > pragma > default)
-    ctx.apply_config(config.to_vm_config(metadata));
+    let mut ctx = build_context(program, config, metadata, data, shared)?;
 
     let mut fork_mgr = ForkManager::new();
 
