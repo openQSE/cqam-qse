@@ -197,8 +197,10 @@ cargo build
 # Run the test suite
 cargo test
 
-# Static analysis, as CI runs it
-cargo clippy --all-targets -- -D warnings
+# Static analysis, as CI runs it (aliases in .cargo/config.toml)
+cargo lint       # clippy --all-targets -- -D warnings
+cargo lint-qpu   # cqam-run with the ionq and iqm features
+cargo lint-gpu   # cqam-engine, cqam-sim and cqam-run with the gpu feature
 cargo fmt --check --all
 
 # Generate and view API documentation

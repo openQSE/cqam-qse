@@ -34,9 +34,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo clippy --all-targets -p cqam-run --features ionq,iqm -- -D warnings
-      - run: cargo clippy --all-targets -p cqam-engine -p cqam-sim -p cqam-run --features gpu -- -D warnings
+      # Aliases in .cargo/config.toml.
+      - run: cargo lint
+      - run: cargo lint-qpu
+      - run: cargo lint-gpu
 
   test:
     strategy:
