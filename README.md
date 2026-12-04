@@ -242,6 +242,11 @@ probability is zero, f32 leaves rounding noise (about 1e-12 per outcome for
 statevectors, 1e-7 for density matrices), so a `qobserve` distribution can
 list extra outcomes of negligible total probability.
 
+On the GPU, a `qobserve` distribution stays on the device: `hreduce` computes
+the mean, variance, mode and argmax (and the rounding reductions of the mean)
+there, and shot mode draws from it there. Anything else (`expect`,
+`print_hist`, the final report) reads it back.
+
 ## Usage
 
 ### cqam-run: Execute a CQAM program

@@ -45,6 +45,7 @@ struct Params {
 const WG: u32 = 256u;
 
 var<workgroup> wsum: array<f32, 256>;
+var<workgroup> widx: array<u32, 256>;
 
 fn tpos(t: u32) -> u32 {
     return P.pos[t >> 2u][t & 3u];
@@ -355,6 +356,85 @@ fn diag_sum(
         }
     }
     reduce_to_fout(li, wg, nw, acc);
+}
+
+// The probability of basis state i of src: |src[i]|^2, or for a density
+// matrix (P.b = 1) the diagonal entry Re(src[i * P.k]), P.k = dim + 1.
+fn prob(i: u32) -> f32 {
+    if (P.b == 1u) {
+        return src[i * P.k].x;
+    }
+    let x = src[i];
+    return x.x * x.x + x.y * x.y;
+}
+
+// Sum over basis states i < P.total of w^P.a * prob(i) (P.a = 1 or 2), with
+// w = (i - P.ctrl) - P.f0: the shift's integer part in P.ctrl and its
+// fraction in P.f0. The integer difference is taken in integers: as floats,
+// fast math may regroup it as i - (P.ctrl + P.f0) and round the shift.
+// P.c states per thread; one partial sum per workgroup.
+@compute @workgroup_size(256)
+fn moment(
+    @builtin(global_invocation_id) g: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(num_workgroups) nw: vec3<u32>,
+) {
+    let t = tid(g);
+    var acc = 0.0;
+    for (var q = 0u; q < P.c; q++) {
+        let i = t * P.c + q;
+        if (i < P.total) {
+            let w = f32(i32(i) - i32(P.ctrl)) - P.f0;
+            var term = w * prob(i);
+            if (P.a == 2u) {
+                term *= w;
+            }
+            acc += term;
+        }
+    }
+    reduce_to_fout(li, wg, nw, acc);
+}
+
+// The most probable basis state among i < P.total, the highest index on
+// ties: one (probability, index) pair per workgroup in cout, the index as an
+// f32 (exact below 2^24). P.c states per thread.
+@compute @workgroup_size(256)
+fn argmax(
+    @builtin(global_invocation_id) g: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(num_workgroups) nw: vec3<u32>,
+) {
+    let t = tid(g);
+    var best = -1.0;
+    var at = 0u;
+    for (var q = 0u; q < P.c; q++) {
+        let i = t * P.c + q;
+        if (i < P.total) {
+            let p = prob(i);
+            if (p >= best) {
+                best = p;
+                at = i;
+            }
+        }
+    }
+    wsum[li] = best;
+    widx[li] = at;
+    workgroupBarrier();
+    for (var s = WG / 2u; s > 0u; s >>= 1u) {
+        if (li < s) {
+            let o = li + s;
+            if (wsum[o] > wsum[li] || (wsum[o] == wsum[li] && widx[o] > widx[li])) {
+                wsum[li] = wsum[o];
+                widx[li] = widx[o];
+            }
+        }
+        workgroupBarrier();
+    }
+    if (li == 0u) {
+        cout[wg.y * nw.x + wg.x] = vec2<f32>(wsum[0], f32(widx[0]));
+    }
 }
 
 // Sum over blocks of x^dagger G x, G = cdata (2^k x 2^k), x a block of src:

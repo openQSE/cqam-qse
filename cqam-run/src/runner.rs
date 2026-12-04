@@ -276,6 +276,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
             trajectory_noise,
         )?;
         backend.flush()?;
+        ctx.hregs_to_host()?;
         return Ok(RunResult { ctx, shots: Some(shots), stop });
     }
 
@@ -545,8 +546,10 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         }
     }
 
-    // Queued device work finishes before the run counts as done.
+    // Queued device work finishes before the run counts as done, and its
+    // results are read back: a result holds host values only.
     backend.flush()?;
+    ctx.hregs_to_host()?;
     Ok(RunResult::exact(ctx, stop))
 }
 
@@ -703,17 +706,14 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
                 // Collect first shot outcomes
                 for i in 0..8u8 {
                     if let Ok(val) = ctx.hregs.get(i) {
+                        let seed =
+                            derive_seed(base_seed, section_index, 0, STREAM_SAMPLE + i as u64);
                         let outcome = match val {
                             HybridValue::Dist(entries) => {
-                                Some(crate::shot::sample_from_dist_seeded(
-                                    entries,
-                                    derive_seed(
-                                        base_seed,
-                                        section_index,
-                                        0,
-                                        STREAM_SAMPLE + i as u64,
-                                    ),
-                                ))
+                                Some(crate::shot::sample_from_dist_seeded(entries, seed))
+                            }
+                            HybridValue::DeviceDist(dist) => {
+                                Some(dist.0.sample(crate::shot::uniform_seeded(seed))?)
                             }
                             HybridValue::Int(k) => Some(*k as u64),
                             _ => None,
@@ -780,17 +780,18 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
                     // Collect outcomes
                     for i in 0..8u8 {
                         if let Ok(val) = ctx.hregs.get(i) {
+                            let seed = derive_seed(
+                                base_seed,
+                                section_index,
+                                shot,
+                                STREAM_SAMPLE + i as u64,
+                            );
                             let outcome = match val {
                                 HybridValue::Dist(entries) => {
-                                    Some(crate::shot::sample_from_dist_seeded(
-                                        entries,
-                                        derive_seed(
-                                            base_seed,
-                                            section_index,
-                                            shot,
-                                            STREAM_SAMPLE + i as u64,
-                                        ),
-                                    ))
+                                    Some(crate::shot::sample_from_dist_seeded(entries, seed))
+                                }
+                                HybridValue::DeviceDist(dist) => {
+                                    Some(dist.0.sample(crate::shot::uniform_seeded(seed))?)
                                 }
                                 HybridValue::Int(k) => Some(*k as u64),
                                 _ => None,
@@ -812,7 +813,8 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
                     }
                 }
             } else {
-                // Fast path: resample exact distributions
+                // Fast path: resample exact distributions, read back once.
+                ctx.hregs_to_host()?;
                 for i in 0..8u8 {
                     match ctx.hregs.get(i) {
                         Ok(HybridValue::Dist(entries)) => {
@@ -847,6 +849,7 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     // Program-exit flush: convert any remaining Dist/Int in H registers to Hist.
     // This handles programs that end without closing a quantum section (QF still true)
     // or programs where QOBSERVE results were never resampled.
+    ctx.hregs_to_host()?;
     for i in 0..8u8 {
         match ctx.hregs.get(i) {
             Ok(HybridValue::Dist(entries)) => {

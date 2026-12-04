@@ -301,6 +301,60 @@ fn probability_blocks_sum_consecutive_basis_states() {
     assert!((blocks[0] - host).abs() < 1e-6, "{} vs {}", blocks[0], host);
 }
 
+/// Mean and variance (sum of k P(k), sum of (k - m)^2 P(k)) of probabilities.
+fn moments(probs: &[f64]) -> (f64, f64) {
+    let mean: f64 = probs.iter().enumerate().map(|(k, p)| k as f64 * p).sum();
+    let var = probs.iter().enumerate().map(|(k, p)| (k as f64 - mean).powi(2) * p).sum();
+    (mean, var)
+}
+
+#[test]
+fn index_moments_and_argmax_match_the_host() {
+    let Some(gpu) = gpu() else { return };
+    let mut rng = Rng(19);
+    // Four blocks of a random pure state.
+    let n = 14;
+    let mut psi = rng.state(n);
+    // Two equal largest probabilities in different blocks: the higher wins.
+    psi[5] = C64(0.3, 0.0);
+    psi[9000] = C64(0.3, 0.0);
+    let v = gpu.upload(&psi).unwrap();
+    let probs: Vec<f64> = psi.iter().map(|z| z.norm_sq()).collect();
+    let (mean, var) = moments(&probs);
+    let m = gpu.index_moment(&v, n, false, 0.0, 1).unwrap();
+    assert!((m - mean).abs() < 1e-5 * mean, "{} vs {}", m, mean);
+    let w = gpu.index_moment(&v, n, false, mean, 2).unwrap();
+    assert!((w - var).abs() < 1e-5 * var, "{} vs {}", w, var);
+    assert_eq!(gpu.argmax(&v, n, false).unwrap(), 9000);
+
+    // A narrow distribution at indices f32 cannot shift by exactly: mean
+    // 4194300.3 rounds to 4194300.5 in f32, which would give 0.25.
+    let n = 22;
+    let mut psi = vec![C64::ZERO; 1 << n];
+    psi[4_194_300] = C64(0.7f64.sqrt(), 0.0);
+    psi[4_194_301] = C64(0.3f64.sqrt(), 0.0);
+    let v = gpu.upload(&psi).unwrap();
+    let m = gpu.index_moment(&v, n, false, 0.0, 1).unwrap();
+    assert!((m - 4_194_300.3).abs() < 1.0, "{}", m);
+    let w = gpu.index_moment(&v, n, false, 4_194_300.3, 2).unwrap();
+    assert!((w - 0.21).abs() < 1e-3, "{}", w);
+    assert_eq!(gpu.argmax(&v, n, false).unwrap(), 4_194_300);
+
+    // The diagonal of a density matrix.
+    let m = 5;
+    let rho = rng.density(m);
+    let r = gpu.upload(&rho).unwrap();
+    let d = 1usize << m;
+    let probs: Vec<f64> = (0..d).map(|i| rho[i * d + i].0).collect();
+    let (mean, var) = moments(&probs);
+    let got = gpu.index_moment(&r, m, true, 0.0, 1).unwrap();
+    assert!((got - mean).abs() < 1e-4, "{} vs {}", got, mean);
+    let got = gpu.index_moment(&r, m, true, mean, 2).unwrap();
+    assert!((got - var).abs() < 1e-3, "{} vs {}", got, var);
+    let top = (0..d).max_by(|&a, &b| probs[a].total_cmp(&probs[b])).unwrap();
+    assert_eq!(gpu.argmax(&r, m, true).unwrap(), top as u64);
+}
+
 #[test]
 fn structure_matches_the_host() {
     let Some(gpu) = gpu() else { return };

@@ -18,8 +18,8 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::{
-    KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
-    check_basis_index,
+    DIST_FLOOR, KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
+    RegisterOp, check_basis_index,
 };
 use cqam_engine::engine::{Capabilities, StateEngine};
 use cqam_engine::prim::Prim;
@@ -464,7 +464,7 @@ impl<E: StateEngine> SimulationBackend<E> {
                 let dist_pairs: Vec<(u64, f64)> = probs
                     .iter()
                     .enumerate()
-                    .filter(|(_, p)| **p >= 1e-15)
+                    .filter(|(_, p)| **p >= DIST_FLOOR)
                     .map(|(k, p)| (k as u64, *p))
                     .collect();
                 Ok(ObserveResult::Dist(dist_pairs))
@@ -648,6 +648,14 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         ctx1: usize,
     ) -> Result<ObserveResult, CqamError> {
         let state = self.take_state(handle)?;
+        // A distribution stays on the device, unless readout error must mix
+        // its outcomes here.
+        if mode == ObserveMode::Dist
+            && self.readout_noise().is_none()
+            && self.engine.keeps_distributions()
+        {
+            return Ok(ObserveResult::DeviceDist(self.engine.keep_distribution(state)?));
+        }
         let mut rng = self.rng.clone();
         let result = self.observe_impl(&state, mode, ctx0, ctx1, &mut rng);
         // Advance the real RNG if Sample mode was used (to keep determinism)

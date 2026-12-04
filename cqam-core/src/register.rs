@@ -8,6 +8,9 @@
 use crate::constants::{COMPLEX_REG_COUNT, FLOAT_REG_COUNT, H_REG_COUNT, INT_REG_COUNT};
 use crate::error::CqamError;
 use crate::shot::ShotHistogram;
+use std::borrow::Cow;
+use std::fmt;
+use std::sync::Arc;
 
 // =============================================================================
 // Integer register file: R0-R15
@@ -206,6 +209,63 @@ pub enum HybridValue {
 
     /// Shot histogram from QPU-realistic sampling.
     Hist(ShotHistogram),
+
+    /// A probability distribution left on the device that computed it
+    /// (a GPU). HREDUCE reduces it there; everything else reads it with
+    /// [`HybridValue::to_host`], as a [`HybridValue::Dist`].
+    DeviceDist(DeviceDist),
+}
+
+impl HybridValue {
+    /// This value with a device distribution read back into a
+    /// [`HybridValue::Dist`]; any other value as it is.
+    pub fn to_host(&self) -> Result<Cow<'_, HybridValue>, CqamError> {
+        match self {
+            HybridValue::DeviceDist(dist) => Ok(Cow::Owned(HybridValue::Dist(dist.0.read()?))),
+            other => Ok(Cow::Borrowed(other)),
+        }
+    }
+}
+
+/// A probability distribution over basis states, held where it was
+/// computed. Results agree with those of the [`HybridValue::Dist`] that
+/// [`read`](DistributionSource::read) returns, to the precision of the
+/// device.
+pub trait DistributionSource: Send + Sync + fmt::Debug {
+    /// The outcomes of probability at least
+    /// [`DIST_FLOOR`](crate::quantum_backend::DIST_FLOOR), in order: what a
+    /// `Dist` holds.
+    fn read(&self) -> Result<Vec<(u64, f64)>, CqamError>;
+
+    /// The mean outcome, sum of k P(k).
+    fn mean(&self) -> Result<f64, CqamError>;
+
+    /// The variance about `mean`, sum of (k - mean)^2 P(k).
+    fn variance(&self, mean: f64) -> Result<f64, CqamError>;
+
+    /// The most probable outcome; the highest one on ties.
+    fn mode(&self) -> Result<u64, CqamError>;
+
+    /// The outcome of a draw `r` in \[0, 1): the first k with r below the
+    /// cumulative probability (see [`crate::sampling`]).
+    fn sample(&self, r: f64) -> Result<u64, CqamError>;
+}
+
+/// A shared handle to a [`DistributionSource`]. Copies share it; two are
+/// equal if they are the same distribution.
+#[derive(Clone)]
+pub struct DeviceDist(pub Arc<dyn DistributionSource>);
+
+impl fmt::Debug for DeviceDist {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "DeviceDist({:?})", self.0)
+    }
+}
+
+impl PartialEq for DeviceDist {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 // =============================================================================

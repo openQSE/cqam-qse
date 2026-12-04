@@ -34,6 +34,10 @@ pub fn format_histogram(
         }
         HybridValue::Dist(entries) => format_dist(h_index, entries, mode, top_k, num_qubits),
         HybridValue::Hist(hist) => format_hist(h_index, hist, mode, top_k, num_qubits),
+        HybridValue::DeviceDist(dist) => match dist.0.read() {
+            Ok(entries) => format_dist(h_index, &entries, mode, top_k, num_qubits),
+            Err(e) => format!("H{}: (the device could not read it back: {})", h_index, e),
+        },
     }
 }
 

@@ -11,6 +11,7 @@ use crate::prim::Prim;
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
+use cqam_core::register::DeviceDist;
 use cqam_core::sampling::pick;
 use std::ops::Range;
 
@@ -110,6 +111,23 @@ pub trait StateEngine: Send + Sync {
         let dim = 1usize << self.num_qubits(state);
         let probs = self.probabilities(state, 0..dim)?;
         Ok(pick(probs, r).unwrap_or(dim - 1) as u64)
+    }
+
+    /// Whether [`StateEngine::keep_distribution`] leaves distributions on
+    /// the device. The default is false: the caller reads them back.
+    fn keeps_distributions(&self) -> bool {
+        false
+    }
+
+    /// The distribution over the basis states of `state`, left where the
+    /// state is (QOBSERVE in dist mode, without readout error). Only called
+    /// when [`StateEngine::keeps_distributions`] is true.
+    fn keep_distribution(&self, state: Self::State) -> Result<DeviceDist, CqamError> {
+        let _ = state;
+        Err(CqamError::TypeMismatch {
+            instruction: "QOBSERVE".to_string(),
+            detail: "this engine reads distributions back".to_string(),
+        })
     }
 
     /// Amplitudes of the basis states in `range`; sqrt(P(k)) for a mixed

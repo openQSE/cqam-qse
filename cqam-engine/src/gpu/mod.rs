@@ -86,10 +86,12 @@ enum Kernel {
     PtracePure,
     PtraceMixed,
     DiagExtract,
+    Moment,
+    Argmax,
 }
 
 impl Kernel {
-    const ALL: [Kernel; 20] = [
+    const ALL: [Kernel; 22] = [
         Kernel::MatSmall,
         Kernel::MatLarge,
         Kernel::Diag,
@@ -110,6 +112,8 @@ impl Kernel {
         Kernel::PtracePure,
         Kernel::PtraceMixed,
         Kernel::DiagExtract,
+        Kernel::Moment,
+        Kernel::Argmax,
     ];
 
     fn entry(self) -> &'static str {
@@ -134,6 +138,8 @@ impl Kernel {
             Kernel::PtracePure => "ptrace_pure",
             Kernel::PtraceMixed => "ptrace_mixed",
             Kernel::DiagExtract => "diag_extract",
+            Kernel::Moment => "moment",
+            Kernel::Argmax => "argmax",
         }
     }
 }
@@ -696,6 +702,59 @@ impl Gpu {
         };
         let blocks = self.partials(kernel, p, dim, &[(SRC, &v.buf)])?;
         Ok(blocks.into_iter().take(dim.div_ceil(PROBABILITY_BLOCK as u64) as usize).collect())
+    }
+
+    /// Parameters for a per-basis-state kernel over `v` (pure, or a density
+    /// matrix of `num_qubits` qubits if `mixed`), and the number of states.
+    fn basis_params(v: &GpuVec, num_qubits: u8, mixed: bool) -> (Params, u64) {
+        let dim = 1u64 << num_qubits;
+        let bits = if mixed { 2 * num_qubits as u32 } else { num_qubits as u32 };
+        assert_eq!(v.bits, bits, "not a state of {} qubits", num_qubits);
+        let mut p = Params::new();
+        if mixed {
+            p.b = 1;
+            p.k = (dim + 1) as u32;
+        }
+        (p, dim)
+    }
+
+    /// The sum over the basis states k of `v` of (k - shift)^power P(k), for
+    /// power 1 or 2.
+    pub fn index_moment(
+        &self,
+        v: &GpuVec,
+        num_qubits: u8,
+        mixed: bool,
+        shift: f64,
+        power: u32,
+    ) -> Result<f64, CqamError> {
+        assert!(power == 1 || power == 2);
+        let (mut p, dim) = Self::basis_params(v, num_qubits, mixed);
+        let whole = shift.floor().max(0.0);
+        p.a = power;
+        p.ctrl = whole as u32;
+        p.f[0] = (shift - whole) as f32;
+        self.reduce_items(Kernel::Moment, p, dim, &[(SRC, &v.buf)])
+    }
+
+    /// The most probable basis state of `v`; the highest on ties.
+    pub fn argmax(&self, v: &GpuVec, num_qubits: u8, mixed: bool) -> Result<u64, CqamError> {
+        let (mut p, dim) = Self::basis_params(v, num_qubits, mixed);
+        p.c = REDUCE_CHUNK;
+        let (x, y) = self.grid(dim.div_ceil(REDUCE_CHUNK as u64));
+        let pairs = self.storage(x * y * 8, "argmax");
+        let mut enc = self.encoder();
+        self.encode(&mut enc, Kernel::Argmax, p, dim, (x, y), &[(SRC, &v.buf), (COUT, &pairs)]);
+        self.queue.submit([enc.finish()]);
+        let f = self.read_back(&pairs, 0, x * y * 8)?;
+        // Workgroups cover increasing indices: a later tie wins.
+        let mut best = (f32::NEG_INFINITY, 0u64);
+        for pair in f.as_chunks::<2>().0 {
+            if pair[0] >= best.0 {
+                best = (pair[0], pair[1] as u64);
+            }
+        }
+        Ok(best.1)
     }
 
     /// Run a reduction kernel over `items` items and sum its partials in

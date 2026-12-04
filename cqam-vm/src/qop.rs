@@ -204,6 +204,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
                 let hval = match obs_result {
                     ObserveResult::Dist(pairs) => HybridValue::Dist(pairs),
+                    ObserveResult::DeviceDist(dist) => HybridValue::DeviceDist(dist),
                     ObserveResult::Prob(p) => HybridValue::Float(p),
                     ObserveResult::Sample(k) => {
                         ctx.psw.zf = k == 0;

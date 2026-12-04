@@ -280,6 +280,7 @@ fn round_trip<B: QuantumBackend>(b: &mut B, mixed: bool, n: u8) -> Vec<(u64, f64
     }
     match b.observe(h, ObserveMode::Dist, 0, 0).unwrap() {
         ObserveResult::Dist(d) => d,
+        ObserveResult::DeviceDist(d) => d.0.read().unwrap(),
         other => panic!("{:?}", other),
     }
 }
@@ -342,4 +343,55 @@ fn samples_match_the_cpu_draw() {
             }
         }
     }
+}
+
+/// QOBSERVE's distribution stays on the GPU; reading it back gives the
+/// CPU's, and its reductions and draws agree with the CPU's on the host.
+#[test]
+fn observed_distributions_stay_on_the_device() {
+    let Some(gpu) = gpu() else { return };
+    for mixed in [false, true] {
+        let (mut c, mut g) = backends(&gpu);
+        let observe = |b: &mut dyn QuantumBackend| {
+            let (mut h, _) = b.prep(DistId::Uniform, 9, mixed).unwrap();
+            let theta = KernelParams::Float { param0: 0.4, param1: 0.0 };
+            h = b.apply_kernel(h, KernelId::Rotate, &theta).unwrap().0;
+            h = b.apply_kernel(h, KernelId::Fourier, &int(0)).unwrap().0;
+            b.observe(h, ObserveMode::Dist, 0, 0).unwrap()
+        };
+        let ObserveResult::Dist(exact) = observe(&mut c) else { panic!("cpu") };
+        let ObserveResult::DeviceDist(dist) = observe(&mut g) else { panic!("gpu") };
+        let read: std::collections::HashMap<u64, f64> =
+            dist.0.read().unwrap().into_iter().collect();
+        for (k, p) in &exact {
+            assert!((read.get(k).copied().unwrap_or(0.0) - p).abs() < TOL, "outcome {}", k);
+        }
+        let mean: f64 = exact.iter().map(|&(k, p)| k as f64 * p).sum();
+        let var: f64 = exact.iter().map(|&(k, p)| (k as f64 - mean).powi(2) * p).sum();
+        let mode = exact.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
+        assert!((dist.0.mean().unwrap() - mean).abs() < 1e-3, "mean");
+        assert!((dist.0.variance(mean).unwrap() - var).abs() < 1e-3 * var, "variance");
+        assert_eq!(dist.0.mode().unwrap(), mode);
+        let cumulative: Vec<f64> = exact
+            .iter()
+            .scan(0.0, |s, &(_, p)| {
+                *s += p;
+                Some(*s)
+            })
+            .collect();
+        for i in 0..200 {
+            let r = i as f64 / 200.0;
+            let k = exact[cqam_core::sampling::pick(exact.iter().map(|x| x.1), r).unwrap()].0;
+            let got = dist.0.sample(r).unwrap();
+            let near = cumulative.iter().any(|&c| (c - r).abs() < 1e-5);
+            assert!(got == k || near, "r {}: gpu {} cpu {}", r, got, k);
+        }
+    }
+
+    // Readout error mixes outcomes on the host: the distribution comes back.
+    let (_, mut g) = backends(&gpu);
+    let noise = Arc::new(cqam_sim::noise::TrappedIonNoise::default());
+    g.set_noise_model(Some(noise), NoiseMethod::DensityMatrix);
+    let (h, _) = g.prep(DistId::Uniform, 3, false).unwrap();
+    assert!(matches!(g.observe(h, ObserveMode::Dist, 0, 0).unwrap(), ObserveResult::Dist(_)));
 }

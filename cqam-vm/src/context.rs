@@ -216,6 +216,17 @@ impl ExecutionContext {
         self.qregs[idx as usize] = Some(handle);
     }
 
+    /// Read every distribution an H register holds on a device back into a
+    /// [`HybridValue::Dist`](cqam_core::register::HybridValue::Dist).
+    pub fn hregs_to_host(&mut self) -> Result<(), CqamError> {
+        for value in self.hregs.as_slice_mut() {
+            if let cqam_core::register::HybridValue::DeviceDist(dist) = value {
+                *value = cqam_core::register::HybridValue::Dist(dist.0.read()?);
+            }
+        }
+        Ok(())
+    }
+
     /// Take a handle from a Q register (for destructive operations).
     pub fn take_qreg(&mut self, idx: u8) -> Option<QRegHandle> {
         self.qregs[idx as usize].take()

@@ -90,10 +90,10 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             }
             let h_index = h_index as u8;
 
-            let value = ctx.hregs.get(h_index)?;
+            let value = ctx.hregs.get(h_index)?.to_host()?;
             let output = crate::histogram_fmt::format_histogram(
                 h_index,
-                value,
+                &value,
                 mode,
                 top_k,
                 ctx.config.default_qubits,

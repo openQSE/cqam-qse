@@ -12,7 +12,12 @@ use crate::circuit_ir::{Gate1q, Gate2q};
 use crate::complex::C64;
 use crate::error::CqamError;
 use crate::instruction::{DistId, KernelId, ObserveMode};
+use crate::register::DeviceDist;
 use std::ops::Range;
+
+/// The smallest probability a distribution lists ([`ObserveResult::Dist`]):
+/// below it, an outcome is rounding noise.
+pub const DIST_FLOOR: f64 = 1e-15;
 
 // =============================================================================
 // Handle type
@@ -54,8 +59,10 @@ pub struct QOpResult {
 #[derive(Debug, Clone)]
 pub enum ObserveResult {
     /// Full probability distribution: Vec of (basis_state_index, probability)
-    /// with near-zero entries filtered out.
+    /// with entries below [`DIST_FLOOR`] filtered out.
     Dist(Vec<(u64, f64)>),
+    /// The same distribution, left on the device that computed it.
+    DeviceDist(DeviceDist),
     /// Single probability value (for PROB mode).
     Prob(f64),
     /// Sampled measurement outcome (for SAMPLE mode).

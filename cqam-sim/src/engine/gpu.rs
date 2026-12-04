@@ -13,7 +13,8 @@ use crate::density_matrix::DensityMatrix;
 use crate::quantum_register::QuantumRegister;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
-use cqam_core::quantum_backend::{check_basis_index, check_basis_range};
+use cqam_core::quantum_backend::{DIST_FLOOR, check_basis_index, check_basis_range};
+use cqam_core::register::{DeviceDist, DistributionSource};
 use cqam_core::sampling::pick;
 use cqam_engine::engine::{Capabilities, Precision, StateEngine};
 use cqam_engine::gpu::{Gpu, GpuVec, Layout, PROBABILITY_BLOCK};
@@ -363,6 +364,14 @@ impl StateEngine for WgpuEngine {
         Ok((start + k) as u64)
     }
 
+    fn keeps_distributions(&self) -> bool {
+        true
+    }
+
+    fn keep_distribution(&self, state: GpuState) -> Result<DeviceDist, CqamError> {
+        Ok(DeviceDist(Arc::new(GpuDistribution { engine: self.clone(), state })))
+    }
+
     fn amplitudes(&self, state: &GpuState, range: Range<usize>) -> Result<Vec<C64>, CqamError> {
         check_basis_range(&range, state.dim())?;
         if state.mixed {
@@ -392,5 +401,50 @@ impl StateEngine for WgpuEngine {
         } else {
             1.0
         }
+    }
+}
+
+/// An observed register's distribution, left on the device: its state, which
+/// QOBSERVE consumed.
+struct GpuDistribution {
+    engine: WgpuEngine,
+    state: GpuState,
+}
+
+impl std::fmt::Debug for GpuDistribution {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = if self.state.mixed { "mixed" } else { "pure" };
+        write!(f, "GpuDistribution({} qubits, {})", self.state.num_qubits, kind)
+    }
+}
+
+impl DistributionSource for GpuDistribution {
+    fn read(&self) -> Result<Vec<(u64, f64)>, CqamError> {
+        let probs = self.engine.probabilities(&self.state, 0..self.state.dim())?;
+        Ok(probs
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, p)| p >= DIST_FLOOR)
+            .map(|(k, p)| (k as u64, p))
+            .collect())
+    }
+
+    fn mean(&self) -> Result<f64, CqamError> {
+        let s = &self.state;
+        self.engine.gpu.index_moment(&s.vec, s.num_qubits, s.mixed, 0.0, 1)
+    }
+
+    fn variance(&self, mean: f64) -> Result<f64, CqamError> {
+        let s = &self.state;
+        self.engine.gpu.index_moment(&s.vec, s.num_qubits, s.mixed, mean, 2)
+    }
+
+    fn mode(&self) -> Result<u64, CqamError> {
+        let s = &self.state;
+        self.engine.gpu.argmax(&s.vec, s.num_qubits, s.mixed)
+    }
+
+    fn sample(&self, r: f64) -> Result<u64, CqamError> {
+        self.engine.sample(&self.state, r)
     }
 }

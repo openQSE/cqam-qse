@@ -129,3 +129,47 @@ fn the_engine_flag_warns_with_a_qpu_backend() {
     let (_, stderr) = cli(&["--engine", "cpu", "--backend", "mock"]);
     assert!(!stderr.contains("--engine"), "{}", stderr);
 }
+
+/// A random section ending in an observation: with shots, each replay
+/// draws from the observed distribution.
+#[cfg(feature = "gpu")]
+const OBSERVED: &str = "#! qubits 6\nildi r1, 2\nqprep q0, uniform\nqmeas r2, q0, r1\n\
+    qobserve h0, q0\nhreduce meant, h0, f0\nhreduce varnc, h0, f1\nhreduce modev, h0, r3\nhalt\n";
+
+/// Device distributions are read back before a run returns, and shot
+/// histograms drawn from them match the CPU's under one seed.
+#[cfg(feature = "gpu")]
+#[test]
+fn observed_distributions_come_back_as_on_the_cpu() {
+    use cqam_core::register::HybridValue;
+    if cqam_sim::engine::WgpuEngine::new().is_err() {
+        return;
+    }
+    let cpu = run(OBSERVED, &with_engine("cpu")).unwrap_or_else(|e| panic!("{}", e));
+    let gpu = run(OBSERVED, &with_engine("wgpu")).unwrap_or_else(|e| panic!("{}", e));
+    let (c, g) = (cpu.ctx(), gpu.ctx());
+    let (HybridValue::Dist(dc), HybridValue::Dist(dg)) =
+        (c.hregs.get(0).unwrap(), g.hregs.get(0).unwrap())
+    else {
+        panic!("{:?}", g.hregs.get(0))
+    };
+    assert_eq!(
+        dg.iter().map(|x| x.0).collect::<Vec<_>>(),
+        dc.iter().map(|x| x.0).collect::<Vec<_>>()
+    );
+    for r in 0..2 {
+        assert!((g.fregs.get(r).unwrap() - c.fregs.get(r).unwrap()).abs() < 1e-3, "f{}", r);
+    }
+    assert_eq!(g.iregs.get(3).unwrap(), c.iregs.get(3).unwrap());
+
+    let shots = |engine: &str| SimConfig { shots: Some(300), ..with_engine(engine) };
+    let cpu = run(OBSERVED, &shots("cpu")).unwrap_or_else(|e| panic!("{}", e));
+    let gpu = run(OBSERVED, &shots("wgpu")).unwrap_or_else(|e| panic!("{}", e));
+    let (HybridValue::Hist(hc), HybridValue::Hist(hg)) =
+        (cpu.ctx().hregs.get(0).unwrap(), gpu.ctx().hregs.get(0).unwrap())
+    else {
+        panic!("{:?}", gpu.ctx().hregs.get(0))
+    };
+    assert_eq!(hg, hc);
+    assert!(hc.num_outcomes() > 10);
+}

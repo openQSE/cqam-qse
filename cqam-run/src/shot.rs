@@ -92,6 +92,11 @@ pub fn sample_from_dist_seeded(dist: &[(u64, f64)], seed: u64) -> u64 {
     sample_from_dist(dist, &mut rng)
 }
 
+/// The uniform number [`sample_from_dist_seeded`] draws with `seed`.
+pub fn uniform_seeded(seed: u64) -> f64 {
+    ChaCha8Rng::seed_from_u64(seed).gen_range(0.0..1.0)
+}
+
 /// Resample an exact distribution N times into a ShotHistogram.
 ///
 /// The draws are those of [`sample_from_dist`], by binary search of a

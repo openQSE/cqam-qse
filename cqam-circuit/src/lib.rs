@@ -24,8 +24,8 @@ use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::quantum_backend::{
-    Capabilities, KernelParams, MeasResult, ObserveResult, Precision, QOpResult, QRegHandle,
-    QuantumBackend, RegisterOp,
+    Capabilities, DIST_FLOOR, KernelParams, MeasResult, ObserveResult, Precision, QOpResult,
+    QRegHandle, QuantumBackend, RegisterOp,
 };
 
 use cqam_micro::pipeline::CompilationPipeline;
@@ -640,7 +640,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
                     .iter()
                     .filter_map(|(&bitstring, &count)| {
                         let prob = count as f64 / total;
-                        if prob >= 1e-15 { Some((bitstring, prob)) } else { None }
+                        if prob >= DIST_FLOOR { Some((bitstring, prob)) } else { None }
                     })
                     .collect();
                 ObserveResult::Dist(dist)

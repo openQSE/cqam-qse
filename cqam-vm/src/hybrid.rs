@@ -10,7 +10,7 @@ use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ReduceFn};
 use cqam_core::quantum_backend::QuantumBackend;
-use cqam_core::register::HybridValue;
+use cqam_core::register::{DeviceDist, HybridValue};
 use cqam_sim::par::ordered_sum;
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -309,6 +309,9 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         HybridValue::Int(v) => {
                             $ctx.iregs.set($dst, ($body)(v as f64))?;
                         }
+                        HybridValue::DeviceDist(ref dist) => {
+                            $ctx.iregs.set($dst, ($body)(dist.0.mean()?))?;
+                        }
                         _ => {
                             return Err(CqamError::TypeMismatch {
                                 instruction: concat!("HREDUCE/", $name).to_string(),
@@ -343,10 +346,13 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             }
 
             macro_rules! hreduce_dist_to_float {
-                ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
+                ($val:expr, $name:expr, $body:expr, $device:expr, $ctx:expr, $dst:expr) => {
                     match *$val {
                         HybridValue::Dist(ref entries) => {
                             $ctx.fregs.set($dst, ($body)(entries))?;
+                        }
+                        HybridValue::DeviceDist(ref dist) => {
+                            $ctx.fregs.set($dst, ($device)(dist)?)?;
                         }
                         HybridValue::Hist(ref hist) => {
                             let entries = hist.to_dist();
@@ -373,6 +379,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     match *$val {
                         HybridValue::Dist(ref entries) => {
                             $ctx.iregs.set($dst, ($body)(entries))?;
+                        }
+                        // Mode and argmax: the most probable outcome.
+                        HybridValue::DeviceDist(ref dist) => {
+                            $ctx.iregs.set($dst, dist.0.mode()? as i64)?;
                         }
                         HybridValue::Hist(ref hist) => {
                             let entries = hist.to_dist();
@@ -442,6 +452,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                             e.iter().map(|(val, prob)| *val as f64 * prob).sum::<f64>()
                         }
                     },
+                    |d: &DeviceDist| d.0.mean(),
                     ctx,
                     *dst
                 ),
@@ -466,6 +477,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                                 .sum::<f64>()
                         }
                     },
+                    |d: &DeviceDist| d.0.variance(d.0.mean()?),
                     ctx,
                     *dst
                 ),
@@ -541,6 +553,9 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 },
 
                 ReduceFn::Expect => {
+                    // Eigenvalues come from CMEM per outcome: read it back.
+                    let host = hybrid_val.to_host()?;
+                    let hybrid_val = &*host;
                     let entries: Vec<(u64, f64)>;
                     let entries_ref: &[(u64, f64)] = if let HybridValue::Dist(ref e) = *hybrid_val {
                         e
