@@ -132,14 +132,8 @@ impl QasmFormat for Instruction {
             Instruction::ZMul { dst, lhs, rhs } => {
                 vec![
                     format!("// ZMUL: Z{} = Z{} * Z{}", dst, lhs, rhs),
-                    format!(
-                        "float[64] _tmp_re = Z{}_re * Z{}_re - Z{}_im * Z{}_im;",
-                        lhs, rhs, lhs, rhs
-                    ),
-                    format!(
-                        "float[64] _tmp_im = Z{}_re * Z{}_im + Z{}_im * Z{}_re;",
-                        lhs, rhs, lhs, rhs
-                    ),
+                    format!("_tmp_re = Z{}_re * Z{}_re - Z{}_im * Z{}_im;", lhs, rhs, lhs, rhs),
+                    format!("_tmp_im = Z{}_re * Z{}_im + Z{}_im * Z{}_re;", lhs, rhs, lhs, rhs),
                     format!("Z{}_re = _tmp_re;", dst),
                     format!("Z{}_im = _tmp_im;", dst),
                 ]
@@ -147,16 +141,13 @@ impl QasmFormat for Instruction {
             Instruction::ZDiv { dst, lhs, rhs } => {
                 vec![
                     format!("// ZDIV: Z{} = Z{} / Z{}", dst, lhs, rhs),
+                    format!("_denom = Z{}_re * Z{}_re + Z{}_im * Z{}_im;", rhs, rhs, rhs, rhs),
                     format!(
-                        "float[64] _denom = Z{}_re * Z{}_re + Z{}_im * Z{}_im;",
-                        rhs, rhs, rhs, rhs
-                    ),
-                    format!(
-                        "float[64] _tmp_re = (Z{}_re * Z{}_re + Z{}_im * Z{}_im) / _denom;",
+                        "_tmp_re = (Z{}_re * Z{}_re + Z{}_im * Z{}_im) / _denom;",
                         lhs, rhs, lhs, rhs
                     ),
                     format!(
-                        "float[64] _tmp_im = (Z{}_im * Z{}_re - Z{}_re * Z{}_im) / _denom;",
+                        "_tmp_im = (Z{}_im * Z{}_re - Z{}_re * Z{}_im) / _denom;",
                         lhs, rhs, lhs, rhs
                     ),
                     format!("Z{}_re = _tmp_re;", dst),

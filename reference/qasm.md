@@ -32,6 +32,8 @@ In standalone mode, the emitter declares only registers that appear in the progr
 | CMEM (if used) | `array[int[64], 65536] CMEM;` |
 
 Complex registers are lowered to paired floats (real and imaginary parts).
+A program with `zmul` or `zdiv` also declares their temporaries once:
+`float[64] _tmp_re;`, `float[64] _tmp_im;` and `float[64] _denom;`.
 
 ## 4. Instruction Translation
 
@@ -97,7 +99,8 @@ Complex operations are lowered to paired float operations:
 | CQAM | QASM |
 |------|------|
 | `zadd z2, z0, z1` | `Z2_re = Z0_re + Z1_re;` and `Z2_im = Z0_im + Z1_im;` |
-| `zmul z2, z0, z1` | Standard (a+bi)(c+di) expansion |
+| `zmul z2, z0, z1` | Standard (a+bi)(c+di) expansion, through `_tmp_re` and `_tmp_im` |
+| `zdiv z2, z0, z1` | Division by the conjugate, through `_denom`, `_tmp_re` and `_tmp_im` |
 | `zldi z0, 3, -2` | `Z0_re = 3.0;` and `Z0_im = -2.0;` |
 
 ### 4.8 Type Conversion

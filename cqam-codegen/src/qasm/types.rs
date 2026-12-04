@@ -85,6 +85,9 @@ pub struct UsedRegisters {
     pub uses_cmem: bool,
     /// Whether any instruction accesses QMEM (QLoad, QStore).
     pub uses_qmem: bool,
+    /// Whether `zmul` or `zdiv` is used: they compute through the
+    /// temporaries `_tmp_re`, `_tmp_im` and `_denom`, declared once.
+    pub uses_complex_temps: bool,
     /// Set of kernel IDs referenced by QKernel instructions.
     pub kernel_ids: BTreeSet<KernelId>,
     /// Label names in program order (from Label instructions).

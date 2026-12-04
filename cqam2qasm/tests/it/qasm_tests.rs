@@ -185,9 +185,10 @@ fn test_qasm_complex_mul_lowering() {
     let config = EmitConfig::standalone();
     let output = emit_qasm_program(&program, &config);
     // Check cross-term multiplication formula
-    // ZMul now uses temporaries to avoid aliasing
-    assert!(output.contains("float[64] _tmp_re = Z1_re * Z2_re - Z1_im * Z2_im;"));
-    assert!(output.contains("float[64] _tmp_im = Z1_re * Z2_im + Z1_im * Z2_re;"));
+    // ZMul uses temporaries, declared once, to avoid aliasing
+    assert!(output.contains("float[64] _tmp_re;"));
+    assert!(output.contains("_tmp_re = Z1_re * Z2_re - Z1_im * Z2_im;"));
+    assert!(output.contains("_tmp_im = Z1_re * Z2_im + Z1_im * Z2_re;"));
     assert!(output.contains("Z0_re = _tmp_re;"));
     assert!(output.contains("Z0_im = _tmp_im;"));
 }

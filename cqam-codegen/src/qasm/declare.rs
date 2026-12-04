@@ -17,7 +17,8 @@ use std::collections::BTreeSet;
 /// Returns a string containing one declaration per line, in the order:
 /// 1. Integer registers (`int[64]`)
 /// 2. Float registers (`float[64]`)
-/// 3. Complex register pairs (`float[64]` for _re and _im)
+/// 3. Complex register pairs (`float[64]` for _re and _im), and the
+///    temporaries of `zmul` and `zdiv`
 /// 4. Quantum registers (`qubit[qubits]`)
 /// 5. Hybrid/measurement registers (`bit[qubits]`), one bit per qubit
 /// 6. CMEM array (if used)
@@ -40,6 +41,13 @@ pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
     for &r in &used.complex_regs {
         lines.push(format!("float[64] Z{}_re;", r));
         lines.push(format!("float[64] Z{}_im;", r));
+    }
+
+    // The temporaries of zmul and zdiv, which may write an operand
+    if used.uses_complex_temps {
+        for temp in ["_tmp_re", "_tmp_im", "_denom"] {
+            lines.push(format!("float[64] {};", temp));
+        }
     }
 
     // Quantum registers

@@ -48,6 +48,7 @@ fn scan_instruction(instr: &Instruction, used: &mut UsedRegisters) {
         | Instruction::QPrepsm { .. }
         | Instruction::HReduce { func: ReduceFn::Expect, .. } => used.uses_cmem = true,
         Instruction::QLoad { .. } | Instruction::QStore { .. } => used.uses_qmem = true,
+        Instruction::ZMul { .. } | Instruction::ZDiv { .. } => used.uses_complex_temps = true,
         Instruction::QKernel { kernel, .. }
         | Instruction::QKernelF { kernel, .. }
         | Instruction::QKernelZ { kernel, .. } => {

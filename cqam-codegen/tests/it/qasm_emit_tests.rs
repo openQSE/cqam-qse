@@ -1334,3 +1334,20 @@ fn test_registers_have_the_pragma_qubit_count() {
     let three = emit_qasm(&parse_program(&source("#! qubits 4\n")).unwrap(), &three);
     assert!(three.qasm.contains("qubit[3] q0;") && three.qasm.contains("swap q0[0], q0[2];"));
 }
+
+/// zmul and zdiv compute through temporaries, which may not be declared
+/// twice: a program with several declares each once, before the body.
+#[test]
+fn test_complex_temporaries_are_declared_once() {
+    let source = "zmul z0, z0, z1\nzmul z2, z0, z1\nzdiv z1, z1, z2\n";
+    let program = parse_program(source).unwrap().instructions;
+    let output = emit_qasm_program(&program, &EmitConfig::standalone());
+    let body = output.find("=== Program Body ===").unwrap();
+    for temp in ["_tmp_re", "_tmp_im", "_denom"] {
+        let declaration = format!("float[64] {temp};");
+        assert_eq!(output.matches(&declaration).count(), 1, "{output}");
+        assert!(output.find(&declaration).unwrap() < body, "{output}");
+    }
+    assert_eq!(output.matches("float[64] _").count(), 3, "{output}");
+    assert!(output.contains("_tmp_re = Z0_re * Z1_re - Z0_im * Z1_im;"), "{output}");
+}
