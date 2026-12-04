@@ -431,6 +431,16 @@ impl<E: StateEngine> SimulationBackend<E> {
         self.noise_model.as_ref().filter(|noise| noise.has_readout_noise())
     }
 
+    /// The bit a measurement of `qubit` reports when it collapsed to
+    /// `outcome`: the outcome itself, or with readout error a draw from the
+    /// model's confusion of it (one more uniform number).
+    fn read_out(&mut self, outcome: u8, qubit: u8) -> u8 {
+        let Some(noise) = self.readout_noise().cloned() else { return outcome };
+        let mut probs = [f64::from(1 - outcome), f64::from(outcome)];
+        noise.readout_noise(&mut probs, qubit);
+        if self.rng.r#gen::<f64>() < probs[0] { 0 } else { 1 }
+    }
+
     /// The probabilities of the outcomes of reading out every qubit of
     /// `state`: its basis-state probabilities, through the readout error.
     fn observed_probabilities(&self, state: &E::State) -> Result<Vec<f64>, CqamError> {
@@ -667,7 +677,8 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         self.check_qubit(handle, target_qubit, "QMEAS")?;
         let r = self.rng.r#gen();
         let (engine, state) = self.engine_and_state(handle)?;
-        let outcome = engine.measure(state, target_qubit, r)?;
+        let collapsed = engine.measure(state, target_qubit, r)?;
+        let outcome = self.read_out(collapsed, target_qubit);
         let state = self.take_state(handle)?;
         let (new_handle, result) = self.alloc_result(state, None);
         Ok((new_handle, MeasResult { outcome, purity: result.purity }))

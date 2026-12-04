@@ -321,7 +321,9 @@ pub trait QuantumBackend: Send {
     ///
     /// Maps to: QMEAS
     /// Returns the measurement outcome and a new handle for the
-    /// post-measurement state. The old handle is invalidated.
+    /// post-measurement state. The old handle is invalidated. Under a noise
+    /// model with readout error the reported outcome may differ from the
+    /// one the state collapsed to.
     fn measure_qubit(
         &mut self,
         handle: QRegHandle,

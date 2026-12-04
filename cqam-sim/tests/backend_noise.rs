@@ -248,3 +248,47 @@ fn probability_observations_include_readout_error() {
         assert!((p - expected).abs() < 1e-12, "{:?}: PROB {} != {}", method, p, expected);
     }
 }
+
+/// QMEAS reports its outcome through the readout error; the register
+/// collapses to the true outcome. Readout error used to apply only to
+/// QOBSERVE.
+#[test]
+fn qubit_measurements_include_readout_error() {
+    // Every 0 reads as 1; a 1 always reads correctly.
+    let noise = Arc::new(SuperconductingNoise {
+        readout_error: (1.0, 0.0),
+        thermal_population: 0.0,
+        ..SuperconductingNoise::default()
+    });
+    for method in [NoiseMethod::DensityMatrix, NoiseMethod::Trajectory] {
+        let mut backend = SimulationBackend::new();
+        backend.set_noise_model(Some(noise.clone()), method);
+        for dist in [DistId::Zero, DistId::Uniform] {
+            let (h, _) = backend.prep(dist, 1, false).unwrap();
+            let (post, meas) = backend.measure_qubit(h, 0).unwrap();
+            assert_eq!(meas.outcome, 1, "{:?} {:?}", method, dist);
+            let probs = backend.diagonal_probabilities(post).unwrap();
+            assert!(probs.iter().any(|p| (p - 1.0).abs() < 1e-12), "collapsed: {:?}", probs);
+        }
+    }
+
+    // A 10% 0->1 error on |0>: about one read in ten is wrong.
+    let noise = Arc::new(SuperconductingNoise {
+        readout_error: (0.1, 0.0),
+        thermal_population: 0.0,
+        ..SuperconductingNoise::default()
+    });
+    let mut backend = SimulationBackend::new();
+    backend.set_rng_seed(7);
+    backend.set_noise_model(Some(noise), NoiseMethod::Trajectory);
+    let ones: u32 = (0..4000)
+        .map(|_| {
+            let (h, _) = backend.prep(DistId::Zero, 1, false).unwrap();
+            let (post, meas) = backend.measure_qubit(h, 0).unwrap();
+            assert!((backend.diagonal_probabilities(post).unwrap()[0] - 1.0).abs() < 1e-12);
+            backend.release(post);
+            meas.outcome as u32
+        })
+        .sum();
+    assert!((300..500).contains(&ones), "{} of 4000 read as 1", ones);
+}
