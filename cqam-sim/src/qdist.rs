@@ -13,7 +13,7 @@
 //! - [`QDist::concentration_metric`] — inverse HHI, measuring spread.
 
 use cqam_core::sampling::pick;
-use rand::Rng;
+use rand::{Rng, RngCore};
 
 /// A discrete probability distribution over a typed domain.
 ///
@@ -121,10 +121,11 @@ impl QDist<u16> {
 /// Implemented on [`QDist<u16>`] for basis-state distributions arising from
 /// quantum register measurement.
 pub trait Measurable<TOut> {
-    /// Sample one outcome stochastically according to the probability weights.
+    /// Sample one outcome stochastically according to the probability
+    /// weights, with a draw from `rng`.
     ///
     /// Returns `None` if the domain is empty.
-    fn measure(&self) -> Option<TOut>;
+    fn measure(&self, rng: &mut dyn RngCore) -> Option<TOut>;
 
     /// Return the outcome with the highest probability (argmax).
     ///
@@ -141,12 +142,11 @@ pub trait Measurable<TOut> {
 impl Measurable<u16> for QDist<u16> {
     /// Stochastic measurement: sample from the probability distribution
     /// using weighted random selection.
-    fn measure(&self) -> Option<u16> {
+    fn measure(&self, rng: &mut dyn RngCore) -> Option<u16> {
         if self.domain.is_empty() {
             return None;
         }
 
-        let mut rng = rand::thread_rng();
         let r: f64 = rng.r#gen();
 
         // Fallback to the last element (floating-point rounding).

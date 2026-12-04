@@ -3,6 +3,8 @@
 
 use cqam_sim::complex::C64;
 use cqam_sim::density_matrix::DensityMatrix;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 
 // =============================================================================
 // Construction tests
@@ -200,8 +202,9 @@ fn test_apply_unitary_hadamard() {
 fn test_measure_zero_state() {
     let dm = DensityMatrix::new_zero_state(2);
     // All measurements should return 0
+    let mut rng = ChaCha8Rng::seed_from_u64(2);
     for _ in 0..100 {
-        let (outcome, collapsed) = dm.measure_all();
+        let (outcome, collapsed) = dm.measure_all(&mut rng);
         assert_eq!(outcome, 0, "Zero state should always measure 0");
         assert!((collapsed.get(0, 0).0 - 1.0).abs() < 1e-10);
     }

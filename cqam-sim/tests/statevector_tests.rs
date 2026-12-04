@@ -4,6 +4,8 @@ use cqam_sim::complex::C64;
 use cqam_sim::density_matrix::DensityMatrix;
 use cqam_sim::kernel::Kernel;
 use cqam_sim::statevector::Statevector;
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
 
 // =============================================================================
 // Construction tests
@@ -137,8 +139,9 @@ fn test_sv_measure_deterministic() {
 #[test]
 fn test_sv_measure_all_zero_state() {
     let sv = Statevector::new_zero_state(2);
+    let mut rng = ChaCha8Rng::seed_from_u64(3);
     for _ in 0..20 {
-        let (outcome, collapsed) = sv.measure_all();
+        let (outcome, collapsed) = sv.measure_all(&mut rng);
         assert_eq!(outcome, 0);
         assert!((collapsed.amplitude(0).0 - 1.0).abs() < 1e-12);
     }
@@ -466,5 +469,5 @@ fn test_sv_outcomes_above_16_bits() {
     amps[state] = C64::ONE;
     let sv = Statevector::from_amplitudes(amps).unwrap();
     assert_eq!(sv.measure_deterministic(), state as u64);
-    assert_eq!(sv.measure_all().0, state as u64);
+    assert_eq!(sv.measure_all(&mut ChaCha8Rng::seed_from_u64(4)).0, state as u64);
 }

@@ -1,6 +1,12 @@
 //! Tests for the `Measurable` trait on `QDist`.
 
 use cqam_sim::qdist::{Measurable, QDist};
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+
+fn rng() -> ChaCha8Rng {
+    ChaCha8Rng::seed_from_u64(5)
+}
 
 #[test]
 fn test_measure_deterministic_returns_max_probability_value() {
@@ -28,11 +34,12 @@ fn test_stochastic_measure_distribution() {
     let qdist = QDist::new("qX", vec![0u16, 1], vec![0.2, 0.8]).unwrap();
 
     let num_samples = 10_000;
+    let mut rng = rng();
     let mut count_0 = 0usize;
     let mut count_1 = 0usize;
 
     for _ in 0..num_samples {
-        match qdist.measure() {
+        match qdist.measure(&mut rng) {
             Some(0) => count_0 += 1,
             Some(1) => count_1 += 1,
             _ => panic!("Unexpected measurement result"),
@@ -52,15 +59,16 @@ fn test_stochastic_measure_delta_distribution() {
     // Delta distribution: all probability on state 5
     let qdist = QDist::new("qX", vec![5u16], vec![1.0]).unwrap();
 
+    let mut rng = rng();
     for _ in 0..100 {
-        assert_eq!(qdist.measure(), Some(5u16));
+        assert_eq!(qdist.measure(&mut rng), Some(5u16));
     }
 }
 
 #[test]
 fn test_measure_empty_distribution() {
     let qdist: QDist<u16> = QDist::new("empty", vec![], vec![]).unwrap();
-    assert_eq!(qdist.measure(), None);
+    assert_eq!(qdist.measure(&mut rng()), None);
     assert_eq!(qdist.measure_deterministic(), None);
 }
 

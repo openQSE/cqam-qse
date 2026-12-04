@@ -224,11 +224,6 @@ impl QuantumRegister {
             }
         }
     }
-
-    /// Measure a single qubit using thread-local RNG (non-reproducible).
-    pub fn measure_qubit(&self, target: u8) -> (u8, QuantumRegister) {
-        self.measure_qubit_with_rng(target, &mut rand::thread_rng())
-    }
 }
 
 // =============================================================================

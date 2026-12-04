@@ -418,17 +418,11 @@ impl Statevector {
         (outcome, Statevector { num_qubits: self.num_qubits, amplitudes: result })
     }
 
-    /// Measure a single qubit using thread-local RNG (non-reproducible).
-    pub fn measure_qubit(&self, target: u8) -> (u8, Statevector) {
-        self.measure_qubit_with_rng(target, &mut rand::thread_rng())
-    }
-
-    /// Measure all qubits, returning (outcome, collapsed state).
-    pub fn measure_all(&self) -> (u64, Statevector) {
+    /// Measure all qubits with a draw from `rng`, returning (outcome,
+    /// collapsed state).
+    pub fn measure_all(&self, rng: &mut impl Rng) -> (u64, Statevector) {
         let dim = self.dimension();
         let probs = self.diagonal_probabilities();
-
-        let mut rng = rand::thread_rng();
         let r: f64 = rng.r#gen();
 
         let outcome = pick(probs, r).unwrap_or(dim - 1);

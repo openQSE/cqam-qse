@@ -279,7 +279,9 @@ pub struct CircuitBackend<Q: QpuBackend> {
     metrics: QpuMetrics,
     /// Random stream for SAMPLE draws: seeded once by `set_rng_seed` and
     /// advanced by every draw. `None` draws from the thread RNG.
-    rng: Option<ChaCha8Rng>,
+    /// Draws for sample-mode observations: entropy-seeded until
+    /// `set_rng_seed`.
+    rng: ChaCha8Rng,
 }
 
 impl<Q: QpuBackend> CircuitBackend<Q> {
@@ -301,7 +303,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             convergence,
             shot_budget,
             metrics: QpuMetrics::default(),
-            rng: None,
+            rng: ChaCha8Rng::from_entropy(),
         }
     }
 
@@ -653,15 +655,8 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             ObserveMode::Sample => {
                 // Pick one bitstring proportional to counts using an RNG
                 let total = raw.total_shots;
-                let chosen = if let Some(rng) = self.rng.as_mut() {
-                    let r: u32 = rng.r#gen::<u32>() % total;
-                    pick_weighted(&raw.counts, r)
-                } else {
-                    use rand::thread_rng;
-                    let mut rng = thread_rng();
-                    let r: u32 = rng.r#gen::<u32>() % total;
-                    pick_weighted(&raw.counts, r)
-                };
+                let r: u32 = self.rng.r#gen::<u32>() % total;
+                let chosen = pick_weighted(&raw.counts, r);
                 ObserveResult::Sample(chosen as i64)
             }
         };
@@ -855,21 +850,19 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     }
 
     fn set_rng_seed(&mut self, seed: u64) {
-        self.rng = Some(ChaCha8Rng::seed_from_u64(seed));
+        self.rng = ChaCha8Rng::seed_from_u64(seed);
     }
 
     fn fork_rng(&mut self, thread_id: u16) {
         // As SimulationBackend::fork_rng: a fresh key from the current
         // state, then one stream per thread, so forked threads do not
         // replay each other's draws.
-        if let Some(rng) = self.rng.as_mut() {
-            let mut derive = rng.clone();
-            derive.set_stream(u64::MAX);
-            let mut key = [0u8; 32];
-            derive.fill_bytes(&mut key);
-            *rng = ChaCha8Rng::from_seed(key);
-            rng.set_stream(thread_id as u64);
-        }
+        let mut derive = self.rng.clone();
+        derive.set_stream(u64::MAX);
+        let mut key = [0u8; 32];
+        derive.fill_bytes(&mut key);
+        self.rng = ChaCha8Rng::from_seed(key);
+        self.rng.set_stream(thread_id as u64);
     }
 
     // =========================================================================

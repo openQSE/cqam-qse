@@ -85,17 +85,11 @@ impl DensityMatrix {
         (outcome, result)
     }
 
-    /// Measure a single qubit using thread-local RNG (non-reproducible).
-    pub fn measure_qubit(&self, target: u8) -> (u8, DensityMatrix) {
-        self.measure_qubit_with_rng(target, &mut rand::thread_rng())
-    }
-
-    /// Stochastic measurement of all qubits using the Born rule.
-    pub fn measure_all(&self) -> (u64, DensityMatrix) {
+    /// Stochastic measurement of all qubits using the Born rule, with a
+    /// draw from `rng`.
+    pub fn measure_all(&self, rng: &mut impl Rng) -> (u64, DensityMatrix) {
         let dim = self.dimension();
         let probs = self.diagonal_probabilities();
-
-        let mut rng = rand::thread_rng();
         let r: f64 = rng.r#gen();
 
         let outcome = pick(probs, r).unwrap_or(dim - 1);

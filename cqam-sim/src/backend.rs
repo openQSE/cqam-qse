@@ -455,7 +455,7 @@ impl<E: StateEngine> SimulationBackend<E> {
         mode: ObserveMode,
         ctx0: usize,
         _ctx1: usize,
-        rng: Option<&mut ChaCha8Rng>,
+        rng: &mut ChaCha8Rng,
     ) -> Result<ObserveResult, CqamError> {
         let dim = 1usize << self.engine.num_qubits(state);
         match mode {
@@ -486,11 +486,7 @@ impl<E: StateEngine> SimulationBackend<E> {
                 Ok(ObserveResult::Prob(p))
             }
             ObserveMode::Sample => {
-                let r: f64 = if let Some(rng) = rng {
-                    rng.gen_range(0.0..1.0)
-                } else {
-                    rand::thread_rng().gen_range(0.0..1.0)
-                };
+                let r: f64 = rng.gen_range(0.0..1.0);
                 // Readout error mixes the outcomes: it needs them all.
                 if self.readout_noise().is_none() {
                     return Ok(ObserveResult::Sample(self.engine.sample(state, r)? as i64));
@@ -653,7 +649,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
     ) -> Result<ObserveResult, CqamError> {
         let state = self.take_state(handle)?;
         let mut rng = self.rng.clone();
-        let result = self.observe_impl(&state, mode, ctx0, ctx1, Some(&mut rng));
+        let result = self.observe_impl(&state, mode, ctx0, ctx1, &mut rng);
         // Advance the real RNG if Sample mode was used (to keep determinism)
         if matches!(mode, ObserveMode::Sample) {
             self.rng = rng;
