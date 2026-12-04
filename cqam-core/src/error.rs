@@ -11,7 +11,11 @@ use crate::register::RegFile;
 ///
 /// Covers parsing, execution, I/O, and configuration errors.
 /// All library functions return `Result<T, CqamError>` instead of panicking.
+///
+/// New variants may be added without a major version change, so a `match`
+/// outside this crate needs a `_` arm.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum CqamError {
     /// Type mismatch during instruction execution (e.g., wrong register file,
     /// wrong HybridValue variant for a reduction).
