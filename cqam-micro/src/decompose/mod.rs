@@ -32,10 +32,14 @@ use cqam_core::quantum_backend::KernelParams;
 /// Walks the ops list. For each op:
 /// - Gate1q/Gate2q already in standard set: pass through unchanged.
 /// - Kernel ops: dispatch to kernel-specific decomposer.
-/// - Prep with non-Zero distribution: decompose into gate sequence after a
-///   Zero-state prep (hardware assumes |0> reset; gates create the target state).
-/// - Measure, Barrier, Reset, MeasQubit: pass through unchanged.
-/// - CustomUnitary: return MicroError::UnsupportedGate.
+/// - Prep: a Zero-state prep (hardware assumes |0> reset), then the gates
+///   that create the distribution.
+/// - PrepProduct: one U3 and its global phase per qubit.
+/// - CustomUnitary on one qubit: a U3 and its global phase; on more,
+///   MicroError::UnsupportedGate.
+/// - Measure, Barrier, Reset, MeasQubit, GlobalPhase: pass through unchanged.
+///
+/// Decompositions are exact, global phase included.
 pub fn decompose_to_standard(
     program: &circuit_ir::MicroProgram,
 ) -> Result<circuit_ir::MicroProgram, MicroError> {
