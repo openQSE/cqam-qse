@@ -2,9 +2,9 @@
 
 use super::DensityMatrix;
 use crate::complex::C64;
-use crate::constants::{MAX_QUBITS, PAR_THRESHOLD};
+use crate::constants::MAX_QUBITS;
+use crate::par;
 use cqam_engine::prim::Prim;
-use rayon::prelude::*;
 
 // =============================================================================
 // Unitary Application
@@ -58,25 +58,12 @@ impl DensityMatrix {
             phases.len()
         );
 
-        if dim >= PAR_THRESHOLD {
-            let data = &mut self.data;
-            // Process each row in parallel
-            data.par_chunks_mut(dim).enumerate().for_each(|(i, row)| {
-                let pi = phases[i];
-                for (j, entry) in row.iter_mut().enumerate() {
-                    // rho'[i][j] = phases[i] * conj(phases[j]) * rho[i][j]
-                    let pj_conj = phases[j].conj();
-                    *entry = pi * (pj_conj * *entry);
-                }
-            });
-        } else {
-            for (i, &pi) in phases.iter().enumerate() {
-                for (j, &pj) in phases.iter().enumerate() {
-                    let pj_conj = pj.conj();
-                    self.data[i * dim + j] = pi * (pj_conj * self.data[i * dim + j]);
-                }
-            }
+        if self.num_qubits == 0 {
+            self.data[0] = phases[0] * (phases[0].conj() * self.data[0]);
+            return;
         }
+        let targets = (0..self.num_qubits).collect();
+        self.apply_prim(&Prim::Diag { targets, controls: vec![], d: phases.to_vec() });
     }
 }
 
@@ -159,45 +146,12 @@ impl DensityMatrix {
         let dim_ab = dim_a * dim_b;
 
         // Kronecker product: result[i*dim_b + j][k*dim_b + l] = self[i][k] * other[j][l]
-        let data: Vec<C64> = if dim_ab >= PAR_THRESHOLD {
-            let self_data = &self.data;
-            let other_data = &other.data;
-            (0..dim_a)
-                .into_par_iter()
-                .flat_map(|i| {
-                    let mut block = vec![C64::ZERO; dim_b * dim_ab];
-                    for j in 0..dim_b {
-                        let row = i * dim_b + j;
-                        for k in 0..dim_a {
-                            let a_ik = self_data[i * dim_a + k];
-                            for l in 0..dim_b {
-                                let col = k * dim_b + l;
-                                let b_jl = other_data[j * dim_b + l];
-                                block[j * dim_ab + col] = a_ik * b_jl;
-                            }
-                        }
-                        let _ = row; // used for clarity
-                    }
-                    block
-                })
-                .collect()
-        } else {
-            let mut data = vec![C64::ZERO; dim_ab * dim_ab];
-            for i in 0..dim_a {
-                for j in 0..dim_b {
-                    let row = i * dim_b + j;
-                    for k in 0..dim_a {
-                        let a_ik = self.data[i * dim_a + k];
-                        for l in 0..dim_b {
-                            let col = k * dim_b + l;
-                            let b_jl = other.data[j * dim_b + l];
-                            data[row * dim_ab + col] = a_ik * b_jl;
-                        }
-                    }
-                }
-            }
-            data
-        };
+        let data = par::map(dim_ab * dim_ab, |x| {
+            let (row, col) = (x / dim_ab, x % dim_ab);
+            let (i, j) = (row / dim_b, row % dim_b);
+            let (k, l) = (col / dim_b, col % dim_b);
+            self.data[i * dim_a + k] * other.data[j * dim_b + l]
+        });
 
         DensityMatrix { num_qubits: n_total, data }
     }

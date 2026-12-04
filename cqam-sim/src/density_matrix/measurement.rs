@@ -2,10 +2,9 @@
 
 use super::DensityMatrix;
 use crate::complex::C64;
-use crate::constants::PAR_THRESHOLD;
+use crate::par;
 use cqam_core::sampling::pick;
 use rand::Rng;
-use rayon::prelude::*;
 
 // =============================================================================
 // Measurement
@@ -124,10 +123,6 @@ impl DensityMatrix {
     /// Extract the diagonal probabilities as a Vec.
     pub fn diagonal_probabilities(&self) -> Vec<f64> {
         let dim = self.dimension();
-        if dim >= PAR_THRESHOLD {
-            (0..dim).into_par_iter().map(|k| self.data[k * dim + k].0).collect()
-        } else {
-            (0..dim).map(|k| self.data[k * dim + k].0).collect()
-        }
+        par::map(dim, |k| self.data[k * dim + k].0)
     }
 }

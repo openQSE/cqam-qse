@@ -3,8 +3,8 @@
 use super::DensityMatrix;
 use super::jacobi::jacobi_eigenvalues;
 use crate::complex::C64;
-use crate::constants::{EF_EPSILON, PAR_THRESHOLD, SF_EPSILON};
-use rayon::prelude::*;
+use crate::constants::{EF_EPSILON, SF_EPSILON};
+use crate::par;
 
 // =============================================================================
 // Metrics
@@ -16,12 +16,7 @@ impl DensityMatrix {
     /// Computed as `sum_{i,j} |rho[i][j]|^2` (which equals `Tr(rho^2)` for
     /// Hermitian rho).
     pub fn purity(&self) -> f64 {
-        let dim = self.dimension();
-        if dim >= PAR_THRESHOLD {
-            crate::par::ordered_sum(self.data.len(), 0.0, |i| self.data[i].norm_sq())
-        } else {
-            self.data.iter().map(|z| z.norm_sq()).sum()
-        }
+        par::ordered_sum(self.data.len(), 0.0, |i| self.data[i].norm_sq())
     }
 
     /// Returns true if any qubit's single-qubit reduced state has purity < 1 - epsilon.
@@ -152,14 +147,10 @@ impl DensityMatrix {
             return 0.0;
         }
         let eigenvalues = self.eigenvalues();
-        let raw_entropy: f64 = if dim >= PAR_THRESHOLD {
-            crate::par::ordered_sum(eigenvalues.len(), 0.0, |i| {
-                let lam = eigenvalues[i];
-                if lam > 1e-15 { -lam * lam.ln() } else { 0.0 }
-            })
-        } else {
-            eigenvalues.iter().filter(|&&lam| lam > 1e-15).map(|&lam| -lam * lam.ln()).sum()
-        };
+        let raw_entropy = par::ordered_sum(eigenvalues.len(), 0.0, |i| {
+            let lam = eigenvalues[i];
+            if lam > 1e-15 { -lam * lam.ln() } else { 0.0 }
+        });
         let max_entropy = (dim as f64).ln();
         if max_entropy > 0.0 { raw_entropy / max_entropy } else { 0.0 }
     }
@@ -195,39 +186,11 @@ impl DensityMatrix {
         let dim = self.dimension();
 
         // rho_A[i][j] = sum_k rho[i*dim_b + k][j*dim_b + k]
-        let rho_a: Vec<C64> = if dim >= PAR_THRESHOLD {
-            let data = &self.data;
-            (0..dim_a)
-                .into_par_iter()
-                .flat_map(|i| {
-                    (0..dim_a)
-                        .map(|j| {
-                            let mut sum = C64::ZERO;
-                            for k in 0..dim_b {
-                                let r = i * dim_b + k;
-                                let c = j * dim_b + k;
-                                sum += data[r * dim + c];
-                            }
-                            sum
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect()
-        } else {
-            let mut rho_a = vec![C64::ZERO; dim_a * dim_a];
-            for i in 0..dim_a {
-                for j in 0..dim_a {
-                    let mut sum = C64::ZERO;
-                    for k in 0..dim_b {
-                        let row = i * dim_b + k;
-                        let col = j * dim_b + k;
-                        sum += self.data[row * dim + col];
-                    }
-                    rho_a[i * dim_a + j] = sum;
-                }
-            }
-            rho_a
-        };
+        let rho_a = par::map(dim_a * dim_a, |x| {
+            let (i, j) = (x / dim_a, x % dim_a);
+            (0..dim_b)
+                .fold(C64::ZERO, |sum, k| sum + self.data[(i * dim_b + k) * dim + j * dim_b + k])
+        });
 
         DensityMatrix { num_qubits: num_qubits_a, data: rho_a }
     }
