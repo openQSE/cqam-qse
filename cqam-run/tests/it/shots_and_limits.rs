@@ -226,9 +226,11 @@ fn the_cycle_limit_is_a_reported_stop_not_a_halt() {
         result.stop
     );
     assert!(!result.ctx().psw.trap_halt);
+    assert_eq!(result.ctx().cycle_count, 50);
 
     let in_shot_mode = run(LOOP, &SimConfig { max_cycles: Some(50), ..shots(10, 1) });
     assert!(matches!(in_shot_mode.stop, Some(EarlyStop::CycleLimit { thread: 0, .. })));
+    assert_eq!(in_shot_mode.ctx().cycle_count, 50);
 }
 
 #[test]
@@ -278,6 +280,24 @@ const STOPS: [&str; 2] = [
     "#! qubits 3\nildi r1, 0\nqprep q0, uniform\nqmeas r2, q0, r1\njif r2, spin\n\
      qobserve h0, q0\nhalt\nspin:\njmp spin\n",
 ];
+
+#[test]
+fn a_replay_counts_the_cycles_before_its_section() {
+    // A shot whose measurement gives 1 spins; the run stops when the
+    // thread's cycles, those before the section included, reach the limit.
+    let mut replays = 0;
+    for seed in [1, 5, 8] {
+        let result = run(STOPS[1], &SimConfig { max_cycles: Some(300), ..shots(150, seed) });
+        match result.stop {
+            Some(EarlyStop::CycleLimit { thread: 0, limit: 300, shot, .. }) => {
+                replays += shot.is_some() as usize;
+            }
+            other => panic!("seed {}: {:?}", seed, other),
+        }
+        assert_eq!(result.ctx().cycle_count, 300, "seed {}", seed);
+    }
+    assert!(replays > 0, "no replay reached the limit");
+}
 
 #[test]
 fn shot_replays_give_the_same_results_on_any_number_of_threads() {
