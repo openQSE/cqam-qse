@@ -6,8 +6,39 @@
 //! using O(2^n) memory per trajectory instead of O(4^n) for density matrices.
 
 use crate::complex::C64;
+use cqam_engine::prim::Prim;
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
+
+/// Sample one branch of a one- or two-qubit channel ([`Prim::Channel`]) on
+/// a statevector: [`apply_kraus_to_statevector_single`] or
+/// [`apply_kraus_to_statevector_two`]. Returns `true` on a quantum jump.
+///
+/// # Panics
+/// Panics if `channel` is not a channel on one or two qubits.
+pub fn sample_channel(
+    amplitudes: &mut [C64],
+    num_qubits: u8,
+    channel: &Prim,
+    rng: &mut ChaCha8Rng,
+) -> bool {
+    let Prim::Channel { targets, kraus } = channel else {
+        panic!("{:?} is not a channel", channel)
+    };
+    match *targets.as_slice() {
+        [q] => {
+            let ops: Vec<[C64; 4]> =
+                kraus.iter().map(|k| k.as_slice().try_into().expect("2x2")).collect();
+            apply_kraus_to_statevector_single(amplitudes, num_qubits, q, &ops, rng)
+        }
+        [a, b] => {
+            let ops: Vec<[C64; 16]> =
+                kraus.iter().map(|k| k.as_slice().try_into().expect("4x4")).collect();
+            apply_kraus_to_statevector_two(amplitudes, num_qubits, a, b, &ops, rng)
+        }
+        _ => panic!("trajectories sample one- and two-qubit channels, not {:?}", targets),
+    }
+}
 
 /// Apply a single-qubit Kraus channel stochastically to a statevector.
 ///

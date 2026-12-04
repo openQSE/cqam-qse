@@ -31,6 +31,7 @@ pub mod trapped_ion;
 
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
+use cqam_engine::prim::Prim;
 use rand_chacha::ChaCha8Rng;
 
 pub use neutral_atom::NeutralAtomNoise;
@@ -60,18 +61,53 @@ pub enum NoiseMethod {
 /// Implementations must be Send + Sync to support shot-mode parallelism.
 /// The `gate_time` parameter is in seconds (SI units).
 pub trait NoiseModel: Send + Sync {
-    /// Apply noise after a single-qubit gate on `target_qubit`: the
-    /// [`NoiseModel::kraus_single_gate`] channels, in order.
-    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
-        for channel in self.kraus_single_gate(target_qubit, gate_time) {
-            state.apply_single_qubit_channel(target_qubit, &channel);
-        }
+    /// The channels after a single-qubit gate on `target_qubit`, in the
+    /// order they apply: the [`NoiseModel::kraus_single_gate`] channels.
+    fn single_gate_channels(&self, target_qubit: u8, gate_time: f64) -> Vec<Prim> {
+        let kraus = self.kraus_single_gate(target_qubit, gate_time);
+        kraus.into_iter().map(|k| channel(&[target_qubit], k)).collect()
     }
 
-    /// Apply noise after a two-qubit gate on `(qubit_a, qubit_b)`: each
-    /// [`NoiseModel::kraus_two_qubit_per_qubit`] channel on both qubits,
-    /// then the [`NoiseModel::kraus_two_qubit_gate`] channels, in the order
-    /// [`NoiseModel::trajectory_two_qubit_gate`] samples them.
+    /// The channels after a two-qubit gate on `(qubit_a, qubit_b)`, in the
+    /// order they apply: each [`NoiseModel::kraus_two_qubit_per_qubit`]
+    /// channel on both qubits, then the [`NoiseModel::kraus_two_qubit_gate`]
+    /// channels.
+    fn two_qubit_gate_channels(&self, qubit_a: u8, qubit_b: u8, gate_time: f64) -> Vec<Prim> {
+        let mut channels = Vec::new();
+        for k in self.kraus_two_qubit_per_qubit(gate_time) {
+            channels.push(channel(&[qubit_a], k.clone()));
+            channels.push(channel(&[qubit_b], k));
+        }
+        let two = self.kraus_two_qubit_gate(qubit_a, qubit_b, gate_time);
+        channels.extend(two.into_iter().map(|k| channel(&[qubit_a, qubit_b], k)));
+        channels
+    }
+
+    /// The channels of state preparation on a register of `num_qubits`
+    /// qubits: each [`NoiseModel::kraus_prep`] channel on every qubit.
+    fn prep_channels(&self, num_qubits: u8) -> Vec<Prim> {
+        let kraus = self.kraus_prep();
+        kraus
+            .into_iter()
+            .flat_map(|k| (0..num_qubits).map(move |q| channel(&[q], k.clone())))
+            .collect()
+    }
+
+    /// The channels of `duration` seconds of idling on `qubits`: the
+    /// [`NoiseModel::kraus_idle`] channel on each.
+    fn idle_channels(&self, qubits: &[u8], duration: f64) -> Vec<Prim> {
+        let kraus = self.kraus_idle(duration);
+        qubits.iter().map(|&q| channel(&[q], kraus.clone())).collect()
+    }
+
+    /// Apply noise after a single-qubit gate on `target_qubit`
+    /// ([`NoiseModel::single_gate_channels`]).
+    fn post_single_gate(&self, state: &mut DensityMatrix, target_qubit: u8, gate_time: f64) {
+        self.single_gate_channels(target_qubit, gate_time).iter().for_each(|c| state.apply_prim(c));
+    }
+
+    /// Apply noise after a two-qubit gate on `(qubit_a, qubit_b)`
+    /// ([`NoiseModel::two_qubit_gate_channels`]).
     fn post_two_qubit_gate(
         &self,
         state: &mut DensityMatrix,
@@ -79,13 +115,8 @@ pub trait NoiseModel: Send + Sync {
         qubit_b: u8,
         gate_time: f64,
     ) {
-        for channel in self.kraus_two_qubit_per_qubit(gate_time) {
-            state.apply_single_qubit_channel(qubit_a, &channel);
-            state.apply_single_qubit_channel(qubit_b, &channel);
-        }
-        for channel in self.kraus_two_qubit_gate(qubit_a, qubit_b, gate_time) {
-            state.apply_two_qubit_channel(qubit_a, qubit_b, &channel);
-        }
+        let channels = self.two_qubit_gate_channels(qubit_a, qubit_b, gate_time);
+        channels.iter().for_each(|c| state.apply_prim(c));
     }
 
     /// Apply idle decoherence for `duration` seconds on all qubits: the
@@ -94,10 +125,8 @@ pub trait NoiseModel: Send + Sync {
     /// The backend applies [`NoiseModel::kraus_idle`] directly to the idle
     /// qubits instead (see the module documentation).
     fn idle_noise(&self, state: &mut DensityMatrix, duration: f64) {
-        let kraus = self.kraus_idle(duration);
-        for q in 0..state.num_qubits() {
-            state.apply_single_qubit_channel(q, &kraus);
-        }
+        let qubits: Vec<u8> = (0..state.num_qubits()).collect();
+        self.idle_channels(&qubits, duration).iter().for_each(|c| state.apply_prim(c));
     }
 
     /// Apply readout noise to measurement probabilities.
@@ -112,16 +141,7 @@ pub trait NoiseModel: Send + Sync {
     /// Apply state preparation errors: the [`NoiseModel::kraus_prep`]
     /// channels on every qubit.
     fn prep_noise(&self, state: &mut DensityMatrix) {
-        for channel in self.kraus_prep() {
-            for q in 0..state.num_qubits() {
-                state.apply_single_qubit_channel(q, &channel);
-            }
-        }
-    }
-
-    /// Apply noise after a full-register kernel application.
-    fn post_kernel(&self, state: &mut DensityMatrix, _kernel_gate_count: usize, _kernel_time: f64) {
-        let _ = state;
+        self.prep_channels(state.num_qubits()).iter().for_each(|c| state.apply_prim(c));
     }
 
     /// Bell pair fidelity for teleportation noise (0.0 to 1.0).
@@ -170,8 +190,9 @@ pub trait NoiseModel: Send + Sync {
         vec![]
     }
 
-    /// Apply stochastic noise to a statevector after a single-qubit gate.
-    /// Returns `true` if a quantum jump occurred.
+    /// Apply stochastic noise to a statevector after a single-qubit gate:
+    /// one sampled branch of each [`NoiseModel::single_gate_channels`]
+    /// channel. Returns `true` if a quantum jump occurred.
     fn trajectory_single_gate(
         &self,
         amplitudes: &mut [C64],
@@ -180,24 +201,13 @@ pub trait NoiseModel: Send + Sync {
         gate_time: f64,
         rng: &mut ChaCha8Rng,
     ) -> bool {
-        let channel_sets = self.kraus_single_gate(target_qubit, gate_time);
-        let mut jumped = false;
-        for channel in &channel_sets {
-            if trajectory::apply_kraus_to_statevector_single(
-                amplitudes,
-                num_qubits,
-                target_qubit,
-                channel,
-                rng,
-            ) {
-                jumped = true;
-            }
-        }
-        jumped
+        let channels = self.single_gate_channels(target_qubit, gate_time);
+        sample_all(amplitudes, num_qubits, &channels, rng)
     }
 
-    /// Apply stochastic noise to a statevector after a two-qubit gate.
-    /// Returns `true` if a quantum jump occurred.
+    /// Apply stochastic noise to a statevector after a two-qubit gate
+    /// ([`NoiseModel::two_qubit_gate_channels`]). Returns `true` if a
+    /// quantum jump occurred.
     fn trajectory_two_qubit_gate(
         &self,
         amplitudes: &mut [C64],
@@ -207,30 +217,8 @@ pub trait NoiseModel: Send + Sync {
         gate_time: f64,
         rng: &mut ChaCha8Rng,
     ) -> bool {
-        let mut jumped = false;
-
-        // Per-qubit channels (thermal relaxation, atom loss, etc.)
-        let per_qubit = self.kraus_two_qubit_per_qubit(gate_time);
-        for channel in &per_qubit {
-            for &q in &[qubit_a, qubit_b] {
-                if trajectory::apply_kraus_to_statevector_single(
-                    amplitudes, num_qubits, q, channel, rng,
-                ) {
-                    jumped = true;
-                }
-            }
-        }
-
-        // Two-qubit channels (depolarizing, etc.)
-        let channel_sets = self.kraus_two_qubit_gate(qubit_a, qubit_b, gate_time);
-        for channel in &channel_sets {
-            if trajectory::apply_kraus_to_statevector_two(
-                amplitudes, num_qubits, qubit_a, qubit_b, channel, rng,
-            ) {
-                jumped = true;
-            }
-        }
-        jumped
+        let channels = self.two_qubit_gate_channels(qubit_a, qubit_b, gate_time);
+        sample_all(amplitudes, num_qubits, &channels, rng)
     }
 
     /// Sample state-preparation errors on every qubit of a statevector, the
@@ -242,17 +230,7 @@ pub trait NoiseModel: Send + Sync {
         num_qubits: u8,
         rng: &mut ChaCha8Rng,
     ) -> bool {
-        let mut jumped = false;
-        for channel in self.kraus_prep() {
-            for q in 0..num_qubits {
-                if trajectory::apply_kraus_to_statevector_single(
-                    amplitudes, num_qubits, q, &channel, rng,
-                ) {
-                    jumped = true;
-                }
-            }
-        }
-        jumped
+        sample_all(amplitudes, num_qubits, &self.prep_channels(num_qubits), rng)
     }
 
     /// Apply stochastic idle noise to all qubits in a statevector.
@@ -266,11 +244,24 @@ pub trait NoiseModel: Send + Sync {
         duration: f64,
         rng: &mut ChaCha8Rng,
     ) {
-        let kraus_ops = self.kraus_idle(duration);
-        for q in 0..num_qubits {
-            trajectory::apply_kraus_to_statevector_single(
-                amplitudes, num_qubits, q, &kraus_ops, rng,
-            );
-        }
+        let qubits: Vec<u8> = (0..num_qubits).collect();
+        sample_all(amplitudes, num_qubits, &self.idle_channels(&qubits, duration), rng);
     }
+}
+
+/// A channel of `kraus` operators on `targets`, as the engine applies it.
+pub fn channel<const N: usize>(targets: &[u8], kraus: Vec<[C64; N]>) -> Prim {
+    Prim::Channel { targets: targets.to_vec(), kraus: kraus.into_iter().map(Vec::from).collect() }
+}
+
+/// Sample one branch of each channel; `true` if any was a jump.
+fn sample_all(
+    amplitudes: &mut [C64],
+    num_qubits: u8,
+    channels: &[Prim],
+    rng: &mut ChaCha8Rng,
+) -> bool {
+    channels.iter().fold(false, |jumped, c| {
+        trajectory::sample_channel(amplitudes, num_qubits, c, rng) | jumped
+    })
 }

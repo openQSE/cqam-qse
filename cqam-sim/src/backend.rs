@@ -308,11 +308,10 @@ impl SimulationBackend {
                     KernelSpec::Init => *qr = qr.apply_kernel(&crate::kernels::init::Init)?,
                     spec => qr.apply_prims(&cqam_engine::lower::lower(&spec, n)?)?,
                 }
-                if let Some(ref noise) = self.noise_model
-                    && self.noise_method == Some(NoiseMethod::DensityMatrix)
-                {
+                // Kernels carry no noise channel of their own, but under the
+                // density-matrix method the register becomes one.
+                if self.noise_needs_density_matrices() {
                     Self::ensure_density_matrix(qr);
-                    noise.post_kernel(Self::as_density_matrix_mut(qr), 0, 0.0);
                 }
             }
             RegisterOp::SingleGate { qubit, gate } => {
