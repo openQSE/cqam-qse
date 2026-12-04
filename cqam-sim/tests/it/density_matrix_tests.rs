@@ -693,3 +693,63 @@ fn test_tensor_product_of_pure_states_is_the_product_state() {
         }
     }
 }
+
+/// sum_k lambda_k |u_k><u_k| over an orthonormal basis u_k with complex
+/// entries: the columns of W = F D F, F the Fourier transform and D a
+/// diagonal of unit phases.
+fn with_spectrum(lambda: &[f64], seed: u64) -> DensityMatrix {
+    use cqam_sim::kernel::Kernel;
+    use cqam_sim::kernels::{diagonal::DiagonalUnitary, fourier::Fourier};
+    use cqam_sim::statevector::Statevector;
+    let dim = lambda.len();
+    let phases = crate::common::unit_diagonal(dim, seed);
+    let diagonal = DiagonalUnitary::new(phases).unwrap();
+    let basis: Vec<Vec<C64>> = (0..dim)
+        .map(|k| {
+            let mut e = vec![C64::ZERO; dim];
+            e[k] = C64::ONE;
+            let mut u = Statevector::from_amplitudes(e).unwrap();
+            for step in [&Fourier as &dyn Kernel, &diagonal, &Fourier] {
+                u = step.apply_sv(&u).unwrap();
+            }
+            u.amplitudes().to_vec()
+        })
+        .collect();
+    let mix: Vec<(f64, &[C64])> = lambda
+        .iter()
+        .zip(&basis)
+        .filter(|(l, _)| **l > 0.0)
+        .map(|(&l, u)| (l, u.as_slice()))
+        .collect();
+    DensityMatrix::from_mixture(&mix).unwrap()
+}
+
+/// The eigenvalues of a density matrix built with a known spectrum are
+/// that spectrum, in descending order: distinct, degenerate and
+/// rank-deficient spectra, with complex eigenvectors, from 1 to 7 qubits.
+#[test]
+fn test_eigenvalues_recover_a_known_spectrum() {
+    for n in 1..=7u32 {
+        let dim = 1usize << n;
+        let total = (dim * (dim + 1) / 2) as f64;
+        let distinct: Vec<f64> = (0..dim).map(|k| (k + 1) as f64 / total).collect();
+        let degenerate: Vec<f64> =
+            (0..dim).map(|k| if k % 2 == 0 { 1.5 } else { 0.5 } / dim as f64).collect();
+        let mut low_rank = vec![0.0; dim];
+        low_rank[0] = 0.75;
+        low_rank[dim - 1] = 0.25;
+        for (what, lambda) in
+            [("distinct", distinct), ("degenerate", degenerate), ("rank 2", low_rank)]
+        {
+            let got = with_spectrum(&lambda, u64::from(n)).eigenvalues();
+            let mut want = lambda.clone();
+            want.sort_by(|a, b| b.total_cmp(a));
+            for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+                assert!(
+                    (g - w).abs() < 1e-10,
+                    "{n} qubits, {what}: eigenvalue {k} is {g}, want {w}"
+                );
+            }
+        }
+    }
+}
