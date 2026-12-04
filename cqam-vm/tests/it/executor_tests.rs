@@ -824,6 +824,44 @@ fn test_run_program_with_loop() {
     assert!(ctx.psw.trap_halt);
 }
 
+#[test]
+fn test_step_outcomes() {
+    use cqam_vm::step::{StepOutcome, run, step};
+    let mut fm = ForkManager::new();
+    let mut backend = SimulationBackend::new();
+
+    // Off the end of a program with no HALT: nothing runs.
+    let mut ctx = ExecutionContext::new(vec![Instruction::ILdi { dst: 0, imm: 1 }]);
+    let program = ctx.program.clone();
+    assert_eq!(step(&mut ctx, &program, &mut fm, &mut backend).unwrap(), StepOutcome::Ran);
+    assert_eq!(step(&mut ctx, &program, &mut fm, &mut backend).unwrap(), StepOutcome::End);
+    assert_eq!(ctx.cycle_count, 1);
+
+    // HALT: no trap.
+    let mut ctx = ExecutionContext::new(vec![Instruction::Halt]);
+    assert_eq!(run(&mut ctx, &mut fm, &mut backend).unwrap(), StepOutcome::Halted { trap: None });
+
+    // The cycle limit counts every executed instruction of the thread.
+    let mut ctx = ExecutionContext::new(vec![
+        Instruction::Label("LOOP".into()),
+        Instruction::Jmp { target: "LOOP".into() },
+    ]);
+    ctx.config.max_cycles = Some(5);
+    assert_eq!(run(&mut ctx, &mut fm, &mut backend).unwrap(), StepOutcome::CycleLimit { limit: 5 });
+    assert_eq!(ctx.cycle_count, 5);
+
+    // HMERGE ends a worker's thread, not thread 0's.
+    let program = vec![Instruction::HFork, Instruction::HMerge, Instruction::Halt];
+    let mut ctx = ExecutionContext::new(program.clone());
+    assert_eq!(run(&mut ctx, &mut fm, &mut backend).unwrap(), StepOutcome::Halted { trap: None });
+    let mut worker = ExecutionContext::new(program);
+    let program = worker.program.clone();
+    worker.thread_id = 1;
+    worker.psw.forked = true;
+    worker.pc = 1;
+    assert_eq!(step(&mut worker, &program, &mut fm, &mut backend).unwrap(), StepOutcome::Merged);
+}
+
 // ===========================================================================
 // Shift overflow tests (Fix 2.4)
 // ===========================================================================

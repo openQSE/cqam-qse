@@ -635,21 +635,24 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
     }
 }
 
-/// Run an SPMD worker thread until it reaches HMERGE.
+/// Run an SPMD worker thread until it reaches HMERGE (or halts, or runs
+/// past the end of the program), one [`step`](crate::step::step) at a
+/// time: workers follow thread 0's trap rules and per-thread cycle limit.
 ///
-/// Similar to `run_program` but stops when `merged` is set (at HMERGE)
-/// rather than only on HALT. Worker threads exit their loop when HMERGE
-/// sets `psw.merged = true`.
+/// # Errors
+///
+/// An instruction's error, `CycleLimitExceeded` when the thread runs out of
+/// cycles, or a cancellation when another thread failed.
 pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
     ctx: &mut ExecutionContext,
     fork_mgr: &mut ForkManager,
     backend: &mut B,
 ) -> Result<(), CqamError> {
-    use crate::executor::execute_instruction;
-    use std::sync::Arc;
+    use crate::step::{StepOutcome, cannot_step, step};
 
     let program = Arc::clone(&ctx.program);
     let monitor = fork_mgr.monitor().cloned();
+    // A thread past the end of the program stops before anything else.
     while ctx.pc < program.len() {
         if fork_mgr.get_barrier().is_some_and(|b| b.is_cancelled()) {
             return Err(CqamError::ForkError(crate::fork::WORKER_CANCELLED.into()));
@@ -660,23 +663,22 @@ pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
         {
             return Err(CqamError::ForkError(crate::fork::WORKER_CANCELLED.into()));
         }
-        let pc = ctx.pc;
-        if let Some(limit) = ctx.config.max_cycles
-            && ctx.cycle_count >= limit
-        {
-            return Err(CqamError::CycleLimitExceeded { thread_id: ctx.thread_id, pc, limit });
+        // A thread out of cycles does not reach a barrier.
+        if let Some(StepOutcome::CycleLimit { limit }) = cannot_step(ctx) {
+            return Err(CqamError::CycleLimitExceeded {
+                thread_id: ctx.thread_id,
+                pc: ctx.pc,
+                limit,
+            });
         }
         if let Some(m) = &monitor
-            && let Some(name) = barrier_wait(ctx, &program[pc])
+            && let Some(name) = barrier_wait(ctx, &program[ctx.pc])
         {
             m.at_barrier(ctx, name);
         }
-        execute_instruction(ctx, &program[pc], fork_mgr, backend)?;
-        // Workers are subject to the same trap rules as thread 0.
-        crate::isr::dispatch_pending_traps(ctx, pc);
-
-        if ctx.psw.trap_halt || ctx.psw.merged {
-            break;
+        match step(ctx, &program, fork_mgr, backend)? {
+            StepOutcome::Ran => {}
+            _ => break,
         }
     }
     Ok(())
