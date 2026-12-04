@@ -28,6 +28,7 @@ use cqam_core::register::HybridValue;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 use cqam_sim::backend::SimulationBackend;
+use cqam_sim::engine::StateEngine;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
@@ -105,19 +106,27 @@ fn run_program_with_config_metadata_and_data(
 ) -> Result<RunResult, CqamError> {
     match config.backend_choice() {
         BackendChoice::Simulation => {
-            let mut backend = SimulationBackend::new();
-            let noise_method = configure_sim_backend(&mut backend, config, metadata)?;
-            let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
-            run_sim_with_backend(
-                program,
-                config,
-                metadata,
-                data,
-                shared,
-                private,
-                backend,
-                trajectory_noise,
-            )
+            let sections = (data, shared, private);
+            match config.engine.as_deref().unwrap_or("cpu") {
+                "cpu" => {
+                    run_simulation(SimulationBackend::new(), program, config, metadata, sections)
+                }
+                #[cfg(feature = "gpu")]
+                "wgpu" => {
+                    let engine = cqam_sim::engine::WgpuEngine::new()?;
+                    let backend = SimulationBackend::with_engine(engine);
+                    run_simulation(backend, program, config, metadata, sections)
+                }
+                #[cfg(not(feature = "gpu"))]
+                "wgpu" => Err(CqamError::ConfigError(
+                    "GPU engine not available. Rebuild with: cargo build --features gpu"
+                        .to_string(),
+                )),
+                other => Err(CqamError::ConfigError(format!(
+                    "unknown engine: '{}'. Valid: cpu, wgpu",
+                    other
+                ))),
+            }
         }
         BackendChoice::Qpu { ref provider, ref device, shot_budget, confidence } => {
             match provider.as_str() {
@@ -199,6 +208,32 @@ fn run_program_with_config_metadata_and_data(
     }
 }
 
+/// Configure a simulation backend on any engine and run on it.
+fn run_simulation<E>(
+    mut backend: SimulationBackend<E>,
+    program: Vec<Instruction>,
+    config: &SimConfig,
+    metadata: &ProgramMetadata,
+    (data, shared, private): (Option<&DataSection>, &SharedSection, &PrivateSection),
+) -> Result<RunResult, CqamError>
+where
+    E: StateEngine + Clone + 'static,
+    E::State: 'static,
+{
+    let noise_method = configure_sim_backend(&mut backend, config, metadata)?;
+    let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
+    run_sim_with_backend(
+        program,
+        config,
+        metadata,
+        data,
+        shared,
+        private,
+        backend,
+        trajectory_noise,
+    )
+}
+
 /// Run with a `SimulationBackend`, handling shots mode if configured.
 ///
 /// Shots mode is simulation-specific: it replays quantum sections using the
@@ -207,14 +242,14 @@ fn run_program_with_config_metadata_and_data(
 /// the `Simulation` backend choice. `trajectory_noise` says whether the
 /// backend draws noise trajectories, which makes every quantum section random.
 #[allow(clippy::too_many_arguments)]
-fn run_sim_with_backend(
+fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     program: Vec<Instruction>,
     config: &SimConfig,
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: &SharedSection,
     private: &PrivateSection,
-    mut backend: SimulationBackend,
+    mut backend: B,
     trajectory_noise: bool,
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
@@ -254,8 +289,8 @@ fn run_sim_with_backend(
 /// `CircuitBackend` and must not be called in the generic path.
 ///
 /// Returns the noise method in effect, `None` without noise.
-fn configure_sim_backend(
-    backend: &mut SimulationBackend,
+fn configure_sim_backend<E: StateEngine>(
+    backend: &mut SimulationBackend<E>,
     config: &SimConfig,
     metadata: &ProgramMetadata,
 ) -> Result<Option<cqam_sim::noise::NoiseMethod>, CqamError> {
@@ -597,9 +632,9 @@ fn is_stochastic(instr: &Instruction) -> bool {
 ///   - Slow path (random section: QMEAS, QRESET or a sampled QOBSERVE in it,
 ///     or trajectory noise): replay the section N-1 more times from a
 ///     snapshot and accumulate a histogram of the shots' outcomes.
-fn run_with_shots(
+fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     ctx: &mut ExecutionContext,
-    backend: &mut SimulationBackend,
+    backend: &mut B,
     fork_mgr: &mut ForkManager,
     max_cycles: usize,
     shots: u32,

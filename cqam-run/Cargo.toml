@@ -10,6 +10,8 @@ default = []
 ibm = ["cqam-qpu-ibm"]
 ionq = ["cqam-qpu-ionq"]
 iqm = ["cqam-qpu-iqm"]
+# The wgpu simulation engine: --engine wgpu.
+gpu = ["cqam-sim/gpu"]
 
 [dependencies]
 cqam-core.workspace = true

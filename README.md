@@ -228,6 +228,17 @@ cargo fmt --check
 cargo doc --workspace --exclude cqam-qpu-ibm --no-deps --open
 ```
 
+The GPU simulation engine (`--engine wgpu`) is behind the `gpu` feature. It
+runs on any adapter wgpu supports (Metal, Vulkan, Direct3D 12), in f32:
+
+```bash
+cargo run --release --features gpu --bin cqam-run -- program.cqam --engine wgpu
+cargo test -p cqam-engine -p cqam-sim -p cqam-run --features gpu
+```
+
+Its tests compare it with the CPU engine and are skipped when no adapter is
+found.
+
 ## Usage
 
 ### cqam-run: Execute a CQAM program
@@ -248,6 +259,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
 | `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |
+| `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU, f32; needs a build with `--features gpu`) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
 | `--resources` | Print cumulative resource usage counters |
@@ -270,6 +282,7 @@ shots               = 1000   # shot count (equivalent to --shots 1000)
 noise_model         = "superconducting"  # built-in noise modality
 noise_method        = "density-matrix"  # noise simulation method
 idle_noise          = false  # idle qubits decay during each gate (gates run one at a time)
+engine              = "cpu"  # simulation engine: "cpu" or "wgpu" (GPU, f32)
 bell_pair_budget    = 256    # Bell pairs available for QSTORE/QLOAD teleportation; 0 = unlimited
 max_density_matrix_gib = 8   # largest density matrix, in GiB; 0 = unlimited
 ```
@@ -515,7 +528,7 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 
 | Option | Description |
 |--------|-------------|
-| `--config <path>` | TOML config (same keys as `cqam-run`; unused keys such as `shots` are ignored) |
+| `--config <path>` | TOML config (same keys as `cqam-run`; unused keys such as `shots` and `engine` are ignored) |
 | `--qubits <n>` | Default qubits per quantum register (overrides `#! qubits`) |
 | `--max-cycles <n>` | Cycle limit (default 1000, as in `cqam-run`) |
 | `--density-matrix` | Represent quantum registers as density matrices |

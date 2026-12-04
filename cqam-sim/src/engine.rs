@@ -11,7 +11,9 @@ use crate::quantum_register::QuantumRegister;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
 use cqam_core::quantum_backend::{check_basis_index, check_basis_range};
-use cqam_engine::engine::{Capabilities, Precision, StateEngine};
+/// The engine interface, for `SimulationBackend<E>` (from `cqam-engine`).
+pub use cqam_engine::engine::StateEngine;
+use cqam_engine::engine::{Capabilities, Precision};
 use cqam_engine::prim::Prim;
 use std::ops::Range;
 

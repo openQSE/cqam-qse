@@ -130,6 +130,12 @@ pub struct SimConfig {
     #[serde(default)]
     pub idle_noise: bool,
 
+    /// State engine of the simulation backend: "cpu" (f64, the default)
+    /// or "wgpu" (a GPU through wgpu, f32; cqam-run built with the `gpu`
+    /// feature).
+    #[serde(default)]
+    pub engine: Option<String>,
+
     /// Bell pair budget for QSTORE/QLOAD teleportation. 0 = unlimited.
     /// Default: None (use VmConfig default of 256).
     #[serde(default)]
@@ -188,6 +194,7 @@ impl Default for SimConfig {
             noise_model: None,
             noise_method: None,
             idle_noise: false,
+            engine: None,
             bell_pair_budget: None,
             backend: None,
             ibm_token: None,
