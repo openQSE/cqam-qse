@@ -56,11 +56,39 @@ pub fn disassemble(
     code: &[u32],
     debug_map: Option<&HashMap<u16, String>>,
 ) -> Result<String, CqamError> {
+    let mut text = String::new();
+    for instr in decode_program(code, debug_map)? {
+        text.push_str(&instr.to_string());
+        text.push('\n'); // every line, the last included, ends with a newline
+    }
+    Ok(text)
+}
+
+/// Decode a program's words, as [`disassemble`] writes them: labels named
+/// from `debug_map` (or `_L{id}`), and each jump, call or `setiv` target
+/// that lands on a label word written as that label's name, unless another
+/// label has the same name (it stays `@{addr}`, which the VM reads as the
+/// address).
+///
+/// # Errors
+///
+/// A word that does not decode: [`CqamError::DecodeError`] with its index
+/// as `pc`, or [`CqamError::InvalidOpcode`].
+pub fn decode_program(
+    code: &[u32],
+    debug_map: Option<&HashMap<u16, String>>,
+) -> Result<Vec<Instruction>, CqamError> {
     let empty = HashMap::new();
     let dmap = debug_map.unwrap_or(&empty);
     let mut instructions = code
         .iter()
-        .map(|&word| opcode::decode_with_debug(word, dmap))
+        .enumerate()
+        .map(|(pc, &word)| {
+            opcode::decode_with_debug(word, dmap).map_err(|e| match e {
+                CqamError::DecodeError { message, .. } => CqamError::DecodeError { pc, message },
+                other => other,
+            })
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     // The label at each address, if its name is used once.
@@ -85,13 +113,7 @@ pub fn disassemble(
             *target = name.clone();
         }
     }
-
-    let mut text = String::new();
-    for instr in &instructions {
-        text.push_str(&instr.to_string());
-        text.push('\n'); // every line, the last included, ends with a newline
-    }
-    Ok(text)
+    Ok(instructions)
 }
 
 /// Disassemble a whole `.cqb` image: `#!` pragmas for its metadata, its

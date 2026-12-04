@@ -117,6 +117,28 @@ fn test_file_roundtrip() {
 // =============================================================================
 
 /// A binary whose third word has a reserved bit set does not load, and the
+/// A loaded binary's jump goes where the word says. Its target is written
+/// as a label name only when that name is unique: with two labels named x,
+/// the VM would resolve `x` to the last one.
+#[test]
+fn test_load_keeps_targets_on_repeated_label_names_as_addresses() {
+    use cqam_core::instruction::Instruction;
+    let mut result = assemble_source("a:\n    nop\nb:\n    jmp a\n    jmp b\n").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let load = |result: &cqam_as::AssemblyResult, name: &str| {
+        let path = dir.path().join(name);
+        write_cqb_file(&path, result, true).unwrap();
+        cqam_as::loader::load_program(path.to_str().unwrap()).unwrap().instructions
+    };
+    let jumps = |instructions: Vec<Instruction>| -> Vec<String> {
+        instructions.iter().filter_map(|i| i.target().map(str::to_string)).collect()
+    };
+    assert_eq!(jumps(load(&result, "named.cqb")), ["a", "b"]);
+
+    result.debug_symbols = vec![(0, "x".to_string()), (1, "x".to_string())];
+    assert_eq!(jumps(load(&result, "repeated.cqb")), ["@0", "@2"]);
+}
+
 /// error names that word's position.
 #[test]
 fn test_load_rejects_reserved_bits_and_says_where() {

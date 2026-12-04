@@ -8,9 +8,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::binary::read_cqb_file;
+use crate::disassembler::decode_program;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::Instruction;
-use cqam_core::opcode;
 use cqam_core::parser::{DataSection, ParsedProgram, PrivateSection, SharedSection};
 
 /// Load a CQAM program from a text (`.cqam`) or binary (`.cqb`) file.
@@ -30,43 +29,12 @@ fn load_text(path: &str) -> Result<ParsedProgram, CqamError> {
     cqam_core::parser::parse_program(&content)
 }
 
-/// Load a `.cqb` binary file.
-///
-/// Reads the binary image, decodes each instruction word, then resolves
-/// `@N` address references in jump/call/setiv targets to the corresponding
-/// label names discovered in the decoded instruction stream.
+/// Load a `.cqb` binary file: its words decoded as
+/// [`decode_program`] does, jump targets on uniquely named labels written
+/// as the names.
 fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
     let image = read_cqb_file(Path::new(path))?;
-
-    let empty = HashMap::new();
-    let debug_map = image.debug_symbols.as_ref().unwrap_or(&empty);
-
-    let mut instructions = Vec::with_capacity(image.code.len());
-    for (pc, &word) in image.code.iter().enumerate() {
-        let instr = opcode::decode_with_debug(word, debug_map).map_err(|e| match e {
-            CqamError::DecodeError { message, .. } => CqamError::DecodeError { pc, message },
-            other => other,
-        })?;
-        instructions.push(instr);
-    }
-
-    // Build address → label name map from decoded Label instructions.
-    let addr_to_label: HashMap<String, String> = instructions
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, instr)| {
-            if let Instruction::Label(name) = instr {
-                Some((format!("@{}", idx), name.clone()))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    // Patch @N targets in jump/call/setiv instructions to use label names.
-    for instr in &mut instructions {
-        patch_target(instr, &addr_to_label);
-    }
+    let instructions = decode_program(&image.code, image.debug_symbols.as_ref())?;
 
     Ok(ParsedProgram {
         instructions,
@@ -84,13 +52,4 @@ fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
         private_section: PrivateSection { size: image.private_size },
         warnings: Vec::new(),
     })
-}
-
-/// Replace `@N` address targets with the corresponding label name.
-fn patch_target(instr: &mut Instruction, map: &HashMap<String, String>) {
-    if let Some(target) = instr.target_mut()
-        && let Some(name) = map.get(target.as_str())
-    {
-        *target = name.clone();
-    }
 }
