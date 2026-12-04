@@ -7,7 +7,7 @@
 //! executor, and asserts on final classical register state. This validates that
 //! all quantum extensions compose correctly in realistic programs.
 //!
-//! File: cqam-vm/tests/dataflow_e2e_tests.rs
+//! File: cqam-vm/tests/it/dataflow_e2e_tests.rs
 
 use cqam_core::instruction::*;
 use cqam_core::register::HybridValue;

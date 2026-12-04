@@ -5,7 +5,7 @@
 #     cargo +nightly fuzz run parse_program
 #     cargo +nightly fuzz run read_cqb
 #
-# The property tests in cqam-core/tests/props.rs and cqam-as/tests/props.rs
+# The property tests in cqam-core/tests/it/props.rs and cqam-as/tests/it/props.rs
 # check the same things on every `cargo test`, with fewer inputs.
 
 [package]
