@@ -183,12 +183,16 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
 
         // CU3 (controlled-U3(theta, phi, lambda))
         //
-        // Standard ABC decomposition (up to global phase on the target):
+        // ABC decomposition:
         //   Rz((lambda - phi)/2, t)
         //   CX(c, t)
         //   Rz(-(lambda + phi)/2, t) . Ry(-theta/2, t)
         //   CX(c, t)
         //   Ry(theta/2, t) . Rz(phi, t)
+        // gives I on ctrl=|0> and Rz(phi) Ry(theta) Rz(lambda) =
+        // e^{-i(phi+lambda)/2} U3 on ctrl=|1>. P((phi+lambda)/2) on the
+        // control, as Rz((phi+lambda)/2) and a global phase (phi+lambda)/4,
+        // removes that relative phase.
         Gate1q::U3(theta_p, phi_p, lambda_p) => {
             let theta = theta_p.value().ok_or_else(|| MicroError::UnresolvedParam {
                 context: "add_control: U3.theta".to_string(),
@@ -213,6 +217,8 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
                     gate: Gate1q::Ry(Param::Resolved(theta / 2.0)),
                 }),
                 rz(tgt, phi),
+                rz(ctrl, (phi + lambda) / 2.0),
+                Op::GlobalPhase((phi + lambda) / 4.0),
             ])
         }
 
@@ -596,7 +602,7 @@ mod tests {
     /// Unitary of add_control(ctrl=0, [gate on wire 1]) must equal
     /// diag-block(I, G) exactly, where G is the gate's 2x2 matrix.
     fn assert_controlled_gate_exact(gate: Gate1q) {
-        let g = super::super::tests::gate1q_matrix(&gate);
+        let g = gate.matrix().unwrap();
         let ops = vec![Op::Gate1q(ApplyGate1q { wire: QWire(1), gate })];
         let controlled = add_control(QWire(0), &ops).unwrap();
         let u = gate_sequence_unitary(&controlled, 2);
@@ -630,6 +636,9 @@ mod tests {
             Gate1q::Rx(Param::Resolved(0.7)),
             Gate1q::Ry(Param::Resolved(-1.3)),
             Gate1q::Rz(Param::Resolved(2.1)),
+            Gate1q::U3(Param::Resolved(0.3), Param::Resolved(0.5), Param::Resolved(0.7)),
+            Gate1q::U3(Param::Resolved(2.9), Param::Resolved(-1.1), Param::Resolved(2.4)),
+            Gate1q::U3(Param::Resolved(1.2), Param::Resolved(0.0), Param::Resolved(0.0)),
         ] {
             assert_controlled_gate_exact(gate);
         }
