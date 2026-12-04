@@ -303,31 +303,14 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QCnot { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
-            let ctrl_raw = ctx.iregs.get(*ctrl_qubit_reg)?;
-            let tgt_raw = ctx.iregs.get(*tgt_qubit_reg)?;
-
-            let handle = require_qreg(ctx, *src)?;
-            let n = backend.num_qubits(handle)?;
-            let ctrl = qubit_arg(ctrl_raw, n, "QCNOT")?;
-            let tgt = qubit_arg(tgt_raw, n, "QCNOT")?;
-            if ctrl == tgt {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QCNOT".to_string(),
-                    detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
-                });
-            }
-
-            let gate = Gate2q::Cx;
-            let result = apply_to_qreg(
-                ctx,
-                backend,
-                *dst,
-                *src,
-                handle,
-                &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
-            )?;
-            finish_qop(ctx, result.purity, (false, true, false));
-            Ok(())
+            let qubits = [ctx.iregs.get(*ctrl_qubit_reg)?, ctx.iregs.get(*tgt_qubit_reg)?];
+            let gate = PairGate {
+                name: "QCNOT",
+                gate: Gate2q::Cx,
+                labels: ["ctrl", "tgt"],
+                intent: (false, true, false),
+            };
+            apply_two_qubit_gate(ctx, backend, *dst, *src, qubits, gate)
         }
 
         Instruction::QRot { dst, src, qubit_reg, axis, angle_freg } => {
@@ -447,59 +430,25 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
-            let ctrl_raw = ctx.iregs.get(*ctrl_qubit_reg)?;
-            let tgt_raw = ctx.iregs.get(*tgt_qubit_reg)?;
-
-            let handle = require_qreg(ctx, *src)?;
-            let n = backend.num_qubits(handle)?;
-            let ctrl = qubit_arg(ctrl_raw, n, "QCZ")?;
-            let tgt = qubit_arg(tgt_raw, n, "QCZ")?;
-            if ctrl == tgt {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QCZ".to_string(),
-                    detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
-                });
-            }
-
-            let gate = Gate2q::Cz;
-            let result = apply_to_qreg(
-                ctx,
-                backend,
-                *dst,
-                *src,
-                handle,
-                &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
-            )?;
-            finish_qop(ctx, result.purity, (false, true, false));
-            Ok(())
+            let qubits = [ctx.iregs.get(*ctrl_qubit_reg)?, ctx.iregs.get(*tgt_qubit_reg)?];
+            let gate = PairGate {
+                name: "QCZ",
+                gate: Gate2q::Cz,
+                labels: ["ctrl", "tgt"],
+                intent: (false, true, false),
+            };
+            apply_two_qubit_gate(ctx, backend, *dst, *src, qubits, gate)
         }
 
         Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg } => {
-            let qubit_a_raw = ctx.iregs.get(*qubit_a_reg)?;
-            let qubit_b_raw = ctx.iregs.get(*qubit_b_reg)?;
-
-            let handle = require_qreg(ctx, *src)?;
-            let n = backend.num_qubits(handle)?;
-            let qubit_a = qubit_arg(qubit_a_raw, n, "QSWAP")?;
-            let qubit_b = qubit_arg(qubit_b_raw, n, "QSWAP")?;
-            if qubit_a == qubit_b {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QSWAP".to_string(),
-                    detail: format!("qubit_a ({}) == qubit_b ({})", qubit_a, qubit_b),
-                });
-            }
-
-            let gate = Gate2q::Swap;
-            let result = apply_to_qreg(
-                ctx,
-                backend,
-                *dst,
-                *src,
-                handle,
-                &[RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }],
-            )?;
-            finish_qop(ctx, result.purity, (false, false, false));
-            Ok(())
+            let qubits = [ctx.iregs.get(*qubit_a_reg)?, ctx.iregs.get(*qubit_b_reg)?];
+            let gate = PairGate {
+                name: "QSWAP",
+                gate: Gate2q::Swap,
+                labels: ["qubit_a", "qubit_b"],
+                intent: (false, false, false),
+            };
+            apply_two_qubit_gate(ctx, backend, *dst, *src, qubits, gate)
         }
 
         Instruction::QMixed { dst, base_addr_reg, count_reg } => {
@@ -630,6 +579,42 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             detail: "Invalid instruction passed to execute_qop".to_string(),
         }),
     }
+}
+
+/// A two-qubit gate instruction: its name, its gate, what its two qubit
+/// operands are called in errors, and its intent flags (SF, EF, IF).
+struct PairGate {
+    name: &'static str,
+    gate: Gate2q,
+    labels: [&'static str; 2],
+    intent: (bool, bool, bool),
+}
+
+/// Apply `gate` to the two distinct qubits of Q[`src`] numbered by
+/// `qubits`, into Q[`dst`] (QCNOT, QCZ, QSWAP).
+fn apply_two_qubit_gate<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    dst: u8,
+    src: u8,
+    qubits: [i64; 2],
+    gate: PairGate,
+) -> Result<(), CqamError> {
+    let PairGate { name, gate, labels, intent } = gate;
+    let handle = require_qreg(ctx, src)?;
+    let n = backend.num_qubits(handle)?;
+    let qubit_a = qubit_arg(qubits[0], n, name)?;
+    let qubit_b = qubit_arg(qubits[1], n, name)?;
+    if qubit_a == qubit_b {
+        return Err(CqamError::TypeMismatch {
+            instruction: name.to_string(),
+            detail: format!("{} ({}) == {} ({})", labels[0], qubit_a, labels[1], qubit_b),
+        });
+    }
+    let ops = [RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }];
+    let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
+    finish_qop(ctx, result.purity, intent);
+    Ok(())
 }
 
 /// Apply `kernel` with `params` to Q[`src`] (holding `handle`), into
