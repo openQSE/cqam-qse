@@ -8,35 +8,66 @@ use crate::traits::ConvergenceCriterion;
 use std::collections::BTreeMap;
 
 // =============================================================================
-// z-score lookup table for common confidence levels
+// z-score
 // =============================================================================
 
-/// Map from confidence level to z-score (Phi^{-1}((1 + confidence) / 2)).
-/// Covers the most common values; linear interpolation is used for others.
-const Z_TABLE: &[(f64, f64)] =
-    &[(0.80, 1.282), (0.85, 1.440), (0.90, 1.645), (0.95, 1.960), (0.99, 2.576), (0.999, 3.291)];
-
+/// The z-score of a two-sided credible interval of probability
+/// `confidence`: Phi^{-1}((1 + confidence) / 2), Phi the standard normal
+/// distribution. 0 for a confidence of 0 or less, infinite for 1 or more
+/// (an interval no number of shots narrows).
 fn z_score(confidence: f64) -> f64 {
-    // Clamp to table range
-    if confidence <= Z_TABLE[0].0 {
-        return Z_TABLE[0].1;
+    if confidence >= 1.0 {
+        return f64::INFINITY;
     }
-    if confidence >= Z_TABLE[Z_TABLE.len() - 1].0 {
-        return Z_TABLE[Z_TABLE.len() - 1].1;
-    }
+    inverse_normal(((1.0 + confidence) / 2.0).max(0.5))
+}
 
-    // Linear interpolation
-    for i in 0..Z_TABLE.len() - 1 {
-        let (c0, z0) = Z_TABLE[i];
-        let (c1, z1) = Z_TABLE[i + 1];
-        if confidence >= c0 && confidence <= c1 {
-            let t = (confidence - c0) / (c1 - c0);
-            return z0 + t * (z1 - z0);
-        }
+/// Phi^{-1}(p) for p in (0, 1), by Acklam's rational approximation
+/// (relative error below 1.2e-9).
+#[allow(clippy::excessive_precision)]
+fn inverse_normal(p: f64) -> f64 {
+    const A: [f64; 6] = [
+        -3.969683028665376e+01,
+        2.209460984245205e+02,
+        -2.759285104469687e+02,
+        1.383577518672690e+02,
+        -3.066479806614716e+01,
+        2.506628277459239e+00,
+    ];
+    const B: [f64; 5] = [
+        -5.447609879822406e+01,
+        1.615858368580409e+02,
+        -1.556989798598866e+02,
+        6.680131188771972e+01,
+        -1.328068155288572e+01,
+    ];
+    const C: [f64; 6] = [
+        -7.784894002430293e-03,
+        -3.223964580411365e-01,
+        -2.400758277161838e+00,
+        -2.549732539343734e+00,
+        4.374664141464968e+00,
+        2.938163982698783e+00,
+    ];
+    const D: [f64; 4] = [
+        7.784695709041462e-03,
+        3.224671290700398e-01,
+        2.445134137142996e+00,
+        3.754408661907416e+00,
+    ];
+    const P_LOW: f64 = 0.02425;
+    let poly = |coeffs: &[f64], x: f64| coeffs.iter().fold(0.0, |acc, &c| acc * x + c);
+    // The tails share one rational function of q = sqrt(-2 ln(tail)).
+    let tail = |q: f64| poly(&C, q) / (poly(&D, q) * q + 1.0);
+    if p < P_LOW {
+        tail((-2.0 * p.ln()).sqrt())
+    } else if p <= 1.0 - P_LOW {
+        let q = p - 0.5;
+        let r = q * q;
+        poly(&A, r) * q / (poly(&B, r) * r + 1.0)
+    } else {
+        -tail((-2.0 * (1.0 - p).ln()).sqrt())
     }
-
-    // Fallback (should not be reached)
-    1.960
 }
 
 /// Outcomes observed with a lower frequency need not converge.
@@ -313,6 +344,40 @@ mod tests {
         let more = more + more / 50;
         est.update(&[(0, 3 * more / 4), (1, more / 4)].into());
         assert!(est.is_converged(), "after {more} more shots");
+    }
+
+    /// z-scores against Phi^{-1} to 9 digits, including confidences the
+    /// old 6-row table interpolated linearly (0.975: 2.345 there).
+    #[test]
+    fn test_z_scores() {
+        for (confidence, z) in [
+            (0.0, 0.0),
+            (0.5, 0.674489750),
+            (0.8, 1.281551566),
+            (0.9, 1.644853627),
+            (0.95, 1.959963985),
+            (0.975, 2.241402728),
+            (0.99, 2.575829304),
+            (0.999, 3.290526731),
+            (0.999_999, 4.891638476),
+        ] {
+            let got = z_score(confidence);
+            assert!((got - z).abs() < 1e-8 * z.max(1.0), "z({confidence}) = {got}, want {z}");
+        }
+        assert_eq!(z_score(1.0), f64::INFINITY);
+        // Below the centre the approximation is odd-symmetric.
+        assert!((inverse_normal(0.025) + 1.959963985).abs() < 1e-8);
+        assert!((inverse_normal(0.001) + 3.090232306).abs() < 1e-8);
+    }
+
+    /// A confidence of 1 asks for an interval no number of shots narrows:
+    /// never converged, and the largest batch.
+    #[test]
+    fn test_full_confidence_never_converges() {
+        let mut est = BayesianEstimator::new(criterion_with(1.0, 0.05, 100));
+        est.update(&[(0, 1_000_000), (1, 1_000_000)].into());
+        assert!(!est.is_converged());
+        assert_eq!(est.suggest_batch_size(), 1000);
     }
 
     #[test]
