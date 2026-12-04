@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::native_ir::{self, NativeGate1, NativeGate2, NativeGateSet, Op};
+use cqam_core::sampling::Cdf;
 
 use crate::estimator::BayesianEstimator;
 use crate::traits::{
@@ -205,6 +206,7 @@ impl QpuBackend for MockQpuBackend {
 
         // 2-4. Evolve |0...0> and get the distribution of classical outcomes.
         let probs = outcome_distribution(circuit)?;
+        let cdf = Cdf::new(probs.iter().copied());
 
         // 5. Adaptive shot sampling with BayesianEstimator
         let mut estimator = BayesianEstimator::new(convergence.clone());
@@ -218,7 +220,7 @@ impl QpuBackend for MockQpuBackend {
             }
             let batch_size = suggested.min(remaining);
 
-            let batch_counts = sample_bitstrings(&probs, batch_size, &mut self.rng);
+            let batch_counts = sample_bitstrings(&cdf, batch_size, &mut self.rng);
             estimator.update(&batch_counts);
             shots_used += batch_size;
 
@@ -565,26 +567,16 @@ fn split_branches(
 // Shot sampling
 // =============================================================================
 
-/// Sample `n_shots` bitstrings from a probability distribution using the given RNG.
-/// Naive O(dim * n_shots) inverse-CDF approach (acceptable for mock testing).
-fn sample_bitstrings(probs: &[f64], n_shots: u32, rng: &mut ChaCha8Rng) -> BTreeMap<u64, u32> {
-    let mut counts = BTreeMap::new();
-
+/// Sample `n_shots` bitstrings from the cumulative distribution `cdf`
+/// (built once per circuit) using the given RNG: one draw per shot, the
+/// last bitstring if a draw falls past it.
+fn sample_bitstrings(cdf: &Cdf, n_shots: u32, rng: &mut ChaCha8Rng) -> BTreeMap<u64, u32> {
+    let mut counts = vec![0u32; cdf.len()];
     for _ in 0..n_shots {
         let r: f64 = rng.r#gen::<f64>();
-        let mut cumulative = 0.0;
-        let mut selected = probs.len() - 1;
-        for (i, &p) in probs.iter().enumerate() {
-            cumulative += p;
-            if r < cumulative {
-                selected = i;
-                break;
-            }
-        }
-        *counts.entry(selected as u64).or_insert(0) += 1;
+        counts[cdf.pick(r).unwrap_or(cdf.len() - 1)] += 1;
     }
-
-    counts
+    counts.iter().enumerate().filter(|&(_, &c)| c > 0).map(|(k, &c)| (k as u64, c)).collect()
 }
 
 // =============================================================================
@@ -596,6 +588,21 @@ mod tests {
     use super::*;
     use cqam_core::native_ir::{ApplyGate1q, ApplyGate2q, Circuit, Op, PhysicalQubit};
     use std::f64::consts::PI;
+
+    #[test]
+    fn sampling_draws_what_a_scan_per_shot_draws() {
+        let probs: Vec<f64> = (0..64).map(|k| if k % 3 == 0 { 0.0 } else { 1.0 / 42.0 }).collect();
+        let mut scanned = BTreeMap::new();
+        let mut rng = ChaCha8Rng::seed_from_u64(8);
+        for _ in 0..3000 {
+            let r: f64 = rng.r#gen::<f64>();
+            let k = cqam_core::sampling::pick(probs.iter().copied(), r).unwrap_or(63);
+            *scanned.entry(k as u64).or_insert(0u32) += 1;
+        }
+        let mut rng = ChaCha8Rng::seed_from_u64(8);
+        let cdf = Cdf::new(probs.iter().copied());
+        assert_eq!(sample_bitstrings(&cdf, 3000, &mut rng), scanned);
+    }
 
     fn make_circuit_x() -> Circuit {
         // X gate on qubit 0 of a 1-qubit circuit
