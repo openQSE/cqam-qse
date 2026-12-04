@@ -6,7 +6,6 @@
 //! exclusive responsibility of this module.
 
 use cqam_core::complex::C64;
-use std::sync::Arc;
 
 use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
@@ -690,27 +689,4 @@ fn validate_indirect_addr(val: i64, max_addr: u16, instruction: &str) -> Result<
         });
     }
     Ok(val as u16)
-}
-
-/// Run a full program to termination.
-///
-/// Returns `Ok(())` on normal completion, or `Err(CqamError)` on runtime error.
-///
-/// This is also the execution loop used by fork threads (with their own
-/// nested ForkManager).
-pub fn run_program<B: QuantumBackend + Clone + Send + 'static>(
-    ctx: &mut ExecutionContext,
-    fork_mgr: &mut ForkManager,
-    backend: &mut B,
-) -> Result<(), CqamError> {
-    let program = Arc::clone(&ctx.program);
-    while ctx.pc < program.len() {
-        let instr = &program[ctx.pc];
-        execute_instruction(ctx, instr, fork_mgr, backend)?;
-
-        if ctx.psw.trap_halt {
-            break;
-        }
-    }
-    Ok(())
 }

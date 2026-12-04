@@ -1,4 +1,4 @@
-//! Tests for `execute_instruction` and `run_program` across all instruction groups.
+//! Tests for `execute_instruction` and `step::run` across all instruction groups.
 
 use cqam_core::complex::C64;
 use cqam_core::instruction::Instruction;
@@ -783,11 +783,11 @@ fn test_arithmetic_sets_negative_flag() {
 }
 
 // ===========================================================================
-// run_program integration test
+// step::run integration test
 // ===========================================================================
 
 #[test]
-fn test_run_program_simple() {
+fn test_run_simple() {
     let program = vec![
         Instruction::ILdi { dst: 0, imm: 10 },
         Instruction::ILdi { dst: 1, imm: 20 },
@@ -797,13 +797,13 @@ fn test_run_program_simple() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
     assert_eq!(ctx.iregs.get(2).unwrap(), 30);
     assert!(ctx.psw.trap_halt);
 }
 
 #[test]
-fn test_run_program_with_loop() {
+fn test_run_with_loop() {
     let program = vec![
         Instruction::ILdi { dst: 0, imm: 0 },
         Instruction::ILdi { dst: 1, imm: 3 },
@@ -819,7 +819,7 @@ fn test_run_program_with_loop() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
     assert_eq!(ctx.iregs.get(0).unwrap(), 3);
     assert!(ctx.psw.trap_halt);
 }

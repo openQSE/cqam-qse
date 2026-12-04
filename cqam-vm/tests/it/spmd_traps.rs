@@ -431,12 +431,4 @@ halt
 fn a_worker_panic_is_reported_with_its_message() {
     let err = run_panicking(WORKER_PANICS_BEFORE_HMERGE).unwrap_err();
     assert!(err.contains(&format!("thread 1 panicked: {}", BACKEND_BUG)), "{}", err);
-
-    // A thread from spawn_fork that panics: join_all carries the message.
-    let err = within_seconds(30, || {
-        let mut fm = ForkManager::new();
-        fm.spawn_fork(context("qprep q0, zero\nhalt\n", 1), PanickingBackend).unwrap();
-        fm.join_all().unwrap_err().to_string()
-    });
-    assert!(err.contains(&format!("Fork thread panicked: {}", BACKEND_BUG)), "{}", err);
 }

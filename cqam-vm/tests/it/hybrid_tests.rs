@@ -357,7 +357,7 @@ fn test_hfork_single_threaded_flag_management() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     assert!(!ctx.psw.forked); // HMERGE clears forked
     assert!(ctx.psw.merged);
@@ -381,7 +381,7 @@ fn test_hfork_single_threaded_independence() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 10);
     assert_eq!(ctx.iregs.get(1).unwrap(), 20);
@@ -396,7 +396,7 @@ fn test_hmerge_without_fork_returns_error() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    let result = cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend);
+    let result = cqam_vm::step::run(&mut ctx, &mut fm, &mut backend);
     assert!(result.is_err());
 }
 
@@ -457,7 +457,7 @@ fn test_hfork_spmd_two_threads() {
     ctx.thread_count = 2;
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     assert!(!ctx.psw.forked);
     assert!(ctx.psw.merged);
@@ -489,7 +489,7 @@ fn test_hfork_spmd_tid_divergence() {
     ctx.thread_count = 2;
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     // Thread 0 (leader): R3 = 100
     assert_eq!(ctx.iregs.get(3).unwrap(), 100);
@@ -518,7 +518,7 @@ fn test_hfork_spmd_loop() {
     ctx.thread_count = 2;
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 5);
 }
@@ -541,7 +541,7 @@ fn test_hfork_sequential_pairs() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     assert_eq!(ctx.iregs.get(0).unwrap(), 10);
     assert_eq!(ctx.iregs.get(1).unwrap(), 20);
@@ -550,10 +550,11 @@ fn test_hfork_sequential_pairs() {
     assert!(ctx.psw.trap_halt);
 }
 
-/// Fork that encounters a division-by-zero trap. The trap sets trap_arith
-/// flag and execution continues (trap flag is set, not a hard error).
+/// A division by zero after HFORK, with no handler installed: the trap
+/// halts the thread at the division, as in cqam-run, and is recorded; it is
+/// not an error.
 #[test]
-fn test_fork_div_by_zero_sets_trap_flag() {
+fn test_fork_div_by_zero_halts_at_the_trap() {
     let program = vec![
         Instruction::ILdi { dst: 0, imm: 42 },        // 0
         Instruction::ILdi { dst: 1, imm: 0 },         // 1: divisor = 0
@@ -567,30 +568,13 @@ fn test_fork_div_by_zero_sets_trap_flag() {
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
 
-    let result = cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend);
-    assert!(result.is_ok());
-    assert!(ctx.psw.trap_arith);
-}
-
-/// Fork thread with div-by-zero completes with trap flag set.
-#[test]
-fn test_fork_thread_div_by_zero_completes_with_trap() {
-    let error_program = vec![
-        Instruction::ILdi { dst: 0, imm: 1 },
-        Instruction::ILdi { dst: 1, imm: 0 },
-        Instruction::IDiv { dst: 2, lhs: 0, rhs: 1 }, // div by zero -> trap_arith
-        Instruction::Halt,
-    ];
-
-    let fork_ctx = ExecutionContext::new(error_program);
-    let mut fm = ForkManager::new();
-    let backend = SimulationBackend::new();
-    fm.spawn_fork(fork_ctx, backend.clone()).unwrap();
-
-    // join_all should succeed (trap is a flag, not an error)
-    fm.join_all().unwrap();
-    assert_eq!(fm.completed_forks.len(), 1);
-    assert!(fm.completed_forks[0].psw.trap_arith);
+    let outcome = cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
+    let cqam_vm::step::StepOutcome::Halted { trap: Some(trap) } = outcome else {
+        panic!("{:?}", outcome)
+    };
+    assert_eq!((trap.trap.clone(), trap.pc), (cqam_vm::isr::MaskableTrap::Arithmetic, 3));
+    assert_eq!(ctx.unhandled_traps, vec![trap]);
+    assert!(ctx.psw.forked, "HMERGE, which clears forked, did not run");
 }
 
 /// Fork depth limit: attempting to fork (multi-threaded) beyond max_depth returns ForkError.
@@ -627,7 +611,7 @@ fn test_hfork_sets_flags_on_all_threads() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     // Main flags: after HMERGE, forked is cleared, merged is set
     assert!(ctx.psw.hf);
@@ -651,7 +635,7 @@ fn test_take_completed_is_idempotent_drain() {
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     // In single-threaded mode, no fork threads are spawned
     let first = fm.take_completed();
@@ -717,28 +701,11 @@ fn test_hfork_spmd_divergent_paths() {
     ctx.thread_count = 2;
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    cqam_vm::executor::run_program(&mut ctx, &mut fm, &mut backend).unwrap();
+    cqam_vm::step::run(&mut ctx, &mut fm, &mut backend).unwrap();
 
     // Main: R5 should be 999 (set after merge)
     assert_eq!(ctx.iregs.get(5).unwrap(), 999);
     assert_eq!(ctx.iregs.get(6).unwrap(), 200);
-}
-
-#[test]
-fn test_hfork_one_branch_halts_early() {
-    // Manually spawn a fork with a short program containing HALT
-    let short_program = vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::Halt];
-
-    let fork_ctx = ExecutionContext::new(short_program);
-    let mut fm = ForkManager::new();
-    let backend = SimulationBackend::new();
-    fm.spawn_fork(fork_ctx, backend.clone()).unwrap();
-    assert_eq!(fm.active_count(), 1);
-
-    fm.join_all().unwrap();
-    assert_eq!(fm.completed_forks.len(), 1);
-    assert!(fm.completed_forks[0].psw.trap_halt, "Fork should have halted");
-    assert_eq!(fm.completed_forks[0].iregs.get(0).unwrap(), 42);
 }
 
 // =============================================================================
@@ -989,8 +956,8 @@ fn test_hreduce_all_six_dist_fallback_skewed() {
 #[test]
 fn test_e2e_text_observe_prob_round_pipeline() {
     use cqam_core::parser::parse_program;
-    use cqam_vm::executor::run_program;
     use cqam_vm::fork::ForkManager;
+    use cqam_vm::step::run;
 
     let source = r#"
 # Prepare uniform 2-qubit state: each |k> has p=0.25
@@ -1008,7 +975,7 @@ HALT
     let mut ctx = ExecutionContext::new(program);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    run_program(&mut ctx, &mut fm, &mut backend).expect("Program failed");
+    run(&mut ctx, &mut fm, &mut backend).expect("Program failed");
 
     assert!(ctx.psw.trap_halt);
     assert_eq!(ctx.iregs.get(1).unwrap(), 0, "round(0.25) should be 0");

@@ -415,8 +415,8 @@ fn test_unknown_distribution_boundary_values() {
 #[test]
 fn test_bell_state_example_runs_through_vm() {
     use cqam_core::parser::parse_program;
-    use cqam_vm::executor::run_program;
     use cqam_vm::fork::ForkManager;
+    use cqam_vm::step::run;
 
     let source = r#"
 # Bell state example
@@ -432,7 +432,7 @@ HALT
     let mut fm = ForkManager::new();
     let mut backend = test_backend();
 
-    run_program(&mut ctx, &mut fm, &mut backend).expect("bell_state program failed");
+    run(&mut ctx, &mut fm, &mut backend).expect("bell_state program failed");
 
     // The program should have halted
     assert!(ctx.psw.trap_halt, "Program should have halted");
@@ -898,8 +898,8 @@ fn test_qkernelz_unknown_kernel_returns_error() {
 #[test]
 fn test_e2e_qkernelf_rotate_observe_reduce() {
     use cqam_core::parser::parse_program;
-    use cqam_vm::executor::run_program;
     use cqam_vm::fork::ForkManager;
+    use cqam_vm::step::run;
 
     // Pipeline: prepare uniform state, apply Rotate(0) which is identity,
     // observe the distribution, then reduce to MEAN.
@@ -924,7 +924,7 @@ HALT
     let mut fm = ForkManager::new();
     let mut backend = test_backend();
 
-    run_program(&mut ctx, &mut fm, &mut backend).expect("QKERNELF pipeline failed");
+    run(&mut ctx, &mut fm, &mut backend).expect("QKERNELF pipeline failed");
 
     assert!(ctx.psw.trap_halt, "Program should have halted");
 
@@ -947,8 +947,8 @@ HALT
 #[test]
 fn test_e2e_qkernelz_phase_shift_observe() {
     use cqam_core::parser::parse_program;
-    use cqam_vm::executor::run_program;
     use cqam_vm::fork::ForkManager;
+    use cqam_vm::step::run;
 
     // Pipeline: prepare uniform state, apply PhaseShift with zero amplitude
     // (which is identity), then observe the distribution.
@@ -973,7 +973,7 @@ HALT
     let mut fm = ForkManager::new();
     let mut backend = test_backend();
 
-    run_program(&mut ctx, &mut fm, &mut backend).expect("QKERNELZ pipeline failed");
+    run(&mut ctx, &mut fm, &mut backend).expect("QKERNELZ pipeline failed");
 
     assert!(ctx.psw.trap_halt, "Program should have halted");
 

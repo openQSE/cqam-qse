@@ -6,13 +6,11 @@
 //! `JoinHandle` values.
 
 use crate::context::ExecutionContext;
-use crate::executor::run_program;
 use crate::monitor::SpmdMonitor;
 use crate::thread_pool::{SharedMemory, ThreadBarrier};
 use cqam_core::error::CqamError;
-use cqam_core::quantum_backend::QuantumBackend;
 use std::sync::Arc;
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
 /// Maximum fork nesting depth. Prevents exponential thread spawning.
 pub const DEFAULT_MAX_FORK_DEPTH: u8 = 4;
@@ -108,39 +106,6 @@ impl ForkManager {
     /// Maximum allowed depth.
     pub fn max_depth(&self) -> u8 {
         self.max_depth
-    }
-
-    /// Spawn a fork thread running the given context to completion.
-    ///
-    /// The context and a clone of the backend are moved into the spawned thread.
-    /// The thread creates its own nested ForkManager and calls `run_program`.
-    pub fn spawn_fork<B: QuantumBackend + Clone + Send + 'static>(
-        &mut self,
-        fork_ctx: ExecutionContext,
-        mut backend: B,
-    ) -> Result<(), CqamError> {
-        if !self.can_fork() {
-            return Err(CqamError::ForkError(format!(
-                "Fork depth limit exceeded (max: {})",
-                self.max_depth
-            )));
-        }
-
-        let depth = self.depth;
-        let max_depth = self.max_depth;
-
-        let handle = thread::Builder::new()
-            .name(format!("cqam-fork-d{}", depth + 1))
-            .spawn(move || {
-                let mut ctx = fork_ctx;
-                let mut fm = ForkManager::nested(depth, max_depth);
-                run_program(&mut ctx, &mut fm, &mut backend)?;
-                Ok(ctx)
-            })
-            .map_err(CqamError::IoError)?;
-
-        self.active_forks.push(handle);
-        Ok(())
     }
 
     /// Join all active fork threads and collect their final contexts.
@@ -285,8 +250,7 @@ impl ForkManager {
 impl Drop for ForkManager {
     /// Workers of an HFORK region that never reached HMERGE (the program
     /// halted or failed first) would otherwise be left running or blocked
-    /// at a barrier. Only HFORK workers can be cancelled; threads from
-    /// `spawn_fork` are detached as before.
+    /// at a barrier.
     fn drop(&mut self) {
         if self.barrier.is_some() && !self.active_forks.is_empty() {
             self.cancel();
