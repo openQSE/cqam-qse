@@ -26,7 +26,7 @@ decode error at that word's address.
 | Q | `[opcode:8][dst:3][src:3][kern:5][c0:4][c1:4][_:5]` | `qkernel`, `qkernelf`, `qkernelz` |
 | QO_EXT | `[opcode:8][dst_h:3][src_q:3][mode:2][ctx0:4][ctx1:4][_:8]` | `qobserve` |
 | QS | `[opcode:8][qreg:3][_:5][addr:8][_:8]` | `qload`, `qstore` |
-| HR | `[opcode:8][src:4][dst:4][func:4][_:12]` | `hreduce` |
+| HR | `[opcode:8][src:4][dst:4][func:5][_:11]` | `hreduce` (src is h0-h7) |
 | QR | `[opcode:8][dst_q:3][_:1][dist_reg:4][_:16]` | `qprepr` |
 | QE | `[opcode:8][dst_q:3][_:1][src_base:4][count:4][file_sel:2][_:10]` | `qencode` |
 | QMK | `[opcode:8][dst_q:3][src_q:3][_:4][mask_reg:4][_:10]` | `qhadm`, `qflip`, `qphase` |

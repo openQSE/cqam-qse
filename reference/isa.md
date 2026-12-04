@@ -260,7 +260,7 @@ following formats.
 | **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | `qkernel` |
 | **QO_EXT** | opcode[8] | dst_h[3] src_q[3] mode[2] ctx0[4] ctx1[4] _[8] | `qobserve` |
 | **QS** | opcode[8] | qreg[3] _[5] addr8[8] _[8] | `qload`, `qstore` |
-| **HR** | opcode[8] | src[4] dst[4] func[4] _[12] | `hreduce` |
+| **HR** | opcode[8] | src[4] dst[4] func[5] _[11] | `hreduce` (src is h0-h7) |
 | **QR** | opcode[8] | dst_q[3] _[1] dist_reg[4] _[16] | `qprepr` |
 | **QE** | opcode[8] | dst_q[3] _[1] src_base[4] count[4] file_sel[2] _[10] | `qencode` |
 | **QMK** | opcode[8] | dst_q[3] src_q[3] _[4] mask_reg[4] _[10] | `qhadm`, `qflip`, `qphase` |
@@ -299,7 +299,7 @@ following formats.
 
 ## 4. Named Constants
 
-### 4.1 Distribution IDs (`dist_id` module, used by `qprep`)
+### 4.1 Distribution IDs (`DistId`, used by `qprep`)
 
 | Mnemonic | Value | Description |
 |----------|-------|-------------|
@@ -310,7 +310,7 @@ following formats.
 
 The long forms `uniform` (for `unif`) and `ghz` (for `ghzs`), and bare numerics `0`–`3`, are still accepted for backward compatibility; new code uses the 4-letter mnemonics above.
 
-### 4.2 Kernel IDs (`kernel_id` module, used by `qkernel`)
+### 4.2 Kernel IDs (`KernelId`, used by `qkernel`)
 
 The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf`, and `qkernelz`.
 
@@ -348,7 +348,7 @@ operation applied, not by dynamic state inspection.
 | `AF` | 13 | `psw.af` | `hatms`/`hatme` | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
 | `NW` | 14 | `psw.norm_warn` | `qpreps`/`qprepsm` | Normalization warning: set when auto-correction was applied; cleared at the start of each `qpreps`/`qprepsm` call |
 
-### 4.4 Trap IDs (`trap_id` module, used by `setiv`)
+### 4.4 Trap IDs (`TrapId`, used by `setiv`)
 
 | Name | Value | Type | Description |
 |------|-------|------|-------------|
@@ -368,7 +368,7 @@ Runtime errors produced by the parallel execution model are reported as
 | `QuantumInAtomicSection` | Quantum instruction issued between `hatms` and `hatme` |
 | `ThreadSyncError` | Thread synchronization failure (e.g., barrier mismatch) |
 
-### 4.5 Reduction Function IDs (`reduce_fn` module, used by `hreduce`)
+### 4.5 Reduction Function IDs (`ReduceFn`, used by `hreduce`)
 
 `hreduce` uses mnemonic-first syntax: `hreduce mnem, h_src, r/f/z_dst`.
 
@@ -398,7 +398,7 @@ Output register file depends on the function ID:
 | `NEGATE_Z` | 15 | `negtz` | Complex H value | Z | Z[dst] = (-re, -im) |
 | `EXPECT` | 16 | `expct` | Dist H value | F | sum_k eigenvalue_k * p_k; eigenvalues from CMEM[R[ctx]..+n] |
 
-### 4.6 Observation Mode IDs (`observe_mode` module)
+### 4.6 Observation Mode IDs (`ObserveMode`, used by `qobserve`)
 
 Used by `qobserve`. All modes are destructive: Q[src] is consumed.
 
@@ -411,7 +411,7 @@ Used by `qobserve`. All modes are destructive: Q[src] is consumed.
 2 is reserved (it was `amp`, a density matrix element, removed: hardware cannot
 read one out).
 
-### 4.7 File Selector IDs (`file_sel` module, used by `qencode`)
+### 4.7 File Selector IDs (`FileSel`, used by `qencode`)
 
 | Name | Value | Register File | Element Type |
 |------|-------|---------------|-------------|
