@@ -284,6 +284,17 @@ impl QuantumRegister {
                 Ok(QuantumRegister::Mixed(dm))
             }
             QuantumRegister::Mixed(dm) => {
+                // DensityMatrix::partial_trace_b asserts the partition.
+                if num_qubits_a == 0 || num_qubits_a >= dm.num_qubits() {
+                    return Err(CqamError::TypeMismatch {
+                        instruction: "DensityMatrix::partial_trace_b".to_string(),
+                        detail: format!(
+                            "num_qubits_a must be 1..{}, got {}",
+                            dm.num_qubits(),
+                            num_qubits_a
+                        ),
+                    });
+                }
                 Ok(QuantumRegister::Mixed(dm.partial_trace_b(num_qubits_a)))
             }
         }

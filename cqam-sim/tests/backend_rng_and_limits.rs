@@ -197,3 +197,23 @@ fn capabilities_report_the_engine_and_its_limits() {
     assert_eq!(backend.max_qubits(), MAX_QUBITS);
     assert!(backend.flush().is_ok());
 }
+
+/// A partial trace keeping no qubits, or all of them, is an error for a
+/// mixed register as for a pure one. On a mixed register it was an
+/// assertion, so it panicked.
+#[test]
+fn partial_trace_partitions_out_of_range_are_errors() {
+    let mut backend = SimulationBackend::new();
+    for mixed in [false, true] {
+        let (h, _) = backend.prep(DistId::Ghz, 3, mixed).unwrap();
+        for keep in [0, 3, 4] {
+            assert!(
+                matches!(backend.partial_trace(h, keep), Err(CqamError::TypeMismatch { .. })),
+                "mixed {} keep {}",
+                mixed,
+                keep
+            );
+        }
+        assert_eq!(backend.num_qubits(h).unwrap(), 3);
+    }
+}
