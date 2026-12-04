@@ -239,8 +239,8 @@ fn test_qasm_quantum_flow() {
     let output = emit_qasm_program(&program, &config);
 
     // Declarations
-    assert!(output.contains("qubit[16] q0;"));
-    assert!(output.contains("bit[16] H0;"));
+    assert!(output.contains("qubit[2] q0;"));
+    assert!(output.contains("bit[2] H0;"));
     assert!(output.contains("int[64] R0;"));
 
     // Body sequence
@@ -475,8 +475,8 @@ fn test_qasm_all_register_files_declared() {
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("int[64]"));
     assert!(output.contains("float[64]"));
-    assert!(output.contains("qubit[16]"));
-    assert!(output.contains("bit[16]"));
+    assert!(output.contains("qubit[2]"));
+    assert!(output.contains("bit[2]"));
     assert!(output.contains("@cqam.cmem"));
 }
 

@@ -78,7 +78,7 @@ impl fmt::Display for ParseWarning {
 /// Result of parsing a complete CQAM program.
 ///
 /// Contains both the instruction stream and any pragma metadata.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ParsedProgram {
     /// The instruction stream: labels and instructions, explicit `nop`s
     /// included (blank and comment-only lines produce nothing).

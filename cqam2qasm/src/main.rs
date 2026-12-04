@@ -140,7 +140,7 @@ fn main() {
     let config =
         EmitConfig { mode, expand_templates, template_dir: "kernels/qasm_templates".to_string() };
 
-    let emitted = emit_qasm(&parsed.instructions, &config);
+    let emitted = emit_qasm(&parsed, &config);
     report_unsupported(&emitted.unsupported, &parsed.source_lines, &input_path, cli.strict);
     let output = emitted.qasm;
 

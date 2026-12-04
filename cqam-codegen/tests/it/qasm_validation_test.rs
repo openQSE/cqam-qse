@@ -82,7 +82,7 @@ fn test_qasm_balanced_braces() {
 #[test]
 fn test_qasm_declarations_valid_types() {
     let output = emit_standalone(QUANTUM_SOURCE);
-    let valid_types = ["int[64]", "float[64]", "qubit[16]", "bit[16]"];
+    let valid_types = ["int[64]", "float[64]", "qubit[2]", "bit[2]"];
 
     for line in output.lines() {
         let trimmed = line.trim();

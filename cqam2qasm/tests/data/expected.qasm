@@ -4,8 +4,8 @@ include "stdgates.inc";
 // === CQAM Register Declarations ===
 int[64] R0;
 int[64] R1;
-qubit[16] q0;
-bit[16] H0;
+qubit[2] q0;
+bit[2] H0;
 
 // === Program Body ===
 R0 = 5;

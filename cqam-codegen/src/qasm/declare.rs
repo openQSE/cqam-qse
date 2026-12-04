@@ -16,12 +16,12 @@ use super::types::{EmitConfig, EmitMode, UsedRegisters};
 /// 1. Integer registers (`int[64]`)
 /// 2. Float registers (`float[64]`)
 /// 3. Complex register pairs (`float[64]` for _re and _im)
-/// 4. Quantum registers (`qubit[16]`)
-/// 5. Hybrid/measurement registers (`bit[16]`)
+/// 4. Quantum registers (`qubit[qubits]`)
+/// 5. Hybrid/measurement registers (`bit[qubits]`), one bit per qubit
 /// 6. CMEM array (if used)
 ///
 /// Returns an empty string if no registers are used.
-pub fn emit_declarations(used: &UsedRegisters) -> String {
+pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
     let mut lines: Vec<String> = Vec::new();
 
     // Integer registers
@@ -42,12 +42,12 @@ pub fn emit_declarations(used: &UsedRegisters) -> String {
 
     // Quantum registers
     for &r in &used.quantum_regs {
-        lines.push(format!("qubit[16] q{};", r));
+        lines.push(format!("qubit[{}] q{};", qubits, r));
     }
 
     // Hybrid/measurement registers
     for &r in &used.hybrid_regs {
-        lines.push(format!("bit[16] H{};", r));
+        lines.push(format!("bit[{}] H{};", qubits, r));
     }
 
     // CMEM (no QASM 3.0 equivalent — emit as pragma comment)

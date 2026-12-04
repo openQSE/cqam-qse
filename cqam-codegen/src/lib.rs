@@ -33,10 +33,11 @@
 //! use cqam_core::parser::parse_program;
 //! use cqam_codegen::qasm::{emit_qasm, EmitConfig};
 //!
-//! let program = parse_program("ildi r0, 5\nistr r0, 7\nhalt\n").unwrap().instructions;
+//! let program = parse_program("#! qubits 3\nildi r0, 5\nistr r0, 7\nqprep q0, zero\n").unwrap();
 //! let emitted = emit_qasm(&program, &EmitConfig::default());
 //! assert!(emitted.qasm.contains("OPENQASM 3.0"));
 //! assert!(emitted.qasm.contains("R0 = 5;"));
+//! assert!(emitted.qasm.contains("qubit[3] q0;"));
 //! // istr is written as a comment: classical memory has no QASM equivalent.
 //! assert_eq!(emitted.unsupported.len(), 1);
 //! assert_eq!(emitted.unsupported[0].index, 1);

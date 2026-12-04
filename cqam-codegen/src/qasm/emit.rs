@@ -9,7 +9,9 @@ use super::helpers::{emit_comparison, hreduce_dst_file, load_template};
 use super::scan::scan_registers;
 use super::support::{Unsupported, unsupported};
 use super::types::{EmitConfig, EmitMode, QasmFormat};
+use cqam_core::config::VmConfig;
 use cqam_core::instruction::{Instruction, ObserveMode, RotAxis};
+use cqam_core::parser::ParsedProgram;
 
 // ---------------------------------------------------------------------------
 // QasmFormat implementation for Instruction
@@ -521,10 +523,11 @@ impl QasmFormat for Instruction {
 ///
 /// In Fragment mode, the output contains only the program body lines.
 ///
-/// The QASM of [`emit_qasm`], without the list of what it does not
-/// implement.
+/// The QASM of [`emit_qasm`] for a program without pragmas, whose quantum
+/// registers have the VM's default size (2 qubits), without the list of
+/// what it does not implement.
 pub fn emit_qasm_program(program: &[Instruction], config: &EmitConfig) -> String {
-    emit_qasm(program, config).qasm
+    emit(program, VmConfig::default().default_qubits, config).qasm
 }
 
 /// QASM for a program, and what it does not implement.
@@ -540,19 +543,29 @@ pub struct Emitted {
 
 /// Emit a program as OpenQASM 3.0, listing each instruction the QASM does
 /// not implement (see [`Emitted::unsupported`]).
-pub fn emit_qasm(program: &[Instruction], config: &EmitConfig) -> Emitted {
+///
+/// Each quantum register is a `qubit[n]` and each hybrid register a
+/// `bit[n]`, where n is the `#! qubits` pragma, or the VM's default of 2
+/// qubits without one.
+pub fn emit_qasm(program: &ParsedProgram, config: &EmitConfig) -> Emitted {
+    let qubits = program.metadata.qubits.unwrap_or(VmConfig::default().default_qubits);
+    emit(&program.instructions, qubits, config)
+}
+
+/// The QASM of `program`, whose quantum registers have `qubits` qubits.
+fn emit(program: &[Instruction], qubits: u8, config: &EmitConfig) -> Emitted {
     let unsupported = program
         .iter()
         .enumerate()
         .filter_map(|(index, instr)| {
-            unsupported(instr, config).map(|reason| Unsupported { index, reason })
+            unsupported(instr, qubits, config).map(|reason| Unsupported { index, reason })
         })
         .collect();
-    Emitted { qasm: emit_lines(program, config), unsupported }
+    Emitted { qasm: emit_lines(program, qubits, config), unsupported }
 }
 
-/// The QASM text of [`emit_qasm_program`].
-fn emit_lines(program: &[Instruction], config: &EmitConfig) -> String {
+/// The QASM text of [`emit`].
+fn emit_lines(program: &[Instruction], qubits: u8, config: &EmitConfig) -> String {
     // 1. Scan
     let used = scan_registers(program);
 
@@ -566,7 +579,7 @@ fn emit_lines(program: &[Instruction], config: &EmitConfig) -> String {
         lines.push(String::new());
 
         // Declarations
-        let decls = emit_declarations(&used);
+        let decls = emit_declarations(&used, qubits);
         if !decls.is_empty() {
             lines.push("// === CQAM Register Declarations ===".to_string());
             lines.push(decls);

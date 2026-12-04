@@ -4,6 +4,7 @@ use cqam_codegen::qasm::{
     EmitConfig, QasmFormat, UsedRegisters, emit_declarations, emit_qasm_program, scan_registers,
 };
 use cqam_core::instruction::*;
+use cqam_core::parser::{ParsedProgram, parse_program};
 
 // ===========================================================================
 // Section 1: scan_registers tests
@@ -305,7 +306,7 @@ fn test_decl_int_regs() {
     let mut used = UsedRegisters::default();
     used.int_regs.insert(0);
     used.int_regs.insert(3);
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
     assert!(decls.contains("int[64] R0;"));
     assert!(decls.contains("int[64] R3;"));
 }
@@ -315,7 +316,7 @@ fn test_decl_float_regs() {
     let mut used = UsedRegisters::default();
     used.float_regs.insert(0);
     used.float_regs.insert(2);
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
     assert!(decls.contains("float[64] F0;"));
     assert!(decls.contains("float[64] F2;"));
 }
@@ -324,7 +325,7 @@ fn test_decl_float_regs() {
 fn test_decl_complex_regs() {
     let mut used = UsedRegisters::default();
     used.complex_regs.insert(1);
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
     assert!(decls.contains("float[64] Z1_re;"));
     assert!(decls.contains("float[64] Z1_im;"));
 }
@@ -334,23 +335,23 @@ fn test_decl_quantum_regs() {
     let mut used = UsedRegisters::default();
     used.quantum_regs.insert(0);
     used.quantum_regs.insert(1);
-    let decls = emit_declarations(&used);
-    assert!(decls.contains("qubit[16] q0;"));
-    assert!(decls.contains("qubit[16] q1;"));
+    let decls = emit_declarations(&used, 5);
+    assert!(decls.contains("qubit[5] q0;"));
+    assert!(decls.contains("qubit[5] q1;"));
 }
 
 #[test]
 fn test_decl_hybrid_regs() {
     let mut used = UsedRegisters::default();
     used.hybrid_regs.insert(0);
-    let decls = emit_declarations(&used);
-    assert!(decls.contains("bit[16] H0;"));
+    let decls = emit_declarations(&used, 5);
+    assert!(decls.contains("bit[5] H0;"));
 }
 
 #[test]
 fn test_decl_cmem() {
     let used = UsedRegisters { uses_cmem: true, ..Default::default() };
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
     assert!(
         decls.contains("// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent")
     );
@@ -359,14 +360,14 @@ fn test_decl_cmem() {
 #[test]
 fn test_decl_no_cmem() {
     let used = UsedRegisters::default();
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
     assert!(!decls.contains("CMEM"));
 }
 
 #[test]
 fn test_decl_empty() {
     let used = UsedRegisters::default();
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
     assert!(decls.is_empty());
 }
 
@@ -380,13 +381,13 @@ fn test_decl_ordering() {
     used.quantum_regs.insert(0);
     used.hybrid_regs.insert(0);
     used.uses_cmem = true;
-    let decls = emit_declarations(&used);
+    let decls = emit_declarations(&used, 5);
 
     let int_pos = decls.find("int[64] R0;").unwrap();
     let float_pos = decls.find("float[64] F0;").unwrap();
     let complex_pos = decls.find("float[64] Z0_re;").unwrap();
-    let quantum_pos = decls.find("qubit[16] q0;").unwrap();
-    let hybrid_pos = decls.find("bit[16] H0;").unwrap();
+    let quantum_pos = decls.find("qubit[5] q0;").unwrap();
+    let hybrid_pos = decls.find("bit[5] H0;").unwrap();
     let cmem_pos = decls.find("@cqam.cmem").unwrap();
 
     assert!(int_pos < float_pos);
@@ -1077,8 +1078,8 @@ fn test_mixed_program() {
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("int[64] R0;"));
     assert!(output.contains("float[64] F0;"));
-    assert!(output.contains("qubit[16] q0;"));
-    assert!(output.contains("bit[16] H0;"));
+    assert!(output.contains("qubit[2] q0;"));
+    assert!(output.contains("bit[2] H0;"));
 }
 
 #[test]
@@ -1194,7 +1195,8 @@ fn test_emit_qasm_lists_what_it_does_not_implement() {
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::Halt,
     ];
-    let emitted = emit_qasm(&program, &EmitConfig::fragment());
+    let parsed = ParsedProgram { instructions: program.clone(), ..Default::default() };
+    let emitted = emit_qasm(&parsed, &EmitConfig::fragment());
     let listed: Vec<(usize, &str)> = emitted
         .unsupported
         .iter()
@@ -1221,8 +1223,39 @@ fn test_comment_only_instructions_are_listed() {
                 .into_iter()
                 .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with("//"))
                 .count();
-            let listed = !emit_qasm(std::slice::from_ref(&instr), &config).unsupported.is_empty();
+            let parsed = ParsedProgram { instructions: vec![instr.clone()], ..Default::default() };
+            let listed = !emit_qasm(&parsed, &config).unsupported.is_empty();
             assert!(code_lines > 0 || listed, "{name}: only comments, not listed");
         }
     }
+}
+
+/// Quantum and hybrid registers are as wide as the `#! qubits` pragma says,
+/// or 2 qubits, the VM's default, without one. A kernel template, written
+/// for 4 qubits, is listed as unsupported on registers of another size.
+#[test]
+fn test_registers_have_the_pragma_qubit_count() {
+    use cqam_codegen::qasm::emit_qasm;
+    let source = |pragma: &str| {
+        format!("{pragma}qprep q0, zero\nqkernel qfft, q0, q0, r0, r0\nqobserve h0, q0\n")
+    };
+    let template_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../kernels/qasm_templates");
+    let config = EmitConfig { template_dir: template_dir.to_string(), ..EmitConfig::standalone() };
+
+    let five = emit_qasm(&parse_program(&source("#! qubits 5\n")).unwrap(), &config);
+    assert!(
+        five.qasm.contains("qubit[5] q0;") && five.qasm.contains("bit[5] H0;"),
+        "{}",
+        five.qasm
+    );
+    assert!(!five.qasm.contains("[16]"), "{}", five.qasm);
+    assert_eq!(five.unsupported.len(), 1, "{:?}", five.unsupported);
+    assert!(five.unsupported[0].reason.contains("written for 4 qubits"), "{:?}", five.unsupported);
+
+    let default = emit_qasm(&parse_program(&source("")).unwrap(), &config);
+    assert!(default.qasm.contains("qubit[2] q0;") && default.qasm.contains("bit[2] H0;"));
+
+    let four = emit_qasm(&parse_program(&source("#! qubits 4\n")).unwrap(), &config);
+    assert!(four.qasm.contains("qubit[4] q0;"));
+    assert!(four.unsupported.is_empty(), "{:?}", four.unsupported);
 }

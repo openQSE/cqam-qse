@@ -24,7 +24,8 @@ pub struct Unsupported {
 /// Why the QASM for `instr` does not do what `instr` does, or `None` if
 /// it does. The match has no catch-all arm: a new instruction must be
 /// placed.
-pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<String> {
+/// `qubits` is the size of the program's quantum registers.
+pub(super) fn unsupported(instr: &Instruction, qubits: u8, config: &EmitConfig) -> Option<String> {
     let mnemonic = || instr.to_string().split_whitespace().next().unwrap_or_default().to_string();
     let none = |what: &str| Some(format!("{}: {} no QASM equivalent", mnemonic(), what));
     // `dst = op(src)` moves the state from Q[src]; the QASM applies the
@@ -127,8 +128,21 @@ pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<St
             // A fragment without expansion calls the kernel as a gate the
             // embedding program defines; otherwise its body is the template.
             let needs_template = config.expand_templates || config.mode == EmitMode::Standalone;
-            (needs_template && load_gate_template(&config.template_dir, kernel.name()).is_none())
-                .then(|| format!("{}: kernel {} has no QASM template", mnemonic(), kernel.name()))
+            if !needs_template {
+                None
+            } else if load_gate_template(&config.template_dir, kernel.name()).is_none() {
+                Some(format!("{}: kernel {} has no QASM template", mnemonic(), kernel.name()))
+            } else {
+                // The templates name qubits 0 to 3.
+                (qubits != 4).then(|| {
+                    format!(
+                        "{}: the {} template is written for 4 qubits; the registers have {}",
+                        mnemonic(),
+                        kernel.name(),
+                        qubits
+                    )
+                })
+            }
         }),
         Instruction::QKernelF { .. } | Instruction::QKernelZ { .. } => {
             none("a kernel with float or complex parameters has")
