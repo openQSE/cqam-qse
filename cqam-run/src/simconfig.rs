@@ -18,6 +18,7 @@
 use cqam_core::config::VmConfig;
 use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
+use cqam_core::quantum_backend::Precision;
 use serde::Deserialize;
 use std::fs;
 
@@ -131,10 +132,17 @@ pub struct SimConfig {
     pub idle_noise: bool,
 
     /// State engine of the simulation backend: "cpu" (f64, the default)
-    /// or "wgpu" (a GPU through wgpu, f32; cqam-run built with the `gpu`
-    /// feature).
+    /// or "wgpu" (a GPU through wgpu, at `precision`; cqam-run built with
+    /// the `gpu` feature).
     #[serde(default)]
     pub engine: Option<String>,
+
+    /// Arithmetic of the wgpu engine: "f32" (the default), "df64" (double
+    /// precision emulated with pairs of f32, on every GPU) or "f64"
+    /// (native, on GPUs that have it; not Metal). The cpu engine computes
+    /// in f64 and accepts only "f64".
+    #[serde(default)]
+    pub precision: Option<String>,
 
     /// Bell pair budget for QSTORE/QLOAD teleportation. 0 = unlimited.
     /// Default: None (use VmConfig default of 256).
@@ -195,6 +203,7 @@ impl Default for SimConfig {
             noise_method: None,
             idle_noise: false,
             engine: None,
+            precision: None,
             bell_pair_budget: None,
             backend: None,
             ibm_token: None,
@@ -238,6 +247,17 @@ impl SimConfig {
             Some(name) => cqam_sim::noise::NoiseMethod::parse(name).map(Some).ok_or_else(|| {
                 format!("Unknown noise method '{}'. Valid: auto, density-matrix, trajectory", name)
             }),
+        }
+    }
+
+    /// The explicitly requested precision; `None` for the engine's default.
+    pub fn requested_precision(&self) -> Result<Option<Precision>, String> {
+        match self.precision.as_deref() {
+            None => Ok(None),
+            Some("f32") => Ok(Some(Precision::F32)),
+            Some("df64") => Ok(Some(Precision::Df64)),
+            Some("f64") => Ok(Some(Precision::F64)),
+            Some(name) => Err(format!("unknown precision: '{}'. Valid: f32, df64, f64", name)),
         }
     }
 

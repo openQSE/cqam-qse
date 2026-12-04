@@ -49,6 +49,29 @@ fn unknown_engines_are_configuration_errors() {
     assert!(run(PROGRAM, &with_engine("cpu")).is_ok());
 }
 
+#[test]
+fn unknown_precisions_are_configuration_errors() {
+    let config = SimConfig { precision: Some("f16".to_string()), ..with_engine("cpu") };
+    let err = error(PROGRAM, &config);
+    assert!(matches!(&err, CqamError::ConfigError(m) if m.contains("f32, df64, f64")), "{:?}", err);
+}
+
+/// The CPU engine computes in f64: it takes that precision, and no other.
+#[test]
+fn the_cpu_engine_computes_in_f64() {
+    let config = |p: &str| SimConfig { precision: Some(p.to_string()), ..with_engine("cpu") };
+    assert!(run(PROGRAM, &config("f64")).is_ok());
+    for p in ["f32", "df64"] {
+        let err = error(PROGRAM, &config(p));
+        assert!(
+            matches!(&err, CqamError::ConfigError(m) if m.contains("--engine wgpu")),
+            "{}: {:?}",
+            p,
+            err
+        );
+    }
+}
+
 #[cfg(not(feature = "gpu"))]
 #[test]
 fn the_gpu_engine_needs_the_gpu_feature() {
@@ -122,6 +145,21 @@ fn the_engine_flag_reaches_the_configuration() {
 }
 
 #[test]
+fn the_precision_flag_reaches_the_configuration() {
+    let (status, stderr) = cli(&["--precision", "f16"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("unknown precision: 'f16'"), "{}", stderr);
+    let (status, stderr) = cli(&["--precision", "df64"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("needs --engine wgpu"), "{}", stderr);
+    let (_, stderr) = cli(&["--precision"]);
+    assert!(stderr.contains("--precision requires"), "{}", stderr);
+    let (status, stderr) = cli(&["--precision", "df64", "--backend", "mock"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(stderr.contains("--precision has no effect with QPU backends"), "{}", stderr);
+}
+
+#[test]
 fn the_engine_flag_warns_with_a_qpu_backend() {
     let (status, stderr) = cli(&["--engine", "wgpu", "--backend", "mock"]);
     assert_eq!(status, Some(0), "{}", stderr);
@@ -172,4 +210,50 @@ fn observed_distributions_come_back_as_on_the_cpu() {
     };
     assert_eq!(hg, hc);
     assert!(hc.num_outcomes() > 10);
+}
+
+/// The precision reaches the GPU engine: in df64 a run's observed
+/// distribution, mean and variance match the CPU's to double precision,
+/// which f32 does not. Native f64 runs where the adapter has it, and
+/// elsewhere fails with a message naming the alternatives.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_precision_reaches_the_gpu_engine() {
+    use cqam_core::register::HybridValue;
+    if cqam_sim::engine::WgpuEngine::new().is_err() {
+        return;
+    }
+    let at = |p: &str| SimConfig { precision: Some(p.to_string()), ..with_engine("wgpu") };
+    let cpu = run(OBSERVED, &with_engine("cpu")).unwrap_or_else(|e| panic!("{}", e));
+    // The largest difference from the CPU in H0's probabilities and in f0, f1.
+    let diff = |result: &RunResult| -> f64 {
+        let (c, g) = (cpu.ctx(), result.ctx());
+        let (HybridValue::Dist(dc), HybridValue::Dist(dg)) =
+            (c.hregs.get(0).unwrap(), g.hregs.get(0).unwrap())
+        else {
+            panic!("{:?}", g.hregs.get(0))
+        };
+        assert_eq!(dg.len(), dc.len());
+        let probs = dg.iter().zip(dc).map(|(a, b)| (a.1 - b.1).abs());
+        let floats = (0..2).map(|r| (g.fregs.get(r).unwrap() - c.fregs.get(r).unwrap()).abs());
+        probs.chain(floats).fold(0.0, f64::max)
+    };
+    let f32 = run(OBSERVED, &at("f32")).unwrap_or_else(|e| panic!("{}", e));
+    let df64 = run(OBSERVED, &at("df64")).unwrap_or_else(|e| panic!("{}", e));
+    assert!(diff(&df64) < 1e-11, "df64: {:e}", diff(&df64));
+    assert!(diff(&f32) > 1e-9, "f32: {:e}", diff(&f32));
+    match cqam_sim::engine::WgpuEngine::with_precision(cqam_core::quantum_backend::Precision::F64) {
+        Ok(_) => {
+            let f64 = run(OBSERVED, &at("f64")).unwrap_or_else(|e| panic!("{}", e));
+            assert!(diff(&f64) < 1e-12, "f64: {:e}", diff(&f64));
+        }
+        Err(_) => {
+            let err = error(OBSERVED, &at("f64"));
+            assert!(
+                matches!(&err, CqamError::ConfigError(m) if m.contains("SHADER_F64")),
+                "{:?}",
+                err
+            );
+        }
+    }
 }

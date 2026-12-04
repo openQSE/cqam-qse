@@ -33,6 +33,7 @@ fn test_config() -> SimConfig {
         noise_method: None,
         idle_noise: false,
         engine: None,
+        precision: None,
         bell_pair_budget: None,
         backend: None,
         ibm_token: None,

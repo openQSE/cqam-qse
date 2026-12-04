@@ -66,6 +66,7 @@ fn mock_qpu_config() -> SimConfig {
         noise_method: None,
         idle_noise: false,
         engine: None,
+        precision: None,
         bell_pair_budget: None,
         backend: Some(BackendChoice::Qpu {
             provider: "mock".to_string(),

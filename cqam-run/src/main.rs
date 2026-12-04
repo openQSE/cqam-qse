@@ -19,7 +19,8 @@
 //!   --noise <model|path>    Noise model name or .toml file with custom parameters
 //!   --noise-method <m>      Noise method: density-matrix, trajectory (auto if omitted)
 //!   --idle-noise            Qubits a gate does not act on decay for its duration
-//!   --engine <e>            Simulation engine: cpu (default, f64), wgpu (GPU, f32)
+//!   --engine <e>            Simulation engine: cpu (default, f64), wgpu (GPU)
+//!   --precision <p>         wgpu arithmetic: f32 (default), df64, f64
 //!   --print-final-state     Dump all non-zero registers and memory after execution
 //!   --psw                   Print the Program State Word
 //!   --resources             Print cumulative resource usage counters
@@ -65,7 +66,10 @@ fn print_help() {
     );
     eprintln!("  --noise-method <m>    Noise method: density-matrix, trajectory (auto if omitted)");
     eprintln!("  --idle-noise          Qubits a gate does not act on decay for its duration");
-    eprintln!("  --engine <e>          Simulation engine: cpu (default, f64), wgpu (GPU, f32)");
+    eprintln!("  --engine <e>          Simulation engine: cpu (default, f64), wgpu (GPU)");
+    eprintln!(
+        "  --precision <p>       wgpu arithmetic: f32 (default), df64 (emulated double), f64"
+    );
     eprintln!("  --backend <choice>    Backend: simulation (default), mock, ibm, ionq, iqm");
     eprintln!("  --qpu-shots <n>       Shot budget for QPU backends (default: 8192)");
     eprintln!("  --qpu-confidence <f>  Bayesian confidence level 0.0-1.0 (default: 0.95)");
@@ -111,6 +115,7 @@ struct CliArgs {
     noise: Option<String>,
     noise_method: Option<String>,
     engine: Option<String>,
+    precision: Option<String>,
     backend: Option<String>,
     qpu_shots: Option<u32>,
     qpu_confidence: Option<f64>,
@@ -152,6 +157,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut noise: Option<String> = None;
     let mut noise_method: Option<String> = None;
     let mut engine: Option<String> = None;
+    let mut precision: Option<String> = None;
     let mut backend: Option<String> = None;
     let mut qpu_shots: Option<u32> = None;
     let mut qpu_confidence: Option<f64> = None;
@@ -233,6 +239,11 @@ fn parse_args() -> Result<CliArgs, String> {
             "--engine" => {
                 i += 1;
                 engine = Some(args.get(i).ok_or("--engine requires 'cpu' or 'wgpu'")?.clone());
+            }
+            "--precision" => {
+                i += 1;
+                precision =
+                    Some(args.get(i).ok_or("--precision requires 'f32', 'df64' or 'f64'")?.clone());
             }
             "--max-dm-gib" => {
                 i += 1;
@@ -364,6 +375,7 @@ fn parse_args() -> Result<CliArgs, String> {
         noise,
         noise_method,
         engine,
+        precision,
         backend,
         qpu_shots,
         qpu_confidence,
@@ -432,6 +444,9 @@ fn main() {
     }
     if let Some(ref engine) = cli.engine {
         config.engine = Some(engine.clone());
+    }
+    if let Some(ref precision) = cli.precision {
+        config.precision = Some(precision.clone());
     }
 
     // Construct BackendChoice from CLI args and store in config
@@ -513,6 +528,12 @@ fn main() {
         if config.engine.as_deref().is_some_and(|e| e != "cpu") {
             eprintln!(
                 "warning: --engine has no effect with QPU backends (it selects a simulator)."
+            );
+        }
+        if config.precision.is_some() {
+            eprintln!(
+                "warning: --precision has no effect with QPU backends (it sets the simulator's \
+                 arithmetic)."
             );
         }
         if config.shots.is_some() {

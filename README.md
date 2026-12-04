@@ -229,18 +229,30 @@ cargo doc --workspace --exclude cqam-qpu-ibm --no-deps --open
 ```
 
 The GPU simulation engine (`--engine wgpu`) is behind the `gpu` feature. It
-runs on any adapter wgpu supports (Metal, Vulkan, Direct3D 12), in f32:
+runs on any adapter wgpu supports (Metal, Vulkan, Direct3D 12), at the
+precision `--precision` (or `precision` in the config file) chooses:
+
+- `f32`, the default;
+- `df64`: double precision emulated with pairs of f32 (about 48 bits of
+  mantissa), on every adapter. On an Apple M5 it takes 1.6–2.2× as long as
+  f32, and registers one qubit smaller fit;
+- `f64`: native double precision, on adapters that have it (`SHADER_F64`:
+  many Vulkan and Direct3D 12 GPUs; not Metal).
 
 ```bash
 cargo run --release --features gpu --bin cqam-run -- program.cqam --engine wgpu
+cargo run --release --features gpu --bin cqam-run -- program.cqam --engine wgpu --precision df64
 cargo test -p cqam-engine -p cqam-sim -p cqam-run --features gpu
 ```
 
-Its tests compare it with the CPU engine and are skipped when no adapter is
-found. Probabilities agree with the CPU's to about 1e-6; where an exact
-probability is zero, f32 leaves rounding noise (about 1e-12 per outcome for
-statevectors, 1e-7 for density matrices), so a `qobserve` distribution can
-list extra outcomes of negligible total probability.
+Its tests compare it with the CPU engine at each precision and are skipped
+when no adapter is found (the shader check, which needs no adapter, also
+covers native f64). In f32, probabilities agree with the CPU's to about 1e-6;
+where an exact probability is zero, f32 leaves rounding noise (about 1e-12
+per outcome for statevectors, 1e-7 for density matrices), so a `qobserve`
+distribution can list extra outcomes of negligible total probability. In
+df64 they agree to about 1e-13, and the noise falls to about 1e-15 for
+density matrices and below the distribution floor for statevectors.
 
 On the GPU, a `qobserve` distribution stays on the device: `hreduce` computes
 the mean, variance, mode and argmax (and the rounding reductions of the mean)
@@ -267,7 +279,8 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
 | `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |
-| `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU, f32; needs a build with `--features gpu`) |
+| `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU; needs a build with `--features gpu`) |
+| `--precision <p>` | Arithmetic of the `wgpu` engine: `f32` (default), `df64` (emulated double) or `f64` (native, where the GPU has it) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
 | `--resources` | Print cumulative resource usage counters |

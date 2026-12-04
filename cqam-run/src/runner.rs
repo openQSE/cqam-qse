@@ -23,7 +23,7 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::native_ir::NativeGateSet;
 use cqam_core::parser::{DataSection, PrivateSection, ProgramMetadata, SharedSection};
-use cqam_core::quantum_backend::QuantumBackend;
+use cqam_core::quantum_backend::{Precision, QuantumBackend};
 use cqam_core::register::HybridValue;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
@@ -107,13 +107,21 @@ fn run_program_with_config_metadata_and_data(
     match config.backend_choice() {
         BackendChoice::Simulation => {
             let sections = (data, shared, private);
+            let precision = config.requested_precision().map_err(CqamError::ConfigError)?;
             match config.engine.as_deref().unwrap_or("cpu") {
                 "cpu" => {
+                    if precision.is_some_and(|p| p != Precision::F64) {
+                        return Err(CqamError::ConfigError(format!(
+                            "the cpu engine computes in f64; precision '{}' needs --engine wgpu",
+                            config.precision.as_deref().unwrap_or_default()
+                        )));
+                    }
                     run_simulation(SimulationBackend::new(), program, config, metadata, sections)
                 }
                 #[cfg(feature = "gpu")]
                 "wgpu" => {
-                    let engine = cqam_sim::engine::WgpuEngine::new()?;
+                    let precision = precision.unwrap_or(Precision::F32);
+                    let engine = cqam_sim::engine::WgpuEngine::with_precision(precision)?;
                     let backend = SimulationBackend::with_engine(engine);
                     run_simulation(backend, program, config, metadata, sections)
                 }
