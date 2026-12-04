@@ -5,8 +5,19 @@
 
 use super::DensityMatrix;
 use crate::complex::C64;
+use cqam_engine::prim::Prim;
 
 impl DensityMatrix {
+    /// rho <- sum_k K_k rho K_k^dagger on `targets`, in place. With no Kraus
+    /// operator the sum is empty: rho becomes zero.
+    fn apply_channel(&mut self, targets: Vec<u8>, kraus: Vec<Vec<C64>>) {
+        if kraus.is_empty() {
+            self.data.fill(C64::ZERO);
+        } else {
+            self.apply_prim(&Prim::Channel { targets, kraus });
+        }
+    }
+
     /// Apply a single-qubit Kraus channel to `target` qubit.
     ///
     /// The channel is specified as a slice of 2x2 Kraus operators,
@@ -18,53 +29,13 @@ impl DensityMatrix {
     /// Panics if `target >= self.num_qubits`.
     pub fn apply_single_qubit_channel(&mut self, target: u8, kraus_ops: &[[C64; 4]]) {
         let n = self.num_qubits as usize;
-        let dim = self.dimension();
         assert!(
             (target as usize) < n,
             "target qubit {} out of range for {}-qubit system",
             target,
             n
         );
-
-        let bit = n - 1 - target as usize;
-        let mask = 1usize << bit;
-
-        let mut result = vec![C64::ZERO; dim * dim];
-
-        for kraus in kraus_ops {
-            let [k00, k01, k10, k11] = *kraus;
-
-            // Step 1: temp = K * rho (apply K to rows)
-            let mut temp = vec![C64::ZERO; dim * dim];
-            for i0 in 0..dim {
-                if i0 & mask != 0 {
-                    continue;
-                }
-                let i1 = i0 | mask;
-                for j in 0..dim {
-                    let r0 = self.data[i0 * dim + j];
-                    let r1 = self.data[i1 * dim + j];
-                    temp[i0 * dim + j] = k00 * r0 + k01 * r1;
-                    temp[i1 * dim + j] = k10 * r0 + k11 * r1;
-                }
-            }
-
-            // Step 2: result += temp * K^dag (apply K^dag to columns)
-            for j0 in 0..dim {
-                if j0 & mask != 0 {
-                    continue;
-                }
-                let j1 = j0 | mask;
-                for i in 0..dim {
-                    let c0 = temp[i * dim + j0];
-                    let c1 = temp[i * dim + j1];
-                    result[i * dim + j0] += c0 * k00.conj() + c1 * k01.conj();
-                    result[i * dim + j1] += c0 * k10.conj() + c1 * k11.conj();
-                }
-            }
-        }
-
-        self.data = result;
+        self.apply_channel(vec![target], kraus_ops.iter().map(|k| k.to_vec()).collect());
     }
 
     /// Apply a two-qubit Kraus channel to qubits `(qubit_a, qubit_b)`.
@@ -75,7 +46,6 @@ impl DensityMatrix {
     /// Panics if qubit indices are out of range or equal.
     pub fn apply_two_qubit_channel(&mut self, qubit_a: u8, qubit_b: u8, kraus_ops: &[[C64; 16]]) {
         let n = self.num_qubits as usize;
-        let dim = self.dimension();
         assert!(
             (qubit_a as usize) < n && (qubit_b as usize) < n,
             "qubit indices ({}, {}) out of range for {}-qubit system",
@@ -84,68 +54,7 @@ impl DensityMatrix {
             n
         );
         assert!(qubit_a != qubit_b);
-
-        let bit_a = n - 1 - qubit_a as usize;
-        let bit_b = n - 1 - qubit_b as usize;
-        let mask_a = 1usize << bit_a;
-        let mask_b = 1usize << bit_b;
-
-        let bases: Vec<usize> = (0..dim).filter(|&b| b & (mask_a | mask_b) == 0).collect();
-
-        let mut result = vec![C64::ZERO; dim * dim];
-
-        for kraus in kraus_ops {
-            // Step 1: temp = K * rho (apply K to rows on the 4-subspace)
-            let mut temp = self.data.clone();
-            for &base in &bases {
-                let i00 = base;
-                let i01 = base | mask_b;
-                let i10 = base | mask_a;
-                let i11 = base | mask_a | mask_b;
-                let idxs = [i00, i01, i10, i11];
-                for j in 0..dim {
-                    let orig = [
-                        self.data[i00 * dim + j],
-                        self.data[i01 * dim + j],
-                        self.data[i10 * dim + j],
-                        self.data[i11 * dim + j],
-                    ];
-                    for (a, &row_idx) in idxs.iter().enumerate() {
-                        let mut sum = C64::ZERO;
-                        for b in 0..4 {
-                            sum += kraus[a * 4 + b] * orig[b];
-                        }
-                        temp[row_idx * dim + j] = sum;
-                    }
-                }
-            }
-
-            // Step 2: result += temp * K^dag (apply K^dag to columns)
-            for &base in &bases {
-                let j00 = base;
-                let j01 = base | mask_b;
-                let j10 = base | mask_a;
-                let j11 = base | mask_a | mask_b;
-                let jdxs = [j00, j01, j10, j11];
-                for i in 0..dim {
-                    let orig = [
-                        temp[i * dim + j00],
-                        temp[i * dim + j01],
-                        temp[i * dim + j10],
-                        temp[i * dim + j11],
-                    ];
-                    for (a, &col_idx) in jdxs.iter().enumerate() {
-                        let mut sum = C64::ZERO;
-                        for b in 0..4 {
-                            sum += orig[b] * kraus[a * 4 + b].conj();
-                        }
-                        result[i * dim + col_idx] += sum;
-                    }
-                }
-            }
-        }
-
-        self.data = result;
+        self.apply_channel(vec![qubit_a, qubit_b], kraus_ops.iter().map(|k| k.to_vec()).collect());
     }
 }
 

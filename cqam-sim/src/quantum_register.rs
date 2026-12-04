@@ -10,6 +10,8 @@ use crate::kernel::Kernel;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
 use cqam_core::quantum_state::QuantumState;
+use cqam_engine::cpu;
+use cqam_engine::prim::Prim;
 use rand::Rng;
 
 /// A quantum register that can hold either a pure statevector or a
@@ -297,6 +299,32 @@ impl QuantumRegister {
     /// returned as they are. Promotion fails with an error, without
     /// allocating, above the density-matrix qubit limit; callers with a
     /// memory limit (the backend) check it before calling.
+    /// Apply engine primitives in place, in either representation. All are
+    /// checked before any is applied, so on error the state is unchanged.
+    pub fn apply_prims(&mut self, prims: &[Prim]) -> Result<(), CqamError> {
+        let n = self.num_qubits();
+        for prim in prims {
+            prim.validate(n)?;
+            if matches!((&*self, prim), (QuantumRegister::Pure(_), Prim::Channel { .. })) {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "engine".to_string(),
+                    detail: "a channel needs a mixed state".to_string(),
+                });
+            }
+        }
+        for prim in prims {
+            match self {
+                QuantumRegister::Pure(sv) => cpu::apply_pure(sv.amplitudes_mut(), n, prim),
+                QuantumRegister::Mixed(dm) => {
+                    dm.apply_prim(prim);
+                    Ok(())
+                }
+            }
+            .expect("checked above");
+        }
+        Ok(())
+    }
+
     pub fn apply_kernel(&self, kernel: &dyn Kernel) -> Result<QuantumRegister, CqamError> {
         match self {
             QuantumRegister::Pure(sv) => {

@@ -24,7 +24,6 @@ use crate::complex::C64;
 use crate::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
 use crate::constants::{MAX_QUBITS, MAX_SV_QUBITS};
 use crate::density_matrix::DensityMatrix;
-use crate::kernel::Kernel;
 use crate::noise::profile::density_matrix_bytes;
 use crate::noise::{NoiseMethod, NoiseModel, channels};
 use crate::quantum_register::QuantumRegister;
@@ -302,12 +301,13 @@ impl SimulationBackend {
         };
         match op {
             RegisterOp::Kernel { kernel, params } => {
-                let k = self.build_kernel(*kernel, params, qr)?;
-                if matches!(qr, QuantumRegister::Pure(_)) && !k.supports_statevector() {
-                    // The kernel promotes the register to a density matrix.
-                    self.check_density_matrix_size("QKERNEL", qr.num_qubits())?;
+                // Kernels run in place as engine primitives, in the state's
+                // own representation; INIT replaces the state.
+                let n = qr.num_qubits();
+                match KernelSpec::decode(*kernel, params, n)? {
+                    KernelSpec::Init => *qr = qr.apply_kernel(&crate::kernels::init::Init)?,
+                    spec => qr.apply_prims(&cqam_engine::lower::lower(&spec, n)?)?,
                 }
-                *qr = qr.apply_kernel(k.as_ref())?;
                 if let Some(ref noise) = self.noise_model
                     && self.noise_method == Some(NoiseMethod::DensityMatrix)
                 {
@@ -416,17 +416,6 @@ impl SimulationBackend {
     fn take_state(&mut self, handle: QRegHandle) -> Result<QuantumRegister, CqamError> {
         self.purities.remove(&handle.0);
         self.states.remove(&handle.0).ok_or_else(Self::unknown_handle)
-    }
-
-    /// Build the kernel a QKERNEL/F/Z invocation runs on `qr`: the
-    /// parameters are decoded and validated by [`KernelSpec::decode`].
-    fn build_kernel(
-        &self,
-        kernel: KernelId,
-        params: &KernelParams,
-        qr: &QuantumRegister,
-    ) -> Result<Box<dyn Kernel>, CqamError> {
-        crate::kernel::from_spec(&KernelSpec::decode(kernel, params, qr.num_qubits())?)
     }
 
     /// Internal observe implementation (shared between observe and sample).

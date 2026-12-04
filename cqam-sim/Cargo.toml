@@ -7,14 +7,12 @@ license.workspace = true
 
 [dependencies]
 cqam-core.workspace = true
+cqam-engine.workspace = true
 serde.workspace = true
 toml.workspace = true
 rand.workspace = true
 rand_chacha.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-cqam-engine.workspace = true
 
 [lints]
 workspace = true

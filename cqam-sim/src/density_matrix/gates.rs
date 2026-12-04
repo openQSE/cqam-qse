@@ -3,6 +3,7 @@
 use super::DensityMatrix;
 use crate::complex::C64;
 use crate::constants::{MAX_QUBITS, PAR_THRESHOLD};
+use cqam_engine::prim::Prim;
 use rayon::prelude::*;
 
 // =============================================================================
@@ -10,6 +11,13 @@ use rayon::prelude::*;
 // =============================================================================
 
 impl DensityMatrix {
+    /// Apply `prim` in place with the engine's CPU kernels. The caller has
+    /// checked the qubits.
+    pub(crate) fn apply_prim(&mut self, prim: &Prim) {
+        cqam_engine::cpu::apply_mixed(&mut self.data, self.num_qubits, prim)
+            .expect("the caller checked the operation");
+    }
+
     /// Apply a unitary transformation in-place: rho <- U * rho * U^dagger.
     ///
     /// The `unitary` slice must contain dim*dim elements in row-major order.
@@ -25,67 +33,11 @@ impl DensityMatrix {
             dim * dim,
             unitary.len()
         );
-
-        // Step 1: temp = U * rho (parallelize outer row loop)
-        let rho = &self.data;
-        let temp: Vec<C64> = if dim >= PAR_THRESHOLD {
-            (0..dim)
-                .into_par_iter()
-                .flat_map(|i| {
-                    let mut row = vec![C64::ZERO; dim];
-                    for j in 0..dim {
-                        let mut sum = C64::ZERO;
-                        for k in 0..dim {
-                            sum += unitary[i * dim + k] * rho[k * dim + j];
-                        }
-                        row[j] = sum;
-                    }
-                    row
-                })
-                .collect()
-        } else {
-            let mut temp = vec![C64::ZERO; dim * dim];
-            for i in 0..dim {
-                for j in 0..dim {
-                    let mut sum = C64::ZERO;
-                    for k in 0..dim {
-                        sum += unitary[i * dim + k] * rho[k * dim + j];
-                    }
-                    temp[i * dim + j] = sum;
-                }
-            }
-            temp
-        };
-
-        // Step 2: result = temp * U^dagger (parallelize outer row loop)
-        self.data = if dim >= PAR_THRESHOLD {
-            (0..dim)
-                .into_par_iter()
-                .flat_map(|i| {
-                    let mut row = vec![C64::ZERO; dim];
-                    for j in 0..dim {
-                        let mut sum = C64::ZERO;
-                        for k in 0..dim {
-                            sum += temp[i * dim + k] * unitary[j * dim + k].conj();
-                        }
-                        row[j] = sum;
-                    }
-                    row
-                })
-                .collect()
-        } else {
-            let mut result = vec![C64::ZERO; dim * dim];
-            for i in 0..dim {
-                for j in 0..dim {
-                    let mut sum = C64::ZERO;
-                    for k in 0..dim {
-                        sum += temp[i * dim + k] * unitary[j * dim + k].conj();
-                    }
-                    result[i * dim + j] = sum;
-                }
-            }
-            result
-        };
+        if self.num_qubits == 0 {
+            return; // a 1x1 unitary is a phase, which cancels
+        }
+        let targets = (0..self.num_qubits).collect();
+        self.apply_prim(&Prim::Mat { targets, controls: vec![], m: unitary.to_vec() });
     }
 
     /// Apply a diagonal unitary in-place: `rho'[i][j] = phases[i] * conj(phases[j]) * rho[i][j]`.
@@ -146,7 +98,6 @@ impl DensityMatrix {
     /// Panics if ctrl or tgt >= num_qubits, or if ctrl == tgt.
     pub fn apply_two_qubit_gate(&mut self, ctrl: u8, tgt: u8, gate: &[C64; 16]) {
         let n = self.num_qubits as usize;
-        let dim = self.dimension();
         assert!(
             (ctrl as usize) < n && (tgt as usize) < n,
             "qubit indices ({}, {}) out of range for {}-qubit system",
@@ -155,131 +106,11 @@ impl DensityMatrix {
             n
         );
         assert!(ctrl != tgt, "ctrl ({}) must differ from tgt ({})", ctrl, tgt);
-
-        let ctrl_bit = n - 1 - ctrl as usize;
-        let tgt_bit = n - 1 - tgt as usize;
-        let ctrl_mask = 1usize << ctrl_bit;
-        let tgt_mask = 1usize << tgt_bit;
-
-        // Collect valid base indices (where both ctrl and tgt bits are 0)
-        let bases: Vec<usize> =
-            (0..dim).filter(|&base| base & (ctrl_mask | tgt_mask) == 0).collect();
-
-        // Step 1: Apply gate to rows: temp = G * rho
-        let mut temp = self.data.clone();
-        if dim >= PAR_THRESHOLD {
-            // Each base produces 4 rows of updates; collect (flat_idx, value) pairs
-            let updates: Vec<(usize, C64)> = bases
-                .par_iter()
-                .flat_map(|&base| {
-                    let i00 = base;
-                    let i01 = base | tgt_mask;
-                    let i10 = base | ctrl_mask;
-                    let i11 = base | ctrl_mask | tgt_mask;
-                    let idxs = [i00, i01, i10, i11];
-                    let mut local: Vec<(usize, C64)> = Vec::with_capacity(4 * dim);
-                    for j in 0..dim {
-                        let orig = [
-                            self.data[i00 * dim + j],
-                            self.data[i01 * dim + j],
-                            self.data[i10 * dim + j],
-                            self.data[i11 * dim + j],
-                        ];
-                        for (a, &row_idx) in idxs.iter().enumerate() {
-                            let mut sum = C64::ZERO;
-                            for b in 0..4 {
-                                sum += gate[a * 4 + b] * orig[b];
-                            }
-                            local.push((row_idx * dim + j, sum));
-                        }
-                    }
-                    local
-                })
-                .collect();
-            for (idx, val) in updates {
-                temp[idx] = val;
-            }
-        } else {
-            for &base in &bases {
-                let i00 = base;
-                let i01 = base | tgt_mask;
-                let i10 = base | ctrl_mask;
-                let i11 = base | ctrl_mask | tgt_mask;
-                let idxs = [i00, i01, i10, i11];
-                for j in 0..dim {
-                    let orig = [
-                        self.data[i00 * dim + j],
-                        self.data[i01 * dim + j],
-                        self.data[i10 * dim + j],
-                        self.data[i11 * dim + j],
-                    ];
-                    for (a, &row_idx) in idxs.iter().enumerate() {
-                        let mut sum = C64::ZERO;
-                        for b in 0..4 {
-                            sum += gate[a * 4 + b] * orig[b];
-                        }
-                        temp[row_idx * dim + j] = sum;
-                    }
-                }
-            }
-        }
-
-        // Step 2: Apply gate^dagger to columns: result = temp * G^dagger
-        if dim >= PAR_THRESHOLD {
-            let updates: Vec<(usize, C64)> = bases
-                .par_iter()
-                .flat_map(|&base| {
-                    let j00 = base;
-                    let j01 = base | tgt_mask;
-                    let j10 = base | ctrl_mask;
-                    let j11 = base | ctrl_mask | tgt_mask;
-                    let jdxs = [j00, j01, j10, j11];
-                    let mut local: Vec<(usize, C64)> = Vec::with_capacity(4 * dim);
-                    for i in 0..dim {
-                        let orig = [
-                            temp[i * dim + j00],
-                            temp[i * dim + j01],
-                            temp[i * dim + j10],
-                            temp[i * dim + j11],
-                        ];
-                        for (a, &col_idx) in jdxs.iter().enumerate() {
-                            let mut sum = C64::ZERO;
-                            for b in 0..4 {
-                                sum += orig[b] * gate[a * 4 + b].conj();
-                            }
-                            local.push((i * dim + col_idx, sum));
-                        }
-                    }
-                    local
-                })
-                .collect();
-            for (idx, val) in updates {
-                self.data[idx] = val;
-            }
-        } else {
-            for &base in &bases {
-                let j00 = base;
-                let j01 = base | tgt_mask;
-                let j10 = base | ctrl_mask;
-                let j11 = base | ctrl_mask | tgt_mask;
-                let jdxs = [j00, j01, j10, j11];
-                for i in 0..dim {
-                    let orig = [
-                        temp[i * dim + j00],
-                        temp[i * dim + j01],
-                        temp[i * dim + j10],
-                        temp[i * dim + j11],
-                    ];
-                    for (a, &col_idx) in jdxs.iter().enumerate() {
-                        let mut sum = C64::ZERO;
-                        for b in 0..4 {
-                            sum += orig[b] * gate[a * 4 + b].conj();
-                        }
-                        self.data[i * dim + col_idx] = sum;
-                    }
-                }
-            }
-        }
+        self.apply_prim(&Prim::Mat {
+            targets: vec![ctrl, tgt],
+            controls: vec![],
+            m: gate.to_vec(),
+        });
     }
 
     /// Apply a single-qubit gate to a specific qubit in the register.
@@ -292,96 +123,13 @@ impl DensityMatrix {
     /// Panics if `target >= self.num_qubits`.
     pub fn apply_single_qubit_gate(&mut self, target: u8, gate: &[C64; 4]) {
         let n = self.num_qubits as usize;
-        let dim = self.dimension();
         assert!(
             (target as usize) < n,
             "target qubit {} out of range for {}-qubit system",
             target,
             n
         );
-
-        let bit = n - 1 - target as usize;
-        let mask = 1usize << bit;
-
-        let [g00, g01, g10, g11] = *gate;
-
-        // Collect valid paired indices (where the target bit is 0)
-        let pairs: Vec<usize> = (0..dim).filter(|&i0| i0 & mask == 0).collect();
-
-        // Step 1: Apply gate to rows (temp = G * rho)
-        let temp = if dim >= PAR_THRESHOLD {
-            let data = &self.data;
-            let mut temp = data.to_vec();
-            let updates: Vec<(usize, usize, C64, C64)> = pairs
-                .par_iter()
-                .flat_map(|&i0| {
-                    let i1 = i0 | mask;
-                    (0..dim)
-                        .map(move |j| {
-                            let r0 = data[i0 * dim + j];
-                            let r1 = data[i1 * dim + j];
-                            (i0, j, g00 * r0 + g01 * r1, g10 * r0 + g11 * r1)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            for (i0, j, v0, v1) in updates {
-                let i1 = i0 | mask;
-                temp[i0 * dim + j] = v0;
-                temp[i1 * dim + j] = v1;
-            }
-            temp
-        } else {
-            let mut temp = self.data.clone();
-            for &i0 in &pairs {
-                let i1 = i0 | mask;
-                for j in 0..dim {
-                    let r0 = self.data[i0 * dim + j];
-                    let r1 = self.data[i1 * dim + j];
-                    temp[i0 * dim + j] = g00 * r0 + g01 * r1;
-                    temp[i1 * dim + j] = g10 * r0 + g11 * r1;
-                }
-            }
-            temp
-        };
-
-        // Step 2: Apply gate^dagger to columns (result = temp * G^dagger)
-        if dim >= PAR_THRESHOLD {
-            let temp_ref = &temp;
-            let updates: Vec<(usize, usize, C64, C64)> = pairs
-                .par_iter()
-                .flat_map(|&j0| {
-                    let j1 = j0 | mask;
-                    (0..dim)
-                        .map(move |i| {
-                            let c0 = temp_ref[i * dim + j0];
-                            let c1 = temp_ref[i * dim + j1];
-                            (
-                                i,
-                                j0,
-                                c0 * g00.conj() + c1 * g01.conj(),
-                                c0 * g10.conj() + c1 * g11.conj(),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            for (i, j0, v0, v1) in updates {
-                let j1 = j0 | mask;
-                self.data[i * dim + j0] = v0;
-                self.data[i * dim + j1] = v1;
-            }
-        } else {
-            for &j0 in &pairs {
-                let j1 = j0 | mask;
-                for i in 0..dim {
-                    let c0 = temp[i * dim + j0];
-                    let c1 = temp[i * dim + j1];
-                    self.data[i * dim + j0] = c0 * g00.conj() + c1 * g01.conj();
-                    self.data[i * dim + j1] = c0 * g10.conj() + c1 * g11.conj();
-                }
-            }
-        }
+        self.apply_prim(&Prim::Mat { targets: vec![target], controls: vec![], m: gate.to_vec() });
     }
 
     /// Compute the tensor product of two density matrices.
