@@ -13,7 +13,7 @@
 //! only the code and CQDB.
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 use cqam_core::constants::CMEM_SIZE;
@@ -203,8 +203,12 @@ fn write_debug_section<W: Write>(
 ///
 /// Returns `CqamError::IoError` if the file cannot be created or written.
 pub fn write_cqb_file(path: &Path, result: &Program, include_debug: bool) -> Result<(), CqamError> {
-    let mut file = std::fs::File::create(path)?;
-    write_cqb(&mut file, result, include_debug)
+    // write_cqb writes field by field: buffered, that is a few large writes.
+    let mut file = BufWriter::new(std::fs::File::create(path)?);
+    write_cqb(&mut file, result, include_debug)?;
+    // Dropping a BufWriter would discard a failure to write the rest.
+    file.flush()?;
+    Ok(())
 }
 
 // =============================================================================
@@ -486,7 +490,7 @@ fn read_debug_section_body<R: Read>(reader: &mut R) -> Result<Vec<(u16, String)>
 /// Returns `CqamError::IoError` if the file cannot be opened, or
 /// `CqamError::InvalidBinary` if the file content is malformed.
 pub fn read_cqb_file(path: &Path) -> Result<Program, CqamError> {
-    let mut file = std::fs::File::open(path)?;
+    let mut file = BufReader::new(std::fs::File::open(path)?);
     read_cqb(&mut file)
 }
 
