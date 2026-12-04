@@ -18,8 +18,7 @@ use crate::engine::watchpoint::WatchpointTable;
 use crate::simconfig::SimConfig;
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
-use cqam_core::quantum_backend::QuantumBackend;
-use cqam_run::runner::build_context;
+use cqam_run::runner::{build_context, configure_sim_backend};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::noise::profile::{build_noise_model, density_matrix_bytes};
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
@@ -429,13 +428,8 @@ impl DebuggerEngine {
     /// Create a simulation backend for the current settings and program.
     fn init_backend(&self) -> SimulationBackend {
         let mut backend = SimulationBackend::new();
-        backend.set_force_density_matrix(self.sim_config.force_density_matrix);
-        backend.set_density_matrix_limit(self.sim_config.density_matrix_limit());
-        if let Some(model) = &self.noise_model {
-            backend.set_noise_model(Some(model.clone()), self.effective_noise_method());
-            backend.set_idle_noise(self.sim_config.idle_noise);
-        }
-        backend.set_rng_seed(self.seed);
+        let noise = self.noise_model.clone().map(|model| (model, self.effective_noise_method()));
+        configure_sim_backend(&mut backend, &self.sim_config, noise, self.seed);
         backend
     }
 
@@ -1139,6 +1133,7 @@ mod tests {
     use super::*;
     use cqam_core::instruction::Instruction;
     use cqam_core::instruction::ProcId;
+    use cqam_core::quantum_backend::QuantumBackend;
     use std::path::PathBuf;
 
     /// Helper: create a DebuggerEngine from a program slice with default config.

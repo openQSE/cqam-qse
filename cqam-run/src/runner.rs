@@ -31,6 +31,7 @@ use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::engine::StateEngine;
+use cqam_sim::noise::{NoiseMethod, NoiseModel};
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::step::{self, StepOutcome};
@@ -217,8 +218,9 @@ where
     E::State: 'static,
 {
     let seed = config.seed_or_random();
-    let noise_method = configure_sim_backend(&mut backend, config, metadata, seed)?;
-    let trajectory_noise = noise_method == Some(cqam_sim::noise::NoiseMethod::Trajectory);
+    let noise = sim_noise(config, metadata)?;
+    let trajectory_noise = noise.as_ref().is_some_and(|(_, m)| *m == NoiseMethod::Trajectory);
+    configure_sim_backend(&mut backend, config, noise, seed);
     let run = SimRun { seed, trajectory_noise };
     run_sim_with_backend(program, config, metadata, data, shared, backend, run)
 }
@@ -290,39 +292,56 @@ struct SimRun {
     trajectory_noise: bool,
 }
 
-/// Configure simulation-specific settings on a `SimulationBackend`.
+/// A simulator's noise: the model, and the method that applies it.
+pub type SimNoise = (Arc<dyn NoiseModel>, NoiseMethod);
+
+/// The noise a run of the program simulates under `config`, if any: the
+/// model named by `noise_model`, applied by the method
+/// [`SimConfig::noise_method_for`] chooses for the program's register size.
 ///
-/// These settings (noise model, density-matrix mode) do not apply to
-/// `CircuitBackend` and must not be called in the generic path.
+/// # Errors
 ///
-/// Returns the noise method in effect, `None` without noise.
-fn configure_sim_backend<E: StateEngine>(
-    backend: &mut SimulationBackend<E>,
+/// An unknown noise method, or a noise model that cannot be built.
+fn sim_noise(
     config: &SimConfig,
     metadata: &ProgramMetadata,
-    seed: u64,
-) -> Result<Option<cqam_sim::noise::NoiseMethod>, CqamError> {
-    backend.set_force_density_matrix(config.force_density_matrix);
-    backend.set_density_matrix_limit(config.density_matrix_limit());
+) -> Result<Option<SimNoise>, CqamError> {
     // The register size QPREP will use: CLI > `#! qubits` pragma > default.
     let vm_config = config.to_vm_config(metadata);
-    let noise_method =
+    let method =
         config.noise_method_for(vm_config.default_qubits).map_err(CqamError::ConfigError)?;
-    if let (Some(noise_name), Some(method)) = (config.noise_profile(), noise_method) {
-        let noise = crate::simconfig::build_noise_model(noise_name)?;
-        if method == cqam_sim::noise::NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
-            eprintln!(
-                "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
-                     method: each trajectory is a pure state, so QuantumError cannot fire. \
-                     Use --noise-method density-matrix to apply it.",
-                vm_config.min_purity
-            );
-        }
-        backend.set_noise_model(Some(noise), method);
+    let (Some(name), Some(method)) = (config.noise_profile(), method) else {
+        return Ok(None);
+    };
+    if method == NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
+        eprintln!(
+            "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
+                 method: each trajectory is a pure state, so QuantumError cannot fire. \
+                 Use --noise-method density-matrix to apply it.",
+            vm_config.min_purity
+        );
+    }
+    Ok(Some((crate::simconfig::build_noise_model(name)?, method)))
+}
+
+/// Apply a run's simulator settings to `backend`: the representation
+/// (`force_density_matrix`), the density-matrix size limit, `noise` (with
+/// `idle_noise`) and the run's `seed`. The debugger applies the same.
+///
+/// These settings do not apply to `CircuitBackend`.
+pub fn configure_sim_backend<E: StateEngine>(
+    backend: &mut SimulationBackend<E>,
+    config: &SimConfig,
+    noise: Option<SimNoise>,
+    seed: u64,
+) {
+    backend.set_force_density_matrix(config.force_density_matrix);
+    backend.set_density_matrix_limit(config.density_matrix_limit());
+    if let Some((model, method)) = noise {
+        backend.set_noise_model(Some(model), method);
         backend.set_idle_noise(config.idle_noise);
     }
     backend.set_rng_seed(seed);
-    Ok(noise_method)
 }
 
 /// Build a `MockQpuBackend` with sensible defaults.
@@ -904,12 +923,12 @@ mod tests {
             SimConfig { noise_model: Some("superconducting".into()), ..SimConfig::default() };
         let big = ProgramMetadata { qubits: Some(16), ..ProgramMetadata::default() };
         let mut backend = SimulationBackend::new();
-        configure_sim_backend(&mut backend, &config, &big, 1).unwrap();
+        configure_sim_backend(&mut backend, &config, sim_noise(&config, &big).unwrap(), 1);
         assert!(!backend.force_density_matrix(), "16 qubits: trajectory method");
 
         let small = ProgramMetadata { qubits: Some(3), ..ProgramMetadata::default() };
         let mut backend = SimulationBackend::new();
-        configure_sim_backend(&mut backend, &config, &small, 1).unwrap();
+        configure_sim_backend(&mut backend, &config, sim_noise(&config, &small).unwrap(), 1);
         assert!(backend.force_density_matrix(), "3 qubits: density-matrix method");
     }
 
