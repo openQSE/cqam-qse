@@ -3,6 +3,9 @@
 //! Usage:
 //!   cqam-as --assemble input.cqam [-o output.cqb] [--debug] [--strip]
 //!   cqam-as --disassemble input.cqb [-o output.cqam]
+//!
+//! Disassembly goes to stdout unless `-o` names a file: written next to
+//! the binary, `input.cqam` would usually be the source it came from.
 
 use std::path::{Path, PathBuf};
 use std::process;
@@ -22,8 +25,9 @@ struct CliArgs {
     mode: Mode,
     /// Input file path.
     input: PathBuf,
-    /// Output file path (derived from input if not specified).
-    output: PathBuf,
+    /// Output file path. Without one, assembly writes `input.cqb` next to
+    /// the input and disassembly prints to stdout.
+    output: Option<PathBuf>,
     /// Whether to include debug symbols in the .cqb output.
     include_debug: bool,
     /// Whether to strip label pseudo-instructions from the binary.
@@ -101,22 +105,16 @@ fn parse_args() -> Result<CliArgs, String> {
 
     let mode = mode.ok_or("Must specify --assemble or --disassemble")?;
     let input = input.ok_or("Must specify an input file")?;
-    let output = output.unwrap_or_else(|| default_output_path(&input, &mode));
 
     Ok(CliArgs { mode, input, output, include_debug, strip_labels })
 }
 
-/// Derive a default output path from the input path and mode.
-///
-/// - Assemble: `input.cqam` -> `input.cqb`
-/// - Disassemble: `input.cqb` -> `input.cqam`
-fn default_output_path(input: &Path, mode: &Mode) -> PathBuf {
+/// The default assembler output: `input.cqam` -> `input.cqb`, in the same
+/// directory.
+fn default_binary_path(input: &Path) -> PathBuf {
     let stem = input.file_stem().unwrap_or_default();
     let parent = input.parent().unwrap_or(Path::new("."));
-    match mode {
-        Mode::Assemble => parent.join(format!("{}.cqb", stem.to_string_lossy())),
-        Mode::Disassemble => parent.join(format!("{}.cqam", stem.to_string_lossy())),
-    }
+    parent.join(format!("{}.cqb", stem.to_string_lossy()))
 }
 
 // =============================================================================
@@ -136,9 +134,10 @@ fn main() {
 
     let result = match args.mode {
         Mode::Assemble => {
-            run_assemble(&args.input, &args.output, args.include_debug, args.strip_labels)
+            let output = args.output.unwrap_or_else(|| default_binary_path(&args.input));
+            run_assemble(&args.input, &output, args.include_debug, args.strip_labels)
         }
-        Mode::Disassemble => run_disassemble(&args.input, &args.output),
+        Mode::Disassemble => run_disassemble(&args.input, args.output.as_deref()),
     };
 
     if let Err(e) = result {
@@ -190,8 +189,9 @@ fn run_assemble(
     Ok(())
 }
 
-/// Run the disassembler pipeline: read .cqb -> decode -> write .cqam text.
-fn run_disassemble(input: &Path, output: &Path) -> Result<(), CqamError> {
+/// Run the disassembler pipeline: read .cqb -> decode -> .cqam text, to
+/// `output` or else stdout.
+fn run_disassemble(input: &Path, output: Option<&Path>) -> Result<(), CqamError> {
     let image = binary::read_cqb_file(input)?;
 
     eprintln!(
@@ -203,9 +203,13 @@ fn run_disassemble(input: &Path, output: &Path) -> Result<(), CqamError> {
 
     let text = disassembler::disassemble(&image.code, image.debug_symbols.as_ref())?;
 
-    std::fs::write(output, text.as_bytes())?;
-
-    eprintln!("Wrote disassembly to {}", output.display());
+    match output {
+        Some(path) => {
+            std::fs::write(path, text.as_bytes())?;
+            eprintln!("Wrote disassembly to {}", path.display());
+        }
+        None => std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes())?,
+    }
 
     Ok(())
 }
@@ -219,7 +223,8 @@ fn print_usage() {
     eprintln!("Options:");
     eprintln!("  --assemble      Assemble .cqam text to .cqb binary");
     eprintln!("  --disassemble   Disassemble .cqb binary to .cqam text");
-    eprintln!("  -o <path>       Output file path (default: derived from input)");
+    eprintln!("  -o <path>       Output file path (default: <input>.cqb when assembling,");
+    eprintln!("                  stdout when disassembling)");
     eprintln!("  --debug         Include debug symbol table in .cqb output");
     eprintln!("  --strip         Remove label pseudo-instructions from binary output");
 }

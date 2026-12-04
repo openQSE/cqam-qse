@@ -617,7 +617,7 @@ the selected thread's, read from a worker's own backend while it is paused.
 # Assemble text source to binary .cqb
 cargo run --bin cqam-as -- --assemble <file.cqam> [-o <output.cqb>] [--debug] [--strip]
 
-# Disassemble binary .cqb back to text
+# Disassemble binary .cqb back to text (to stdout without -o)
 cargo run --bin cqam-as -- --disassemble <file.cqb> [-o <output.cqam>]
 ```
 

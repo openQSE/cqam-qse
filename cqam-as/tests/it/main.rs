@@ -9,4 +9,5 @@
 mod assembler_tests;
 mod binary_execution_tests;
 mod binary_tests;
+mod cli_tests;
 mod props;
