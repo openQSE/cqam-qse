@@ -816,3 +816,39 @@ fn test_address_target_past_the_end_is_unresolved() {
         err
     );
 }
+
+/// A label's id is 16 bits, and so is the entry point: past either, the
+/// assembler reports it instead of wrapping (or, in a debug build,
+/// panicking at the 65536th label).
+#[test]
+fn test_label_ids_and_entry_point_must_fit_16_bits() {
+    use cqam_core::error::CqamError;
+    let labels = |n: usize| (0..n).map(|i| Instruction::Label(format!("l{i}")));
+    let keep = AssemblyOptions::default();
+    let strip = AssemblyOptions { strip_labels: true };
+
+    // 65536 labels: ids 0 to 65535. The entry point after them would be
+    // 65536, which only a stripped binary (entry 0) can hold.
+    let program: Vec<Instruction> = labels(1 << 16).chain([Instruction::Halt]).collect();
+    let stripped = assemble_with_options(&program, &strip).unwrap();
+    assert_eq!(stripped.debug_symbols.last().unwrap().0, u16::MAX);
+    assert_eq!((stripped.entry_point, stripped.code.len()), (0, 1));
+    assert!(matches!(
+        assemble_with_options(&program, &keep),
+        Err(CqamError::OperandOverflow { ref field, value: 65536, .. }) if field.starts_with("entry point")
+    ));
+
+    // A halt first: 65536 labels after it assemble.
+    let halt_first: Vec<Instruction> =
+        [Instruction::Halt].into_iter().chain(labels(1 << 16)).collect();
+    assert_eq!(assemble_with_options(&halt_first, &keep).unwrap().entry_point, 0);
+
+    // One label more has no id.
+    let too_many: Vec<Instruction> = labels((1 << 16) + 1).collect();
+    for options in [&keep, &strip] {
+        assert!(matches!(
+            assemble_with_options(&too_many, options),
+            Err(CqamError::OperandOverflow { ref field, value: 65537, max: 65536 }) if field == "number of labels"
+        ));
+    }
+}

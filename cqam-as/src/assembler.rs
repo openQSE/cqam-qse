@@ -109,21 +109,28 @@ pub struct AssemblyOptions {
 /// - `CqamError::DuplicateLabel` if a label name is defined more than once.
 /// - `CqamError::UnresolvedLabel` if a jump/call references an undefined label.
 /// - `CqamError::AddressOverflow` if a conditional branch target exceeds 16 bits.
-/// - `CqamError::OperandOverflow` for out-of-range register indices, etc.
+/// - `CqamError::OperandOverflow` for out-of-range register indices, etc.,
+///   for more than 65536 labels (a label's id is 16 bits), and for more
+///   than 65535 labels before the first instruction (the entry point is
+///   16 bits).
 pub fn assemble_with_options(
     instructions: &[Instruction],
     options: &AssemblyOptions,
 ) -> Result<AssemblyResult, CqamError> {
+    // Word addresses are u32.
+    let length = u32::try_from(instructions.len()).map_err(|_| CqamError::OperandOverflow {
+        field: "program length".to_string(),
+        value: u32::MAX,
+        max: u32::MAX,
+    })?;
+
     // -- Pass 1: build symbol table ------------------------------------------
     let mut labels: HashMap<String, u32> = HashMap::new();
     let mut debug_symbols: Vec<(u16, String)> = Vec::new();
-    let mut label_id_counter: u16 = 0;
-    let mut entry_point: Option<u16> = None;
+    let mut entry_point: Option<u32> = None;
     let mut labels_before: u32 = 0;
 
-    for (idx, instr) in instructions.iter().enumerate() {
-        let word_addr = idx as u32;
-
+    for (word_addr, instr) in (0..length).zip(instructions) {
         if let Instruction::Label(name) = instr {
             if labels.contains_key(name) {
                 let existing = labels[name];
@@ -146,18 +153,29 @@ pub fn assemble_with_options(
             };
 
             labels.insert(name.clone(), addr);
-            debug_symbols.push((label_id_counter, name.clone()));
-            label_id_counter += 1;
+            // A label's id is its 16-bit LABEL operand: 65536 at most.
+            let id =
+                u16::try_from(debug_symbols.len()).map_err(|_| CqamError::OperandOverflow {
+                    field: "number of labels".to_string(),
+                    value: debug_symbols.len() as u32 + 1,
+                    max: 1 << 16,
+                })?;
+            debug_symbols.push((id, name.clone()));
             labels_before += 1;
         } else if !options.strip_labels && entry_point.is_none() {
-            entry_point = Some(word_addr as u16);
+            entry_point = Some(word_addr);
         }
     }
 
     let entry_point = if options.strip_labels {
         0 // All labels removed, first word is always a non-label
     } else {
-        entry_point.unwrap_or(0)
+        let entry = entry_point.unwrap_or(0);
+        u16::try_from(entry).map_err(|_| CqamError::OperandOverflow {
+            field: "entry point (labels before the first instruction)".to_string(),
+            value: entry,
+            max: u16::MAX as u32,
+        })?
     };
 
     // `@N` targets (a disassembled stripped binary writes them) name
