@@ -536,25 +536,39 @@ across threads and does not participate in snapshot-commit consistency.
 
 ## 6. Binary File Format (`.cqb`)
 
+All integers are little-endian. `cqam-as --assemble` writes version 2.
+
 ```
 Offset  Size   Field
 ------  ----   -----
 0       4      Magic: b"CQAM"
-4       2      Version: u16 LE (currently 1)
-6       2      Entry point: u16 LE (word offset of first non-label instruction)
-8       4      Code length: u32 LE (number of instruction words)
-12      N*4    Code: N x u32 LE instruction words
-12+N*4  ...    Optional debug section (starts with b"CQDB")
+4       2      Version: u16 (2; readers also accept 1)
+6       2      Entry point: u16, word offset of the first non-label instruction
+               (0 in a stripped binary)
+8       4      Code length: u32, number of instruction words N
+12      N*4    Code: N u32 instruction words
+12+N*4  ...    Sections
 ```
 
-The debug section layout:
+The entry point is informational: execution starts at word 0, and a label
+does nothing when executed.
+
+Each section starts with a 4-byte magic. A file holds each at most once, in
+this order; a version 1 file has only CQDB.
 
 ```
-Offset  Size       Field
-------  ----       -----
-0       4          Debug magic: b"CQDB"
-4       2          Entry count: u16 LE
-6..     variable   Entries: [id: u16 LE][name_len: u16 LE][name: UTF-8 bytes]
+Section  Body after the magic                         Present when
+-------  -------------------                         ------------
+CQDT     count: u32, then count i64 cells             .data has cells
+         (loaded into CMEM from address 0)
+CQMD     qubits: u8, threads: u16 (0 = not set)       always (version 2)
+CQSH     base: u16, count: u32, then count i64 cells  .shared has cells
+         (loaded into CMEM from base)
+CQPV     size: u16, per-thread private cells          .private sets a size
+CQDB     entry count: u16, then entries               --debug
+         [id: u16][name_len: u16][name: UTF-8 bytes]
 ```
 
-See `reference/spec.md` for the full specification.
+CQDT and CQSH must fit in CMEM. A reader refuses a file that is shorter
+than its counts say, has bytes after the last section, or has a section
+twice, out of order or unknown.
