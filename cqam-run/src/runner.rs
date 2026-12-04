@@ -278,18 +278,14 @@ fn configure_sim_backend<E: StateEngine>(
     config: &SimConfig,
     metadata: &ProgramMetadata,
 ) -> Result<Option<cqam_sim::noise::NoiseMethod>, CqamError> {
-    let mut noise_method = None;
     backend.set_force_density_matrix(config.force_density_matrix);
     backend.set_density_matrix_limit(config.density_matrix_limit());
-    if let Some(ref noise_name) = config.noise_model
-        && noise_name != "none"
-    {
+    // The register size QPREP will use: CLI > `#! qubits` pragma > default.
+    let vm_config = config.to_vm_config(metadata);
+    let noise_method =
+        config.noise_method_for(vm_config.default_qubits).map_err(CqamError::ConfigError)?;
+    if let (Some(noise_name), Some(method)) = (config.noise_profile(), noise_method) {
         let noise = crate::simconfig::build_noise_model(noise_name)?;
-        // The register size QPREP will use: CLI > `#! qubits` pragma > default.
-        let vm_config = config.to_vm_config(metadata);
-        let method = config
-            .resolve_noise_method(vm_config.default_qubits)
-            .unwrap_or(cqam_sim::noise::NoiseMethod::DensityMatrix);
         if method == cqam_sim::noise::NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
             eprintln!(
                 "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
@@ -300,7 +296,6 @@ fn configure_sim_backend<E: StateEngine>(
         }
         backend.set_noise_model(Some(noise), method);
         backend.set_idle_noise(config.idle_noise);
-        noise_method = Some(method);
     }
     if let Some(seed) = config.rng_seed {
         backend.set_rng_seed(seed);

@@ -30,6 +30,39 @@ fn run_parsed(src: &str, config: &SimConfig) -> Result<RunResult, CqamError> {
     )
 }
 
+/// A noisy configuration with noise method `method`.
+fn with_noise_method(method: Option<&str>) -> SimConfig {
+    SimConfig {
+        noise_model: Some("superconducting".to_string()),
+        noise_method: method.map(str::to_string),
+        rng_seed: Some(7),
+        ..SimConfig::default()
+    }
+}
+
+#[test]
+fn an_unknown_noise_method_is_an_error() {
+    // It used to print a warning and choose a method itself.
+    let e = error("#! qubits 2\nqprep q0, zero\nhalt\n", &with_noise_method(Some("trajectry")));
+    assert!(matches!(&e, CqamError::ConfigError(m) if m.contains("'trajectry'")), "{}", e);
+}
+
+#[test]
+fn the_auto_noise_method_is_the_default_choice() {
+    use cqam_sim::noise::NoiseMethod::{DensityMatrix, Trajectory};
+    for method in [None, Some("auto")] {
+        let config = with_noise_method(method);
+        assert_eq!(config.noise_method_for(12), Ok(Some(DensityMatrix)), "{:?}", method);
+        assert_eq!(config.noise_method_for(13), Ok(Some(Trajectory)), "{:?}", method);
+        // Shots allow smaller density matrices than a single run.
+        let shots = SimConfig { shots: Some(100), ..config };
+        assert_eq!(shots.noise_method_for(10), Ok(Some(DensityMatrix)), "{:?}", method);
+        assert_eq!(shots.noise_method_for(11), Ok(Some(Trajectory)), "{:?}", method);
+    }
+    assert_eq!(with_noise_method(Some("dm")).noise_method_for(20), Ok(Some(DensityMatrix)));
+    assert_eq!(SimConfig::default().noise_method_for(2), Ok(None), "no noise");
+}
+
 fn with_engine(engine: &str) -> SimConfig {
     SimConfig {
         engine: Some(engine.to_string()),

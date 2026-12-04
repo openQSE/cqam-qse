@@ -275,25 +275,30 @@ impl SimConfig {
         }
     }
 
-    /// Resolve the noise method based on config and qubit count.
-    /// Returns None if noise is disabled.
-    pub fn resolve_noise_method(&self, num_qubits: u8) -> Option<cqam_sim::noise::NoiseMethod> {
-        use cqam_sim::noise::NoiseMethod;
-        if self.noise_model.is_none() || self.noise_model.as_deref() == Some("none") {
-            return None;
+    /// The noise method used when none is requested, for registers of
+    /// `num_qubits` qubits: the automatic choice, which allows smaller
+    /// density matrices for shots than for a single run.
+    pub fn auto_noise_method(&self, num_qubits: u8) -> cqam_sim::noise::NoiseMethod {
+        cqam_sim::noise::NoiseMethod::auto_select(num_qubits, self.shots.is_some())
+    }
+
+    /// The noise method in effect for registers of `num_qubits` qubits:
+    /// `None` without noise, otherwise the requested method or
+    /// [`auto_noise_method`](Self::auto_noise_method).
+    ///
+    /// # Errors
+    ///
+    /// An unknown method name (see
+    /// [`requested_noise_method`](Self::requested_noise_method)).
+    pub fn noise_method_for(
+        &self,
+        num_qubits: u8,
+    ) -> Result<Option<cqam_sim::noise::NoiseMethod>, String> {
+        if self.noise_profile().is_none() {
+            return Ok(None);
         }
-        let auto = || NoiseMethod::auto_select(num_qubits, self.shots.is_some());
-        match self.noise_method.as_deref() {
-            Some(name) => NoiseMethod::parse(name).or_else(|| {
-                eprintln!(
-                    "warning: unknown --noise-method '{}', auto-selecting. \
-                           Valid: density-matrix, trajectory",
-                    name
-                );
-                Some(auto())
-            }),
-            None => Some(auto()),
-        }
+        let requested = self.requested_noise_method()?;
+        Ok(Some(requested.unwrap_or_else(|| self.auto_noise_method(num_qubits))))
     }
 
     /// Convert this runner config into a [`VmConfig`], applying metadata

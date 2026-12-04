@@ -455,7 +455,7 @@ impl DebuggerEngine {
     /// choice for the program's register size.
     fn effective_noise_method(&self) -> NoiseMethod {
         self.noise_method
-            .unwrap_or_else(|| NoiseMethod::auto_select(self.ctx.config.default_qubits, false))
+            .unwrap_or_else(|| self.sim_config.auto_noise_method(self.ctx.config.default_qubits))
     }
 
     /// The quantum simulator configuration in effect.
@@ -1763,6 +1763,23 @@ HALT
         run_to_halt(&mut engine);
         assert!(!q0_is_pure(&engine), "registers are density matrices");
         assert!((q0_purity(&engine) - 1.0).abs() < 1e-9, "but still pure without noise");
+    }
+
+    #[test]
+    fn the_automatic_noise_method_is_cqam_runs() {
+        // An 11-qubit register: a density matrix for one run, trajectories
+        // for shots, as cqam-run chooses.
+        let method = |shots| {
+            let config = SimConfig {
+                noise_model: Some("superconducting".into()),
+                default_qubits: Some(11),
+                shots,
+                ..SimConfig::default()
+            };
+            bell_engine(config).backend_info().noise.unwrap().method
+        };
+        assert_eq!(method(None), NoiseMethod::DensityMatrix);
+        assert_eq!(method(Some(100)), NoiseMethod::Trajectory);
     }
 
     #[test]

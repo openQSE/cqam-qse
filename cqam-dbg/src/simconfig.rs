@@ -1,10 +1,10 @@
 //! Simulation settings used by the debugger.
 //!
 //! This is `cqam-run`'s own [`SimConfig`], so one config file configures
-//! both tools with the same keys and defaults. Keys that only make sense for
-//! a batch run (`shots`, QPU settings) are ignored by the debugger, as are
-//! `engine` and `precision`: the debugger always simulates on the CPU, in
-//! f64.
+//! both tools with the same keys and defaults. The debugger runs a program
+//! once: `shots` only chooses the automatic noise method, as it does in
+//! cqam-run. QPU settings are ignored, as are `engine` and `precision`: the
+//! debugger always simulates on the CPU, in f64.
 
 pub use cqam_run::simconfig::{DEFAULT_FIDELITY_THRESHOLD, DEFAULT_MAX_CYCLES, SimConfig};
 
