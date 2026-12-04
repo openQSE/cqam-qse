@@ -8,6 +8,7 @@ description = "CLI tool for converting CQAM assembly files into OpenQASM 3.0"
 license = "MIT"
 
 [dependencies]
+clap.workspace = true
 cqam-core.workspace = true
 cqam-codegen.workspace = true
 

@@ -29,3 +29,35 @@ fn test_cqam2qasm_cli_output() {
     fs::remove_dir_all(&out_dir).unwrap();
     assert_eq!(output, expected);
 }
+
+/// The input may come after the flags; unknown flags and contradictory
+/// ones are errors (status 2); --doc lists every opcode's mnemonic, in
+/// lowercase, on stdout; --version prints to stdout.
+#[test]
+fn test_cqam2qasm_arguments() {
+    let run =
+        |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_cqam2qasm")).args(args).output().unwrap();
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/sample.cqam");
+    let sample = sample.to_str().unwrap();
+
+    let flags_first = run(&["--fragment", sample]);
+    assert!(flags_first.status.success(), "{}", String::from_utf8_lossy(&flags_first.stderr));
+    assert!(!String::from_utf8_lossy(&flags_first.stdout).contains("OPENQASM"));
+
+    for args in
+        [&[sample, "--bogus"][..], &[sample, "--expand", "--no-expand"], &[], &["--doc", sample]]
+    {
+        assert_eq!(run(args).status.code(), Some(2), "{args:?}");
+    }
+
+    let doc = run(&["--doc"]);
+    assert!(doc.status.success());
+    let doc = String::from_utf8(doc.stdout).unwrap();
+    for (_, mnemonic) in cqam_core::opcode::OPCODES {
+        let word = mnemonic.to_lowercase();
+        assert!(doc.split_whitespace().any(|w| w == word), "--doc lacks {word}");
+    }
+
+    let version = run(&["--version"]);
+    assert!(String::from_utf8_lossy(&version.stdout).starts_with("cqam2qasm "));
+}

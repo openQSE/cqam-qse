@@ -1,90 +1,73 @@
 //! CLI tool: converts a `.cqam` source file to OpenQASM 3.0.
 
-use std::env;
 use std::fs;
+use std::path::PathBuf;
 use std::process;
 
+use clap::Parser;
 use cqam_codegen::qasm::{EmitConfig, EmitMode, emit_qasm_program};
+use cqam_core::instruction::InstrClass;
+use cqam_core::opcode::{OPCODES, decode};
 use cqam_core::parser::parse_program;
 
-fn print_help() {
-    eprintln!("Usage: cqam2qasm <input.cqam> [OPTIONS]");
-    eprintln!();
-    eprintln!("Convert a CQAM assembly file to OpenQASM 3.0.");
-    eprintln!();
-    eprintln!("Options:");
-    eprintln!("  -o <file>        Output file path (default: stdout)");
-    eprintln!("  --fragment       Emit body only (no header, declarations, gate stubs)");
-    eprintln!("  --expand         Enable kernel template expansion");
-    eprintln!("  --no-expand      Disable kernel template expansion");
-    eprintln!("  --doc            Print CQAM instruction reference");
-    eprintln!("  --version        Show tool version");
-    eprintln!("  --help           Show this help message");
+/// Convert a CQAM program to OpenQASM 3.0.
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    /// The .cqam program to convert
+    #[arg(required_unless_present = "doc")]
+    input: Option<PathBuf>,
+
+    /// Write the QASM here instead of stdout
+    #[arg(short = 'o', long = "out", value_name = "FILE")]
+    out: Option<PathBuf>,
+
+    /// Emit the body only: no header, declarations or gate stubs
+    #[arg(long)]
+    fragment: bool,
+
+    /// Expand kernel templates (the default for a standalone program)
+    #[arg(long, conflicts_with = "no_expand")]
+    expand: bool,
+
+    /// Emit kernel stubs instead of expanding templates (the default with
+    /// --fragment)
+    #[arg(long)]
+    no_expand: bool,
+
+    /// Print the instruction mnemonics by class, and exit
+    #[arg(long, conflicts_with_all = ["input", "out", "fragment", "expand", "no_expand"])]
+    doc: bool,
 }
 
-fn print_version() {
-    eprintln!("cqam2qasm {}", env!("CARGO_PKG_VERSION"));
-}
-
-/// Print the updated ISA reference for the flat-prefix syntax.
-fn print_doc_reference() {
-    eprintln!("CQAM Instruction Reference:\n");
-    eprintln!("  Integer arithmetic:   IADD  ISUB  IMUL  IDIV  IMOD");
-    eprintln!("  Integer bitwise:      IAND  IOR   IXOR  INOT  ISHL  ISHR");
-    eprintln!("  Integer memory:       ILDI  ILDM  ISTR  ISTRX  ILDX");
-    eprintln!("  Integer comparison:   IEQ   ILT   IGT");
-    eprintln!();
-    eprintln!("  Float arithmetic:     FADD  FSUB  FMUL  FDIV");
-    eprintln!("  Float transcendental: FSIN  FCOS  FATAN2  FSQRT");
-    eprintln!("  Float memory:         FLDI  FLDM  FSTR");
-    eprintln!("  Float comparison:     FEQ   FLT   FGT");
-    eprintln!();
-    eprintln!("  Complex arithmetic:   ZADD  ZSUB  ZMUL  ZDIV");
-    eprintln!("  Complex memory:       ZLDI  ZLDM  ZSTR");
-    eprintln!();
-    eprintln!("  Type conversion:      CVTIF  CVTFI  CVTFZ  CVTZF");
-    eprintln!();
-    eprintln!("  Control flow:         JMP   JIF   CALL  RET   HALT  NOP");
-    eprintln!("                        LABEL (pseudo-instruction)");
-    eprintln!();
-    eprintln!("  Interrupts:           SETIV  RETI");
-    eprintln!();
-    eprintln!("  Quantum preparation:  QPREP  QPREPN  QMIXED");
-    eprintln!("  Quantum gates:        QHADM  QPHASE  QFLIP  QROT");
-    eprintln!("  Quantum two-qubit:    QCNOT  QCZ  QSWAP  QTENSOR");
-    eprintln!("  Quantum kernels:      QKERNEL  QKERNELF  QKERNELZ  QCUSTOM");
-    eprintln!("  Quantum measurement:  QOBSERVE  QMEAS");
-    eprintln!("  Quantum memory:       QLOAD  QSTORE  QPTRACE  QRESET");
-    eprintln!();
-    eprintln!("  Hybrid:               HFORK  HMERGE  JMPF  HREDUCE");
+/// The instruction set, one line per class, from the opcode table.
+fn instruction_reference() -> String {
+    let mut text = String::from("CQAM instructions, by class:\n\n");
+    for class in InstrClass::ALL {
+        let mnemonics: Vec<String> = OPCODES
+            .iter()
+            .filter(|&&(code, _)| {
+                decode(u32::from(code) << 24).is_ok_and(|instr| instr.class() == class)
+            })
+            .map(|&(_, mnemonic)| mnemonic.to_lowercase())
+            .collect();
+        text.push_str(&format!("  {:<11} {}\n", class.name(), mnemonics.join(" ")));
+    }
+    text
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-
-    if args.len() < 2 || args.contains(&"--help".to_string()) {
-        print_help();
+    let cli = Cli::parse();
+    if cli.doc {
+        print!("{}", instruction_reference());
         return;
     }
-
-    if args.contains(&"--version".to_string()) {
-        print_version();
-        return;
-    }
-
-    if args.contains(&"--doc".to_string()) {
-        print_doc_reference();
-        return;
-    }
-
-    let input_path = args[1].clone();
-    let output_path =
-        args.iter().position(|a| a == "-o" || a == "--out").and_then(|i| args.get(i + 1));
+    let input_path = cli.input.expect("clap requires an input without --doc");
 
     let input = match fs::read_to_string(&input_path) {
         Ok(content) => content,
         Err(e) => {
-            eprintln!("Error reading input file: {}", e);
+            eprintln!("error: {}: {}", input_path.display(), e);
             process::exit(1);
         }
     };
@@ -92,37 +75,32 @@ fn main() {
     let program = match parse_program(&input) {
         Ok(p) => {
             for warning in &p.warnings {
-                eprintln!("warning: {}: {}", input_path, warning);
+                eprintln!("warning: {}: {}", input_path.display(), warning);
             }
             p.instructions
         }
         Err(e) => {
-            eprintln!("Parse error: {}", e);
+            eprintln!("error: {}: {}", input_path.display(), e);
             process::exit(1);
         }
     };
 
-    // Build EmitConfig from CLI flags
-    let is_fragment = args.contains(&"--fragment".to_string());
-    let has_expand = args.contains(&"--expand".to_string());
-    let has_no_expand = args.contains(&"--no-expand".to_string());
-
-    let mode = if is_fragment { EmitMode::Fragment } else { EmitMode::Standalone };
+    let mode = if cli.fragment { EmitMode::Fragment } else { EmitMode::Standalone };
 
     // Template expansion defaults:
     //   Standalone -> true (expand by default)
     //   Fragment   -> false (no expansion by default)
     // --expand / --no-expand override the default
-    let expand_templates = has_expand || (!has_no_expand && !is_fragment);
+    let expand_templates = cli.expand || (!cli.no_expand && !cli.fragment);
 
     let config =
         EmitConfig { mode, expand_templates, template_dir: "kernels/qasm_templates".to_string() };
 
     let output = emit_qasm_program(&program, &config);
 
-    if let Some(out_path) = output_path {
-        if let Err(e) = fs::write(out_path, output) {
-            eprintln!("Error writing output file: {}", e);
+    if let Some(out_path) = cli.out {
+        if let Err(e) = fs::write(&out_path, output) {
+            eprintln!("error: {}: {}", out_path.display(), e);
             process::exit(1);
         }
     } else {
