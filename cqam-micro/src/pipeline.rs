@@ -43,7 +43,7 @@ impl CompilationPipeline {
         let key = program_key(program);
 
         // 2. Check cache
-        if let Some(cached) = self.cache.lookup(key) {
+        if let Some(cached) = self.cache.lookup(&key) {
             self.metrics.cache_hits += 1;
             self.metrics.compilations += 1;
             return Ok(cached.clone());
