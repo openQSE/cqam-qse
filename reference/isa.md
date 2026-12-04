@@ -398,7 +398,7 @@ Runtime errors produced by the parallel execution model are reported as
 |-------|---------|
 | `SharedMemoryViolation` | Write to `.shared` memory region outside an `hatms`/`hatme` atomic section |
 | `QuantumInAtomicSection` | Quantum instruction issued between `hatms` and `hatme` |
-| `ThreadSyncError` | Thread synchronization failure (e.g., barrier mismatch) |
+| `ForkError` | `hfork`, `hmerge`, `hatms` or `hatme` misused, or a thread synchronization failure (e.g., a barrier a thread cannot reach) |
 
 ### 4.5 Reduction Function IDs (`ReduceFn`, used by `hreduce`)
 

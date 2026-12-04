@@ -18,9 +18,6 @@ pub enum CqamError {
     /// Unknown quantum kernel ID.
     UnknownKernel(String),
 
-    /// Missing operand during parsing.
-    MissingOperand(String),
-
     /// Parse error with line number and message.
     ParseError { line: usize, message: String },
 
@@ -35,12 +32,6 @@ pub enum CqamError {
 
     /// Decode error at a specific PC.
     DecodeError { pc: usize, message: String },
-
-    /// Program counter out of bounds.
-    IllegalPC(usize),
-
-    /// Halt trap (normal or error-induced halt).
-    TrapHalt(String),
 
     /// Division by zero.
     DivisionByZero { instruction: String },
@@ -87,20 +78,11 @@ pub enum CqamError {
     /// Covers fork depth limit exceeded, thread panic, thread join failure.
     ForkError(String),
 
-    /// Unknown distribution ID in QPREP instruction.
-    UnknownDistribution(u8),
-
-    /// Invalid built-in procedure ID for ECALL.
-    InvalidProcedure(u8),
-
     /// Write to .shared memory outside HATMS/HATME atomic section.
     SharedMemoryViolation { address: u16, thread_id: u16 },
 
     /// Quantum operation attempted inside HATMS/HATME atomic section.
     QuantumInAtomicSection { instruction: String },
-
-    /// Thread synchronization error (thread failed to reach barrier/merge).
-    ThreadSyncError { thread_id: u16, detail: String },
 
     /// Invalid numeric ID for a typed domain (e.g., kernel, distribution, flag).
     InvalidId { domain: &'static str, value: u8 },
@@ -131,9 +113,6 @@ impl fmt::Display for CqamError {
             CqamError::UnknownKernel(name) => {
                 write!(f, "Unknown kernel: {}", name)
             }
-            CqamError::MissingOperand(msg) => {
-                write!(f, "Missing operand: {}", msg)
-            }
             CqamError::ParseError { line, message } => {
                 write!(f, "Parse error at line {}: {}", line, message)
             }
@@ -148,12 +127,6 @@ impl fmt::Display for CqamError {
             }
             CqamError::DecodeError { pc, message } => {
                 write!(f, "Decode error at PC {}: {}", pc, message)
-            }
-            CqamError::IllegalPC(pc) => {
-                write!(f, "Illegal program counter: {}", pc)
-            }
-            CqamError::TrapHalt(msg) => {
-                write!(f, "Halt: {}", msg)
             }
             CqamError::DivisionByZero { instruction } => {
                 write!(f, "Division by zero in {}", instruction)
@@ -223,12 +196,6 @@ impl fmt::Display for CqamError {
             CqamError::ForkError(msg) => {
                 write!(f, "Fork error: {}", msg)
             }
-            CqamError::UnknownDistribution(id) => {
-                write!(f, "Unknown distribution ID: {}", id)
-            }
-            CqamError::InvalidProcedure(id) => {
-                write!(f, "Invalid ECALL procedure ID: {}", id)
-            }
             CqamError::SharedMemoryViolation { address, thread_id } => {
                 write!(
                     f,
@@ -242,9 +209,6 @@ impl fmt::Display for CqamError {
                     "Quantum operation {} not allowed inside HATMS/HATME atomic section",
                     instruction
                 )
-            }
-            CqamError::ThreadSyncError { thread_id, detail } => {
-                write!(f, "Thread synchronization error (thread {}): {}", thread_id, detail)
             }
             CqamError::InvalidId { domain, value } => {
                 write!(f, "Invalid {} ID: {}", domain, value)

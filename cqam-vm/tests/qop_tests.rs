@@ -1382,7 +1382,7 @@ fn test_qprepr_matches_qprep_ghz() {
 // QPrepR edge cases
 // =============================================================================
 
-/// Negative register value wraps to large u8 -> UnknownDistribution error.
+/// Negative register value wraps to 255, which is no distribution: an error.
 #[test]
 fn test_qprepr_negative_dist_id_wraps() {
     let mut ctx = ExecutionContext::new(vec![]);
