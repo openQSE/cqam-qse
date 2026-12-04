@@ -300,3 +300,53 @@ fn test_write_refuses_counts_past_their_fields() {
     );
     assert!(buf.is_empty());
 }
+
+/// A whole image disassembles to its pragmas, sections and code; runs of
+/// four or more zero cells are `.org`, except where `.shared` begins.
+#[test]
+fn test_disassemble_image_writes_every_section() {
+    let source = "\
+#! qubits 3
+#! threads 2
+.data
+    .org 10
+    .i64 5, 0, 0, 0, 6
+.shared
+    .org 100
+    .i64 0, 0, 0, 0, 7
+.private
+    .size 4
+.code
+start:
+    ildi r0, 1
+    jmp start
+";
+    let result = assemble_source(source).unwrap();
+    let mut buf = Vec::new();
+    write_cqb(&mut buf, &result, true).unwrap();
+    let image = read_cqb(&mut Cursor::new(&buf)).unwrap();
+    let text = cqam_as::disassemble_image(&image).unwrap();
+    assert_eq!(
+        text,
+        "\
+#! qubits 3
+#! threads 2
+.data
+    .org 10
+    .i64 5, 0, 0, 0, 6
+.shared
+    .org 100
+    .i64 0, 0, 0, 0, 7
+.private
+    .size 4
+.code
+start:
+ildi r0, 1
+jmp @0
+"
+    );
+    let again = assemble_source(&text).unwrap();
+    let mut rebuilt = Vec::new();
+    write_cqb(&mut rebuilt, &again, true).unwrap();
+    assert_eq!(rebuilt, buf);
+}

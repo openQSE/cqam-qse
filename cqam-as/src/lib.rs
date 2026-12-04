@@ -44,4 +44,4 @@ pub use assembler::{
     assemble_with_options,
 };
 pub use binary::{CqbImage, read_cqb, read_cqb_file, write_cqb, write_cqb_file};
-pub use disassembler::{disassemble, disassemble_one};
+pub use disassembler::{disassemble, disassemble_image, disassemble_one};

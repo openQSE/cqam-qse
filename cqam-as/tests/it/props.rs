@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use cqam_as::assembler::{assemble, assemble_source};
 use cqam_as::binary::{read_cqb, write_cqb};
-use cqam_as::disassembler::disassemble_one;
+use cqam_as::disassembler::{disassemble_image, disassemble_one};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
 use cqam_core::opcode::{OPCODES, decode};
@@ -102,6 +102,30 @@ proptest! {
     }
 }
 
+/// The instructions of decoded words, without labels (decoded labels are
+/// `_L<id>`, which may repeat), each `@N` target moved inside the program
+/// (its end included).
+fn with_targets_inside(words: Vec<(u32, Instruction)>) -> Vec<Instruction> {
+    let mut instructions: Vec<Instruction> = words
+        .into_iter()
+        .map(|(_, instruction)| instruction)
+        .filter(|instruction| !matches!(instruction, Instruction::Label(_)))
+        .collect();
+    let len = instructions.len();
+    for instruction in &mut instructions {
+        if let Some(target) = instruction.target_mut() {
+            let n = address_target(target).expect("decoded targets are @N");
+            *target = format!("@{}", n % (len + 1));
+        }
+    }
+    instructions
+}
+
+/// A data cell: zero half the time, so that runs of zeros occur.
+fn cell() -> impl Strategy<Value = i64> {
+    prop_oneof![Just(0i64), any::<i64>()]
+}
+
 proptest! {
     /// Code, data, metadata and the shared and private sections survive a
     /// `.cqb` write and read.
@@ -116,20 +140,7 @@ proptest! {
         threads in prop::option::of(1u16..),
         debug in any::<bool>(),
     ) {
-        // Decoded labels are `_L<id>`, which may repeat: leave them out.
-        let mut instructions: Vec<Instruction> = words
-            .into_iter()
-            .map(|(_, instruction)| instruction)
-            .filter(|instruction| !matches!(instruction, Instruction::Label(_)))
-            .collect();
-        // An `@N` target must lie in the program, its end included.
-        let len = instructions.len();
-        for instruction in &mut instructions {
-            if let Some(target) = instruction.target_mut() {
-                let n = address_target(target).expect("decoded targets are @N");
-                *target = format!("@{}", n % (len + 1));
-            }
-        }
+        let instructions = with_targets_inside(words);
         let mut result = assemble(&instructions).unwrap();
         result.data_cells = data;
         result.shared_cells = shared;
@@ -151,6 +162,49 @@ proptest! {
         prop_assert_eq!(image.private_size, private_size);
         prop_assert_eq!(image.metadata.qubits, qubits);
         prop_assert_eq!(image.metadata.threads, threads);
+    }
+
+    /// A whole image's disassembly assembles back to the same code, cells
+    /// and metadata: zero runs written as `.org`, `.shared` at its base.
+    #[test]
+    fn image_disassembly_reassembles(
+        words in prop::collection::vec(instruction_word(), 0..32),
+        data in prop::collection::vec(cell(), 0..40),
+        shared in prop::collection::vec(cell(), 1..40),
+        shared_base in 0u16..=65000,
+        private_size in any::<u16>(),
+        qubits in prop::option::of(1u8..=16),
+        threads in prop::option::of(1u16..=256),
+    ) {
+        // isa.md: text writes a self-swap as nop, which the VM treats the
+        // same.
+        let instructions: Vec<Instruction> = with_targets_inside(words)
+            .into_iter()
+            .map(|instruction| match instruction {
+                Instruction::QXch { qa, qb } if qa == qb => Instruction::Nop,
+                other => other,
+            })
+            .collect();
+        let mut result = assemble(&instructions).unwrap();
+        result.data_cells = data;
+        result.shared_cells = shared;
+        result.shared_base = shared_base;
+        result.private_size = private_size;
+        result.metadata.qubits = qubits;
+        result.metadata.threads = threads;
+
+        let mut bytes = Vec::new();
+        write_cqb(&mut bytes, &result, false).unwrap();
+        let text = disassemble_image(&read_cqb(&mut Cursor::new(&bytes)).unwrap()).unwrap();
+        let again = assemble_source(&text).map_err(|e| TestCaseError::fail(format!("{e}\n{text}")))?;
+
+        prop_assert_eq!(&again.code, &result.code, "{}", text);
+        prop_assert_eq!(&again.data_cells, &result.data_cells, "{}", text);
+        prop_assert_eq!(&again.shared_cells, &result.shared_cells, "{}", text);
+        prop_assert_eq!(again.shared_base, shared_base, "{}", text);
+        prop_assert_eq!(again.private_size, private_size);
+        prop_assert_eq!(again.metadata.qubits, qubits);
+        prop_assert_eq!(again.metadata.threads, threads);
     }
 
     /// Arbitrary bytes are read or refused.

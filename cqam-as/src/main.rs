@@ -199,7 +199,7 @@ fn run_disassemble(input: &Path, output: Option<&Path>) -> Result<(), CqamError>
         image.version,
     );
 
-    let text = disassembler::disassemble(&image.code, image.debug_symbols.as_ref())?;
+    let text = disassembler::disassemble_image(&image)?;
 
     match output {
         Some(path) => {
