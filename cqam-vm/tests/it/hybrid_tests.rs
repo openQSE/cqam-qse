@@ -1096,3 +1096,36 @@ fn test_hreduce_expect_eigenvalues_outside_cmem_are_errors() {
         );
     }
 }
+
+/// Mean, variance, mode and argmax of a distribution held on the host,
+/// of 3 entries (reduced serially) and of 1000 (in parallel), against
+/// their definitions.
+#[test]
+fn test_hreduce_statistics_of_host_distributions() {
+    for len in [3u64, 1000] {
+        // p(k) proportional to k + 1: the last outcome is the most probable.
+        let total = (len * (len + 1) / 2) as f64;
+        let dist: Vec<(u64, f64)> = (0..len).map(|k| (k, (k + 1) as f64 / total)).collect();
+        let mean: f64 = dist.iter().map(|&(k, p)| k as f64 * p).sum();
+        let variance: f64 = dist.iter().map(|&(k, p)| (k as f64 - mean).powi(2) * p).sum();
+
+        let mut ctx = ExecutionContext::new(vec![]);
+        ctx.hregs.set(0, HybridValue::Dist(dist)).unwrap();
+        let mut fm = ForkManager::new();
+        let mut backend = SimulationBackend::new();
+        for (func, dst) in [
+            (ReduceFn::Mean, 0),
+            (ReduceFn::Variance, 1),
+            (ReduceFn::Mode, 2),
+            (ReduceFn::Argmax, 3),
+        ] {
+            let instr = Instruction::HReduce { src: 0, dst, func };
+            execute_hybrid(&mut ctx, &instr, &mut fm, &mut backend).unwrap();
+        }
+        let close = |got: f64, want: f64| (got - want).abs() <= 1e-9 * want.abs().max(1.0);
+        assert!(close(ctx.fregs.get(0).unwrap(), mean), "{len} entries: mean");
+        assert!(close(ctx.fregs.get(1).unwrap(), variance), "{len} entries: variance");
+        assert_eq!(ctx.iregs.get(2).unwrap(), len as i64 - 1, "{len} entries: mode");
+        assert_eq!(ctx.iregs.get(3).unwrap(), len as i64 - 1, "{len} entries: argmax");
+    }
+}
