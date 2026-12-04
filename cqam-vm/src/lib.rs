@@ -67,4 +67,5 @@ pub mod psw;
 pub mod qop;
 pub mod resource;
 pub mod step;
+mod sync;
 pub mod thread_pool;

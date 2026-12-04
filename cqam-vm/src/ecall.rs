@@ -44,8 +44,7 @@ pub fn new_capture() -> OutputCapture {
 
 /// Take everything captured so far, leaving the buffer empty.
 pub fn drain_capture(capture: &OutputCapture) -> Vec<EcallOutput> {
-    let mut buf = capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    std::mem::take(&mut *buf)
+    std::mem::take(&mut *crate::sync::lock(capture))
 }
 
 /// Render the output of `ECALL proc_id` against the current machine state.

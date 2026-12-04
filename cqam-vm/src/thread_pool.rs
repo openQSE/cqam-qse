@@ -9,6 +9,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, RwLock};
 
+use crate::sync;
+
 // =============================================================================
 // SharedMemory
 // =============================================================================
@@ -51,11 +53,9 @@ impl SharedMemory {
     pub fn read(&self, addr: u16, in_atomic: bool) -> Option<i64> {
         let offset = self.addr_to_offset(addr)?;
         if in_atomic {
-            let data = self.data.read().unwrap();
-            Some(data[offset])
+            Some(sync::read(&self.data)[offset])
         } else {
-            let snap = self.snapshot.read().unwrap();
-            Some(snap[offset])
+            Some(sync::read(&self.snapshot)[offset])
         }
     }
 
@@ -63,21 +63,19 @@ impl SharedMemory {
     /// Returns `None` if the address is outside the shared region.
     pub fn write(&self, addr: u16, value: i64) -> Option<()> {
         let offset = self.addr_to_offset(addr)?;
-        let mut data = self.data.write().unwrap();
-        data[offset] = value;
+        sync::write(&self.data)[offset] = value;
         Some(())
     }
 
     /// Commit current data as the new snapshot (called at HATME).
     pub fn commit_snapshot(&self) {
-        let data = self.data.read().unwrap();
-        let mut snapshot = self.snapshot.write().unwrap();
-        snapshot.copy_from_slice(&data);
+        let data = sync::read(&self.data);
+        sync::write(&self.snapshot).copy_from_slice(&data);
     }
 
     /// Copy final shared state back into a CMEM slice (at HMERGE).
     pub fn write_back(&self, cmem: &mut cqam_core::memory::CMem) {
-        let data = self.data.read().unwrap();
+        let data = sync::read(&self.data);
         for (i, &val) in data.iter().enumerate() {
             let addr = self.config.base.wrapping_add(i as u16);
             cmem.store(addr, val);
@@ -154,7 +152,7 @@ impl ThreadBarrier {
     /// Mark the barrier as unable to complete because a thread left the
     /// parallel region, waking every waiting thread. The first reason wins.
     pub fn break_with(&self, reason: String) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = sync::lock(&self.inner);
         state.broken.get_or_insert(reason);
         self.cvar.notify_all();
     }
@@ -174,13 +172,13 @@ impl ThreadBarrier {
     /// How many threads are waiting at the barrier now. A thread that finds
     /// `thread_count - 1` waiting will not block: it completes the barrier.
     pub fn arrived(&self) -> u16 {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).arrived
+        sync::lock(&self.inner).arrived
     }
 
     /// Whether a thread left the region, so the barrier can never complete
     /// (waiting fails at once).
     pub fn is_broken(&self) -> bool {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).broken.is_some()
+        sync::lock(&self.inner).broken.is_some()
     }
 
     /// Number of threads that take part.
@@ -194,7 +192,7 @@ impl ThreadBarrier {
     /// the last thread arrives. Each thread then checks whether it was the
     /// elected leader. Fails with the reason if the barrier is broken.
     pub fn wait(&self, thread_id: u16) -> Result<BarrierWaitResult, String> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = sync::lock(&self.inner);
         if let Some(reason) = &state.broken {
             return Err(reason.clone());
         }
@@ -219,10 +217,48 @@ impl ThreadBarrier {
                 if let Some(reason) = &state.broken {
                     return Err(reason.clone());
                 }
-                state = self.cvar.wait(state).unwrap();
+                state = sync::wait(&self.cvar, state);
             }
             // Read the resolved leader (safe: set before generation changed)
             Ok(BarrierWaitResult { is_leader: thread_id == state.resolved_leader })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Poison `lock`'s data: a thread panics holding it.
+    fn poison(lock: impl FnOnce() + Send) {
+        std::thread::scope(|scope| assert!(scope.spawn(lock).join().is_err()));
+    }
+
+    #[test]
+    fn a_poisoned_barrier_still_works() {
+        let barrier = ThreadBarrier::new(1);
+        poison(|| {
+            let _state = barrier.inner.lock();
+            panic!("poisoning the barrier");
+        });
+        assert!(barrier.inner.is_poisoned());
+        assert!(barrier.wait(0).unwrap().is_leader);
+        barrier.break_with("left".to_string());
+        assert_eq!(barrier.wait(0).err().as_deref(), Some("left"));
+    }
+
+    #[test]
+    fn poisoned_shared_memory_still_works() {
+        let shared = SharedMemory::new(SharedRegionConfig { base: 10, size: 2 }, &[1, 2]);
+        poison(|| {
+            let _data = shared.data.write();
+            let _snapshot = shared.snapshot.write();
+            panic!("poisoning shared memory");
+        });
+        assert!(shared.data.is_poisoned() && shared.snapshot.is_poisoned());
+        shared.write(11, 5);
+        assert_eq!(shared.read(11, true), Some(5));
+        shared.commit_snapshot();
+        assert_eq!(shared.read(11, false), Some(5));
     }
 }

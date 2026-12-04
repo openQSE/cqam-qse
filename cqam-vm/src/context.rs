@@ -195,9 +195,7 @@ impl ExecutionContext {
     /// otherwise to stdout/stderr.
     pub fn emit(&self, output: EcallOutput) {
         match &self.output_capture {
-            Some(capture) => {
-                capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(output)
-            }
+            Some(capture) => crate::sync::lock(capture).push(output),
             None => match output.stream {
                 OutputStream::Stdout => print!("{}", output.text),
                 OutputStream::Stderr => eprint!("{}", output.text),

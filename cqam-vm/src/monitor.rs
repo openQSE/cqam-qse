@@ -138,7 +138,7 @@ impl SpmdMonitor {
     }
 
     fn lock(&self) -> MutexGuard<'_, MonitorState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        crate::sync::lock(&self.state)
     }
 
     // ------------------------------------------------------------------
@@ -176,7 +176,7 @@ impl SpmdMonitor {
             if now >= deadline {
                 return false;
             }
-            st = self.changed.wait_timeout(st, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
+            st = crate::sync::wait_timeout(&self.changed, st, deadline - now).0;
         }
     }
 
@@ -240,7 +240,7 @@ impl SpmdMonitor {
             if ready(&st, worker) || st.cancelled || now >= deadline {
                 return Some(worker.clone());
             }
-            st = self.changed.wait_timeout(st, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
+            st = crate::sync::wait_timeout(&self.changed, st, deadline - now).0;
         }
     }
 
@@ -338,7 +338,7 @@ impl SpmdMonitor {
                 Self::stopped(&mut st.workers[i], ctx, WorkerState::Paused);
                 self.changed.notify_all();
             }
-            st = self.changed.wait(st).unwrap_or_else(|e| e.into_inner());
+            st = crate::sync::wait(&self.changed, st);
         }
     }
 
