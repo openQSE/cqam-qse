@@ -13,6 +13,7 @@
 //! - Partial trace requires conversion to DensityMatrix
 
 use crate::complex::C64;
+use cqam_engine::prim::Prim;
 use crate::density_matrix::DensityMatrix;
 use cqam_core::error::CqamError;
 use cqam_core::quantum_state::QuantumState;
@@ -170,10 +171,20 @@ impl Statevector {
 // =============================================================================
 
 impl Statevector {
-    /// Apply a unitary transformation: |psi'> = U|psi>.
+    /// Apply `prim` in place with the engine's CPU kernels. The caller has
+    /// checked the qubits.
+    fn apply_prim(&mut self, prim: &Prim) {
+        cqam_engine::cpu::apply_pure(&mut self.amplitudes, self.num_qubits, prim)
+            .expect("the caller checked the operation");
+    }
+
+    /// Apply a unitary transformation in place: |psi'> = U|psi>, in
+    /// O(dim^2).
     ///
     /// The `unitary` slice must contain dim*dim elements in row-major order.
-    /// O(dim^2) instead of O(dim^3) for density matrix.
+    ///
+    /// # Panics
+    /// Panics if `unitary.len() != dim * dim`.
     pub fn apply_unitary(&mut self, unitary: &[C64]) {
         let dim = self.dimension();
         assert_eq!(
@@ -183,157 +194,47 @@ impl Statevector {
             dim * dim,
             unitary.len()
         );
-
-        let amps = &self.amplitudes;
-        let result: Vec<C64> = if dim >= PAR_THRESHOLD {
-            (0..dim)
-                .into_par_iter()
-                .map(|i| {
-                    let mut sum = C64::ZERO;
-                    for k in 0..dim {
-                        sum += unitary[i * dim + k] * amps[k];
-                    }
-                    sum
-                })
-                .collect()
-        } else {
-            let mut result = vec![C64::ZERO; dim];
-            for i in 0..dim {
-                let mut sum = C64::ZERO;
-                for k in 0..dim {
-                    sum += unitary[i * dim + k] * amps[k];
-                }
-                result[i] = sum;
-            }
-            result
-        };
-        self.amplitudes = result;
+        let targets = (0..self.num_qubits).collect();
+        self.apply_prim(&Prim::Mat { targets, controls: vec![], m: unitary.to_vec() });
     }
 
-    /// Apply a single-qubit gate to a specific qubit.
+    /// Apply a single-qubit gate to a specific qubit, in place, in O(2^n).
     ///
-    /// O(2^n) operations (two multiplications per amplitude pair).
+    /// # Panics
+    /// Panics if `target >= self.num_qubits`.
     pub fn apply_single_qubit_gate(&mut self, target: u8, gate: &[C64; 4]) {
-        let n = self.num_qubits as usize;
-        let dim = self.dimension();
         assert!(
-            (target as usize) < n,
+            target < self.num_qubits,
             "target qubit {} out of range for {}-qubit system",
             target,
-            n
+            self.num_qubits
         );
-
-        let bit = n - 1 - target as usize;
-        let mask = 1usize << bit;
-
-        let [g00, g01, g10, g11] = *gate;
-
-        if dim >= PAR_THRESHOLD {
-            let pairs: Vec<usize> = (0..dim).filter(|&i0| i0 & mask == 0).collect();
-            let updates: Vec<(usize, C64, C64)> = pairs
-                .par_iter()
-                .map(|&i0| {
-                    let i1 = i0 | mask;
-                    let a0 = self.amplitudes[i0];
-                    let a1 = self.amplitudes[i1];
-                    (i0, g00 * a0 + g01 * a1, g10 * a0 + g11 * a1)
-                })
-                .collect();
-            for (i0, v0, v1) in updates {
-                let i1 = i0 | mask;
-                self.amplitudes[i0] = v0;
-                self.amplitudes[i1] = v1;
-            }
-        } else {
-            for i0 in 0..dim {
-                if i0 & mask != 0 {
-                    continue;
-                }
-                let i1 = i0 | mask;
-                let a0 = self.amplitudes[i0];
-                let a1 = self.amplitudes[i1];
-                self.amplitudes[i0] = g00 * a0 + g01 * a1;
-                self.amplitudes[i1] = g10 * a0 + g11 * a1;
-            }
-        }
+        self.apply_prim(&Prim::Mat { targets: vec![target], controls: vec![], m: gate.to_vec() });
     }
 
-    /// Apply a two-qubit gate to specific control and target qubits.
+    /// Apply a two-qubit gate to specific control and target qubits, in
+    /// place, in O(2^n).
     ///
-    /// O(2^n) operations.
+    /// The `gate` parameter is a 4x4 unitary matrix in row-major order, on
+    /// the basis (ctrl, tgt) = 00, 01, 10, 11.
+    ///
+    /// # Panics
+    /// Panics if ctrl or tgt >= num_qubits, or if ctrl == tgt.
     pub fn apply_two_qubit_gate(&mut self, ctrl: u8, tgt: u8, gate: &[C64; 16]) {
-        let n = self.num_qubits as usize;
-        let dim = self.dimension();
+        let n = self.num_qubits;
         assert!(
-            (ctrl as usize) < n && (tgt as usize) < n,
+            ctrl < n && tgt < n,
             "qubit indices ({}, {}) out of range for {}-qubit system",
             ctrl,
             tgt,
             n
         );
         assert!(ctrl != tgt, "ctrl ({}) must differ from tgt ({})", ctrl, tgt);
-
-        let ctrl_bit = n - 1 - ctrl as usize;
-        let tgt_bit = n - 1 - tgt as usize;
-        let ctrl_mask = 1usize << ctrl_bit;
-        let tgt_mask = 1usize << tgt_bit;
-
-        let bases: Vec<usize> =
-            (0..dim).filter(|&base| base & (ctrl_mask | tgt_mask) == 0).collect();
-
-        if dim >= PAR_THRESHOLD {
-            let updates: Vec<([usize; 4], [C64; 4])> = bases
-                .par_iter()
-                .map(|&base| {
-                    let i00 = base;
-                    let i01 = base | tgt_mask;
-                    let i10 = base | ctrl_mask;
-                    let i11 = base | ctrl_mask | tgt_mask;
-                    let idxs = [i00, i01, i10, i11];
-                    let orig = [
-                        self.amplitudes[i00],
-                        self.amplitudes[i01],
-                        self.amplitudes[i10],
-                        self.amplitudes[i11],
-                    ];
-                    let mut results = [C64::ZERO; 4];
-                    for a in 0..4 {
-                        let mut sum = C64::ZERO;
-                        for b in 0..4 {
-                            sum += gate[a * 4 + b] * orig[b];
-                        }
-                        results[a] = sum;
-                    }
-                    (idxs, results)
-                })
-                .collect();
-            for (idxs, results) in updates {
-                for (i, &idx) in idxs.iter().enumerate() {
-                    self.amplitudes[idx] = results[i];
-                }
-            }
-        } else {
-            for &base in &bases {
-                let i00 = base;
-                let i01 = base | tgt_mask;
-                let i10 = base | ctrl_mask;
-                let i11 = base | ctrl_mask | tgt_mask;
-                let idxs = [i00, i01, i10, i11];
-                let orig = [
-                    self.amplitudes[i00],
-                    self.amplitudes[i01],
-                    self.amplitudes[i10],
-                    self.amplitudes[i11],
-                ];
-                for (a, &idx) in idxs.iter().enumerate() {
-                    let mut sum = C64::ZERO;
-                    for b in 0..4 {
-                        sum += gate[a * 4 + b] * orig[b];
-                    }
-                    self.amplitudes[idx] = sum;
-                }
-            }
-        }
+        self.apply_prim(&Prim::Mat {
+            targets: vec![ctrl, tgt],
+            controls: vec![],
+            m: gate.to_vec(),
+        });
     }
 }
 
