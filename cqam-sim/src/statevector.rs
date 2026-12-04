@@ -13,11 +13,11 @@
 //! - Partial trace requires conversion to DensityMatrix
 
 use crate::complex::C64;
-use cqam_engine::prim::Prim;
 use crate::density_matrix::DensityMatrix;
 use cqam_core::error::CqamError;
 use cqam_core::quantum_state::QuantumState;
 use cqam_core::sampling::pick;
+use cqam_engine::prim::Prim;
 use rand::Rng;
 use rayon::prelude::*;
 
