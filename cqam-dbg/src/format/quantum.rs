@@ -237,13 +237,10 @@ fn max_off_diagonal(backend: &dyn QuantumBackend, handle: QRegHandle, dim: usize
 fn max_off_diagonal_exact(backend: &dyn QuantumBackend, handle: QRegHandle, dim: usize) -> f64 {
     let mut max_val: f64 = 0.0;
     for i in 0..dim {
-        for j in 0..dim {
+        let row = backend.row_elements(handle, i, 0..dim).unwrap_or_default();
+        for (j, z) in row.iter().enumerate() {
             if i != j {
-                let C64(re, im) = backend.get_element(handle, i, j).unwrap_or(C64::ZERO);
-                let mag = (re * re + im * im).sqrt();
-                if mag > max_val {
-                    max_val = mag;
-                }
+                max_val = max_val.max(z.norm_sq().sqrt());
             }
         }
     }

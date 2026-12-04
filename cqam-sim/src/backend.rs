@@ -16,7 +16,9 @@ use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::{
     KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
+    check_basis_index, check_basis_range,
 };
+use std::ops::Range;
 
 use crate::complex::C64;
 use crate::constants::DEFAULT_DENSITY_MATRIX_LIMIT;
@@ -928,17 +930,63 @@ impl QuantumBackend for SimulationBackend {
 
     fn get_element(&self, handle: QRegHandle, row: usize, col: usize) -> Result<C64, CqamError> {
         let state = self.get_state(handle)?;
+        check_basis_index(col, state.dimension())?;
+        check_basis_index(row, state.dimension())?;
         Ok(state.get_element(row, col))
     }
 
     fn amplitude(&self, handle: QRegHandle, index: usize) -> Result<C64, CqamError> {
         let state = self.get_state(handle)?;
-        match state {
-            QuantumRegister::Pure(sv) => Ok(sv.amplitude(index)),
-            QuantumRegister::Mixed(_) => {
-                let p = state.diagonal_probabilities()[index];
-                Ok(C64(p.sqrt(), 0.0))
+        check_basis_index(index, state.dimension())?;
+        Ok(match state {
+            QuantumRegister::Pure(sv) => sv.amplitude(index),
+            QuantumRegister::Mixed(dm) => C64(dm.get(index, index).0.sqrt(), 0.0),
+        })
+    }
+
+    fn probabilities_in(
+        &self,
+        handle: QRegHandle,
+        range: Range<usize>,
+    ) -> Result<Vec<f64>, CqamError> {
+        let state = self.get_state(handle)?;
+        check_basis_range(&range, state.dimension())?;
+        Ok(match state {
+            QuantumRegister::Pure(sv) => {
+                sv.amplitudes()[range].iter().map(|a| a.norm_sq()).collect()
             }
-        }
+            QuantumRegister::Mixed(dm) => range.map(|k| dm.get(k, k).0).collect(),
+        })
+    }
+
+    fn amplitudes_in(
+        &self,
+        handle: QRegHandle,
+        range: Range<usize>,
+    ) -> Result<Vec<C64>, CqamError> {
+        let state = self.get_state(handle)?;
+        check_basis_range(&range, state.dimension())?;
+        Ok(match state {
+            QuantumRegister::Pure(sv) => sv.amplitudes()[range].to_vec(),
+            QuantumRegister::Mixed(dm) => range.map(|k| C64(dm.get(k, k).0.sqrt(), 0.0)).collect(),
+        })
+    }
+
+    fn row_elements(
+        &self,
+        handle: QRegHandle,
+        row: usize,
+        cols: Range<usize>,
+    ) -> Result<Vec<C64>, CqamError> {
+        let state = self.get_state(handle)?;
+        check_basis_index(row, state.dimension())?;
+        check_basis_range(&cols, state.dimension())?;
+        Ok(match state {
+            QuantumRegister::Pure(sv) => {
+                let a = sv.amplitude(row);
+                sv.amplitudes()[cols].iter().map(|b| a * b.conj()).collect()
+            }
+            QuantumRegister::Mixed(dm) => dm.row(row)[cols].to_vec(),
+        })
     }
 }

@@ -12,6 +12,7 @@ use crate::circuit_ir::{Gate1q, Gate2q};
 use crate::complex::C64;
 use crate::error::CqamError;
 use crate::instruction::{DistId, KernelId, ObserveMode};
+use std::ops::Range;
 
 // =============================================================================
 // Handle type
@@ -457,4 +458,68 @@ pub trait QuantumBackend: Send {
     /// Get the amplitude of basis state `index` (only meaningful for pure states).
     /// For mixed states, returns (sqrt(p), 0.0).
     fn amplitude(&self, handle: QRegHandle, index: usize) -> Result<C64, CqamError>;
+
+    /// The probabilities of the basis states in `range`: that slice of
+    /// [`Self::diagonal_probabilities`], which a backend whose state lives
+    /// elsewhere (on a device) can read without transferring the rest. A
+    /// range past the dimension is a `QuantumIndexOutOfRange`.
+    fn probabilities_in(
+        &self,
+        handle: QRegHandle,
+        range: Range<usize>,
+    ) -> Result<Vec<f64>, CqamError> {
+        let probs = self.diagonal_probabilities(handle)?;
+        check_basis_range(&range, probs.len())?;
+        Ok(probs[range].to_vec())
+    }
+
+    /// The amplitudes of the basis states in `range` ([`Self::amplitude`]).
+    fn amplitudes_in(
+        &self,
+        handle: QRegHandle,
+        range: Range<usize>,
+    ) -> Result<Vec<C64>, CqamError> {
+        check_basis_range(&range, self.dimension(handle)?)?;
+        range.map(|k| self.amplitude(handle, k)).collect()
+    }
+
+    /// The elements `rho[row][c]` for `c` in `cols` ([`Self::get_element`]).
+    fn row_elements(
+        &self,
+        handle: QRegHandle,
+        row: usize,
+        cols: Range<usize>,
+    ) -> Result<Vec<C64>, CqamError> {
+        let dim = self.dimension(handle)?;
+        check_basis_index(row, dim)?;
+        check_basis_range(&cols, dim)?;
+        cols.map(|c| self.get_element(handle, row, c)).collect()
+    }
+}
+
+/// `QuantumIndexOutOfRange` unless `index < dim`.
+pub fn check_basis_index(index: usize, dim: usize) -> Result<(), CqamError> {
+    if index < dim {
+        Ok(())
+    } else {
+        Err(CqamError::QuantumIndexOutOfRange {
+            instruction: "state read".to_string(),
+            index,
+            limit: dim,
+        })
+    }
+}
+
+/// `QuantumIndexOutOfRange` unless `range` is a (possibly empty) range of
+/// indices below `dim`.
+pub fn check_basis_range(range: &Range<usize>, dim: usize) -> Result<(), CqamError> {
+    if range.start <= range.end && range.end <= dim {
+        Ok(())
+    } else {
+        Err(CqamError::QuantumIndexOutOfRange {
+            instruction: "state read".to_string(),
+            index: range.end.max(range.start),
+            limit: dim,
+        })
+    }
 }

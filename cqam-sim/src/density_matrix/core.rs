@@ -27,6 +27,13 @@ impl DensityMatrix {
         self.data[i * dim + j]
     }
 
+    /// Row i of the matrix.
+    #[inline]
+    pub fn row(&self, i: usize) -> &[C64] {
+        let dim = self.dimension();
+        &self.data[i * dim..(i + 1) * dim]
+    }
+
     /// Set the element at row i, column j.
     #[inline]
     pub fn set(&mut self, i: usize, j: usize, val: C64) {
