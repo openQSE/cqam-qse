@@ -218,3 +218,33 @@ fn promoting_a_register_over_the_qubit_limit_is_an_error() {
         err
     );
 }
+
+/// QOBSERVE PROB reports the probability DIST reports for the same
+/// outcome, readout error included. It returned the noiseless probability.
+#[test]
+fn probability_observations_include_readout_error() {
+    use cqam_core::instruction::ObserveMode;
+    use cqam_core::quantum_backend::ObserveResult;
+    let noise = Arc::new(SuperconductingNoise {
+        readout_error: (0.1, 0.2),
+        thermal_population: 0.0,
+        ..SuperconductingNoise::default()
+    });
+    for method in [NoiseMethod::DensityMatrix, NoiseMethod::Trajectory] {
+        let mut backend = SimulationBackend::new();
+        backend.set_noise_model(Some(noise.clone()), method);
+        let (a, _) = backend.prep(DistId::Zero, 2, false).unwrap();
+        let b = backend.clone_state(a).unwrap();
+        let Ok(ObserveResult::Dist(dist)) = backend.observe(a, ObserveMode::Dist, 0, 0) else {
+            panic!("no distribution")
+        };
+        let Ok(ObserveResult::Prob(p)) = backend.observe(b, ObserveMode::Prob, 1, 0) else {
+            panic!("no probability")
+        };
+        // |00> read as 01: the second qubit flips (0.1), the first does not.
+        let expected = 0.9 * 0.1;
+        let from_dist = dist.iter().find(|&&(k, _)| k == 1).map_or(0.0, |&(_, p)| p);
+        assert!((from_dist - expected).abs() < 1e-12, "{:?}", dist);
+        assert!((p - expected).abs() < 1e-12, "{:?}: PROB {} != {}", method, p, expected);
+    }
+}

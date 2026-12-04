@@ -426,6 +426,22 @@ impl<E: StateEngine> SimulationBackend<E> {
         }
     }
 
+    /// The noise model, if it has readout error.
+    fn readout_noise(&self) -> Option<&Arc<dyn NoiseModel>> {
+        self.noise_model.as_ref().filter(|noise| noise.has_readout_noise())
+    }
+
+    /// The probabilities of the outcomes of reading out every qubit of
+    /// `state`: its basis-state probabilities, through the readout error.
+    fn observed_probabilities(&self, state: &E::State) -> Result<Vec<f64>, CqamError> {
+        let dim = 1usize << self.engine.num_qubits(state);
+        let mut probs = self.engine.probabilities(state, 0..dim)?;
+        if let Some(noise) = self.readout_noise() {
+            noise.readout_noise(&mut probs, 0);
+        }
+        Ok(probs)
+    }
+
     /// Internal observe implementation (shared between observe and sample).
     fn observe_impl(
         &self,
@@ -438,13 +454,7 @@ impl<E: StateEngine> SimulationBackend<E> {
         let dim = 1usize << self.engine.num_qubits(state);
         match mode {
             ObserveMode::Dist => {
-                let mut probs = self.engine.probabilities(state, 0..dim)?;
-                // Apply readout noise to the full probability vector
-                if let Some(ref noise) = self.noise_model
-                    && noise.has_readout_noise()
-                {
-                    noise.readout_noise(&mut probs, 0);
-                }
+                let probs = self.observed_probabilities(state)?;
                 let dist_pairs: Vec<(u64, f64)> = probs
                     .iter()
                     .enumerate()
@@ -461,16 +471,16 @@ impl<E: StateEngine> SimulationBackend<E> {
                         limit: dim,
                     });
                 }
-                Ok(ObserveResult::Prob(self.engine.probabilities(state, ctx0..ctx0 + 1)?[0]))
+                // Readout error mixes the outcomes: it needs them all.
+                let p = if self.readout_noise().is_some() {
+                    self.observed_probabilities(state)?[ctx0]
+                } else {
+                    self.engine.probabilities(state, ctx0..ctx0 + 1)?[0]
+                };
+                Ok(ObserveResult::Prob(p))
             }
             ObserveMode::Sample => {
-                let mut probs = self.engine.probabilities(state, 0..dim)?;
-                // Apply readout noise before sampling
-                if let Some(ref noise) = self.noise_model
-                    && noise.has_readout_noise()
-                {
-                    noise.readout_noise(&mut probs, 0);
-                }
+                let probs = self.observed_probabilities(state)?;
                 let r: f64 = if let Some(rng) = rng {
                     rng.gen_range(0.0..1.0)
                 } else {
