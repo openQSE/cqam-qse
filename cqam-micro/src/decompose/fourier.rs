@@ -3,7 +3,6 @@
 use super::helpers::{cx, h, rz, swap};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
-use cqam_core::quantum_backend::KernelParams;
 use std::f64::consts::PI;
 
 /// Decompose the controlled-phase gate CP(theta) into 5 standard gates:
@@ -22,7 +21,7 @@ fn controlled_phase(ctrl: QWire, tgt: QWire, theta: f64) -> Vec<Op> {
 }
 
 /// Decompose the QFT kernel.
-pub fn decompose_fourier(wires: &[QWire], _params: &KernelParams) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_fourier(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     let mut ops = Vec::new();
 
@@ -45,10 +44,7 @@ pub fn decompose_fourier(wires: &[QWire], _params: &KernelParams) -> Result<Vec<
 }
 
 /// Decompose the inverse QFT kernel.
-pub fn decompose_fourier_inv(
-    wires: &[QWire],
-    _params: &KernelParams,
-) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_fourier_inv(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     let mut ops = Vec::new();
 

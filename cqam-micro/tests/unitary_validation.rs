@@ -323,7 +323,8 @@ fn make_diagonal_params(n: usize) -> KernelParams {
         cmem_data.push(c.0.to_bits() as i64);
         cmem_data.push(c.1.to_bits() as i64);
     }
-    KernelParams::Int { param0: 0, param1: 0, cmem_data }
+    // The VM passes the dimension in param1.
+    KernelParams::Int { param0: 0, param1: dim as i64, cmem_data }
 }
 
 fn make_permutation_sim(n: usize) -> Permutation {
@@ -1087,4 +1088,109 @@ fn controlled_init_is_an_error() {
     assert!(decompose_to_standard(&program).is_err());
     let sv = Statevector::from_amplitudes(vec![C64::ONE; 8]).unwrap();
     assert!(cu_sim(KernelId::Init, 0, 0.0, 0.0, None).apply_sv(&sv).is_err());
+}
+
+// =============================================================================
+// Parameter forms: micro decodes with the simulator's KernelSpec decoder, so
+// it accepts the float and complex encodings and refuses what the simulator
+// refuses.
+// =============================================================================
+
+fn assert_kernel_matches(n: usize, kernel: KernelId, params: KernelParams, sim: &dyn SimKernel) {
+    let program = make_kernel_program(n, kernel, params);
+    let decomposed = decompose_to_standard(&program)
+        .unwrap_or_else(|e| panic!("{:?} decomposition failed for n={}: {:?}", kernel, n, e));
+    assert!(
+        unitaries_equal_exact(
+            &decomposed_unitary(&decomposed, n),
+            &kernel_unitary(sim, n as u8),
+            1e-10
+        ),
+        "{:?} {}-qubit unitary mismatch",
+        kernel,
+        n
+    );
+}
+
+#[test]
+fn rotate_and_phase_shift_take_float_and_complex_params() {
+    // micro used to accept Rotate only as Float and PhaseShift only as Complex.
+    assert_kernel_matches(
+        3,
+        KernelId::Rotate,
+        KernelParams::Complex { param0: C64(0.7, 0.0), param1: C64::ZERO },
+        &Rotate { theta: 0.7 },
+    );
+    assert_kernel_matches(
+        3,
+        KernelId::PhaseShift,
+        KernelParams::Float { param0: 0.4, param1: 0.0 },
+        &PhaseShift { amplitude: C64(0.4, 0.0) },
+    );
+}
+
+#[test]
+fn controlled_u_float_and_complex_forms() {
+    // QKERNELF: control param0, Rotate(param1) on the other qubits.
+    assert_controlled_matches(
+        3,
+        KernelParams::Float { param0: 0.0, param1: 1.25 },
+        cu_sim(KernelId::Rotate, 0, 1.25, 0.0, None),
+    );
+    // QKERNELZ: control z0.re, sub-kernel z0.im, sub-kernel parameter z1.
+    assert_controlled_matches(
+        3,
+        KernelParams::Complex {
+            param0: C64(0.0, u8::from(KernelId::PhaseShift) as f64),
+            param1: C64(0.6, 0.8),
+        },
+        cu_sim(KernelId::PhaseShift, 0, 0.6, 0.8, None),
+    );
+}
+
+#[test]
+fn controlled_diagonal_with_power() {
+    // micro used to refuse a controlled DiagonalUnitary.
+    let diagonal: Vec<C64> = (0..4).map(|k| C64::exp_i(0.3 + 0.9 * k as f64)).collect();
+    let extra: Vec<i64> =
+        diagonal.iter().flat_map(|d| [d.0.to_bits() as i64, d.1.to_bits() as i64]).collect();
+    for power in 0..=3u32 {
+        assert_controlled_matches(
+            3,
+            cu_params(KernelId::DiagonalUnitary, power as i64, 0.0, 0.0, &extra),
+            cu_sim(
+                KernelId::DiagonalUnitary,
+                power,
+                0.0,
+                0.0,
+                Some(Box::new(DiagonalUnitary { diagonal: diagonal.clone() })),
+            ),
+        );
+    }
+}
+
+#[test]
+fn invalid_params_are_refused_like_the_simulator() {
+    // A diagonal entry of modulus 2 is not unitary; micro used to synthesise
+    // its phase.
+    let two = C64(2.0, 0.0);
+    let mut cmem_data = vec![two.0.to_bits() as i64, two.1.to_bits() as i64];
+    cmem_data.extend((0..3).flat_map(|_| [1.0f64.to_bits() as i64, 0.0f64.to_bits() as i64]));
+    let program = make_kernel_program(
+        2,
+        KernelId::DiagonalUnitary,
+        KernelParams::Int { param0: 0, param1: 4, cmem_data },
+    );
+    assert!(decompose_to_standard(&program).is_err());
+
+    // Control qubit 256 used to wrap to qubit 0.
+    let KernelParams::Int { cmem_data, .. } = cu_params(KernelId::Rotate, 0, 1.0, 0.0, &[]) else {
+        unreachable!()
+    };
+    let program = make_kernel_program(
+        3,
+        KernelId::ControlledU,
+        KernelParams::Int { param0: 256, param1: 0, cmem_data },
+    );
+    assert!(decompose_to_standard(&program).is_err());
 }

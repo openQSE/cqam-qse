@@ -9,10 +9,9 @@
 
 use super::grover::decompose_multi_cx;
 use super::helpers::{cx, x};
-use super::params::extract_int_params;
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
-use cqam_core::quantum_backend::KernelParams;
+use cqam_core::kernel_spec::check_permutation;
 
 // =============================================================================
 // Permutation structure classification
@@ -366,31 +365,6 @@ fn decompose_generic(
     Ok(ops)
 }
 
-/// Check that `data` is a permutation of 0..dim and convert it to indices.
-pub(super) fn validate_permutation_table(
-    data: &[i64],
-    dim: usize,
-) -> Result<Vec<usize>, MicroError> {
-    let fail = |detail: String| MicroError::DecompositionFailed {
-        kernel: "Permutation".to_string(),
-        detail,
-    };
-    let mut seen = vec![false; dim];
-    let mut table = Vec::with_capacity(dim);
-    for (k, &v) in data.iter().enumerate() {
-        if v < 0 || v as u64 >= dim as u64 {
-            return Err(fail(format!("entry {} maps to {}, outside 0..{}", k, v, dim)));
-        }
-        let v = v as usize;
-        if seen[v] {
-            return Err(fail(format!("table is not a permutation: {} appears twice", v)));
-        }
-        seen[v] = true;
-        table.push(v);
-    }
-    Ok(table)
-}
-
 // =============================================================================
 // Public API
 // =============================================================================
@@ -407,7 +381,7 @@ pub(super) fn validate_permutation_table(
 /// diagonal fallback.
 pub fn decompose_permutation(
     wires: &[QWire],
-    params: &KernelParams,
+    table: &[usize],
     ancilla: Option<QWire>,
 ) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
@@ -421,16 +395,14 @@ pub fn decompose_permutation(
         return Ok(vec![]);
     }
 
-    let (_, _, cmem_data) = extract_int_params(params, "Permutation")?;
     let dim = 1usize << n;
-    if cmem_data.len() != dim {
+    if table.len() != dim {
         return Err(MicroError::DecompositionFailed {
             kernel: "Permutation".to_string(),
-            detail: format!("expected {} entries, got {}", dim, cmem_data.len()),
+            detail: format!("expected {} entries, got {}", dim, table.len()),
         });
     }
-
-    let table = validate_permutation_table(cmem_data, dim)?;
+    check_permutation("QKERNEL/PERMUTATION", table).map_err(MicroError::InvalidParams)?;
 
     // Special case: n=1
     if n == 1 {
@@ -441,13 +413,13 @@ pub fn decompose_permutation(
     }
 
     // Classify and dispatch
-    match classify_permutation(&table, n) {
+    match classify_permutation(table, n) {
         PermutationStructure::Identity => Ok(vec![]),
 
         PermutationStructure::CyclicShift { amount } => match amount {
             1 => Ok(increment_circuit(wires, ancilla)),
             -1 => Ok(decrement_circuit(wires, ancilla)),
-            _ => decompose_generic(wires, n, &table, ancilla),
+            _ => decompose_generic(wires, n, table, ancilla),
         },
 
         PermutationStructure::CoinConditionedShift { shift_0, shift_1 } => {
@@ -457,11 +429,11 @@ pub fn decompose_permutation(
             if both_simple {
                 Ok(coin_conditioned_shift_circuit(wires, shift_0, shift_1, ancilla))
             } else {
-                decompose_generic(wires, n, &table, ancilla)
+                decompose_generic(wires, n, table, ancilla)
             }
         }
 
-        PermutationStructure::Arbitrary => decompose_generic(wires, n, &table, ancilla),
+        PermutationStructure::Arbitrary => decompose_generic(wires, n, table, ancilla),
     }
 }
 
@@ -719,51 +691,37 @@ mod tests {
 
     #[test]
     fn test_cyclic_shift_10q_gate_count() {
-        use cqam_core::quantum_backend::KernelParams;
-
         // 1 coin + 9 position (n=10, dim=1024)
         // Coin=0: decrement (-1 mod 512): sigma(k) = (k-1) mod 512 for k=0..511
         // Coin=1: increment (+1 mod 512): sigma(k) = 512 + (k-512+1) mod 512 for k=512..1023
         let dim = 1024usize;
         let half = 512usize;
-        let table: Vec<i64> = (0..dim)
-            .map(|k| {
-                if k < half {
-                    ((k + half - 1) % half) as i64
-                } else {
-                    (half + (k - half + 1) % half) as i64
-                }
-            })
+        let table: Vec<usize> = (0..dim)
+            .map(|k| if k < half { (k + half - 1) % half } else { half + (k - half + 1) % half })
             .collect();
         let wires: Vec<QWire> = (0..10u32).map(QWire).collect();
         let ancilla = QWire(10);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
-        let ops = decompose_permutation(&wires, &params, Some(ancilla)).unwrap();
+        let ops = decompose_permutation(&wires, &table, Some(ancilla)).unwrap();
         let cx_count = count_cx(&ops);
         assert!(cx_count < 5_000, "10q walk shift should use < 5,000 CX, got {cx_count}");
-    }
-
-    fn perm_params(table: Vec<i64>) -> KernelParams {
-        KernelParams::Int { param0: 0, param1: 0, cmem_data: table }
     }
 
     #[test]
     fn test_invalid_permutation_tables_are_errors() {
         let wires2 = [QWire(0), QWire(1)];
         for table in [
-            vec![5, 0, 1, 2],  // out of range
-            vec![-1, 0, 1, 2], // negative
-            vec![1, 1, 2, 3],  // not a bijection
+            vec![5, 0, 1, 2], // out of range
+            vec![1, 1, 2, 3], // not a bijection
         ] {
-            let result = decompose_permutation(&wires2, &perm_params(table.clone()), None);
+            let result = decompose_permutation(&wires2, &table, None);
             assert!(
-                matches!(result, Err(MicroError::DecompositionFailed { .. })),
+                matches!(result, Err(MicroError::InvalidParams(_))),
                 "table {:?} should be rejected",
                 table
             );
         }
         // n = 1 has its own fast path; [0, 0] is not a permutation either.
-        let result = decompose_permutation(&[QWire(0)], &perm_params(vec![0, 0]), None);
+        let result = decompose_permutation(&[QWire(0)], &[0, 0], None);
         assert!(result.is_err());
     }
 }

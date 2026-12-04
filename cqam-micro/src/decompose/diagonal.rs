@@ -3,10 +3,9 @@
 //! Implements the Walsh-Hadamard Rz+CNOT synthesis for diagonal unitary matrices.
 
 use super::helpers::{cx, rz};
-use super::params::extract_int_params;
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
-use cqam_core::quantum_backend::KernelParams;
+use cqam_core::complex::C64;
 
 // =============================================================================
 // Kernel: DiagonalUnitary
@@ -17,7 +16,7 @@ use cqam_core::quantum_backend::KernelParams;
 /// Limited to n <= 4 qubits in Phase 2. Returns an error for larger sizes.
 pub fn decompose_diagonal_unitary(
     wires: &[QWire],
-    params: &KernelParams,
+    diagonal: &[C64],
 ) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     if n > 4 {
@@ -29,24 +28,16 @@ pub fn decompose_diagonal_unitary(
     if n == 0 {
         return Ok(vec![]);
     }
-
-    let (_, _, cmem_data) = extract_int_params(params, "DiagonalUnitary")?;
     let dim = 1usize << n;
-    if cmem_data.len() != 2 * dim {
+    if diagonal.len() != dim {
         return Err(MicroError::DecompositionFailed {
             kernel: "DiagonalUnitary".to_string(),
-            detail: format!("expected {} cmem entries, got {}", 2 * dim, cmem_data.len()),
+            detail: format!("expected {} entries, got {}", dim, diagonal.len()),
         });
     }
-
-    let phases: Vec<f64> = (0..dim)
-        .map(|k| {
-            let re = f64::from_bits(cmem_data[2 * k] as u64);
-            let im = f64::from_bits(cmem_data[2 * k + 1] as u64);
-            im.atan2(re)
-        })
-        .collect();
-
+    // The entries have unit modulus (KernelSpec::decode checks), so each is
+    // e^{i*phase}.
+    let phases: Vec<f64> = diagonal.iter().map(|d| d.1.atan2(d.0)).collect();
     Ok(diagonal_to_gates(wires, &phases))
 }
 

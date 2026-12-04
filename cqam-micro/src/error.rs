@@ -28,6 +28,11 @@ pub enum MicroError {
 
     /// Circuit cache error.
     CacheError { detail: String },
+
+    /// The kernel's parameters are invalid
+    /// ([`cqam_core::kernel_spec::KernelSpec::decode`] refused them). Converts
+    /// back to the same error the simulator reports.
+    InvalidParams(CqamError),
 }
 
 impl fmt::Display for MicroError {
@@ -50,6 +55,7 @@ impl fmt::Display for MicroError {
                 write!(f, "unresolved symbolic parameter in {}", context)
             }
             MicroError::CacheError { detail } => write!(f, "circuit cache error: {}", detail),
+            MicroError::InvalidParams(err) => write!(f, "{}", err),
         }
     }
 }
@@ -58,9 +64,13 @@ impl std::error::Error for MicroError {}
 
 impl From<MicroError> for CqamError {
     fn from(err: MicroError) -> Self {
-        if let MicroError::TooManyQubits { required, available } = err {
-            return CqamError::QpuQubitAllocationFailed { required, available };
-        }
+        let err = match err {
+            MicroError::TooManyQubits { required, available } => {
+                return CqamError::QpuQubitAllocationFailed { required, available };
+            }
+            MicroError::InvalidParams(err) => return err,
+            other => other,
+        };
         let operation = match &err {
             MicroError::DecompositionFailed { kernel, .. } => format!("decompose/{}", kernel),
             MicroError::RoutingFailed { .. } => "routing".to_string(),
@@ -69,6 +79,7 @@ impl From<MicroError> for CqamError {
             MicroError::InvalidWire { .. } => "wire_validation".to_string(),
             MicroError::UnresolvedParam { .. } => "param_resolution".to_string(),
             MicroError::CacheError { .. } => "cache".to_string(),
+            MicroError::InvalidParams(_) => unreachable!("returned above"),
         };
         CqamError::QpuUnsupportedOperation { operation, detail: format!("{}", err) }
     }

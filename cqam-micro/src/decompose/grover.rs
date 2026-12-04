@@ -5,7 +5,6 @@ use super::diagonal::diagonal_to_gates;
 use super::helpers::{cx, cz, h, rz, t_gate, tdg, x};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
-use cqam_core::quantum_backend::KernelParams;
 use std::f64::consts::PI;
 
 // =============================================================================
@@ -296,11 +295,7 @@ pub(super) fn decompose_multi_cx(
 /// Decompose the Diffuse (Grover diffusion) kernel.
 ///
 /// D = H^n · X^n · MCZ · X^n · H^n
-pub fn decompose_diffuse(
-    wires: &[QWire],
-    _params: &KernelParams,
-    ancilla: Option<QWire>,
-) -> Result<Vec<Op>, MicroError> {
+pub fn decompose_diffuse(wires: &[QWire], ancilla: Option<QWire>) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
     if n == 0 {
         return Ok(vec![]);
@@ -345,11 +340,11 @@ pub fn decompose_diffuse(
 /// Decompose the GroverIter kernel: Oracle + Diffusion.
 pub fn decompose_grover(
     wires: &[QWire],
-    params: &KernelParams,
+    targets: &[usize],
     ancilla: Option<QWire>,
 ) -> Result<Vec<Op>, MicroError> {
     let n = wires.len();
-    if n < 1 {
+    if n == 0 {
         return Err(MicroError::DecompositionFailed {
             kernel: "GroverIter".to_string(),
             detail: "requires >= 1 wire".to_string(),
@@ -358,40 +353,6 @@ pub fn decompose_grover(
 
     let dim = 1usize << n;
 
-    // Extract targets
-    // param1 == 0: one target, param0. Otherwise param1 is the CMEM address
-    // of the target list, which the VM passes as [count, t0, t1, ...].
-    let fail = |detail: String| MicroError::DecompositionFailed {
-        kernel: "GroverIter".to_string(),
-        detail,
-    };
-    let targets: Vec<usize> = match params {
-        KernelParams::Int { param0, param1: 0, .. } => vec![
-            usize::try_from(*param0).map_err(|_| fail(format!("target {} is negative", param0)))?,
-        ],
-        KernelParams::Int { cmem_data, .. } => {
-            let Some((&count, listed)) = cmem_data.split_first() else {
-                return Err(fail("multi-target mode requires the target list".to_string()));
-            };
-            let count = usize::try_from(count)
-                .ok()
-                .filter(|&c| (1..=listed.len()).contains(&c))
-                .ok_or_else(|| {
-                    fail(format!("target count {} out of range 1..={}", count, listed.len()))
-                })?;
-            listed[..count]
-                .iter()
-                .map(|&t| usize::try_from(t).map_err(|_| fail(format!("target {} is negative", t))))
-                .collect::<Result<_, _>>()?
-        }
-        _ => {
-            return Err(MicroError::DecompositionFailed {
-                kernel: "GroverIter".to_string(),
-                detail: "expected Int params".to_string(),
-            });
-        }
-    };
-
     if targets.is_empty() {
         return Err(MicroError::DecompositionFailed {
             kernel: "GroverIter".to_string(),
@@ -399,7 +360,7 @@ pub fn decompose_grover(
         });
     }
 
-    for &t in &targets {
+    for &t in targets {
         if t >= dim {
             return Err(MicroError::DecompositionFailed {
                 kernel: "GroverIter".to_string(),
@@ -411,7 +372,7 @@ pub fn decompose_grover(
     let mut ops = Vec::new();
 
     // Oracle phase: for each target, flip its sign using X + MCZ + X
-    for &target in &targets {
+    for &target in targets {
         // Apply X to each qubit where the target bit is 0
         for (i, &wire) in wires.iter().enumerate() {
             let bit_pos = n - 1 - i; // big-endian: qubit i corresponds to bit n-1-i
@@ -433,7 +394,7 @@ pub fn decompose_grover(
     }
 
     // Diffusion phase
-    ops.extend(decompose_diffuse(wires, params, ancilla)?);
+    ops.extend(decompose_diffuse(wires, ancilla)?);
 
     Ok(ops)
 }
@@ -672,16 +633,11 @@ mod tests {
     // a bounded gate count
     // -----------------------------------------------------------------------
 
-    fn grover_params(target: usize) -> KernelParams {
-        KernelParams::Int { param0: target as i64, param1: 0, cmem_data: vec![] }
-    }
-
     #[test]
     fn test_grover_n4_completes() {
         let wires: Vec<QWire> = (0..4u32).map(QWire).collect();
         let ancilla = QWire(4);
-        let params = grover_params(0b1111);
-        let ops = decompose_grover(&wires, &params, Some(ancilla)).unwrap();
+        let ops = decompose_grover(&wires, &[0b1111], Some(ancilla)).unwrap();
         assert!(ops.len() < 50_000, "Grover(n=4) produced too many gates: {}", ops.len());
     }
 
@@ -689,8 +645,7 @@ mod tests {
     fn test_grover_n5_completes() {
         let wires: Vec<QWire> = (0..5u32).map(QWire).collect();
         let ancilla = QWire(5);
-        let params = grover_params(0b11111);
-        let ops = decompose_grover(&wires, &params, Some(ancilla)).unwrap();
+        let ops = decompose_grover(&wires, &[0b11111], Some(ancilla)).unwrap();
         assert!(ops.len() < 50_000, "Grover(n=5) produced too many gates: {}", ops.len());
     }
 
