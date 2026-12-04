@@ -64,6 +64,11 @@ impl From<IonQError> for cqam_core::error::CqamError {
                 provider: "IonQ".to_string(),
                 detail: format!("timeout waiting for job {}", job_id),
             },
+            // reqwest's message leaves the cause to its sources.
+            IonQError::HttpError(inner) => cqam_core::error::CqamError::QpuSubmissionFailed {
+                provider: "IonQ".to_string(),
+                detail: format!("HTTP error: {}", cqam_qpu::error_chain(inner)),
+            },
             _ => cqam_core::error::CqamError::QpuSubmissionFailed {
                 provider: "IonQ".to_string(),
                 detail: e.to_string(),
@@ -235,6 +240,20 @@ mod tests {
             e.source().is_some(),
             "HttpError must expose its inner reqwest::Error via source()"
         );
+    }
+
+    /// The cause of an HTTP error survives the conversion: reqwest says
+    /// "builder error", and only its source says the URL has no base.
+    #[test]
+    fn test_from_http_error_keeps_the_cause() {
+        let e = IonQError::HttpError(make_reqwest_error());
+        match CqamError::from(e) {
+            CqamError::QpuSubmissionFailed { detail, .. } => {
+                assert!(detail.starts_with("HTTP error: builder error: "), "{detail}");
+                assert!(detail.contains("relative URL without a base"), "{detail}");
+            }
+            other => panic!("expected QpuSubmissionFailed, got {:?}", other),
+        }
     }
 
     #[test]

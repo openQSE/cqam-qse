@@ -38,7 +38,7 @@ impl IqmRestClient {
         let client = Client::builder()
             .timeout(Duration::from_secs(120))
             .build()
-            .map_err(|e| IqmError::Configuration(e.to_string()))?;
+            .map_err(|e| IqmError::Configuration(cqam_qpu::error_chain(&e)))?;
         Ok(Self {
             client,
             base: base.trim_end_matches('/').to_owned(),
@@ -64,7 +64,7 @@ impl IqmRestClient {
     }
 
     fn json(&self, request: reqwest::blocking::RequestBuilder) -> Result<Value, IqmError> {
-        let response = request.send().map_err(|e| IqmError::Api(e.to_string()))?;
+        let response = request.send().map_err(|e| IqmError::Api(cqam_qpu::error_chain(&e)))?;
         let status = response.status();
         if !status.is_success() {
             let body = response.text().unwrap_or_default();
@@ -73,7 +73,9 @@ impl IqmRestClient {
                 body.chars().take(500).collect::<String>()
             )));
         }
-        response.json().map_err(|e| IqmError::Api(format!("invalid JSON response: {e}")))
+        response.json().map_err(|e| {
+            IqmError::Api(format!("invalid JSON response: {}", cqam_qpu::error_chain(&e)))
+        })
     }
 
     pub(crate) fn device(&self, alias: Option<&str>) -> Result<String, IqmError> {
@@ -251,6 +253,20 @@ impl IqmCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A request that fails says why: here, that nothing listens on the
+    /// port, which reqwest's own message leaves out.
+    #[test]
+    fn a_failed_request_reports_its_cause() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let client = IqmRestClient::new(&format!("http://127.0.0.1:{port}"), None).unwrap();
+        match client.device(None) {
+            Err(IqmError::Api(message)) => {
+                assert!(message.to_lowercase().contains("connect"), "{message}")
+            }
+            other => panic!("{:?}", other.map(|_| ())),
+        }
+    }
 
     #[test]
     fn maps_measurement_keys_to_classical_bits() {
