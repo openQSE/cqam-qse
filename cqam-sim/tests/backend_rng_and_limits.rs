@@ -1,6 +1,7 @@
 //! SimulationBackend: per-thread random streams for HFORK and the
 //! density-matrix memory limit.
 
+use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId};
 use cqam_core::quantum_backend::{KernelParams, QuantumBackend};
@@ -96,6 +97,18 @@ fn default_limit_refuses_fifteen_qubit_density_matrices() {
         backend.prep(DistId::Zero, 15, false),
         Err(CqamError::DensityMatrixTooLarge { qubits: 15, .. })
     ));
+}
+
+#[test]
+fn float_and_complex_kernel_arguments_do_not_wrap() {
+    // They went through `as u8`: a NaN control became qubit 0, a 2.0 + 258i
+    // sub-kernel id became Fourier (258 = 256 + 2).
+    let mut backend = SimulationBackend::new();
+    let (h, _) = backend.prep(DistId::Zero, 2, false).unwrap();
+    let nan_control = KernelParams::Float { param0: f64::NAN, param1: 0.5 };
+    assert!(backend.apply_kernel(h, KernelId::ControlledU, &nan_control).is_err());
+    let wrapped_sub = KernelParams::Complex { param0: C64(0.0, 258.0), param1: C64(0.5, 0.0) };
+    assert!(backend.apply_kernel(h, KernelId::ControlledU, &wrapped_sub).is_err());
 }
 
 #[test]

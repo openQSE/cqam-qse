@@ -285,8 +285,7 @@ fn decode_float(
         KernelId::Rotate => Ok(KernelSpec::Rotate { theta: param0 }),
         KernelId::PhaseShift => Ok(KernelSpec::PhaseShift { amplitude: C64(param0, 0.0) }),
         KernelId::ControlledU => {
-            const INSTR: &str = "QKERNELF/CONTROLLED_U";
-            let control = index_f64(INSTR, "control qubit", param0, num_qubits as usize)? as u8;
+            let control = control_f64("QKERNELF/CONTROLLED_U", param0, num_qubits)?;
             Ok(KernelSpec::ControlledU(ControlledUSpec {
                 control,
                 target_qubits: 0,
@@ -317,7 +316,7 @@ fn decode_complex(
         KernelId::PhaseShift => Ok(KernelSpec::PhaseShift { amplitude: param0 }),
         KernelId::ControlledU => {
             const INSTR: &str = "QKERNELZ/CONTROLLED_U";
-            let control = index_f64(INSTR, "control qubit", param0.0, num_qubits as usize)? as u8;
+            let control = control_f64(INSTR, param0.0, num_qubits)?;
             let sub_raw = index_f64(INSTR, "sub-kernel id", param0.1, 256)? as u8;
             let sub_id = KernelId::try_from(sub_raw)?;
             let sub =
@@ -406,6 +405,23 @@ fn index_f64(instruction: &str, what: &str, value: f64, limit: usize) -> Result<
         Ok(value as usize)
     } else {
         Err(mismatch(instruction, format!("{} {} out of range 0..{}", what, value, limit)))
+    }
+}
+
+/// A float control qubit, truncated toward zero, as for the integer
+/// encoding: an address outside the register is `AddressOutOfRange`, a NaN
+/// or infinite value a type error.
+fn control_f64(instruction: &str, value: f64, num_qubits: u8) -> Result<u8, CqamError> {
+    if !value.is_finite() {
+        return Err(mismatch(instruction, format!("control qubit {} is not a number", value)));
+    }
+    if value >= 0.0 && value < num_qubits as f64 {
+        Ok(value as u8)
+    } else {
+        Err(CqamError::AddressOutOfRange {
+            instruction: instruction.to_string(),
+            address: value as i64,
+        })
     }
 }
 
@@ -704,7 +720,18 @@ mod tests {
             })
         );
         // The control used to go through `as u8`: NaN became 0, 300.0 became 255.
-        for bad in [f64::NAN, -1.0, 3.0, 300.0] {
+        for bad in [-1.0, 3.0, 300.0] {
+            let f = KernelParams::Float { param0: bad, param1: 0.75 };
+            assert!(
+                matches!(
+                    KernelSpec::decode(KernelId::ControlledU, &f, 3),
+                    Err(CqamError::AddressOutOfRange { .. })
+                ),
+                "{}",
+                bad
+            );
+        }
+        for bad in [f64::NAN, f64::INFINITY] {
             let f = KernelParams::Float { param0: bad, param1: 0.75 };
             assert!(KernelSpec::decode(KernelId::ControlledU, &f, 3).is_err(), "{}", bad);
         }

@@ -4,9 +4,11 @@
 //! the transformation rho' = U rho U†. Kernels operate on the full register;
 //! partial (qubit-selective) application is not currently supported.
 
+use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
+use cqam_core::kernel_spec::KernelSpec;
 
 /// A quantum kernel that transforms a density matrix via unitary evolution.
 ///
@@ -43,4 +45,57 @@ pub trait Kernel {
             detail: "kernel does not support statevector mode".to_string(),
         })
     }
+}
+
+/// The simulator kernel for a decoded kernel invocation.
+///
+/// # Errors
+///
+/// Fails if the kernel refuses the decoded parameters.
+pub fn from_spec(spec: &KernelSpec) -> Result<Box<dyn Kernel>, CqamError> {
+    use crate::kernels::{
+        controlled_u::ControlledU, diagonal::DiagonalUnitary, diffuse::Diffuse, entangle::Entangle,
+        fourier::Fourier, fourier_inv::FourierInv, grover::GroverIter, init::Init,
+        permutation::Permutation, phase::PhaseShift, rotate::Rotate,
+    };
+    Ok(match spec {
+        KernelSpec::Init => Box::new(Init),
+        KernelSpec::Entangle => Box::new(Entangle),
+        KernelSpec::Fourier => Box::new(Fourier),
+        KernelSpec::FourierInv => Box::new(FourierInv),
+        KernelSpec::Diffuse => Box::new(Diffuse),
+        KernelSpec::GroverIter { targets } => match targets.as_slice() {
+            [target] => Box::new(GroverIter::single(*target)),
+            _ => Box::new(GroverIter::multi(targets.clone())),
+        },
+        KernelSpec::Rotate { theta } => Box::new(Rotate { theta: *theta }),
+        KernelSpec::PhaseShift { amplitude } => Box::new(PhaseShift { amplitude: *amplitude }),
+        KernelSpec::DiagonalUnitary { diagonal } => {
+            Box::new(DiagonalUnitary::new(diagonal.clone())?)
+        }
+        KernelSpec::Permutation { table } => Box::new(Permutation::new(table.clone())?),
+        KernelSpec::ControlledU(cu) => {
+            // ControlledU takes scalar sub-kernel parameters (and folds the
+            // power into Rotate and PhaseShift); kernels built from CMEM data
+            // are passed pre-built.
+            let (param, sub_kernel_override) = match cu.sub.as_ref() {
+                KernelSpec::Rotate { theta } => (C64(*theta, 0.0), None),
+                KernelSpec::PhaseShift { amplitude } => (*amplitude, None),
+                KernelSpec::GroverIter { targets } => (C64(targets[0] as f64, 0.0), None),
+                sub @ (KernelSpec::DiagonalUnitary { .. } | KernelSpec::Permutation { .. }) => {
+                    (C64::ZERO, Some(from_spec(sub)?))
+                }
+                _ => (C64::ZERO, None),
+            };
+            Box::new(ControlledU {
+                control_qubit: cu.control,
+                sub_kernel_id: cu.sub.id(),
+                power: cu.power,
+                param_re: param.0,
+                param_im: param.1,
+                target_qubits: cu.target_qubits,
+                sub_kernel_override,
+            })
+        }
+    })
 }
