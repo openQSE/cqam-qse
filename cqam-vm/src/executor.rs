@@ -16,6 +16,7 @@ use crate::resource::resource_cost;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::Instruction;
 use cqam_core::quantum_backend::QuantumBackend;
+use cqam_core::register::RegFile;
 
 /// Execute a single instruction in the given context.
 ///
@@ -590,9 +591,9 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::QXch { qa, qb } if qa == qb => {}
         Instruction::QXch { qa, qb } => {
             let handle_a = ctx.qregs[*qa as usize]
-                .ok_or(CqamError::UninitializedRegister { file: "Q".to_string(), index: *qa })?;
+                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *qa })?;
             let handle_b = ctx.qregs[*qb as usize]
-                .ok_or(CqamError::UninitializedRegister { file: "Q".to_string(), index: *qb })?;
+                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *qb })?;
             ctx.qregs[*qa as usize] = Some(handle_b);
             ctx.qregs[*qb as usize] = Some(handle_a);
             // PSW untouched

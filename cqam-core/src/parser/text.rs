@@ -14,6 +14,7 @@ use super::types::{DataSection, ParseResult, ParseWarning, ParsedProgram, Progra
 use crate::error::CqamError;
 use crate::instruction::{FlagId, Instruction, address_target};
 use crate::opcode::constants::QPREPS_Z_REGS;
+use crate::register::RegFile;
 
 // =============================================================================
 // Public API

@@ -7,10 +7,69 @@
 
 use crate::constants::{COMPLEX_REG_COUNT, FLOAT_REG_COUNT, H_REG_COUNT, INT_REG_COUNT};
 use crate::error::CqamError;
+use crate::instruction::FileSel;
 use crate::shot::ShotHistogram;
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
+
+/// A register file, as an operand names it: `r0`-`r15`, `f0`-`f15`,
+/// `z0`-`z15`, `q0`-`q7` or `h0`-`h7`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RegFile {
+    /// Integer registers.
+    R,
+    /// Float registers.
+    F,
+    /// Complex registers.
+    Z,
+    /// Quantum registers.
+    Q,
+    /// Hybrid registers.
+    H,
+}
+
+impl RegFile {
+    /// The register-name prefix (uppercase).
+    pub fn prefix(self) -> char {
+        match self {
+            RegFile::R => 'R',
+            RegFile::F => 'F',
+            RegFile::Z => 'Z',
+            RegFile::Q => 'Q',
+            RegFile::H => 'H',
+        }
+    }
+
+    /// Number of registers in the file.
+    pub fn size(self) -> u8 {
+        match self {
+            RegFile::R | RegFile::F | RegFile::Z => 16,
+            RegFile::Q | RegFile::H => 8,
+        }
+    }
+
+    /// What an operand of this file looks like, for error messages.
+    pub(crate) fn describe(self) -> &'static str {
+        match self {
+            RegFile::R => "an integer register r0-r15",
+            RegFile::F => "a float register f0-f15",
+            RegFile::Z => "a complex register z0-z15",
+            RegFile::Q => "a quantum register q0-q7",
+            RegFile::H => "a hybrid register h0-h7",
+        }
+    }
+}
+
+impl From<FileSel> for RegFile {
+    fn from(sel: FileSel) -> Self {
+        match sel {
+            FileSel::RFile => RegFile::R,
+            FileSel::FFile => RegFile::F,
+            FileSel::ZFile => RegFile::Z,
+        }
+    }
+}
 
 // =============================================================================
 // Integer register file: R0-R15
@@ -38,7 +97,7 @@ impl IntRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "R".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::R, index: idx })
         }
     }
 
@@ -60,7 +119,7 @@ impl IntRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "R".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::R, index: idx })
         }
     }
 }
@@ -96,7 +155,7 @@ impl FloatRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "F".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::F, index: idx })
         }
     }
 
@@ -118,7 +177,7 @@ impl FloatRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "F".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::F, index: idx })
         }
     }
 }
@@ -154,7 +213,7 @@ impl ComplexRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "Z".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::Z, index: idx })
         }
     }
 
@@ -176,7 +235,7 @@ impl ComplexRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "Z".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::Z, index: idx })
         }
     }
 }
@@ -300,7 +359,7 @@ impl HybridRegFile {
         if (idx as usize) < self.regs.len() {
             Ok(&self.regs[idx as usize])
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "H".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::H, index: idx })
         }
     }
 
@@ -322,7 +381,7 @@ impl HybridRegFile {
             self.regs[idx as usize] = val;
             Ok(())
         } else {
-            Err(CqamError::RegisterOutOfBounds { file: "H".to_string(), index: idx })
+            Err(CqamError::RegisterOutOfBounds { file: RegFile::H, index: idx })
         }
     }
 }

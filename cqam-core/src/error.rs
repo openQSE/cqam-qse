@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use crate::register::RegFile;
+
 /// Unified error type for all CQAM operations.
 ///
 /// Covers parsing, execution, I/O, and configuration errors.
@@ -37,10 +39,10 @@ pub enum CqamError {
     DivisionByZero { instruction: String },
 
     /// Register index out of bounds.
-    RegisterOutOfBounds { file: String, index: u8 },
+    RegisterOutOfBounds { file: RegFile, index: u8 },
 
     /// Attempted to read an uninitialized register (e.g., empty quantum register).
-    UninitializedRegister { file: String, index: u8 },
+    UninitializedRegister { file: RegFile, index: u8 },
 
     /// A backend was given a quantum-state handle it does not hold (one never
     /// allocated, or already consumed). The VM only passes handles it got
@@ -140,10 +142,10 @@ impl fmt::Display for CqamError {
                 write!(f, "Division by zero in {}", instruction)
             }
             CqamError::RegisterOutOfBounds { file, index } => {
-                write!(f, "Register out of bounds: {}[{}]", file, index)
+                write!(f, "Register out of bounds: {}[{}]", file.prefix(), index)
             }
             CqamError::UninitializedRegister { file, index } => {
-                write!(f, "Uninitialized register: {}[{}]", file, index)
+                write!(f, "Uninitialized register: {}[{}]", file.prefix(), index)
             }
             CqamError::UnknownHandle { handle } => {
                 write!(f, "No quantum state for handle {}", handle)

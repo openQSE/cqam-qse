@@ -285,7 +285,5 @@ fn test_hybrid_reg_file_clone() {
 fn test_register_out_of_bounds_returns_correct_error() {
     let regs = IntRegFile::new();
     let err = regs.get(16).unwrap_err();
-    assert!(
-        matches!(err, CqamError::RegisterOutOfBounds { ref file, index } if file == "R" && index == 16)
-    );
+    assert!(matches!(err, CqamError::RegisterOutOfBounds { file: RegFile::R, index: 16 }));
 }

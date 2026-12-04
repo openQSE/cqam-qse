@@ -10,7 +10,8 @@ mod symbols;
 pub mod text;
 pub mod types;
 
-pub use helpers::{RegFile, parse_i8, parse_reg, parse_reg_of, parse_u8};
+pub use crate::register::RegFile;
+pub use helpers::{parse_i8, parse_reg, parse_reg_of, parse_u8};
 pub use text::{parse_instruction, parse_instruction_at, parse_line_at, parse_program};
 pub use types::{
     DataSection, ParseResult, ParseWarning, ParsedProgram, PrivateSection, ProgramMetadata,

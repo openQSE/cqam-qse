@@ -11,7 +11,7 @@ use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
 use cqam_core::quantum_backend::{
     KernelParams, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
 };
-use cqam_core::register::HybridValue;
+use cqam_core::register::{HybridValue, RegFile};
 use cqam_sim::complex::C64;
 
 // =============================================================================
@@ -138,7 +138,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = inf;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -163,7 +163,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = inf;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -191,7 +191,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = inf;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -220,7 +220,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.qf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src_q })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src_q })
             }
         }
 
@@ -261,9 +261,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
         Instruction::QStore { src_q, addr } => {
             // Teleportation semantics: MOVE from Q[src] to QMEM[addr] (consumes source)
-            let handle = ctx.qregs[*src_q as usize].ok_or_else(|| {
-                CqamError::UninitializedRegister { file: "Q".to_string(), index: *src_q }
-            })?;
+            let handle = ctx.qregs[*src_q as usize]
+                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *src_q })?;
 
             // Check Bell pair budget (0 = unlimited)
             if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {
@@ -404,7 +403,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -436,7 +435,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -468,19 +467,18 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.zf = meas.outcome == 0;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src_q })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src_q })
             }
         }
 
         Instruction::QTensor { dst, src0, src1 } => {
-            let h0 = ctx.take_qreg(*src0).ok_or_else(|| CqamError::UninitializedRegister {
-                file: "Q".to_string(),
-                index: *src0,
-            })?;
+            let h0 = ctx
+                .take_qreg(*src0)
+                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *src0 })?;
             let h1 = ctx.take_qreg(*src1).ok_or_else(|| {
                 // Put h0 back
                 ctx.qregs[*src0 as usize] = Some(h0);
-                CqamError::UninitializedRegister { file: "Q".to_string(), index: *src1 }
+                CqamError::UninitializedRegister { file: RegFile::Q, index: *src1 }
             })?;
 
             // tensor_product consumes both handles, unless it fails.
@@ -546,7 +544,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -580,7 +578,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -614,7 +612,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -703,7 +701,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -729,7 +727,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ctx.psw.inf = false;
                 Ok(())
             } else {
-                Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: *src })
+                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
             }
         }
 
@@ -737,9 +735,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let count_val = *count as usize;
 
             // Validate Qdst holds a valid handle
-            let handle = ctx.qregs[*dst as usize].ok_or_else(|| {
-                CqamError::UninitializedRegister { file: "Q".to_string(), index: *dst }
-            })?;
+            let handle = ctx.qregs[*dst as usize]
+                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *dst })?;
 
             // Validate count does not exceed register qubit count
             let n = backend.num_qubits(handle)?;
@@ -809,9 +806,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let count_val = ctx.iregs.get(*r_count)? as usize;
 
             // Validate Qdst holds a valid handle
-            let handle = ctx.qregs[*dst as usize].ok_or_else(|| {
-                CqamError::UninitializedRegister { file: "Q".to_string(), index: *dst }
-            })?;
+            let handle = ctx.qregs[*dst as usize]
+                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *dst })?;
 
             // Validate count does not exceed register qubit count
             let n = backend.num_qubits(handle)?;
@@ -915,7 +911,7 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         ctx.psw.inf = intent.2;
         Ok(())
     } else {
-        Err(CqamError::UninitializedRegister { file: "Q".to_string(), index: src })
+        Err(CqamError::UninitializedRegister { file: RegFile::Q, index: src })
     }
 }
 
