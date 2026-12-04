@@ -564,14 +564,14 @@ impl Gpu {
                     self.dispatch(enc, Kernel::Bitrev, p, n, &[(V, out), (SRC, &v.buf)]);
                 });
                 let k = positions.len();
-                let sign = if *inverse { -1.0 } else { 1.0 };
+                let w = self.complex_data(&twiddles(k, *inverse));
                 for stage in 1..=k {
                     let mut p = Params::on(&positions, ctrl);
                     p.a = positions[k - stage];
                     p.b = 1 << (stage - 1);
-                    p.f[0] = sign * std::f32::consts::PI;
-                    p.f[1] = std::f32::consts::FRAC_1_SQRT_2;
-                    self.dispatch(enc, Kernel::FftStage, p, n / 2, &[(V, &v.buf)]);
+                    p.c = (k - stage) as u32;
+                    p.f[0] = std::f32::consts::FRAC_1_SQRT_2;
+                    self.dispatch(enc, Kernel::FftStage, p, n / 2, &[(V, &v.buf), (CDATA, &w)]);
                 }
             }
             Prim::Channel { .. } => unreachable!("channels are superoperators"),
@@ -891,6 +891,24 @@ impl Gpu {
         self.dispatch(&mut enc, kernel, params, items, bindings);
         self.queue.submit([enc.finish()]);
     }
+}
+
+/// The twiddle tables of a Fourier transform on `k` targets, computed in
+/// f64: with w = exp(+-i pi / 2^(k-1)) (+ forward) and L = k / 2,
+/// w^(m 2^L) for m < 2^(k-1-L), then w^l for l < 2^L. A stage multiplies
+/// one entry of each, so each table has about the square root of the
+/// 2^(k-1) twiddles' entries.
+fn twiddles(k: usize, inverse: bool) -> Vec<C64> {
+    let half = 1u64 << (k - 1);
+    let lo_bits = k / 2;
+    let sign = if inverse { -1.0 } else { 1.0 };
+    let w = |e: u64| {
+        let th = sign * std::f64::consts::PI * e as f64 / half as f64;
+        C64(th.cos(), th.sin())
+    };
+    let hi = (0..half >> lo_bits).map(|m| w(m << lo_bits));
+    let lo = (0..1u64 << lo_bits).map(w);
+    hi.chain(lo).collect()
 }
 
 /// S = sum_i K_i (x) conj(K_i) for `d` x `d` Kraus operators: the channel as

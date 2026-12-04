@@ -229,9 +229,19 @@ fn bitrev(@builtin(global_invocation_id) g: vec3<u32>) {
     v[i] = src[with_sub(i, s)];
 }
 
+// Twiddle w^e of a Fourier transform on P.k targets, w = exp(+-i pi / 2^(k-1)),
+// from the tables in cdata: w^(m 2^L) at m < 2^(k-1-L), then w^l at
+// 2^(k-1-L) + l, with L = k / 2 low bits of e.
+fn twiddle(e: u32) -> vec2<f32> {
+    let lo_bits = P.k / 2u;
+    let hi = cdata[e >> lo_bits];
+    let lo = cdata[(1u << (P.k - 1u - lo_bits)) + (e & low_mask(lo_bits))];
+    return cmul(hi, lo);
+}
+
 // One radix-2 stage of a Fourier transform on bit-reversed input, in place:
-// the butterflies across position P.a, with half-size P.b, twiddle angle
-// P.f0 * j / P.b and scale P.f1. Items: 2^(N-1).
+// the butterflies across position P.a, with half-size P.b, twiddle
+// w^(j << P.c) for butterfly j, and scale P.f0. Items: 2^(N-1).
 @compute @workgroup_size(256)
 fn fft_stage(@builtin(global_invocation_id) g: vec3<u32>) {
     let t = tid(g);
@@ -245,12 +255,11 @@ fn fft_stage(@builtin(global_invocation_id) g: vec3<u32>) {
         return;
     }
     let j = sub_of(i0) & (P.b - 1u);
-    let th = P.f0 * f32(j) / f32(P.b);
-    let w = vec2<f32>(cos(th), sin(th));
+    let w = twiddle(j << P.c);
     let u = v[i0];
     let x = cmul(w, v[i1]);
-    v[i0] = (u + x) * P.f1;
-    v[i1] = (u - x) * P.f1;
+    v[i0] = (u + x) * P.f0;
+    v[i1] = (u - x) * P.f0;
 }
 
 // --- Grover reflection ---------------------------------------------------------
