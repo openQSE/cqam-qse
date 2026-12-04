@@ -263,3 +263,47 @@ fn the_engine_reports_f32_and_errors_like_the_cpu() {
     }
     assert_eq!(errors(&mut g), errors(&mut c));
 }
+
+/// The distribution of a GHZ state after unitaries and their inverses:
+/// enough arithmetic for f32 to leave rounding noise on every zero.
+fn round_trip<B: QuantumBackend>(b: &mut B, mixed: bool, n: u8) -> Vec<(u64, f64)> {
+    let (mut h, _) = b.prep(DistId::Ghz, n, mixed).unwrap();
+    for i in 0..10 {
+        let theta = KernelParams::Float { param0: 0.3 + i as f64, param1: 0.0 };
+        let back = KernelParams::Float { param0: -0.3 - i as f64, param1: 0.0 };
+        h = b.apply_kernel(h, KernelId::Fourier, &int(0)).unwrap().0;
+        h = b.apply_kernel(h, KernelId::Rotate, &theta).unwrap().0;
+        h = b.apply_kernel(h, KernelId::Diffuse, &int(0)).unwrap().0;
+        h = b.apply_kernel(h, KernelId::Diffuse, &int(0)).unwrap().0;
+        h = b.apply_kernel(h, KernelId::Rotate, &back).unwrap().0;
+        h = b.apply_kernel(h, KernelId::FourierInv, &int(0)).unwrap().0;
+    }
+    match b.observe(h, ObserveMode::Dist, 0, 0).unwrap() {
+        ObserveResult::Dist(d) => d,
+        other => panic!("{:?}", other),
+    }
+}
+
+/// Where the exact distribution has zeros, an f32 one has rounding noise
+/// (distributions keep every outcome down to 1e-15 on every engine: no
+/// floor separates the noise from real small probabilities, such as the
+/// tails of a Fourier transform). The real outcomes are all there, and the
+/// noise carries a negligible total probability.
+#[test]
+fn distributions_differ_only_by_rounding_noise() {
+    let Some(gpu) = gpu() else { return };
+    for (mixed, n) in [(false, 6), (false, 16), (true, 6), (true, 10)] {
+        let (mut c, mut g) = backends(&gpu);
+        let exact = round_trip(&mut c, mixed, n);
+        assert_eq!(exact.iter().map(|x| x.0).collect::<Vec<_>>(), vec![0, (1 << n) - 1]);
+        let approx: std::collections::HashMap<u64, f64> =
+            round_trip(&mut g, mixed, n).into_iter().collect();
+        for (k, p) in &exact {
+            assert!((approx[k] - p).abs() < TOL, "mixed {} n {}: outcome {}", mixed, n, k);
+        }
+        let noise: f64 =
+            approx.iter().filter(|(k, _)| !exact.iter().any(|x| x.0 == **k)).map(|x| x.1).sum();
+        let bound = if mixed { 1e-5 } else { 1e-9 };
+        assert!(noise < bound, "mixed {} n {}: noise {:e}", mixed, n, noise);
+    }
+}

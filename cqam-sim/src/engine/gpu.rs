@@ -4,10 +4,7 @@
 //! States are created with the simulator's own constructors and then
 //! uploaded, so creation validates exactly as [`CpuEngine`] does; from then
 //! on everything runs on the device, and only reductions and reads come
-//! back. Probabilities match the CPU to f32 rounding: measurement and
-//! trajectory draws compare the same uniform number against them, so a seed
-//! gives the same outcomes except when a draw falls within rounding of a
-//! boundary.
+//! back.
 
 use super::CpuEngine;
 use crate::complex::C64;
@@ -23,7 +20,21 @@ use cqam_engine::prim::Prim;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// The GPU engine. Clones share the device.
+/// The GPU engine, in f32. Clones share the device.
+///
+/// Probabilities match the CPU's to f32 rounding: measurement and
+/// trajectory draws compare the same uniform number against them, so a seed
+/// gives the same outcomes except when a draw falls within rounding of a
+/// boundary.
+///
+/// Where an exact probability is zero, f32 leaves rounding noise: about
+/// 1e-12 per outcome for a pure state and 1e-7 for a mixed one after a few
+/// hundred kernels. A distribution (`qobserve` in dist mode) keeps every
+/// outcome down to 1e-15 on every engine, so on this one it can list such
+/// outcomes, with negligible total probability. No higher floor would do:
+/// real probabilities can be as small (the tails of a 16-qubit Fourier
+/// transform lie near 1e-11, and this engine computes them correctly), and
+/// dropping them changes statistics such as the variance.
 #[derive(Debug, Clone)]
 pub struct WgpuEngine {
     gpu: Arc<Gpu>,

@@ -237,7 +237,10 @@ cargo test -p cqam-engine -p cqam-sim -p cqam-run --features gpu
 ```
 
 Its tests compare it with the CPU engine and are skipped when no adapter is
-found.
+found. Probabilities agree with the CPU's to about 1e-6; where an exact
+probability is zero, f32 leaves rounding noise (about 1e-12 per outcome for
+statevectors, 1e-7 for density matrices), so a `qobserve` distribution can
+list extra outcomes of negligible total probability.
 
 ## Usage
 
