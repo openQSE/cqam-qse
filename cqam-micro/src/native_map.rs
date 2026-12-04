@@ -10,10 +10,25 @@ use cqam_core::native_ir::{
     NativeGate2, NativeGateSet, PhysicalQubit,
 };
 
+/// The number of classical bits `op` reads into: one per wire of a
+/// `Measure`, one for a `MeasQubit`, none for anything else.
+///
+/// [`map_to_native`] numbers classical bits in program order, from 0: each
+/// op takes the next `clbits_read(op)` of them. So the bits of an op are
+/// `clbits_read` summed over the ops before it, and up.
+pub fn clbits_read(op: &circuit_ir::Op) -> u32 {
+    match op {
+        circuit_ir::Op::Measure(o) => o.wires.len() as u32,
+        circuit_ir::Op::MeasQubit { .. } => 1,
+        _ => 0,
+    }
+}
+
 /// Map a decomposed standard-gate MicroProgram to a native gate circuit.
 ///
 /// Wire indices are mapped 1:1 to PhysicalQubit indices (routing has already
-/// remapped wires if needed).
+/// remapped wires if needed). Classical bits are numbered in program order
+/// ([`clbits_read`]).
 pub fn map_to_native(
     program: &circuit_ir::MicroProgram,
     gate_set: &NativeGateSet,
@@ -28,7 +43,10 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
     let mut circuit = Circuit::new(program.num_wires);
     circuit.qubit_map = (0..program.num_wires).map(PhysicalQubit).collect();
 
+    let mut next_clbit = 0;
     for op in &program.ops {
+        let base = next_clbit;
+        next_clbit += clbits_read(op);
         match op {
             circuit_ir::Op::Gate1q(g) => {
                 let q = PhysicalQubit(g.wire.0);
@@ -51,12 +69,12 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
                 // The register's value has its first wire as the most
                 // significant bit, and outcome bit c is classical bit c
                 // (cqam_qpu::traits::RawResults::counts), so wire i of k is
-                // classical bit k-1-i.
+                // the op's classical bit k-1-i.
                 let k = o.wires.len() as u32;
                 for (i, w) in o.wires.iter().enumerate() {
                     circuit.ops.push(native_ir::Op::Measure(native_ir::Observe {
                         qubit: PhysicalQubit(w.0),
-                        clbit: k - 1 - i as u32,
+                        clbit: base + k - 1 - i as u32,
                     }));
                 }
             }
@@ -73,7 +91,7 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
             circuit_ir::Op::MeasQubit { wire } => {
                 circuit.ops.push(native_ir::Op::Measure(native_ir::Observe {
                     qubit: PhysicalQubit(wire.0),
-                    clbit: wire.0,
+                    clbit: base,
                 }));
             }
             circuit_ir::Op::Kernel(_) => {
@@ -404,6 +422,32 @@ mod tests {
             })
             .collect();
         assert_eq!(read, [(2, 2), (0, 1), (1, 0)]);
+    }
+
+    /// Classical bits are numbered in program order, whatever wires are
+    /// read.
+    #[test]
+    fn test_classical_bits_are_numbered_in_program_order() {
+        let mut mp = MicroProgram::new(4);
+        mp.push(Op::MeasQubit { wire: QWire(3) });
+        mp.push(Op::Measure(Observe {
+            wires: vec![QWire(0), QWire(1)],
+            mode: ObserveMode::Dist,
+            ctx0: 0,
+            ctx1: 0,
+        }));
+        mp.push(Op::MeasQubit { wire: QWire(0) });
+        let circuit = map_to_native(&mp, &NativeGateSet::Superconducting).unwrap();
+        let read: Vec<(u32, u32)> = circuit
+            .ops
+            .iter()
+            .map(|op| match op {
+                native_ir::Op::Measure(m) => (m.qubit.0, m.clbit),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(read, [(3, 0), (0, 2), (1, 1), (0, 3)]);
+        assert_eq!(mp.ops.iter().map(clbits_read).collect::<Vec<_>>(), [1, 2, 1]);
     }
 
     #[test]

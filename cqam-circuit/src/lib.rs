@@ -28,6 +28,7 @@ use cqam_core::quantum_backend::{
     QRegHandle, QuantumBackend, RegisterOp,
 };
 
+use cqam_micro::native_map::clbits_read;
 pub use cqam_micro::pass::OptLevel;
 use cqam_micro::pipeline::CompilationPipeline;
 use cqam_qpu::traits::{CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics};
@@ -548,6 +549,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             })?;
 
         let raw = self.qpu.submit(&native_circuit, &self.convergence, self.shot_budget)?;
+        let counts = register_counts(&buffer, &raw.counts);
 
         // Update metrics
         self.metrics = raw.metrics.clone();
@@ -567,8 +569,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let result = match mode {
             ObserveMode::Dist => {
                 let total = raw.total_shots as f64;
-                let dist: Vec<(u64, f64)> = raw
-                    .counts
+                let dist: Vec<(u64, f64)> = counts
                     .iter()
                     .filter_map(|(&bitstring, &count)| {
                         let prob = count as f64 / total;
@@ -581,14 +582,14 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
                 // Approximate P(|ctx0⟩) from shot counts.
                 let total = raw.total_shots as f64;
                 let target = ctx0 as u64;
-                let count = raw.counts.get(&target).copied().unwrap_or(0) as f64;
+                let count = counts.get(&target).copied().unwrap_or(0) as f64;
                 ObserveResult::Prob(count / total.max(1.0))
             }
             ObserveMode::Sample => {
                 // Pick one bitstring proportional to counts using an RNG
                 let total = raw.total_shots;
                 let r: u32 = self.rng.r#gen::<u32>() % total;
-                let chosen = pick_weighted(&raw.counts, r);
+                let chosen = pick_weighted(&counts, r);
                 ObserveResult::Sample(chosen as i64)
             }
         };
@@ -886,6 +887,31 @@ impl<Q: QpuBackend> CircuitQuantumBackend for CircuitBackend<Q> {
 }
 
 // =============================================================================
+// Helper: the observed register's counts
+// =============================================================================
+
+/// The counts of the register `program`'s last op measures, from the counts
+/// of every classical bit: the lowering numbers classical bits in program
+/// order ([`clbits_read`]), so the register's are the last ones, its value
+/// read as is. Outcomes of earlier measurements are summed over.
+fn register_counts(
+    program: &MicroProgram,
+    counts: &std::collections::BTreeMap<u64, u32>,
+) -> std::collections::BTreeMap<u64, u32> {
+    let Some((last, before)) = program.ops.split_last() else {
+        return counts.clone();
+    };
+    let base: u32 = before.iter().map(clbits_read).sum();
+    let width = clbits_read(last);
+    let mask = 1u64.checked_shl(width).map_or(u64::MAX, |bit| bit - 1);
+    let mut out = std::collections::BTreeMap::new();
+    for (&outcome, &count) in counts {
+        *out.entry(outcome.checked_shr(base).unwrap_or(0) & mask).or_insert(0) += count;
+    }
+    out
+}
+
+// =============================================================================
 // Helper: weighted pick from BTreeMap counts
 // =============================================================================
 
@@ -1037,6 +1063,24 @@ mod tests {
         };
         assert_eq!(depth(OptLevel::Full), 0);
         assert_eq!(depth(OptLevel::Minimal), 2);
+    }
+
+    /// A qubit measured mid-circuit, on a wire past the observed register's
+    /// width, does not change the register's value: its classical bit used
+    /// to be its wire's number, which shifted the register's bits.
+    #[test]
+    fn test_a_mid_circuit_measurement_leaves_the_observed_value() {
+        let x = [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+        let mut cb = make_backend();
+        let (a, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let (b, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let (a, _) = cb.apply_single_gate(a, 0, &x).unwrap();
+        let (b, _) = cb.apply_single_gate(b, 1, &x).unwrap();
+        cb.measure_qubit(b, 1).unwrap();
+        match cb.observe(a, ObserveMode::Dist, 0, 0).unwrap() {
+            ObserveResult::Dist(dist) => assert_eq!(dist, [(0b10, 1.0)]),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
