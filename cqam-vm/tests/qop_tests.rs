@@ -3570,3 +3570,55 @@ fn test_failed_qtensor_keeps_source_registers() {
         assert_eq!(backend.num_qubits(handle).unwrap(), 13);
     }
 }
+
+/// QMIXED updates the PSW from the register it makes, as every other
+/// quantum instruction does: a state below `min_purity` raises the
+/// quantum-error interrupt, a mixed state sets DF, and CF is cleared. It
+/// set only QF/SF/EF/IF.
+#[test]
+fn test_qmixed_updates_psw_from_the_new_register() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    ctx.config.min_purity = 0.9;
+    let mut backend = test_backend();
+    // 0.5 |0><0| + 0.5 |1><1|: purity 0.5.
+    let (w, one, zero) = (0.5f64.to_bits() as i64, 1.0f64.to_bits() as i64, 0);
+    for (addr, cell) in
+        [w, 2, one, zero, zero, zero, w, 2, zero, zero, one, zero].into_iter().enumerate()
+    {
+        ctx.cmem.store(addr as u16, cell);
+    }
+    ctx.iregs.set(0, 0).unwrap();
+    ctx.iregs.set(1, 2).unwrap();
+    ctx.psw.cf = true;
+
+    execute_qop(
+        &mut ctx,
+        &Instruction::QMixed { dst: 0, base_addr_reg: 0, count_reg: 1 },
+        &mut backend,
+    )
+    .unwrap();
+
+    assert!(ctx.psw.int_quantum_err, "purity 0.5 is under min_purity 0.9");
+    assert!(ctx.psw.df, "the new register is mixed");
+    assert!(!ctx.psw.cf, "a stale collapse signal");
+    assert!(ctx.psw.qf && ctx.psw.sf);
+}
+
+/// QENCODE clears a stale CF, as QPREPS does for the same kind of state.
+#[test]
+fn test_qencode_clears_a_stale_collapse_flag() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    for i in 0..4u8 {
+        ctx.iregs.set(i, 1).unwrap();
+    }
+    ctx.psw.cf = true;
+    execute_qop(
+        &mut ctx,
+        &Instruction::QEncode { dst: 0, src_base: 0, count: 4, file_sel: FileSel::RFile },
+        &mut backend,
+    )
+    .unwrap();
+    assert!(!ctx.psw.cf);
+    assert!(!ctx.psw.df, "the new register is pure");
+}

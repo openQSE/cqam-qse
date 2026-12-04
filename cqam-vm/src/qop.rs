@@ -367,9 +367,9 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 });
             }
 
-            let (handle, _result) = backend.prep_from_amplitudes(&psi)?;
+            let (handle, result) = backend.prep_from_amplitudes(&psi)?;
             ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.qf = true;
+            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
             ctx.psw.sf = true;
             ctx.psw.ef = false;
             ctx.psw.inf = false;
@@ -672,10 +672,10 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let refs: Vec<(f64, &[C64])> =
                 states.iter().map(|(w, psi)| (*w, psi.as_slice())).collect();
 
-            let (handle, _result) = backend.prep_mixed(&refs)?;
+            let (handle, result) = backend.prep_mixed(&refs)?;
 
             ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.qf = true;
+            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
             ctx.psw.sf = true;
             ctx.psw.ef = false;
             ctx.psw.inf = false;
