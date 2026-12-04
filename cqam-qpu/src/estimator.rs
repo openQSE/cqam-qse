@@ -50,8 +50,9 @@ fn z_score(confidence: f64) -> f64 {
 /// adaptively schedule shot batches: submit, update, check convergence,
 /// repeat until converged or budget exhausted.
 pub struct BayesianEstimator {
-    counts: BTreeMap<u64, u32>,
-    total: u32,
+    /// Shots per outcome. Counted in u64: batches add up past u32.
+    counts: BTreeMap<u64, u64>,
+    total: u64,
     criterion: ConvergenceCriterion,
 }
 
@@ -65,9 +66,9 @@ impl BayesianEstimator {
     /// Merge a batch of measurement counts into the accumulated totals.
     pub fn update(&mut self, batch: &BTreeMap<u64, u32>) {
         for (&bitstring, &count) in batch {
-            *self.counts.entry(bitstring).or_insert(0) += count;
+            *self.counts.entry(bitstring).or_insert(0) += u64::from(count);
+            self.total += u64::from(count);
         }
-        self.total += batch.values().sum::<u32>();
     }
 
     /// Check whether the current estimates have converged to within the
@@ -88,7 +89,7 @@ impl BayesianEstimator {
         // Special case: single outcome -> uncertainty is trivially low
         if self.counts.len() == 1 {
             // With all shots on one outcome, p_hat ~ 1.0, relative error ~ 0
-            return self.total >= self.criterion.min_batch_size;
+            return self.total >= u64::from(self.criterion.min_batch_size);
         }
 
         let significance = 1e-4_f64;
@@ -137,8 +138,8 @@ impl BayesianEstimator {
                 continue;
             }
             // N_needed = ceil(z^2 * (1 - p) / (p * max_re^2))
-            let n_needed = (z * z * (1.0 - p_hat) / (p_hat * max_re * max_re)).ceil() as u32;
-            let additional = n_needed.saturating_sub(self.total);
+            let n_needed = (z * z * (1.0 - p_hat) / (p_hat * max_re * max_re)).ceil() as u64;
+            let additional = u32::try_from(n_needed.saturating_sub(self.total)).unwrap_or(u32::MAX);
             if additional > worst_needed {
                 worst_needed = additional;
             }
@@ -149,8 +150,10 @@ impl BayesianEstimator {
     }
 
     /// Return the accumulated counts, ready for use as `RawResults::counts`.
+    /// That type holds at most u32::MAX shots per outcome; an outcome seen
+    /// more often is reported as u32::MAX.
     pub fn finalize(&self) -> BTreeMap<u64, u32> {
-        self.counts.clone()
+        self.counts.iter().map(|(&k, &c)| (k, u32::try_from(c).unwrap_or(u32::MAX))).collect()
     }
 }
 
@@ -278,6 +281,20 @@ mod tests {
         let counts = est.finalize();
         assert_eq!(counts.len(), 1);
         assert_eq!(counts[&42], 99);
+    }
+
+    /// Batches whose counts add up past u32::MAX: the sum of one batch
+    /// overflowed (a panic in debug builds, a wrapped total otherwise).
+    #[test]
+    fn test_counts_past_u32_do_not_overflow() {
+        let mut est = BayesianEstimator::new(default_criterion());
+        let batch: BTreeMap<u64, u32> = [(0, 3_000_000_000), (1, 3_000_000_000)].into();
+        est.update(&batch);
+        est.update(&batch);
+        assert_eq!(est.total, 12_000_000_000);
+        assert!(est.is_converged());
+        assert_eq!(est.finalize(), [(0, u32::MAX), (1, u32::MAX)].into());
+        assert_eq!(est.suggest_batch_size(), 100);
     }
 
     #[test]
