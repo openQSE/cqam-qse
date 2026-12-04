@@ -116,6 +116,27 @@ fn test_file_roundtrip() {
 // Error handling tests
 // =============================================================================
 
+/// A binary whose third word has a reserved bit set does not load, and the
+/// error names that word's position.
+#[test]
+fn test_load_rejects_reserved_bits_and_says_where() {
+    let source = "ILDI R0, 99\nNOP\nHALT\n";
+    let mut result = assemble_source(source).unwrap();
+    let halt = result.code.len() - 1;
+    result.code[halt] |= 1;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reserved.cqb");
+    write_cqb_file(&path, &result, false).unwrap();
+    match cqam_as::loader::load_program(path.to_str().unwrap()) {
+        Err(cqam_core::error::CqamError::DecodeError { pc, message }) => {
+            assert_eq!(pc, halt);
+            assert!(message.contains("reserved"), "{message}");
+        }
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
 #[test]
 fn test_read_bad_magic() {
     let buf = b"BADM\x01\x00\x00\x00\x00\x00\x00\x00";

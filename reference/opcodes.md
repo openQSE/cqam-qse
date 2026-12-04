@@ -7,6 +7,10 @@ bits [31:24] contain the 8-bit opcode.
 
 ## 2. Encoding Formats
 
+`_` marks reserved bits, which must be zero: a word with a reserved bit
+set does not decode, and loading a binary that holds one fails with a
+decode error at that word's address.
+
 | Format | Layout | Used By |
 |--------|--------|---------|
 | N | `[opcode:8][_:24]` | `nop`, `ret`, `halt`, `hfork`, `hmerge`, `hatms`, `hatme`, `reti` |

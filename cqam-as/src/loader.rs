@@ -42,8 +42,11 @@ fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
     let debug_map = image.debug_symbols.as_ref().unwrap_or(&empty);
 
     let mut instructions = Vec::with_capacity(image.code.len());
-    for &word in &image.code {
-        let instr = opcode::decode_with_debug(word, debug_map)?;
+    for (pc, &word) in image.code.iter().enumerate() {
+        let instr = opcode::decode_with_debug(word, debug_map).map_err(|e| match e {
+            CqamError::DecodeError { message, .. } => CqamError::DecodeError { pc, message },
+            other => other,
+        })?;
         instructions.push(instr);
     }
 

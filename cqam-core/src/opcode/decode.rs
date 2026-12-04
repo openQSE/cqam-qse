@@ -18,9 +18,12 @@ use super::constants::op;
 ///
 /// # Errors
 ///
-/// Returns `CqamError::InvalidOpcode` if the opcode byte is not recognized.
-/// Returns `CqamError::DecodeError` for structural issues (e.g., reserved
-/// bits are non-zero in strict mode).
+/// Returns `CqamError::InvalidOpcode` if the opcode byte is not recognized,
+/// an invalid-ID error if a selector field (distribution, kernel, flag...)
+/// holds no valid value, and `CqamError::DecodeError` (with `pc` 0, for the
+/// caller to fill in) if a bit the instruction's format does not use is
+/// set: a word decodes only if it is exactly what its instruction encodes
+/// to.
 pub fn decode(word: u32) -> Result<Instruction, CqamError> {
     decode_with_debug(word, &HashMap::new())
 }
@@ -42,6 +45,34 @@ pub fn decode_with_debug(
     word: u32,
     debug_map: &HashMap<u16, String>,
 ) -> Result<Instruction, CqamError> {
+    let instruction = decode_fields(word, debug_map)?;
+    // Encoding the instruction gives back every bit it uses; any other bit
+    // set in the word is reserved. A label encodes its own id.
+    let mut labels = HashMap::new();
+    if let Instruction::Label(name) = &instruction {
+        labels.insert(name.clone(), u32::from(extract_u16_at(word, 8)));
+    }
+    let canonical =
+        super::encode::encode(&instruction, &labels).map_err(|e| CqamError::DecodeError {
+            pc: 0,
+            message: format!("word {word:#010x} does not re-encode: {e}"),
+        })?;
+    if canonical != word {
+        return Err(CqamError::DecodeError {
+            pc: 0,
+            message: format!(
+                "word {word:#010x} ({}) has reserved bits set: {:#010x}",
+                mnemonic(extract_opcode(word)).unwrap_or("?"),
+                word ^ canonical
+            ),
+        });
+    }
+    Ok(instruction)
+}
+
+/// The instruction a word's opcode and operand fields describe, ignoring
+/// the bits its format does not use.
+fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruction, CqamError> {
     let opcode = extract_opcode(word);
 
     match opcode {

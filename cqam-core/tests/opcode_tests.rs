@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
 use cqam_core::opcode::{decode, decode_with_debug, encode, mnemonic, op};
 
@@ -1893,7 +1894,7 @@ fn error_unknown_jump_target_is_unresolved() {
         for (instr, _) in jumps_to(target) {
             let err = encode(&instr, &labels).unwrap_err();
             assert!(
-                matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == target),
+                matches!(err, CqamError::UnresolvedLabel(ref t) if t == target),
                 "{:?}: {:?}",
                 instr,
                 err
@@ -1911,7 +1912,7 @@ fn error_jump_address_overflow_names_the_label() {
         assert!(
             matches!(
                 err,
-                cqam_core::error::CqamError::AddressOverflow { ref label, address, max_bits }
+                CqamError::AddressOverflow { ref label, address, max_bits }
                     if label == "far_away" && address == max + 1 && max_bits == bits
             ),
             "{:?}: {:?}",
@@ -1929,7 +1930,7 @@ fn error_address_form_overflow_names_the_target() {
         *instr.target_mut().unwrap() = target.clone();
         let err = encode(&instr, &HashMap::new()).unwrap_err();
         assert!(
-            matches!(err, cqam_core::error::CqamError::AddressOverflow { ref label, .. } if *label == target),
+            matches!(err, CqamError::AddressOverflow { ref label, .. } if *label == target),
             "{:?}: {:?}",
             instr,
             err
@@ -1938,20 +1939,14 @@ fn error_address_form_overflow_names_the_target() {
     // Too large for any field (and for u32).
     let err =
         encode(&Instruction::Jmp { target: "@99999999999".into() }, &HashMap::new()).unwrap_err();
-    assert!(
-        matches!(err, cqam_core::error::CqamError::AddressOverflow { ref label, .. } if label == "@99999999999")
-    );
+    assert!(matches!(err, CqamError::AddressOverflow { ref label, .. } if label == "@99999999999"));
 }
 
 #[test]
 fn error_unknown_label_definition_is_unresolved() {
     // It used to encode as label id 0.
     let err = encode(&Instruction::Label("nowhere".into()), &HashMap::new()).unwrap_err();
-    assert!(
-        matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "nowhere"),
-        "{:?}",
-        err
-    );
+    assert!(matches!(err, CqamError::UnresolvedLabel(ref t) if t == "nowhere"), "{:?}", err);
 }
 
 #[test]
@@ -1962,7 +1957,7 @@ fn error_label_definition_address_overflow() {
     assert!(
         matches!(
             err,
-            cqam_core::error::CqamError::AddressOverflow { ref label, address: 0x1_0000, max_bits: 16 }
+            CqamError::AddressOverflow { ref label, address: 0x1_0000, max_bits: 16 }
                 if label == "big"
         ),
         "{:?}",
@@ -1971,4 +1966,57 @@ fn error_label_definition_address_overflow() {
     let labels = HashMap::from([("top".to_string(), 0xFFFFu32)]);
     let word = encode(&Instruction::Label("top".into()), &labels).unwrap();
     assert_eq!(decode(word).unwrap(), Instruction::Label("_L65535".into()));
+}
+
+/// A word decodes only if it is what its instruction encodes to: every bit
+/// outside the instruction's fields is reserved and must be zero.
+#[test]
+fn test_reserved_bits_are_rejected() {
+    // From every opcode's all-zero word, flip each bit below the opcode:
+    // the word fails to decode, or decodes to an instruction that encodes
+    // to exactly it.
+    let mut opcodes = 0;
+    for opcode in 0u32..=255 {
+        let word = opcode << 24;
+        if decode(word).is_err() {
+            continue;
+        }
+        opcodes += 1;
+        for bit in 0..24 {
+            let flipped = word ^ (1 << bit);
+            if let Ok(other) = decode(flipped) {
+                let mut labels = HashMap::new();
+                if let Instruction::Label(name) = &other {
+                    labels.insert(name.clone(), (flipped >> 8) & 0xFFFF);
+                }
+                assert_eq!(encode(&other, &labels).unwrap(), flipped, "{flipped:#010x}");
+            }
+        }
+    }
+    assert!(opcodes > 60, "{opcodes} opcodes decode from an all-zero word");
+
+    // No operands: every bit below the opcode is reserved.
+    for instr in [Instruction::Nop, Instruction::Halt, Instruction::Ret, Instruction::HFork] {
+        let word = encode(&instr, &HashMap::new()).unwrap();
+        for bit in 0..24 {
+            let flipped = word ^ (1 << bit);
+            assert!(
+                matches!(decode(flipped), Err(CqamError::DecodeError { .. })),
+                "{instr:?} with bit {bit} set"
+            );
+        }
+    }
+
+    // QXCH is {opcode:8, qa:3, qb:3, padding:18}.
+    let qxch = encode(&Instruction::QXch { qa: 2, qb: 5 }, &HashMap::new()).unwrap();
+    assert_eq!(decode(qxch).unwrap(), Instruction::QXch { qa: 2, qb: 5 });
+    assert!(decode(qxch | 1).is_err());
+    assert!(decode(qxch | (1 << 17)).is_err());
+
+    // A label's id is bits 8..24; its low byte is reserved.
+    let mut labels = HashMap::new();
+    labels.insert("loop".to_string(), 7);
+    let label = encode(&Instruction::Label("loop".to_string()), &labels).unwrap();
+    assert!(decode(label).is_ok());
+    assert!(decode(label | 0x80).is_err());
 }
