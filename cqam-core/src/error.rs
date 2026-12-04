@@ -94,7 +94,7 @@ pub enum CqamError {
 
     /// Error during fork/merge thread operations.
     ///
-    /// Covers fork depth limit exceeded, thread panic, thread join failure.
+    /// Covers nested HFORK, thread panic, thread join failure.
     ForkError(String),
 
     /// Write to .shared memory outside HATMS/HATME atomic section.

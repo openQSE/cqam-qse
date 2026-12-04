@@ -401,17 +401,6 @@ fn test_hmerge_without_fork_returns_error() {
 }
 
 #[test]
-fn test_fork_depth_limit() {
-    let fm = ForkManager::new();
-    assert!(fm.can_fork());
-    assert_eq!(fm.depth(), 0);
-
-    // Nested at max depth should not be able to fork
-    let fm_deep = ForkManager::nested(3, 4);
-    assert!(!fm_deep.can_fork());
-}
-
-#[test]
 fn test_fork_manager_take_completed() {
     let mut fm = ForkManager::new();
     assert_eq!(fm.take_completed().len(), 0);
@@ -577,13 +566,9 @@ fn test_fork_div_by_zero_halts_at_the_trap() {
     assert!(ctx.psw.forked, "HMERGE, which clears forked, did not run");
 }
 
-/// Fork depth limit: attempting to fork (multi-threaded) beyond max_depth returns ForkError.
+/// HFORK inside a parallel region is an error: regions do not nest.
 #[test]
-fn test_fork_depth_limit_error_through_hybrid() {
-    // With thread_count > 1, fork depth is checked via can_fork()
-    // But in the SPMD model, nested HFORK is rejected by the "nested HFORK" check,
-    // not the depth limit (since HFORK inside a forked region is not allowed).
-    // Test the nested HFORK error instead:
+fn test_nested_hfork_is_an_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -646,40 +631,12 @@ fn test_take_completed_is_idempotent_drain() {
 
 // --- ForkManager unit tests --------------------------------------------------
 
-/// Verify ForkManager::nested creates correct depth.
-#[test]
-fn test_fork_manager_nested_depth() {
-    let fm0 = ForkManager::new();
-    assert_eq!(fm0.depth(), 0);
-    assert!(fm0.can_fork());
-
-    let fm1 = ForkManager::nested(0, 4);
-    assert_eq!(fm1.depth(), 1);
-    assert!(fm1.can_fork());
-
-    let fm3 = ForkManager::nested(2, 4);
-    assert_eq!(fm3.depth(), 3);
-    assert!(fm3.can_fork());
-
-    let fm4 = ForkManager::nested(3, 4);
-    assert_eq!(fm4.depth(), 4);
-    assert!(!fm4.can_fork());
-
-    // Saturating add: nested(255, 255) should not overflow
-    let fm_sat = ForkManager::nested(255, 255);
-    assert_eq!(fm_sat.depth(), 255);
-    assert!(!fm_sat.can_fork());
-}
-
 /// ForkManager::default() should behave identically to ForkManager::new().
 #[test]
 fn test_fork_manager_default_equals_new() {
     let fm_new = ForkManager::new();
     let fm_def = ForkManager::default();
-    assert_eq!(fm_new.depth(), fm_def.depth());
-    assert_eq!(fm_new.max_depth(), fm_def.max_depth());
     assert_eq!(fm_new.active_count(), fm_def.active_count());
-    assert_eq!(fm_new.can_fork(), fm_def.can_fork());
 }
 
 // --- SPMD multi-threaded divergent path tests --------------------------------

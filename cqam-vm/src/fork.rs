@@ -1,9 +1,9 @@
 //! Thread lifecycle coordinator for HFORK/HMERGE parallelism.
 //!
-//! `ForkManager` spawns Rust threads at HFORK and joins them at HMERGE,
-//! enforcing a configurable nesting-depth limit to prevent exponential
-//! thread growth. It is intentionally not `Clone` because it owns
-//! `JoinHandle` values.
+//! `ForkManager` spawns Rust threads at HFORK and joins them at HMERGE.
+//! Regions do not nest (HFORK in one is an error), so a region's workers
+//! fork no threads of their own. It is intentionally not `Clone` because
+//! it owns `JoinHandle` values.
 
 use crate::context::ExecutionContext;
 use crate::monitor::SpmdMonitor;
@@ -11,9 +11,6 @@ use crate::thread_pool::{SharedMemory, ThreadBarrier};
 use cqam_core::error::CqamError;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-
-/// Maximum fork nesting depth. Prevents exponential thread spawning.
-pub const DEFAULT_MAX_FORK_DEPTH: u8 = 4;
 
 /// Error message of a worker stopped by [`ForkManager::cancel`].
 pub(crate) const WORKER_CANCELLED: &str = "parallel region cancelled";
@@ -34,19 +31,14 @@ pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 /// Created by the runner at the top level. Passed by mutable reference
 /// through the execution chain: runner -> executor -> hybrid.
 ///
-/// Each fork thread creates its own ForkManager with incremented depth.
+/// Each HFORK worker has one of its own, which holds the region's shared
+/// memory, barrier and monitor.
 pub struct ForkManager {
     /// Currently active fork threads awaiting HMERGE.
     pub(crate) active_forks: Vec<JoinHandle<Result<ExecutionContext, CqamError>>>,
 
     /// Completed fork contexts collected after HMERGE join.
     pub completed_forks: Vec<ExecutionContext>,
-
-    /// Current fork nesting depth. Top-level is 0.
-    depth: u8,
-
-    /// Maximum allowed fork nesting depth.
-    max_depth: u8,
 
     /// Shared memory for the current HFORK/HMERGE block.
     shared_mem: Option<Arc<SharedMemory>>,
@@ -63,49 +55,16 @@ pub struct ForkManager {
 }
 
 impl ForkManager {
-    /// Create a new top-level ForkManager with default depth limit.
+    /// Create a ForkManager with no region.
     pub fn new() -> Self {
         Self {
             active_forks: Vec::new(),
             completed_forks: Vec::new(),
-            depth: 0,
-            max_depth: DEFAULT_MAX_FORK_DEPTH,
             shared_mem: None,
             barrier: None,
             monitoring: false,
             monitor: None,
         }
-    }
-
-    /// Create a ForkManager for a nested fork context.
-    ///
-    /// Used inside the fork thread's execution loop.
-    pub fn nested(parent_depth: u8, max_depth: u8) -> Self {
-        Self {
-            active_forks: Vec::new(),
-            completed_forks: Vec::new(),
-            depth: parent_depth.saturating_add(1),
-            max_depth,
-            shared_mem: None,
-            barrier: None,
-            monitoring: false,
-            monitor: None,
-        }
-    }
-
-    /// Check whether another fork can be spawned (depth < max_depth).
-    pub fn can_fork(&self) -> bool {
-        self.depth < self.max_depth
-    }
-
-    /// Current nesting depth.
-    pub fn depth(&self) -> u8 {
-        self.depth
-    }
-
-    /// Maximum allowed depth.
-    pub fn max_depth(&self) -> u8 {
-        self.max_depth
     }
 
     /// Join all active fork threads and collect their final contexts.

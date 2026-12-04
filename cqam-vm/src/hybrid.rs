@@ -106,8 +106,6 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
                 let exit_barrier = Arc::clone(&barrier);
-                let depth = fork_mgr.depth();
-                let max_depth = fork_mgr.max_depth();
                 // Each thread draws its own random numbers (measurements,
                 // noise trajectories); a plain clone would replay thread 0's.
                 let mut worker_backend = backend.clone();
@@ -117,7 +115,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 let handle = std::thread::Builder::new()
                     .name(format!("cqam-spmd-t{}", tid))
                     .spawn(move || {
-                        let mut fm = ForkManager::nested(depth, max_depth);
+                        let mut fm = ForkManager::new();
                         fm.set_shared_resources(sm, b);
                         fm.set_monitor(worker_monitor.clone());
                         // A panic must not skip the exit below: the barrier
