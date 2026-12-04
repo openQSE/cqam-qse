@@ -1,6 +1,5 @@
-//! Native gate mapping: translates standard gates to hardware-native gate sets.
-//!
-//! Currently implements the superconducting gate set: {SX, X, Rz, CX}.
+//! Native gate mapping: translates standard gates to a native gate set,
+//! `{SX, X, Rz, CX}` ([`NativeGateSet`]).
 
 use std::f64::consts::PI;
 
@@ -21,9 +20,6 @@ pub fn map_to_native(
 ) -> Result<Circuit, MicroError> {
     match gate_set {
         NativeGateSet::Superconducting => map_superconducting(program),
-        _ => Err(MicroError::UnsupportedGate {
-            gate: format!("gate set {:?} not implemented in Phase 2", gate_set),
-        }),
     }
 }
 

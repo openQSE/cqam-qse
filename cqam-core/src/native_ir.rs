@@ -36,19 +36,18 @@ pub enum NativeGate2 {
     Cx,
 }
 
-/// The native gate set supported by a specific modality/device.
+/// A gate set that circuits are lowered to.
+///
+/// `{SX, X, Rz, CX}` is the only one, and the gates of [`NativeGate1`] and
+/// [`NativeGate2`]. Backends whose hardware runs other gates translate
+/// from it: IonQ submits it as its QIS gate set, and IQM rewrites it as
+/// PRX and CZ. A gate set of its own for such a target, with its gates
+/// here and a lowering in `cqam-micro`, would let the optimizer work on
+/// the gates the hardware runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeGateSet {
-    /// IBM superconducting: { SX, X, Rz, CX }
+    /// `{SX, X, Rz, CX}`, the gates of IBM's superconducting devices.
     Superconducting,
-    /// Trapped-ion: { Rz, Ry, MS }
-    TrappedIon,
-    /// Neutral-atom: { Rz, Ry, CZ }
-    NeutralAtom,
-    /// Photonic: { Rz, BS, PS }
-    Photonic,
-    /// Spin qubit: { Rz, Rx, SWAP }
-    Spin,
 }
 
 // =============================================================================
@@ -194,11 +193,5 @@ mod tests {
         assert_eq!(c.len(), 4);
         assert_eq!(c.gate1q_count(), 2);
         assert_eq!(c.gate2q_count(), 1);
-    }
-
-    #[test]
-    fn test_native_gate_set_equality() {
-        assert_eq!(NativeGateSet::Superconducting, NativeGateSet::Superconducting);
-        assert_ne!(NativeGateSet::Superconducting, NativeGateSet::TrappedIon);
     }
 }
