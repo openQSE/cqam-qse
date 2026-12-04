@@ -264,3 +264,39 @@ fn binary_exits_with_status_4_at_the_cycle_limit() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("cycle limit (50) reached at PC 2"), "{}", stderr);
 }
+
+/// Two random sections, the second's first run continuing the stream the
+/// first's last replay left.
+const TWO_SECTIONS: &str = "#! qubits 4\nildi r1, 1\nqprep q0, uniform\nqmeas r2, q0, r1\n\
+    qobserve h0, q0\nildi r1, 3\nqprep q1, ghz\nqkernel qfft, q1, q1, r0, r0\n\
+    qmeas r3, q1, r1\nqobserve h1, q1\nhalt\n";
+
+/// A replay halts when its measurement gives 1, or spins to the cycle limit.
+const STOPS: [&str; 2] = [
+    "#! qubits 3\nildi r1, 0\nqprep q0, uniform\nqmeas r2, q0, r1\njif r2, stop\n\
+     qobserve h0, q0\nhalt\nstop:\nhalt\n",
+    "#! qubits 3\nildi r1, 0\nqprep q0, uniform\nqmeas r2, q0, r1\njif r2, spin\n\
+     qobserve h0, q0\nhalt\nspin:\njmp spin\n",
+];
+
+#[test]
+fn shot_replays_give_the_same_results_on_any_number_of_threads() {
+    let on = |threads: usize, src: &str, config: &SimConfig| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        let result = pool.install(|| run(src, config));
+        let ctx = result.ctx();
+        (ctx.hregs.clone(), ctx.iregs.clone(), format!("{:?}", result.stop))
+    };
+    for seed in [1, 5, 8] {
+        let noisy = SimConfig {
+            noise_model: Some("superconducting".to_string()),
+            noise_method: Some("trajectory".to_string()),
+            ..shots(150, seed)
+        };
+        let limited = SimConfig { max_cycles: Some(300), ..shots(150, seed) };
+        let cases = [(TWO_SECTIONS, &noisy), (STOPS[0], &limited), (STOPS[1], &limited)];
+        for (src, config) in cases {
+            assert_eq!(on(1, src, config), on(4, src, config), "seed {}: {}", seed, src);
+        }
+    }
+}

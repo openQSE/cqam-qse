@@ -29,6 +29,7 @@ toml.workspace = true
 log.workspace = true
 env_logger.workspace = true
 rand.workspace = true
+rayon.workspace = true
 rand_chacha.workspace = true
 
 [lints]

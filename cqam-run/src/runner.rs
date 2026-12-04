@@ -624,6 +624,149 @@ fn is_stochastic(instr: &Instruction) -> bool {
     )
 }
 
+/// A quantum section being replayed shot by shot.
+#[derive(Debug, Clone, Copy)]
+struct Section {
+    base_seed: u64,
+    index: u64,
+    /// Cycles used before the section began.
+    start_cycles: usize,
+    max_cycles: usize,
+    shots: u32,
+}
+
+/// The outcome each H register reports for one shot: a draw from a
+/// distribution (with the shot's own stream), a sampled integer, or none.
+fn shot_outcomes(
+    ctx: &ExecutionContext,
+    base_seed: u64,
+    section_index: u64,
+    shot: u64,
+) -> Result<[Option<u64>; 8], CqamError> {
+    let mut outcomes = [None; 8];
+    for (i, outcome) in outcomes.iter_mut().enumerate() {
+        let Ok(val) = ctx.hregs.get(i as u8) else { continue };
+        let seed = derive_seed(base_seed, section_index, shot, STREAM_SAMPLE + i as u64);
+        *outcome = match val {
+            HybridValue::Dist(entries) => Some(crate::shot::sample_from_dist_seeded(entries, seed)),
+            HybridValue::DeviceDist(dist) => {
+                Some(dist.0.sample(crate::shot::uniform_seeded(seed))?)
+            }
+            HybridValue::Int(k) => Some(*k as u64),
+            _ => None,
+        };
+    }
+    Ok(outcomes)
+}
+
+fn record_outcomes(
+    accumulators: &mut [std::collections::BTreeMap<u64, u32>; 8],
+    outcomes: [Option<u64>; 8],
+) {
+    for (acc, outcome) in accumulators.iter_mut().zip(outcomes) {
+        if let Some(o) = outcome {
+            *acc.entry(o).or_insert(0) += 1;
+        }
+    }
+}
+
+/// Replay a quantum section as shot `shot_idx`, from `ctx` (the section's
+/// snapshot) until QF goes false, with the shot's own backend stream.
+///
+/// ECALLs are skipped so I/O is not repeated. A replay is a run of the
+/// program: if it halts (an unhandled trap, HALT, the end of the program)
+/// or runs out of cycles, the run stops there, in this shot's state.
+fn replay_section<B: QuantumBackend + Clone + Send + 'static>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    shot_idx: u32,
+    section: Section,
+) -> Result<Option<EarlyStop>, CqamError> {
+    let shots = section.shots;
+    backend.set_rng_seed(derive_seed(
+        section.base_seed,
+        section.index,
+        shot_idx as u64,
+        STREAM_BACKEND,
+    ));
+    let mut fork_mgr = ForkManager::new();
+    let mut cycles = section.start_cycles;
+    let halted = |pc, trap| Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap });
+    loop {
+        if ctx.pc >= ctx.program.len() {
+            return Ok(halted(ctx.pc, None));
+        }
+        if cycles >= section.max_cycles {
+            return Ok(Some(EarlyStop::CycleLimit {
+                thread: 0,
+                pc: ctx.pc,
+                limit: section.max_cycles,
+                shot: Some(shot_idx),
+            }));
+        }
+        let instr = ctx.program[ctx.pc].clone();
+        if matches!(instr, Instruction::Ecall { .. }) {
+            ctx.pc += 1;
+            continue;
+        }
+        let qf_pre = ctx.psw.qf;
+        let pc = ctx.pc;
+        execute_instruction(ctx, &instr, &mut fork_mgr, backend)?;
+        cycles += 1;
+        if let Some(trap) = isr::dispatch_pending_traps(ctx, pc) {
+            return Ok(halted(trap.pc, Some(trap)));
+        }
+        if ctx.psw.trap_halt {
+            return Ok(halted(pc, None));
+        }
+        // The section ends when QF goes from true to false.
+        if qf_pre && !ctx.psw.qf {
+            return Ok(None);
+        }
+    }
+}
+
+/// Replay shots in parallel, each worker on its own copies of the snapshot
+/// and the backend. Every shot has its own streams, so a shot's outcomes do
+/// not depend on where it runs. Per shot, in order: its outcomes, or `None`
+/// if it stopped or failed (a worker runs no shots after that one; a
+/// sequential replay reproduces how it ended).
+fn replay_in_parallel<B: QuantumBackend + Clone + Send + 'static>(
+    snapshot: &ExecutionContext,
+    backend: &B,
+    shots: std::ops::Range<u32>,
+    section: Section,
+) -> Vec<(u32, Option<[Option<u64>; 8]>)> {
+    use rayon::prelude::*;
+    let workers = rayon::current_num_threads().min(shots.len()).max(1);
+    let copies: Vec<(ExecutionContext, B)> =
+        (0..workers).map(|_| (snapshot.clone(), backend.clone())).collect();
+    let mut results: Vec<(u32, Option<[Option<u64>; 8]>)> = copies
+        .into_par_iter()
+        .enumerate()
+        .flat_map_iter(|(worker, (snap, mut backend))| {
+            let mut out = Vec::new();
+            for shot_idx in shots.clone().skip(worker).step_by(workers) {
+                let mut ctx = snap.clone();
+                let outcomes = match replay_section(&mut ctx, &mut backend, shot_idx, section) {
+                    Ok(None) => {
+                        shot_outcomes(&ctx, section.base_seed, section.index, shot_idx as u64).ok()
+                    }
+                    _ => None,
+                };
+                let stopped = outcomes.is_none();
+                out.push((shot_idx, outcomes));
+                if stopped {
+                    break;
+                }
+            }
+            out
+        })
+        .collect();
+    results.sort_by_key(|&(shot, _)| shot);
+    results
+}
+
 /// Run a program in shot mode with per-quantum-section shot loops.
 ///
 /// Classical code (including ECALL) executes exactly once. Each quantum
@@ -700,107 +843,52 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
             let post_first_run = ctx.clone();
 
             if section_random {
-                // Slow path: replay section N-1 more times
+                // Slow path: replay the section for shots 1..N.
                 let mut accumulators: [BTreeMap<u64, u32>; 8] = Default::default();
-
-                // Collect first shot outcomes
-                for i in 0..8u8 {
-                    if let Ok(val) = ctx.hregs.get(i) {
-                        let seed =
-                            derive_seed(base_seed, section_index, 0, STREAM_SAMPLE + i as u64);
-                        let outcome = match val {
-                            HybridValue::Dist(entries) => {
-                                Some(crate::shot::sample_from_dist_seeded(entries, seed))
-                            }
-                            HybridValue::DeviceDist(dist) => {
-                                Some(dist.0.sample(crate::shot::uniform_seeded(seed))?)
-                            }
-                            HybridValue::Int(k) => Some(*k as u64),
-                            _ => None,
-                        };
-                        if let Some(o) = outcome {
-                            *accumulators[i as usize].entry(o).or_insert(0) += 1;
-                        }
-                    }
-                }
-
+                record_outcomes(
+                    &mut accumulators,
+                    shot_outcomes(ctx, base_seed, section_index, 0)?,
+                );
                 let snap = snapshot_ctx.as_ref().unwrap();
-                for shot_idx in 1..shots {
-                    *ctx = snap.clone();
-                    let shot = shot_idx as u64;
-                    backend.set_rng_seed(derive_seed(
-                        base_seed,
-                        section_index,
-                        shot,
-                        STREAM_BACKEND,
-                    ));
-                    let mut replay_fork_mgr = ForkManager::new();
-
-                    // Replay the section until QF goes false (QOBSERVE).
-                    // ECALLs are skipped so I/O is not repeated. A replay is
-                    // a run of the program: if it halts (an unhandled trap,
-                    // HALT, the end of the program) or runs out of cycles,
-                    // the run stops there, in this shot's state.
-                    let mut replay_cycles = snapshot_cycles;
-                    let halted =
-                        |pc, trap| Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap });
-                    loop {
-                        if ctx.pc >= ctx.program.len() {
-                            return Ok(halted(ctx.pc, None));
-                        }
-                        if replay_cycles >= max_cycles {
-                            return Ok(Some(EarlyStop::CycleLimit {
-                                thread: 0,
-                                pc: ctx.pc,
-                                limit: max_cycles,
-                                shot: Some(shot_idx),
-                            }));
-                        }
-                        let replay_instr = ctx.program[ctx.pc].clone();
-                        if matches!(replay_instr, Instruction::Ecall { .. }) {
-                            ctx.pc += 1;
-                            continue;
-                        }
-                        let qf_pre = ctx.psw.qf;
-                        let replay_pc = ctx.pc;
-                        execute_instruction(ctx, &replay_instr, &mut replay_fork_mgr, backend)?;
-                        replay_cycles += 1;
-                        if let Some(trap) = isr::dispatch_pending_traps(ctx, replay_pc) {
-                            return Ok(halted(trap.pc, Some(trap)));
-                        }
-                        if ctx.psw.trap_halt {
-                            return Ok(halted(replay_pc, None));
-                        }
-                        // Section ends when QF transitions from true to false
-                        if qf_pre && !ctx.psw.qf {
+                let section = Section {
+                    base_seed,
+                    index: section_index,
+                    start_cycles: snapshot_cycles,
+                    max_cycles,
+                    shots,
+                };
+                // Shots 1..N-1 run in parallel, on copies of the backend.
+                // The last runs on the backend itself and leaves its stream
+                // where a sequential replay would: the next section's first
+                // run continues it.
+                let last = shots.saturating_sub(1);
+                let parallel = if last > 1 {
+                    replay_in_parallel(snap, backend, 1..last, section)
+                } else {
+                    vec![]
+                };
+                let mut start = last;
+                for (shot_idx, outcomes) in parallel {
+                    match outcomes {
+                        Some(outcomes) => record_outcomes(&mut accumulators, outcomes),
+                        None => {
+                            start = shot_idx;
                             break;
                         }
                     }
-
-                    // Collect outcomes
-                    for i in 0..8u8 {
-                        if let Ok(val) = ctx.hregs.get(i) {
-                            let seed = derive_seed(
-                                base_seed,
-                                section_index,
-                                shot,
-                                STREAM_SAMPLE + i as u64,
-                            );
-                            let outcome = match val {
-                                HybridValue::Dist(entries) => {
-                                    Some(crate::shot::sample_from_dist_seeded(entries, seed))
-                                }
-                                HybridValue::DeviceDist(dist) => {
-                                    Some(dist.0.sample(crate::shot::uniform_seeded(seed))?)
-                                }
-                                HybridValue::Int(k) => Some(*k as u64),
-                                _ => None,
-                            };
-                            if let Some(o) = outcome {
-                                *accumulators[i as usize].entry(o).or_insert(0) += 1;
-                            }
-                        }
+                }
+                // From the first shot that stopped or failed, if any, the
+                // shots run here: the run stops in that shot's state, or
+                // with its error, as a sequential replay would.
+                for shot_idx in start.max(1)..shots {
+                    *ctx = snap.clone();
+                    if let Some(stop) = replay_section(ctx, backend, shot_idx, section)? {
+                        return Ok(Some(stop));
                     }
+                    record_outcomes(
+                        &mut accumulators,
+                        shot_outcomes(ctx, base_seed, section_index, shot_idx as u64)?,
+                    );
                 }
 
                 // Restore canonical post-section state, write histograms
