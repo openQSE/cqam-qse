@@ -492,6 +492,19 @@ impl DebuggerEngine {
         }
     }
 
+    /// A note when the configuration asks for shots: the debugger runs the
+    /// program once, as cqam-run does without them.
+    pub fn shots_note(&self) -> Option<String> {
+        self.sim_config.shots.map(|shots| {
+            format!(
+                "Note: shots ({}) are not replayed here: the debugger runs the program once, \
+                 as cqam-run does without --shots. With them, cqam-run replays each quantum \
+                 section and H registers hold histograms of every shot",
+                shots
+            )
+        })
+    }
+
     /// A note when fidelity_threshold cannot take effect: under the
     /// trajectory method every trajectory is a pure state, so QuantumError
     /// is never raised (in cqam-run too).
@@ -1936,6 +1949,13 @@ HALT
         engine.restart(parsed);
         assert_eq!(engine.ctx.config.min_purity, 0.0);
         assert!(engine.divergence.is_empty());
+    }
+
+    #[test]
+    fn shots_are_noted_as_not_replayed() {
+        let engine = bell_engine(SimConfig { shots: Some(100), ..SimConfig::default() });
+        assert!(engine.shots_note().unwrap().contains("shots (100)"));
+        assert!(bell_engine(SimConfig::default()).shots_note().is_none());
     }
 
     #[test]

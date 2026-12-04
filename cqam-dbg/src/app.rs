@@ -893,6 +893,9 @@ impl AppState {
     pub fn report_backend(&mut self) {
         let summary = self.engine.backend_info().summary();
         self.add_diagnostic(format!("Backend: {}", summary));
+        if let Some(note) = self.engine.shots_note() {
+            self.add_diagnostic(note);
+        }
         self.report_density_matrix_warning();
     }
 

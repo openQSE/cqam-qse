@@ -2,8 +2,8 @@
 //!
 //! This is `cqam-run`'s own [`SimConfig`], so one config file configures
 //! both tools with the same keys and defaults. The debugger runs a program
-//! once: `shots` only chooses the automatic noise method, as it does in
-//! cqam-run. QPU settings are ignored, as are `engine` and `precision`: the
+//! once (and says so when `shots` is set): `shots` only chooses the
+//! automatic noise method, as it does in cqam-run. QPU settings are ignored, as are `engine` and `precision`: the
 //! debugger always simulates on the CPU, in f64.
 
 pub use cqam_run::simconfig::{
