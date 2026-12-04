@@ -20,7 +20,8 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 | `--fragment` | Emit the circuit body only — no QASM header, no register declarations, no gate stubs |
 | `--expand` | Expand `qkernel` invocations to gate-level QASM templates |
 | `--no-expand` | Emit opaque kernel stub calls instead of expanding templates (default) |
-| `--doc` | Print the CQAM instruction reference and exit |
+| `--strict` | Refuse a program with an instruction the QASM does not implement (exit status 1, no output) |
+| `--doc` | Print the CQAM instruction mnemonics by class and exit |
 
 ### Examples
 
@@ -61,10 +62,12 @@ kernel. Templates are available for all eleven CQAM kernels.
 
 CQAM instructions that have direct QASM equivalents — single-qubit gates
 (`qhadm`, `qflip`, `qphase`, `qrot`), two-qubit gates (`qcnot`, `qcz`, `qswap`), and
-measurement (`qmeas`) — are translated literally. Classical instructions and
-hybrid control-flow constructs (`hfork`, `hmerge`, `hreduce`) are emitted as
-annotated comments; they have no QASM representation but are preserved in
-the output for traceability.
+measurement (`qmeas`) — are translated literally. Instructions with no QASM
+equivalent — classical memory, jumps, threads, hybrid reductions, host calls —
+are written as `// @cqam...` comments, so the program still reads in order,
+but the QASM then does not do what the CQAM program does. `cqam2qasm` warns
+about each of them on stderr, with its source lines, and `--strict` refuses
+the program instead.
 
 ## Dependencies
 

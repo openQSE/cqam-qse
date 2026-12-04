@@ -7,6 +7,7 @@
 use super::declare::{emit_declarations, emit_kernel_stubs};
 use super::helpers::{emit_comparison, hreduce_dst_file, load_template};
 use super::scan::scan_registers;
+use super::support::{Unsupported, unsupported};
 use super::types::{EmitConfig, EmitMode, QasmFormat};
 use cqam_core::instruction::{Instruction, ObserveMode, RotAxis};
 
@@ -240,7 +241,7 @@ impl QasmFormat for Instruction {
                 vec![format!("// @cqam.jmp {}", target)]
             }
             Instruction::Jif { pred, target } => {
-                vec![format!("if (bool(R{})) {{ }} // @cqam.branch {}", pred, target)]
+                vec![format!("// @cqam.jif R{}, {}", pred, target)]
             }
             Instruction::Call { target } => {
                 vec![format!("// CALL {} [no QASM equivalent]", target)]
@@ -519,7 +520,39 @@ impl QasmFormat for Instruction {
 ///   - Footer comment
 ///
 /// In Fragment mode, the output contains only the program body lines.
+///
+/// The QASM of [`emit_qasm`], without the list of what it does not
+/// implement.
 pub fn emit_qasm_program(program: &[Instruction], config: &EmitConfig) -> String {
+    emit_qasm(program, config).qasm
+}
+
+/// QASM for a program, and what it does not implement.
+#[derive(Debug, Clone)]
+pub struct Emitted {
+    /// The OpenQASM 3.0 text, as [`emit_qasm_program`] describes it.
+    pub qasm: String,
+    /// The instructions written as comments, or otherwise not carried
+    /// out by the QASM, in program order. Empty when the QASM does what
+    /// the program does.
+    pub unsupported: Vec<Unsupported>,
+}
+
+/// Emit a program as OpenQASM 3.0, listing each instruction the QASM does
+/// not implement (see [`Emitted::unsupported`]).
+pub fn emit_qasm(program: &[Instruction], config: &EmitConfig) -> Emitted {
+    let unsupported = program
+        .iter()
+        .enumerate()
+        .filter_map(|(index, instr)| {
+            unsupported(instr, config).map(|reason| Unsupported { index, reason })
+        })
+        .collect();
+    Emitted { qasm: emit_lines(program, config), unsupported }
+}
+
+/// The QASM text of [`emit_qasm_program`].
+fn emit_lines(program: &[Instruction], config: &EmitConfig) -> String {
     // 1. Scan
     let used = scan_registers(program);
 

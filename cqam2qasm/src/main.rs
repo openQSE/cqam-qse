@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process;
 
 use clap::Parser;
-use cqam_codegen::qasm::{EmitConfig, EmitMode, emit_qasm_program};
+use cqam_codegen::qasm::{EmitConfig, EmitMode, Unsupported, emit_qasm};
 use cqam_core::instruction::InstrClass;
 use cqam_core::opcode::{OPCODES, decode};
 use cqam_core::parser::parse_program;
@@ -35,8 +35,13 @@ struct Cli {
     #[arg(long)]
     no_expand: bool,
 
+    /// Refuse a program with an instruction the QASM does not implement,
+    /// instead of warning about it and writing it as a comment
+    #[arg(long)]
+    strict: bool,
+
     /// Print the instruction mnemonics by class, and exit
-    #[arg(long, conflicts_with_all = ["input", "out", "fragment", "expand", "no_expand"])]
+    #[arg(long, conflicts_with_all = ["input", "out", "fragment", "expand", "no_expand", "strict"])]
     doc: bool,
 }
 
@@ -56,6 +61,45 @@ fn instruction_reference() -> String {
     text
 }
 
+/// Report the instructions the QASM does not carry out: one line per
+/// reason, with the source lines it applies to, then a count. With
+/// `strict` they are errors, and the program exits with status 1.
+fn report_unsupported(
+    unsupported: &[Unsupported],
+    source_lines: &[usize],
+    input: &std::path::Path,
+    strict: bool,
+) {
+    if unsupported.is_empty() {
+        return;
+    }
+    let mut by_reason: Vec<(&str, Vec<String>)> = Vec::new();
+    for gap in unsupported {
+        let line = source_lines.get(gap.index).map_or("?".to_string(), usize::to_string);
+        match by_reason.iter_mut().find(|(reason, _)| *reason == gap.reason) {
+            Some((_, lines)) => lines.push(line),
+            None => by_reason.push((&gap.reason, vec![line])),
+        }
+    }
+    let level = if strict { "error" } else { "warning" };
+    for (reason, lines) in &by_reason {
+        let at = if lines.len() == 1 { "line" } else { "lines" };
+        eprintln!("{}: {}: {} ({} {})", level, input.display(), reason, at, lines.join(", "));
+    }
+    if strict {
+        eprintln!(
+            "error: {} instruction(s) have no QASM equivalent; no output written",
+            unsupported.len()
+        );
+        process::exit(1);
+    }
+    eprintln!(
+        "warning: {} instruction(s) have no QASM equivalent and are written as comments; \
+         the QASM does not do what the program does (--strict refuses them)",
+        unsupported.len()
+    );
+}
+
 fn main() {
     let cli = Cli::parse();
     if cli.doc {
@@ -72,12 +116,12 @@ fn main() {
         }
     };
 
-    let program = match parse_program(&input) {
+    let parsed = match parse_program(&input) {
         Ok(p) => {
             for warning in &p.warnings {
                 eprintln!("warning: {}: {}", input_path.display(), warning);
             }
-            p.instructions
+            p
         }
         Err(e) => {
             eprintln!("error: {}: {}", input_path.display(), e);
@@ -96,7 +140,9 @@ fn main() {
     let config =
         EmitConfig { mode, expand_templates, template_dir: "kernels/qasm_templates".to_string() };
 
-    let output = emit_qasm_program(&program, &config);
+    let emitted = emit_qasm(&parsed.instructions, &config);
+    report_unsupported(&emitted.unsupported, &parsed.source_lines, &input_path, cli.strict);
+    let output = emitted.qasm;
 
     if let Some(out_path) = cli.out {
         if let Err(e) = fs::write(&out_path, output) {

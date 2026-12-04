@@ -61,3 +61,44 @@ fn test_cqam2qasm_arguments() {
     let version = run(&["--version"]);
     assert!(String::from_utf8_lossy(&version.stdout).starts_with("cqam2qasm "));
 }
+
+/// Instructions the QASM does not carry out are warnings, one line per
+/// reason with its source lines; --strict makes them errors and writes
+/// nothing. A program the QASM carries out entirely gets no warning.
+#[test]
+fn test_cqam2qasm_reports_unsupported_instructions() {
+    let dir = std::env::temp_dir().join(format!("cqam2qasm-gaps-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("gaps.cqam");
+    fs::write(&input, "ildi r0, 1\nildm r1, 4\nildm r2, 5\nstart:\njmp start\n").unwrap();
+    let out = dir.join("gaps.qasm");
+    let run = |args: &[&std::ffi::OsStr]| {
+        Command::new(env!("CARGO_BIN_EXE_cqam2qasm")).args(args).output().unwrap()
+    };
+
+    let warned = run(&[input.as_os_str(), "-o".as_ref(), out.as_os_str()]);
+    assert!(warned.status.success());
+    let stderr = String::from_utf8(warned.stderr).unwrap();
+    assert!(
+        stderr.contains("ildm: classical memory (CMEM) has no QASM equivalent (lines 2, 3)"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("jmp: a jump has no QASM equivalent (line 5)"), "{stderr}");
+    assert!(stderr.contains("3 instruction(s)"), "{stderr}");
+    assert!(out.exists());
+    fs::remove_file(&out).unwrap();
+
+    let refused = run(&["--strict".as_ref(), input.as_os_str(), "-o".as_ref(), out.as_os_str()]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).starts_with("error: "));
+    assert!(!out.exists());
+
+    let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/sample.cqam");
+    let clean = run(&["--strict".as_ref(), sample.as_os_str()]);
+    assert!(
+        clean.status.success() && clean.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}

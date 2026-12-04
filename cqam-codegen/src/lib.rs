@@ -9,8 +9,11 @@
 //! 3. **Emit** — translate each instruction to QASM body lines via the
 //!    [`qasm::QasmFormat`] trait.
 //!
-//! The top-level entry point is [`qasm::emit_qasm_program`], which orchestrates
-//! all three phases and returns a complete QASM string.
+//! The top-level entry point is [`qasm::emit_qasm`], which orchestrates
+//! all three phases and returns the QASM with the instructions it does not
+//! implement: those with no QASM equivalent are written as `// @cqam...`
+//! comments, so the QASM then does not do what the program does.
+//! [`qasm::emit_qasm_program`] returns the QASM alone.
 //!
 //! # Key types
 //!
@@ -19,19 +22,24 @@
 //! | [`qasm`] | [`EmitMode`](qasm::EmitMode) | Standalone vs. fragment output |
 //! | [`qasm`] | [`EmitConfig`](qasm::EmitConfig) | Mode + template expansion flag |
 //! | [`qasm`] | [`UsedRegisters`](qasm::UsedRegisters) | Per-program register census |
-//! | [`qasm`] | [`emit_qasm_program`](qasm::emit_qasm_program) | Full pipeline entry point |
+//! | [`qasm`] | [`emit_qasm`](qasm::emit_qasm) | Full pipeline: QASM and what it does not implement |
+//! | [`qasm`] | [`emit_qasm_program`](qasm::emit_qasm_program) | Full pipeline: QASM only |
+//! | [`qasm`] | [`Unsupported`](qasm::Unsupported) | An instruction the QASM does not implement |
 //! | [`qasm`] | [`QasmFormat`](qasm::QasmFormat) | Per-instruction QASM trait |
 //!
 //! # Usage
 //!
 //! ```
 //! use cqam_core::parser::parse_program;
-//! use cqam_codegen::qasm::{emit_qasm_program, EmitConfig};
+//! use cqam_codegen::qasm::{emit_qasm, EmitConfig};
 //!
-//! let program = parse_program("ILDI R0, 5\nHALT\n").unwrap().instructions;
-//! let qasm = emit_qasm_program(&program, &EmitConfig::default());
-//! assert!(qasm.contains("OPENQASM 3.0"));
-//! assert!(qasm.contains("R0 = 5;"));
+//! let program = parse_program("ildi r0, 5\nistr r0, 7\nhalt\n").unwrap().instructions;
+//! let emitted = emit_qasm(&program, &EmitConfig::default());
+//! assert!(emitted.qasm.contains("OPENQASM 3.0"));
+//! assert!(emitted.qasm.contains("R0 = 5;"));
+//! // istr is written as a comment: classical memory has no QASM equivalent.
+//! assert_eq!(emitted.unsupported.len(), 1);
+//! assert_eq!(emitted.unsupported[0].index, 1);
 //! ```
 
 pub mod qasm;

@@ -785,7 +785,7 @@ fn test_emit_jmp() {
 fn test_emit_jif() {
     let instr = Instruction::Jif { pred: 0, target: "THEN".into() };
     let lines = instr.to_qasm(&fragment_config());
-    assert_eq!(lines[0], "if (bool(R0)) { } // @cqam.branch THEN");
+    assert_eq!(lines[0], "// @cqam.jif R0, THEN");
 }
 
 #[test]
@@ -1175,4 +1175,54 @@ fn test_scan_follows_instruction_registers() {
     }
     let mean = Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Mean };
     assert!(!scan_registers(&[mean]).uses_cmem);
+}
+
+/// emit_qasm lists the instructions the QASM does not carry out, by index,
+/// with a reason that starts with the mnemonic; the rest are not listed.
+#[test]
+fn test_emit_qasm_lists_what_it_does_not_implement() {
+    use cqam_codegen::qasm::emit_qasm;
+    let program = vec![
+        Instruction::ILdi { dst: 0, imm: 3 },
+        Instruction::ILdm { dst: 1, addr: 4 },
+        Instruction::QPrep { dst: 0, dist: DistId::Zero },
+        Instruction::QPrep { dst: 0, dist: DistId::Uniform },
+        Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 0, tgt_qubit_reg: 1 },
+        Instruction::QCnot { dst: 1, src: 0, ctrl_qubit_reg: 0, tgt_qubit_reg: 1 },
+        Instruction::Jif { pred: 0, target: "end".into() },
+        Instruction::Label("end".into()),
+        Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
+        Instruction::Halt,
+    ];
+    let emitted = emit_qasm(&program, &EmitConfig::fragment());
+    let listed: Vec<(usize, &str)> = emitted
+        .unsupported
+        .iter()
+        .map(|u| (u.index, u.reason.split(':').next().unwrap()))
+        .collect();
+    assert_eq!(listed, [(1, "ildm"), (3, "qprep"), (5, "qcnot"), (6, "jif")]);
+    assert!(emitted.unsupported[2].reason.contains("moves the state"), "{:?}", emitted.unsupported);
+    assert_eq!(emitted.qasm, emit_qasm_program(&program, &EmitConfig::fragment()));
+}
+
+/// Every instruction whose QASM is only comments is listed as unsupported:
+/// the table and the emitter agree, opcode by opcode.
+#[test]
+fn test_comment_only_instructions_are_listed() {
+    use cqam_codegen::qasm::emit_qasm;
+    for config in [EmitConfig::standalone(), EmitConfig::fragment()] {
+        for &(code, name) in cqam_core::opcode::OPCODES {
+            let instr = cqam_core::opcode::decode(u32::from(code) << 24).unwrap();
+            if matches!(instr, Instruction::Nop | Instruction::Label(_) | Instruction::Halt) {
+                continue;
+            }
+            let code_lines = instr
+                .to_qasm(&config)
+                .into_iter()
+                .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with("//"))
+                .count();
+            let listed = !emit_qasm(std::slice::from_ref(&instr), &config).unsupported.is_empty();
+            assert!(code_lines > 0 || listed, "{name}: only comments, not listed");
+        }
+    }
 }

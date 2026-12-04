@@ -349,7 +349,7 @@ fn test_qasm_control_flow() {
     let config = EmitConfig::fragment();
     let output = emit_qasm_program(&program, &config);
     assert!(output.contains("// @cqam.jmp END"));
-    assert!(output.contains("if (bool(R0)) { } // @cqam.branch THEN"));
+    assert!(output.contains("// @cqam.jif R0, THEN"));
     assert!(output.contains("// CALL FUNC"));
     assert!(output.contains("// RET"));
     assert!(output.contains("// HALT"));
