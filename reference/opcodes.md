@@ -39,6 +39,8 @@ decode error at that word's address.
 | QPN | `[opcode:8][dst_q:3][dist:3][qubit_count_reg:4][_:14]` | `qprepn` |
 | QPT | `[opcode:8][dst_q:3][src_q:3][num_qubits_a_reg:4][_:14]` | `qptrace` |
 | QRS | `[opcode:8][dst_q:3][src_q:3][qubit_reg:4][_:14]` | `qreset` |
+| QPS | `[opcode:8][dst_q:3][z_start:3][count:3][_:15]` | `qpreps` (z_start + 2*count <= 8) |
+| QPSM | `[opcode:8][dst_q:3][r_base:4][r_count:4][_:13]` | `qprepsm` |
 | `q2` | `[opcode:8][qa:3][qb:3][_:18]` | `qxch` |
 | L | `[opcode:8][label_id:16][_:8]` | `label` pseudo |
 
@@ -93,6 +95,7 @@ decode error at that word's address.
 | 0x2C | `label`    | L      | Pseudo: label_id marker |
 | 0x2D | `reti`     | N      | Pop saved PC, clear maskable traps, resume |
 | 0x2E | `setiv`    | JR     | Register handler for trap_id at label |
+| 0x2F | `ecall`    | RR     | Host procedure call, proc (0-6) in the dst field; see [printing.md](printing.md) |
 | 0x30 | `qprep`    | QP     | Q[dst] = new_state(dist_id) |
 | 0x31 | `qkernel`  | Q      | Q[dst] = kernel(Q[src], R[c0], R[c1]) |
 | 0x32 | `qobserve` | QO_EXT | H[dst] = observe(Q[src], mode, ctx0, ctx1); destructive |
@@ -136,6 +139,8 @@ decode error at that word's address.
 | 0x5A | `itid`     | RR     | R[dst] = current thread index (0-based) |
 | 0x5B | `hatms`    | N      | Atomic section start: full barrier + leader election |
 | 0x5C | `hatme`    | N      | Atomic section end: snapshot commit + barrier resume |
+| 0x5D | `qpreps`   | QPS    | Product state on qubits 0..count of Q[dst] from amplitude pairs Z[z_start + 2i], Z[z_start + 2i + 1] (z0-z7) |
+| 0x5E | `qprepsm`  | QPSM   | Product state on R[count_reg] qubits of Q[dst] from four CMEM cells per qubit at R[base_reg] + 4i |
 | 0x60 | `iinc`     | RR     | R[dst] = R[src] + 1; ZF/SF/OF updated |
 | 0x61 | `idec`     | RR     | R[dst] = R[src] - 1; ZF/SF/OF updated |
 | 0x62 | `imov`     | RR     | R[dst] = R[src]; ZF/SF updated |
@@ -148,7 +153,7 @@ decode error at that word's address.
 | 0x69 | `jgt`      | J      | if ZF=0 AND NF==OF: PC = addr24 (signed greater-than) |
 | 0x6A | `jle`      | J      | if ZF=1 OR NF!=OF: PC = addr24 (signed less-or-equal) |
 
-Reserved: 0x2F (interrupt), 0x40 (formerly QSAMPLE, removed), 0x50 (reserved), 0x5D-0x5F (reserved), 0x6B-0xFF (future).
+Unassigned: 0x3F, 0x40 (formerly QSAMPLE, removed), 0x50, 0x5F, 0x6B-0xFF (future).
 
 ## 4. Distribution IDs (`qprep` / `qprepr` / `qprepn` dist field)
 

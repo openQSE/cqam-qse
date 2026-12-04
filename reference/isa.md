@@ -90,6 +90,10 @@ error.
 | `flt` | dst, lhs, rhs | **R**[dst] = (F[lhs] < F[rhs]) ? 1 : 0 | RRR |
 | `fgt` | dst, lhs, rhs | **R**[dst] = (F[lhs] > F[rhs]) ? 1 : 0 | RRR |
 | `fmov` | dst, src | F[dst] = F[src]; no PSW update | RR |
+| `fsin` | dst, src | F[dst] = sin(F[src]) | RR |
+| `fcos` | dst, src | F[dst] = cos(F[src]) | RR |
+| `fatan2` | dst, lhs, rhs | F[dst] = atan2(F[lhs], F[rhs]) (lhs = y, rhs = x) | RRR |
+| `fsqrt` | dst, src | F[dst] = sqrt(F[src]); if F[src] < 0, F[dst] = NaN and the arithmetic trap is raised | RR |
 
 Note: float comparison results are written to the **integer** register file.
 
@@ -133,6 +137,7 @@ consecutive CMEM cells (addr and addr+1 for re and im respectively).
 | `call` | target | push PC+1; PC = address_of(target) | J |
 | `ret` | — | pop call stack; PC = saved address (`halt` if empty) | N |
 | `halt` | — | Sets trap_halt in PSW; terminates execution | N |
+| `ecall` | proc | Host procedure: `print_int` (R0), `print_float` (F0), `print_str`, `print_char` (R0), `dump_regs`, `print_hist`, `print_cmpx`, or its number 0-6 (see [printing.md](printing.md)) | RR (proc in the dst field) |
 
 Note: `jgt` and `jle` test the compound signed-comparison condition produced by `icmp` or `icmpi`. They differ from single-flag branches (`jmpf`/`jmpfn`) in that they inspect the NF==OF relationship, which handles signed overflow correctly.
 
@@ -170,7 +175,7 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `jdec target` | `jmpf df, target` | Decohered |
 | `jnrm target` | `jmpf nw, target` | Norm warning |
 
-### 1.9 Quantum operations (Q-file: 8 x DensityMatrix)
+### 1.9 Quantum operations (Q-file: 8 handles to backend-held states)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
@@ -181,11 +186,24 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qstore` | src_q, addr8 | Teleport Q[src_q] into QMEM[addr8]; Q[src_q] consumed; costs one Bell pair | QS |
 | `qkernelf` | kern_mnem, dst, src, fctx0, fctx1 | Q[dst] = kernel(Q[src], F[fctx0], F[fctx1]) | Q |
 | `qkernelz` | kern_mnem, dst, src, zctx0, zctx1 | Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1]) | Q |
-| `qprepr` | dst, dist_reg | Q[dst] = new_qdist(R[dist_reg] as u8) | QR |
+| `qprepr` | dst, dist_reg | Q[dst] = new quantum state with distribution R[dist_reg] | QR |
+| `qprepn` | dst, dist_id, count_reg | Q[dst] = new state with distribution dist_id on R[count_reg] qubits | QPN |
+| `qpreps` | dst, z_start, count | Put qubits 0..count of Q[dst] (prepared before) in the product state with amplitudes (Z[z_start + 2i], Z[z_start + 2i + 1]); the pairs lie in z0-z7, so count <= 4 | QPS |
+| `qprepsm` | dst, base_reg, count_reg | As `qpreps` for R[count_reg] qubits, qubit i's re α, im α, re β, im β (f64 bits) in CMEM[R[base_reg] + 4i ..] | QPSM |
 | `qencode` | dst, src_base, count, file_sel | Q[dst] = from_statevector(regs[src_base..+count]) | QE |
 | `qhadm` | dst, src, mask_reg | Apply H to qubits selected by R[mask_reg] bitmask | QMK |
 | `qflip` | dst, src, mask_reg | Apply X to qubits selected by R[mask_reg] bitmask | QMK |
 | `qphase` | dst, src, mask_reg | Apply Z to qubits selected by R[mask_reg] bitmask | QMK |
+| `qcnot` | dst, src, ctrl_reg, tgt_reg | Q[dst] = CNOT on Q[src], control qubit R[ctrl_reg], target R[tgt_reg] | Q2Q |
+| `qcz` | dst, src, ctrl_reg, tgt_reg | Q[dst] = CZ on Q[src], qubits R[ctrl_reg] and R[tgt_reg] | Q2Q |
+| `qswap` | dst, src, a_reg, b_reg | Q[dst] = SWAP on Q[src], qubits R[a_reg] and R[b_reg] | Q2Q |
+| `qrot` | dst, src, qubit_reg, axis, angle_freg | Q[dst] = rotation about axis (x, y or z) by F[angle_freg] on qubit R[qubit_reg] of Q[src] | QROT_FMT |
+| `qmeas` | dst_r, src_q, qubit_reg | R[dst_r] = outcome of measuring qubit R[qubit_reg]; Q[src_q] keeps the collapsed state | QMEAS_FMT |
+| `qreset` | dst, src, qubit_reg | Q[dst] = Q[src] with qubit R[qubit_reg] reset to \|0> | QRS |
+| `qtensor` | dst, src0, src1 | Q[dst] = Q[src0] ⊗ Q[src1]; both sources consumed | QTT |
+| `qptrace` | dst, src, na_reg | Q[dst] = Q[src] with all but its first R[na_reg] qubits traced out | QPT |
+| `qcustom` | dst, src, base_reg, dim_reg | Q[dst] = U Q[src] U†, U (dimension R[dim_reg]) read from CMEM at R[base_reg] | QCU |
+| `qmixed` | dst, base_reg, count_reg | Q[dst] = Σ w_i \|ψ_i><ψ_i\|, R[count_reg] weighted states read from CMEM at R[base_reg] | QMX |
 | `qxch` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as `nop` | `q2` |
 
 **`qstore` and `qload` implement quantum teleportation.** Each operation consumes one Bell
@@ -206,10 +224,11 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 | `hatme` | — | Hybrid Atomic Section End: leader commits shared memory snapshot; full barrier resumes all threads; clear PSW.AF | N |
 | `hreduce` | func_mnem, src, dst | Reduce H[src] to classical value; write to R, F, or Z register | HR |
 
-### 1.11 Thread-identity queries (R-file)
+### 1.11 Configuration and thread-identity queries (R-file)
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
+| `iqcfg` | dst | R[dst] = configured qubit count | RR |
 | `iccfg` | dst | R[dst] = configured thread count (from pragma or CLI) | RR |
 | `itid` | dst | R[dst] = current thread index (0-based); 0 when not inside `hfork`/`hmerge` | RR |
 
@@ -249,7 +268,7 @@ following formats.
 |--------|-------------|------------|---------|
 | **N** | opcode[8] | — (zero) | `nop`, `ret`, `halt`, `hfork`, `hmerge`, `hatms`, `hatme`, `reti` |
 | **RRR** | opcode[8] | dst[4] lhs[4] rhs[4] _[12] | Integer/float/complex 3-reg ops |
-| **RR** | opcode[8] | dst[4] src[4] _[16] | `inot`, CVT*, indirect mem |
+| **RR** | opcode[8] | dst[4] src[4] _[16] | `inot`, CVT*, indirect mem, moves, `fsin`, `fcos`, `fsqrt`, `iqcfg`, `iccfg`, `itid`, `ecall` (proc in dst) |
 | **RRS** | opcode[8] | dst[4] src[4] amt[6] _[10] | `ishl`, `ishr` |
 | **RI** | opcode[8] | dst[4] _[4] imm16[16] | `ildi`, `fldi` |
 | **ZI** | opcode[8] | dst[4] _[4] re8[8] im8[8] | `zldi` |
@@ -257,13 +276,24 @@ following formats.
 | **J** | opcode[8] | addr24[24] | `jmp`, `call` |
 | **JR** | opcode[8] | pred[4] _[4] addr16[16] | `jif`, `jmpf`, `setiv` |
 | **QP** | opcode[8] | dst[3] dist[3] _[18] | `qprep` |
-| **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | `qkernel` |
+| **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | `qkernel`, `qkernelf`, `qkernelz` |
 | **QO_EXT** | opcode[8] | dst_h[3] src_q[3] mode[2] ctx0[4] ctx1[4] _[8] | `qobserve` |
 | **QS** | opcode[8] | qreg[3] _[5] addr8[8] _[8] | `qload`, `qstore` |
 | **HR** | opcode[8] | src[4] dst[4] func[5] _[11] | `hreduce` (src is h0-h7) |
 | **QR** | opcode[8] | dst_q[3] _[1] dist_reg[4] _[16] | `qprepr` |
 | **QE** | opcode[8] | dst_q[3] _[1] src_base[4] count[4] file_sel[2] _[10] | `qencode` |
 | **QMK** | opcode[8] | dst_q[3] src_q[3] _[4] mask_reg[4] _[10] | `qhadm`, `qflip`, `qphase` |
+| **Q2Q** | opcode[8] | dst[3] src[3] ctrl_reg[4] tgt_reg[4] _[10] | `qcnot`, `qcz`, `qswap` |
+| **QROT_FMT** | opcode[8] | dst[3] src[3] qubit_reg[4] axis[2] angle_freg[4] _[8] | `qrot` |
+| **QMEAS_FMT** | opcode[8] | dst_r[4] src_q[3] qubit_reg[4] _[13] | `qmeas` |
+| **QTT** | opcode[8] | dst[3] src0[3] src1[3] _[15] | `qtensor` |
+| **QCU** | opcode[8] | dst[3] src[3] base_reg[4] dim_reg[4] _[10] | `qcustom` |
+| **QMX** | opcode[8] | dst[3] _[1] base_reg[4] count_reg[4] _[12] | `qmixed` |
+| **QPN** | opcode[8] | dst[3] dist[3] count_reg[4] _[14] | `qprepn` |
+| **QPT** | opcode[8] | dst[3] src[3] na_reg[4] _[14] | `qptrace` |
+| **QRS** | opcode[8] | dst[3] src[3] qubit_reg[4] _[14] | `qreset` |
+| **QPS** | opcode[8] | dst[3] z_start[3] count[3] _[15] | `qpreps` (z_start + 2·count <= 8) |
+| **QPSM** | opcode[8] | dst[3] base_reg[4] count_reg[4] _[13] | `qprepsm` |
 | **`q2`** | opcode[8] | qa[3] qb[3] _[18] | `qxch` |
 | **L** | opcode[8] | label_id[16] _[8] | `label` pseudo-instruction |
 
@@ -278,6 +308,7 @@ following formats.
 | 0x23-0x26 | Type conversions (`cvtif`..`cvtzf`) |
 | 0x27-0x2C | Control flow (`jmp`..`label`) |
 | 0x2D-0x2E | Interrupt handling (`reti`, `setiv`) |
+| 0x2F | Environment call (`ecall`) |
 | 0x30-0x34 | Quantum operations (`qprep`..`qstore`) |
 | 0x35-0x3E | Register-indirect memory + hybrid operations |
 | 0x40 | Reserved (formerly QSAMPLE; opcode removed) |
@@ -285,6 +316,7 @@ following formats.
 | 0x4F-0x57 | Mixed-state, partial-trace, reset, and float math |
 | 0x58 | Qubit-count query (`iqcfg`) |
 | 0x59-0x5C | Thread-identity and atomic section instructions (`iccfg`, `itid`, `hatms`, `hatme`) |
+| 0x5D-0x5E | Product-state preparation (`qpreps`, `qprepsm`) |
 | 0x60-0x62 | Integer increment/decrement/move (`iinc`, `idec`, `imov`) |
 | 0x63 | Float register move (`fmov`) |
 | 0x64 | Complex register move (`zmov`) |
