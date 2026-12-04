@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="812" viewBox="0 0 880 812" role="img" aria-labelledby="title desc">
+  <title id="title">CQAM architecture</title>
+  <desc id="desc">Three layers: classical (r, f, z registers, CMEM, PSW, call stack, ISR), ensemble (h0-h7 hybrid registers) and quantum (q0-q7 register handles, QMEM, kernels and gates). Classical operands flow down into quantum instructions; qobserve moves a quantum register into h, hreduce moves h into r, f or z, qmeas moves one qubit into r. Below, the execution backends: the CPU or wgpu simulator, or the QPU path through cqam-micro.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0.5 L8,4 L0,7.5 z" class="head"/>
+    </marker>
+    <style>
+      .frame { fill: none; stroke: #e6edf3; stroke-width: 1; }
+      .cell  { fill: none; stroke: #e6edf3; stroke-width: 0.75; }
+      .wire  { fill: none; stroke: #e6edf3; stroke-width: 1; }
+      .head  { fill: #e6edf3; }
+      text   { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12.5px; fill: #e6edf3; }
+      .ttl   { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+      .dim   { font-size: 12px; fill: #9198a1; }
+      .m     { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+    </style>
+  </defs>
+
+  <!-- Classical -->
+  <rect class="frame" x="20.5" y="20.5" width="839" height="180" rx="2"/>
+  <text class="ttl" x="36" y="44">Classical</text>
+
+  <text class="m" x="36" y="72">r0–r15</text>      <text x="124" y="72">16 × i64</text>
+  <text class="m" x="36" y="94">f0–f15</text>      <text x="124" y="94">16 × f64</text>
+  <text class="m" x="36" y="116">z0–z15</text>     <text x="124" y="116">16 × complex <tspan class="dim">(f64, f64)</tspan></text>
+  <text class="m" x="36" y="138">CMEM</text>       <text x="124" y="138">65,536 × i64</text>
+  <text class="m" x="36" y="160">call stack</text> <text x="124" y="160">return addresses of call and interrupt entry</text>
+  <text class="m" x="36" y="182">ISR</text>        <text x="124" y="182">setiv handlers: arithmetic, quantum error, sync failure</text>
+
+  <text class="m" x="470" y="72">PSW</text>
+  <text class="m" x="520" y="72">ZF NF OF PF</text>       <text class="dim" x="680" y="72">condition</text>
+  <text class="m" x="520" y="94">QF SF EF IF DF CF</text> <text class="dim" x="680" y="94">quantum</text>
+  <text class="m" x="520" y="116">HF FK MG AF</text>      <text class="dim" x="680" y="116">hybrid</text>
+  <text class="m" x="520" y="138">NW</text>               <text class="dim" x="680" y="138">normalization warning</text>
+  <text class="dim" x="520" y="160">+ trap bits for the ISR</text>
+
+  <!-- Classical to quantum -->
+  <line class="wire" x1="56.5" y1="201" x2="56.5" y2="439" marker-end="url(#arrow)"/>
+  <text class="dim" x="72" y="230">classical → quantum</text>
+  <text class="m" x="72" y="254">qprep qprepr qprepn</text>       <text class="dim" x="262" y="254">named state; id or size from r</text>
+  <text class="m" x="72" y="274">qencode</text>                   <text class="dim" x="262" y="274">amplitudes from r, f or z</text>
+  <text class="m" x="72" y="294">qpreps qprepsm</text>            <text class="dim" x="262" y="294">product state from z or CMEM</text>
+  <text class="m" x="72" y="314">qmixed qcustom</text>            <text class="dim" x="262" y="314">mixture or unitary from CMEM</text>
+  <text class="m" x="72" y="334">qkernel qkernelf qkernelz</text> <text class="dim" x="262" y="334">parameters from r, f or z</text>
+  <text class="dim" x="262" y="352">tables from CMEM: grov ctlu diag perm</text>
+  <text x="72" y="374">gate operands</text>             <text class="dim" x="262" y="374">qubits and masks from r, angles from f</text>
+
+  <!-- qmeas: one qubit straight to r -->
+  <line class="wire" x1="520.5" y1="439" x2="520.5" y2="202" marker-end="url(#arrow)"/>
+  <text class="m" x="532" y="226">qmeas</text>
+  <text class="dim" x="532" y="242">one qubit → r</text>
+
+  <!-- Ensemble -->
+  <rect class="frame" x="610.5" y="262.5" width="249" height="106" rx="2"/>
+  <text class="ttl" x="626" y="284">Ensemble</text>
+  <text class="m" x="626" y="308">h0–h7</text> <text x="676" y="308">8 × hybrid value</text>
+  <text class="dim" x="626" y="330">int · float · complex</text>
+  <text class="dim" x="626" y="350">dist · hist · device dist</text>
+
+  <line class="wire" x1="690.5" y1="439" x2="690.5" y2="370" marker-end="url(#arrow)"/>
+  <line class="wire" x1="690.5" y1="262" x2="690.5" y2="202" marker-end="url(#arrow)"/>
+  <text class="m" x="702" y="226">hreduce</text>
+  <text class="dim" x="702" y="242">17 reductions → r, f or z</text>
+  <text class="m" x="702" y="394">qobserve</text>
+  <text class="dim" x="702" y="410">dist, prob or sample</text>
+  <text class="dim" x="702" y="426">consumes q</text>
+
+  <!-- Quantum -->
+  <rect class="frame" x="20.5" y="440.5" width="839" height="160" rx="2"/>
+  <text class="ttl" x="36" y="464">Quantum</text>
+
+  <text class="m" x="36" y="492">q0–q7</text> <text x="124" y="492">8 live registers: handles to state held by the backend</text>
+  <text x="124" y="514">pure</text>  <text x="172" y="514">statevector</text>    <text class="dim" x="276" y="514">2ⁿ amplitudes</text> <text class="dim" x="372" y="514">≤ 24 qubits</text>
+  <text x="124" y="536">mixed</text> <text x="172" y="536">density matrix</text> <text class="dim" x="276" y="536">4ⁿ entries</text>    <text class="dim" x="372" y="536">≤ 16 qubits</text>
+  <text class="m" x="36" y="560">QMEM</text>  <text x="124" y="560">256 slots; qstore, qload teleport:</text>
+  <text class="dim" x="124" y="580">source consumed, one Bell pair each</text>
+
+  <text x="500" y="492">kernels</text> <text class="m" x="568" y="492">unit entg qfft qift diff grov</text>
+  <text class="m" x="568" y="512">drot phsh ctlu diag perm</text>
+  <text x="500" y="536">gates</text>   <text class="m" x="568" y="536">qhadm qflip qphase qcnot</text>
+  <text class="m" x="568" y="556">qcz qswap qrot qcustom</text>
+  <text x="500" y="580">other</text>   <text class="m" x="568" y="580">qtensor qptrace qreset qxch</text>
+
+  <!-- Execution -->
+  <rect class="frame" x="20.5" y="630.5" width="839" height="160" rx="2"/>
+  <text class="ttl" x="36" y="654">Execution</text>
+  <text class="dim" x="124" y="654">the QuantumBackend behind q0–q7, chosen with --engine and --backend</text>
+
+  <text x="36" y="687">simulator</text>
+  <rect class="cell" x="124.5" y="670.5" width="134" height="24"/> <text class="m" x="131" y="687">SimulationBackend</text>
+  <line class="wire" x1="259" y1="682.5" x2="281" y2="682.5" marker-end="url(#arrow)"/>
+  <rect class="cell" x="282.5" y="670.5" width="112" height="24"/> <text x="290" y="687">cpu engine · f64</text>
+  <text class="dim" x="404" y="687">or</text>
+  <rect class="cell" x="424.5" y="670.5" width="190" height="24"/> <text x="432" y="687">wgpu engine · f32, df64, f64</text>
+  <text class="dim" x="628" y="687">pure or mixed states</text>
+
+  <text x="36" y="727">QPU</text>
+  <rect class="cell" x="124.5" y="710.5" width="112" height="24"/> <text class="m" x="131" y="727">CircuitBackend</text>
+  <line class="wire" x1="237" y1="722.5" x2="255" y2="722.5" marker-end="url(#arrow)"/>
+  <rect class="cell" x="256.5" y="710.5" width="78" height="24"/> <text class="m" x="263" y="727">decompose</text>
+  <line class="wire" x1="335" y1="722.5" x2="353" y2="722.5" marker-end="url(#arrow)"/>
+  <rect class="cell" x="354.5" y="710.5" width="50" height="24"/> <text class="m" x="361" y="727">route</text>
+  <line class="wire" x1="405" y1="722.5" x2="423" y2="722.5" marker-end="url(#arrow)"/>
+  <rect class="cell" x="424.5" y="710.5" width="150" height="24"/> <text class="m" x="431" y="727">lower</text> <text x="474" y="727">{SX, X, Rz, CX}</text>
+  <line class="wire" x1="575" y1="722.5" x2="593" y2="722.5" marker-end="url(#arrow)"/>
+  <rect class="cell" x="594.5" y="710.5" width="72" height="24"/> <text class="m" x="601" y="727">peephole</text>
+  <line class="wire" x1="667" y1="722.5" x2="685" y2="722.5" marker-end="url(#arrow)"/>
+  <rect class="cell" x="686.5" y="710.5" width="158" height="24"/> <text x="694" y="727">mock · IBM · IonQ · IQM</text>
+
+  <text class="dim" x="124" y="756">ops are buffered until qobserve, compiled by cqam-micro, and run for shots;</text>
+  <text class="dim" x="124" y="774">the counts come back as dist, prob or sample. IBM: Qiskit, OpenQASM 2 · IonQ: QIS JSON · IQM: PRX, CZ</text>
+</svg>

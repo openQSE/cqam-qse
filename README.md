@@ -151,38 +151,10 @@ macOS, and Windows.
 
 ## Architecture
 
-```
-                  ┌─────────────────────────────────┐
-                  │       Classical Subsystem        │
-                  │                                  │
-                  │  r0-r15  (16 x i64)   integers  │
-                  │  f0-f15  (16 x f64)   floats    │
-                  │  z0-z15  (16 x C64)   complex   │
-                  │                                  │
-                  │  CMEM    (64K x i64)   memory   │
-                  │  PSW     condition/trap flags    │
-                  │  CS      call stack              │
-                  │  ISR     interrupt vector table  │
-                  ├──────────────────────────────────┤
-                  │     Classical-Quantum Bridge     │
-                  │                                  │
-                  │  h0-h7  (8 x HybridValue)       │
-                  │    qobserve ↓   ↑ hreduce       │
-                  ├──────────────────────────────────┤
-                  │       Quantum Subsystem          │
-                  │                                  │
-                  │  q0-q7  (8 x QuantumRegister)   │
-                  │    Pure(Statevector) O(2^n)      │
-                  │    Mixed(DensityMatrix) O(4^n)   │
-                  │  QMEM   (256 x QuantumRegister) │
-                  │                                  │
-                  │  Kernels: Fourier, Fourier_inv,  │
-                  │   Grover, Diffuse, Rotate,       │
-                  │   PhaseShift, Entangle, Init,    │
-                  │   ControlledU, DiagonalUnitary,  │
-                  │   Permutation                    │
-                  └─────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="reference/architecture-dark.svg">
+  <img alt="CQAM architecture: classical layer (r, f, z registers, CMEM, PSW, call stack, ISR); ensemble (h0-h7); quantum layer (q0-q7, QMEM, kernels, gates); execution on the CPU or wgpu simulator or on a QPU through cqam-micro" src="reference/architecture.svg" width="880">
+</picture>
 
 This layered architecture enforces physical realism throughout. The no-cloning
 theorem is respected at every boundary: quantum state cannot be copied into the
