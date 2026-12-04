@@ -628,6 +628,178 @@ impl Instruction {
         }
     }
 
+    /// The registers the instruction reads or writes, as (file, index):
+    /// its register operands, the context registers its mode uses, and the
+    /// registers an `ecall` reads by its calling convention. Registers
+    /// chosen at run time (`ecall print_cmpx`'s Z register, `dump_regs`)
+    /// are not listed. The order is unspecified, and a register can appear
+    /// twice.
+    pub fn registers(&self) -> Vec<(RegFile, u8)> {
+        use RegFile::{F, H, Q, R, Z};
+        // `count` registers of `file` from `base`, stopping at index 255.
+        let run = |file: RegFile, base: u8, count: u16| {
+            (0..count).filter_map(move |i| u8::try_from(base as u16 + i).ok().map(|r| (file, r)))
+        };
+        match self {
+            Instruction::Nop
+            | Instruction::Label(_)
+            | Instruction::Jmp { .. }
+            | Instruction::Call { .. }
+            | Instruction::Ret
+            | Instruction::Halt
+            | Instruction::HFork
+            | Instruction::HMerge
+            | Instruction::HAtmS
+            | Instruction::HAtmE
+            | Instruction::JmpF { .. }
+            | Instruction::JmpFN { .. }
+            | Instruction::Jgt { .. }
+            | Instruction::Jle { .. }
+            | Instruction::Reti
+            | Instruction::SetIV { .. } => vec![],
+
+            Instruction::IAdd { dst, lhs, rhs }
+            | Instruction::ISub { dst, lhs, rhs }
+            | Instruction::IMul { dst, lhs, rhs }
+            | Instruction::IDiv { dst, lhs, rhs }
+            | Instruction::IMod { dst, lhs, rhs }
+            | Instruction::IAnd { dst, lhs, rhs }
+            | Instruction::IOr { dst, lhs, rhs }
+            | Instruction::IXor { dst, lhs, rhs }
+            | Instruction::IEq { dst, lhs, rhs }
+            | Instruction::ILt { dst, lhs, rhs }
+            | Instruction::IGt { dst, lhs, rhs } => vec![(R, *dst), (R, *lhs), (R, *rhs)],
+            Instruction::INot { dst, src }
+            | Instruction::IInc { dst, src }
+            | Instruction::IDec { dst, src }
+            | Instruction::IMov { dst, src }
+            | Instruction::IShl { dst, src, .. }
+            | Instruction::IShr { dst, src, .. } => vec![(R, *dst), (R, *src)],
+            Instruction::ILdi { dst, .. }
+            | Instruction::ILdm { dst, .. }
+            | Instruction::IQCfg { dst }
+            | Instruction::ICCfg { dst }
+            | Instruction::ITid { dst } => vec![(R, *dst)],
+            Instruction::IStr { src, .. } | Instruction::ICmpI { src, .. } => vec![(R, *src)],
+            Instruction::ICmp { lhs, rhs } => vec![(R, *lhs), (R, *rhs)],
+            Instruction::Jif { pred, .. } => vec![(R, *pred)],
+
+            Instruction::FAdd { dst, lhs, rhs }
+            | Instruction::FSub { dst, lhs, rhs }
+            | Instruction::FMul { dst, lhs, rhs }
+            | Instruction::FDiv { dst, lhs, rhs }
+            | Instruction::FAtan2 { dst, lhs, rhs } => vec![(F, *dst), (F, *lhs), (F, *rhs)],
+            Instruction::FEq { dst, lhs, rhs }
+            | Instruction::FLt { dst, lhs, rhs }
+            | Instruction::FGt { dst, lhs, rhs } => vec![(R, *dst), (F, *lhs), (F, *rhs)],
+            Instruction::FMov { dst, src }
+            | Instruction::FSin { dst, src }
+            | Instruction::FCos { dst, src }
+            | Instruction::FSqrt { dst, src } => vec![(F, *dst), (F, *src)],
+            Instruction::FLdi { dst, .. } | Instruction::FLdm { dst, .. } => vec![(F, *dst)],
+            Instruction::FStr { src, .. } => vec![(F, *src)],
+
+            Instruction::ZAdd { dst, lhs, rhs }
+            | Instruction::ZSub { dst, lhs, rhs }
+            | Instruction::ZMul { dst, lhs, rhs }
+            | Instruction::ZDiv { dst, lhs, rhs } => vec![(Z, *dst), (Z, *lhs), (Z, *rhs)],
+            Instruction::ZMov { dst, src } => vec![(Z, *dst), (Z, *src)],
+            Instruction::ZLdi { dst, .. } | Instruction::ZLdm { dst, .. } => vec![(Z, *dst)],
+            Instruction::ZStr { src, .. } => vec![(Z, *src)],
+
+            Instruction::ILdx { dst, addr_reg } => vec![(R, *dst), (R, *addr_reg)],
+            Instruction::IStrx { src, addr_reg } => vec![(R, *src), (R, *addr_reg)],
+            Instruction::FLdx { dst, addr_reg } => vec![(F, *dst), (R, *addr_reg)],
+            Instruction::FStrx { src, addr_reg } => vec![(F, *src), (R, *addr_reg)],
+            Instruction::ZLdx { dst, addr_reg } => vec![(Z, *dst), (R, *addr_reg)],
+            Instruction::ZStrx { src, addr_reg } => vec![(Z, *src), (R, *addr_reg)],
+
+            Instruction::CvtIF { dst_f, src_i } => vec![(F, *dst_f), (R, *src_i)],
+            Instruction::CvtFI { dst_i, src_f } => vec![(R, *dst_i), (F, *src_f)],
+            Instruction::CvtFZ { dst_z, src_f } => vec![(Z, *dst_z), (F, *src_f)],
+            Instruction::CvtZF { dst_f, src_z } => vec![(F, *dst_f), (Z, *src_z)],
+
+            Instruction::Ecall { proc_id } => match proc_id {
+                ProcId::PrintInt | ProcId::PrintChar | ProcId::PrintCmpx => vec![(R, 0)],
+                ProcId::PrintFloat => vec![(F, 0)],
+                ProcId::PrintStr => vec![(R, 0), (R, 1)],
+                ProcId::PrintHist => vec![(R, 0), (R, 1), (R, 2)],
+                ProcId::DumpRegs => vec![],
+            },
+
+            Instruction::QPrep { dst, .. } => vec![(Q, *dst)],
+            Instruction::QPreps { dst, z_start, count } => {
+                std::iter::once((Q, *dst)).chain(run(Z, *z_start, 2 * *count as u16)).collect()
+            }
+            Instruction::QPrepR { dst, dist_reg } => vec![(Q, *dst), (R, *dist_reg)],
+            Instruction::QPrepN { dst, qubit_count_reg, .. } => {
+                vec![(Q, *dst), (R, *qubit_count_reg)]
+            }
+            Instruction::QPrepsm { dst, r_base, r_count } => {
+                vec![(Q, *dst), (R, *r_base), (R, *r_count)]
+            }
+            Instruction::QMixed { dst, base_addr_reg, count_reg } => {
+                vec![(Q, *dst), (R, *base_addr_reg), (R, *count_reg)]
+            }
+            Instruction::QEncode { dst, src_base, count, file_sel } => {
+                let file = RegFile::from(*file_sel);
+                std::iter::once((Q, *dst)).chain(run(file, *src_base, *count as u16)).collect()
+            }
+            Instruction::QKernel { dst, src, ctx0, ctx1, .. } => {
+                vec![(Q, *dst), (Q, *src), (R, *ctx0), (R, *ctx1)]
+            }
+            Instruction::QKernelF { dst, src, fctx0, fctx1, .. } => {
+                vec![(Q, *dst), (Q, *src), (F, *fctx0), (F, *fctx1)]
+            }
+            Instruction::QKernelZ { dst, src, zctx0, zctx1, .. } => {
+                vec![(Q, *dst), (Q, *src), (Z, *zctx0), (Z, *zctx1)]
+            }
+            Instruction::QObserve { dst_h, src_q, mode, ctx0, .. } => match mode {
+                ObserveMode::Prob => vec![(H, *dst_h), (Q, *src_q), (R, *ctx0)],
+                ObserveMode::Dist | ObserveMode::Sample => vec![(H, *dst_h), (Q, *src_q)],
+            },
+            Instruction::QLoad { dst_q, .. } => vec![(Q, *dst_q)],
+            Instruction::QStore { src_q, .. } => vec![(Q, *src_q)],
+            Instruction::QHadM { dst, src, mask_reg }
+            | Instruction::QFlip { dst, src, mask_reg }
+            | Instruction::QPhase { dst, src, mask_reg } => {
+                vec![(Q, *dst), (Q, *src), (R, *mask_reg)]
+            }
+            Instruction::QCnot { dst, src, ctrl_qubit_reg: a, tgt_qubit_reg: b }
+            | Instruction::QCz { dst, src, ctrl_qubit_reg: a, tgt_qubit_reg: b }
+            | Instruction::QSwap { dst, src, qubit_a_reg: a, qubit_b_reg: b }
+            | Instruction::QCustom { dst, src, base_addr_reg: a, dim_reg: b } => {
+                vec![(Q, *dst), (Q, *src), (R, *a), (R, *b)]
+            }
+            Instruction::QRot { dst, src, qubit_reg, angle_freg, .. } => {
+                vec![(Q, *dst), (Q, *src), (R, *qubit_reg), (F, *angle_freg)]
+            }
+            Instruction::QPtrace { dst, src, num_qubits_a_reg: reg }
+            | Instruction::QReset { dst, src, qubit_reg: reg } => {
+                vec![(Q, *dst), (Q, *src), (R, *reg)]
+            }
+            Instruction::QMeas { dst_r, src_q, qubit_reg } => {
+                vec![(R, *dst_r), (Q, *src_q), (R, *qubit_reg)]
+            }
+            Instruction::QTensor { dst, src0, src1 } => vec![(Q, *dst), (Q, *src0), (Q, *src1)],
+            Instruction::QXch { qa, qb } => vec![(Q, *qa), (Q, *qb)],
+
+            // EXPECT also reads its eigenvalues' CMEM base from R[dst].
+            Instruction::HReduce { src, dst, func } => {
+                let out = match func.output_file() {
+                    ReduceOutput::IntReg => R,
+                    ReduceOutput::FloatReg => F,
+                    ReduceOutput::ComplexReg => Z,
+                };
+                let mut regs = vec![(H, *src), (out, *dst)];
+                if *func == ReduceFn::Expect {
+                    regs.push((R, *dst));
+                }
+                regs
+            }
+        }
+    }
+
     /// Mutable access to the target; see [`Instruction::target`].
     pub fn target_mut(&mut self) -> Option<&mut String> {
         match self {
@@ -732,6 +904,7 @@ pub fn address_target(target: &str) -> Option<usize> {
 // =============================================================================
 
 use crate::error::CqamError;
+use crate::register::RegFile;
 use std::fmt;
 
 /// Trap IDs for SetIV instruction.

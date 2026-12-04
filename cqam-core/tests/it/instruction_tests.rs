@@ -317,3 +317,49 @@ fn test_instruction_classes() {
         assert!(used.contains(&class), "no opcode is {}", class.name());
     }
 }
+
+/// Instruction::registers lists register operands with their files, the
+/// context registers a mode uses, ranges, and calling-convention registers.
+#[test]
+fn test_instruction_registers() {
+    use cqam_core::register::RegFile::{F, H, Q, R, Z};
+    let sorted = |instr: Instruction| {
+        let mut regs = instr.registers();
+        regs.sort_by_key(|&(file, index)| (file.prefix(), index));
+        regs.dedup();
+        regs
+    };
+    let observe = |mode| Instruction::QObserve { dst_h: 1, src_q: 2, mode, ctx0: 3, ctx1: 4 };
+
+    assert_eq!(sorted(Instruction::IAdd { dst: 1, lhs: 2, rhs: 3 }), [(R, 1), (R, 2), (R, 3)]);
+    assert_eq!(sorted(Instruction::FEq { dst: 1, lhs: 2, rhs: 3 }), [(F, 2), (F, 3), (R, 1)]);
+    assert_eq!(sorted(Instruction::CvtFZ { dst_z: 4, src_f: 5 }), [(F, 5), (Z, 4)]);
+    // prob reads R[ctx0]; dist and sample read no context register.
+    assert_eq!(sorted(observe(ObserveMode::Prob)), [(H, 1), (Q, 2), (R, 3)]);
+    assert_eq!(sorted(observe(ObserveMode::Dist)), [(H, 1), (Q, 2)]);
+    assert_eq!(sorted(observe(ObserveMode::Sample)), [(H, 1), (Q, 2)]);
+    assert_eq!(
+        sorted(Instruction::QHadM { dst: 0, src: 1, mask_reg: 7 }),
+        [(Q, 0), (Q, 1), (R, 7)]
+    );
+    // qpreps reads 2 * count Z registers from z_start.
+    assert_eq!(
+        sorted(Instruction::QPreps { dst: 0, z_start: 2, count: 3 }),
+        [(Q, 0), (Z, 2), (Z, 3), (Z, 4), (Z, 5), (Z, 6), (Z, 7)]
+    );
+    assert_eq!(
+        sorted(Instruction::QEncode { dst: 0, src_base: 1, count: 2, file_sel: FileSel::FFile }),
+        [(F, 1), (F, 2), (Q, 0)]
+    );
+    // A run past index 255 stops there instead of overflowing.
+    let wide = Instruction::QEncode { dst: 0, src_base: 250, count: 10, file_sel: FileSel::RFile };
+    assert_eq!(sorted(wide).len(), 1 + 6);
+    // EXPECT reads its CMEM base from R[dst] and writes F[dst].
+    let expect = Instruction::HReduce { src: 1, dst: 2, func: ReduceFn::Expect };
+    assert_eq!(sorted(expect), [(F, 2), (H, 1), (R, 2)]);
+    let mean = Instruction::HReduce { src: 1, dst: 2, func: ReduceFn::Mean };
+    assert_eq!(sorted(mean), [(F, 2), (H, 1)]);
+    let hist = Instruction::Ecall { proc_id: ProcId::PrintHist };
+    assert_eq!(sorted(hist), [(R, 0), (R, 1), (R, 2)]);
+    assert!(Instruction::Halt.registers().is_empty());
+}
