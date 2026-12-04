@@ -11,7 +11,7 @@ use cqam_as::binary::{read_cqb, write_cqb};
 use cqam_as::disassembler::disassemble_one;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
-use cqam_core::opcode::{decode, mnemonic};
+use cqam_core::opcode::{OPCODES, decode};
 use cqam_core::parser::parse_instruction;
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -76,8 +76,11 @@ start:
 
 #[test]
 fn every_opcode_is_drawn() {
-    let opcodes = (0..=255u8).filter(|&op| mnemonic(op).is_some()).count();
-    assert_eq!(formats().len(), opcodes);
+    // The opcodes the decoder accepts are exactly those of the opcode table.
+    let decoded: Vec<u32> = formats().iter().map(|&(op, _)| op).collect();
+    let mut table: Vec<u32> = OPCODES.iter().map(|&(op, _)| op as u32).collect();
+    table.sort_unstable();
+    assert_eq!(decoded, table);
 }
 
 proptest! {

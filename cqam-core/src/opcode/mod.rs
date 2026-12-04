@@ -9,8 +9,8 @@ pub mod constants;
 pub mod decode;
 pub mod encode;
 
-pub use constants::op;
-pub use decode::{decode, decode_with_debug, mnemonic};
+pub use constants::{OPCODES, mnemonic, op};
+pub use decode::{decode, decode_with_debug};
 pub use encode::{encode, encode_label};
 
 // =============================================================================

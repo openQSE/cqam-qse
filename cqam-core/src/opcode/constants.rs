@@ -1,162 +1,207 @@
 //! Opcode byte constants and format-level limits for the CQAM ISA.
 //!
-//! Contains the `op` module (one constant per ISA instruction) and the
-//! bit-width limits used by the encoder and decoder.
+//! Contains the opcode table (the `op` constants, `OPCODES` and `mnemonic`)
+//! and the bit-width limits used by the encoder and decoder.
 
-/// Opcode byte constants for every ISA instruction.
+/// The opcode table: each instruction's mnemonic and opcode byte, once.
 ///
-/// Grouped by domain with reserved gaps for future expansion.
-/// See `reference/opcodes.md` for the complete opcode table.
-pub mod op {
+/// It defines the `op` constants, [`OPCODES`] and [`mnemonic`], and a
+/// duplicate opcode byte fails the build.
+macro_rules! opcode_table {
+    ($($name:ident = $code:literal,)*) => {
+        /// Opcode byte constants for every ISA instruction.
+        ///
+        /// Grouped by domain with reserved gaps for future expansion.
+        /// See `reference/opcodes.md` for the complete opcode table.
+        pub mod op {
+            $(
+                #[doc = concat!("`", stringify!($name), "`")]
+                pub const $name: u8 = $code;
+            )*
+        }
+
+        /// Every assigned opcode and its mnemonic (uppercase), in table order.
+        pub const OPCODES: &[(u8, &str)] = &[$(($code, stringify!($name))),*];
+    };
+}
+
+opcode_table! {
     // -- NOP (0x00) -----------------------------------------------------------
-    pub const NOP: u8 = 0x00;
+    NOP = 0x00,
 
     // -- Integer operations (0x01-0x11) ---------------------------------------
-    pub const IADD: u8 = 0x01;
-    pub const ISUB: u8 = 0x02;
-    pub const IMUL: u8 = 0x03;
-    pub const IDIV: u8 = 0x04;
-    pub const IMOD: u8 = 0x05;
-    pub const IAND: u8 = 0x06;
-    pub const IOR: u8 = 0x07;
-    pub const IXOR: u8 = 0x08;
-    pub const INOT: u8 = 0x09;
-    pub const ISHL: u8 = 0x0A;
-    pub const ISHR: u8 = 0x0B;
-    pub const ILDI: u8 = 0x0C;
-    pub const ILDM: u8 = 0x0D;
-    pub const ISTR: u8 = 0x0E;
-    pub const IEQ: u8 = 0x0F;
-    pub const ILT: u8 = 0x10;
-    pub const IGT: u8 = 0x11;
+    IADD = 0x01,
+    ISUB = 0x02,
+    IMUL = 0x03,
+    IDIV = 0x04,
+    IMOD = 0x05,
+    IAND = 0x06,
+    IOR = 0x07,
+    IXOR = 0x08,
+    INOT = 0x09,
+    ISHL = 0x0A,
+    ISHR = 0x0B,
+    ILDI = 0x0C,
+    ILDM = 0x0D,
+    ISTR = 0x0E,
+    IEQ = 0x0F,
+    ILT = 0x10,
+    IGT = 0x11,
 
     // -- Float operations (0x12-0x1B) -----------------------------------------
-    pub const FADD: u8 = 0x12;
-    pub const FSUB: u8 = 0x13;
-    pub const FMUL: u8 = 0x14;
-    pub const FDIV: u8 = 0x15;
-    pub const FLDI: u8 = 0x16;
-    pub const FLDM: u8 = 0x17;
-    pub const FSTR: u8 = 0x18;
-    pub const FEQ: u8 = 0x19;
-    pub const FLT: u8 = 0x1A;
-    pub const FGT: u8 = 0x1B;
+    FADD = 0x12,
+    FSUB = 0x13,
+    FMUL = 0x14,
+    FDIV = 0x15,
+    FLDI = 0x16,
+    FLDM = 0x17,
+    FSTR = 0x18,
+    FEQ = 0x19,
+    FLT = 0x1A,
+    FGT = 0x1B,
 
     // -- Complex operations (0x1C-0x22) ---------------------------------------
-    pub const ZADD: u8 = 0x1C;
-    pub const ZSUB: u8 = 0x1D;
-    pub const ZMUL: u8 = 0x1E;
-    pub const ZDIV: u8 = 0x1F;
-    pub const ZLDI: u8 = 0x20;
-    pub const ZLDM: u8 = 0x21;
-    pub const ZSTR: u8 = 0x22;
+    ZADD = 0x1C,
+    ZSUB = 0x1D,
+    ZMUL = 0x1E,
+    ZDIV = 0x1F,
+    ZLDI = 0x20,
+    ZLDM = 0x21,
+    ZSTR = 0x22,
 
     // -- Type conversions (0x23-0x26) -----------------------------------------
-    pub const CVTIF: u8 = 0x23;
-    pub const CVTFI: u8 = 0x24;
-    pub const CVTFZ: u8 = 0x25;
-    pub const CVTZF: u8 = 0x26;
+    CVTIF = 0x23,
+    CVTFI = 0x24,
+    CVTFZ = 0x25,
+    CVTZF = 0x26,
 
     // -- Control flow (0x27-0x2C) ---------------------------------------------
-    pub const JMP: u8 = 0x27;
-    pub const JIF: u8 = 0x28;
-    pub const CALL: u8 = 0x29;
-    pub const RET: u8 = 0x2A;
-    pub const HALT: u8 = 0x2B;
-    pub const LABEL: u8 = 0x2C;
+    JMP = 0x27,
+    JIF = 0x28,
+    CALL = 0x29,
+    RET = 0x2A,
+    HALT = 0x2B,
+    LABEL = 0x2C,
 
     // -- Interrupt handling (0x2D-0x2E) ---------------------------------------
-    pub const RETI: u8 = 0x2D;
-    pub const SETIV: u8 = 0x2E;
+    RETI = 0x2D,
+    SETIV = 0x2E,
 
     // -- Environment call (0x2F) -----------------------------------------------
-    pub const ECALL: u8 = 0x2F;
+    ECALL = 0x2F,
 
     // -- Quantum operations (0x30-0x34) ---------------------------------------
-    pub const QPREP: u8 = 0x30;
-    pub const QKERNEL: u8 = 0x31;
-    pub const QOBSERVE: u8 = 0x32;
-    pub const QLOAD: u8 = 0x33;
-    pub const QSTORE: u8 = 0x34;
+    QPREP = 0x30,
+    QKERNEL = 0x31,
+    QOBSERVE = 0x32,
+    QLOAD = 0x33,
+    QSTORE = 0x34,
 
     // -- Register-indirect memory (0x35-0x37, 0x3C-0x3E) ---------------------
-    pub const ILDX: u8 = 0x35;
-    pub const ISTRX: u8 = 0x36;
-    pub const FLDX: u8 = 0x37;
-    pub const FSTRX: u8 = 0x3C;
-    pub const ZLDX: u8 = 0x3D;
-    pub const ZSTRX: u8 = 0x3E;
+    ILDX = 0x35,
+    ISTRX = 0x36,
+    FLDX = 0x37,
+    FSTRX = 0x3C,
+    ZLDX = 0x3D,
+    ZSTRX = 0x3E,
 
     // -- Quantum kernel operations (0x40-0x44) --------------------------------
     // 0x40 reserved (was QSAMPLE, removed: violates physical realism)
-    pub const QKERNELF: u8 = 0x41;
-    pub const QKERNELZ: u8 = 0x42;
-    pub const QPREPR: u8 = 0x43;
-    pub const QENCODE: u8 = 0x44;
+    QKERNELF = 0x41,
+    QKERNELZ = 0x42,
+    QPREPR = 0x43,
+    QENCODE = 0x44,
 
     // -- Masked register-level gate operations (0x45-0x47) --------------------
-    pub const QHADM: u8 = 0x45;
-    pub const QFLIP: u8 = 0x46;
-    pub const QPHASE: u8 = 0x47;
+    QHADM = 0x45,
+    QFLIP = 0x46,
+    QPHASE = 0x47,
 
     // -- Qubit-level gate operations (0x48-0x4A) ------------------------------
-    pub const QCNOT: u8 = 0x48;
-    pub const QROT: u8 = 0x49;
-    pub const QMEAS: u8 = 0x4A;
+    QCNOT = 0x48,
+    QROT = 0x49,
+    QMEAS = 0x4A,
 
     // -- Extended quantum operations (0x4B-0x4E) ------------------------------
-    pub const QTENSOR: u8 = 0x4B;
-    pub const QCUSTOM: u8 = 0x4C;
-    pub const QCZ: u8 = 0x4D;
-    pub const QSWAP: u8 = 0x4E;
+    QTENSOR = 0x4B,
+    QCUSTOM = 0x4C,
+    QCZ = 0x4D,
+    QSWAP = 0x4E,
 
     // -- Mixed-state, partial-trace, reset, and float math (0x4F-0x57) --------
-    pub const QMIXED: u8 = 0x4F;
-    pub const QPREPN: u8 = 0x51;
-    pub const FSIN: u8 = 0x52;
-    pub const FCOS: u8 = 0x53;
-    pub const FATAN2: u8 = 0x54;
-    pub const FSQRT: u8 = 0x55;
-    pub const QPTRACE: u8 = 0x56;
-    pub const QRESET: u8 = 0x57;
+    QMIXED = 0x4F,
+    QPREPN = 0x51,
+    FSIN = 0x52,
+    FCOS = 0x53,
+    FATAN2 = 0x54,
+    FSQRT = 0x55,
+    QPTRACE = 0x56,
+    QRESET = 0x57,
 
     // -- Product state preparation (0x5D-0x5E) --------------------------------
-    pub const QPREPS: u8 = 0x5D;
-    pub const QPREPSM: u8 = 0x5E;
+    QPREPS = 0x5D,
+    QPREPSM = 0x5E,
 
     // -- Configuration query (0x58) -------------------------------------------
-    pub const IQCFG: u8 = 0x58;
+    IQCFG = 0x58,
 
     // -- Thread configuration (0x59-0x5C) -------------------------------------
-    pub const ICCFG: u8 = 0x59;
-    pub const ITID: u8 = 0x5A;
-    pub const HATMS: u8 = 0x5B;
-    pub const HATME: u8 = 0x5C;
+    ICCFG = 0x59,
+    ITID = 0x5A,
+    HATMS = 0x5B,
+    HATME = 0x5C,
 
     // -- Integer increment/decrement (0x60-0x61) ------------------------------
-    pub const IINC: u8 = 0x60;
-    pub const IDEC: u8 = 0x61;
+    IINC = 0x60,
+    IDEC = 0x61,
 
     // -- Register move (0x62-0x64) -------------------------------------------
-    pub const IMOV: u8 = 0x62;
-    pub const FMOV: u8 = 0x63;
-    pub const ZMOV: u8 = 0x64;
+    IMOV = 0x62,
+    FMOV = 0x63,
+    ZMOV = 0x64,
 
     // -- Quantum register handle swap (0x65) ----------------------------------
-    pub const QXCH: u8 = 0x65;
+    QXCH = 0x65,
 
     // -- Conditional jump extensions (0x66-0x6A) ------------------------------
-    pub const ICMP: u8 = 0x66;
-    pub const ICMPI: u8 = 0x67;
-    pub const JMPFN: u8 = 0x68;
-    pub const JGT: u8 = 0x69;
-    pub const JLE: u8 = 0x6A;
+    ICMP = 0x66,
+    ICMPI = 0x67,
+    JMPFN = 0x68,
+    JGT = 0x69,
+    JLE = 0x6A,
 
     // -- Hybrid operations (0x38-0x3B) ----------------------------------------
-    pub const HFORK: u8 = 0x38;
-    pub const HMERGE: u8 = 0x39;
-    pub const JMPF: u8 = 0x3A;
-    pub const HREDUCE: u8 = 0x3B;
+    HFORK = 0x38,
+    HMERGE = 0x39,
+    JMPF = 0x3A,
+    HREDUCE = 0x3B,
+}
+
+/// [`OPCODES`] indexed by opcode byte. Building it checks that no byte is
+/// assigned twice.
+const MNEMONICS: [Option<&str>; 256] = {
+    let mut table = [None; 256];
+    let mut i = 0;
+    while i < OPCODES.len() {
+        let (code, name) = OPCODES[i];
+        assert!(table[code as usize].is_none(), "an opcode byte is assigned twice");
+        table[code as usize] = Some(name);
+        i += 1;
+    }
+    table
+};
+
+/// Return the mnemonic string for an opcode byte, or `None` if unrecognized.
+///
+/// # Examples
+///
+/// ```
+/// use cqam_core::opcode::{mnemonic, op};
+/// assert_eq!(mnemonic(op::IADD), Some("IADD"));
+/// assert_eq!(mnemonic(0xFF), None);
+/// ```
+pub fn mnemonic(opcode: u8) -> Option<&'static str> {
+    MNEMONICS[opcode as usize]
 }
 
 // =============================================================================

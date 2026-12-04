@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::error::CqamError;
 use crate::instruction::*;
 
-use super::constants::op;
+use super::constants::{mnemonic, op};
 
 /// Decode a 32-bit instruction word into an `Instruction`.
 ///
@@ -589,124 +589,6 @@ fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruct
 
         // -- Unknown opcode ---------------------------------------------------
         _ => Err(CqamError::InvalidOpcode(opcode)),
-    }
-}
-
-/// Return the mnemonic string for an opcode byte, or `None` if unrecognized.
-///
-/// # Examples
-///
-/// ```
-/// use cqam_core::opcode::{mnemonic, op};
-/// assert_eq!(mnemonic(op::IADD), Some("IADD"));
-/// assert_eq!(mnemonic(0xFF), None);
-/// ```
-pub fn mnemonic(opcode: u8) -> Option<&'static str> {
-    match opcode {
-        op::NOP => Some("NOP"),
-        op::IADD => Some("IADD"),
-        op::ISUB => Some("ISUB"),
-        op::IMUL => Some("IMUL"),
-        op::IDIV => Some("IDIV"),
-        op::IMOD => Some("IMOD"),
-        op::IAND => Some("IAND"),
-        op::IOR => Some("IOR"),
-        op::IXOR => Some("IXOR"),
-        op::INOT => Some("INOT"),
-        op::IINC => Some("IINC"),
-        op::IDEC => Some("IDEC"),
-        op::IMOV => Some("IMOV"),
-        op::FMOV => Some("FMOV"),
-        op::ZMOV => Some("ZMOV"),
-        op::ISHL => Some("ISHL"),
-        op::ISHR => Some("ISHR"),
-        op::ILDI => Some("ILDI"),
-        op::ILDM => Some("ILDM"),
-        op::ISTR => Some("ISTR"),
-        op::IEQ => Some("IEQ"),
-        op::ILT => Some("ILT"),
-        op::IGT => Some("IGT"),
-        op::FADD => Some("FADD"),
-        op::FSUB => Some("FSUB"),
-        op::FMUL => Some("FMUL"),
-        op::FDIV => Some("FDIV"),
-        op::FLDI => Some("FLDI"),
-        op::FLDM => Some("FLDM"),
-        op::FSTR => Some("FSTR"),
-        op::FEQ => Some("FEQ"),
-        op::FLT => Some("FLT"),
-        op::FGT => Some("FGT"),
-        op::ZADD => Some("ZADD"),
-        op::ZSUB => Some("ZSUB"),
-        op::ZMUL => Some("ZMUL"),
-        op::ZDIV => Some("ZDIV"),
-        op::ZLDI => Some("ZLDI"),
-        op::ZLDM => Some("ZLDM"),
-        op::ZSTR => Some("ZSTR"),
-        op::CVTIF => Some("CVTIF"),
-        op::CVTFI => Some("CVTFI"),
-        op::CVTFZ => Some("CVTFZ"),
-        op::CVTZF => Some("CVTZF"),
-        op::IQCFG => Some("IQCFG"),
-        op::ICCFG => Some("ICCFG"),
-        op::ITID => Some("ITID"),
-        op::HATMS => Some("HATMS"),
-        op::HATME => Some("HATME"),
-        op::JMP => Some("JMP"),
-        op::JIF => Some("JIF"),
-        op::CALL => Some("CALL"),
-        op::RET => Some("RET"),
-        op::HALT => Some("HALT"),
-        op::LABEL => Some("LABEL"),
-        op::QPREP => Some("QPREP"),
-        op::QKERNEL => Some("QKERNEL"),
-        op::QOBSERVE => Some("QOBSERVE"),
-        op::QLOAD => Some("QLOAD"),
-        op::QSTORE => Some("QSTORE"),
-        op::QKERNELF => Some("QKERNELF"),
-        op::QKERNELZ => Some("QKERNELZ"),
-        op::QXCH => Some("QXCH"),
-        op::QPREPR => Some("QPREPR"),
-        op::QENCODE => Some("QENCODE"),
-        op::QHADM => Some("QHADM"),
-        op::QFLIP => Some("QFLIP"),
-        op::QPHASE => Some("QPHASE"),
-        op::QCNOT => Some("QCNOT"),
-        op::QROT => Some("QROT"),
-        op::QMEAS => Some("QMEAS"),
-        op::QTENSOR => Some("QTENSOR"),
-        op::QCUSTOM => Some("QCUSTOM"),
-        op::QCZ => Some("QCZ"),
-        op::QSWAP => Some("QSWAP"),
-        op::QMIXED => Some("QMIXED"),
-        op::QPREPN => Some("QPREPN"),
-        op::FSIN => Some("FSIN"),
-        op::FCOS => Some("FCOS"),
-        op::FATAN2 => Some("FATAN2"),
-        op::FSQRT => Some("FSQRT"),
-        op::QPTRACE => Some("QPTRACE"),
-        op::QRESET => Some("QRESET"),
-        op::QPREPS => Some("QPREPS"),
-        op::QPREPSM => Some("QPREPSM"),
-        op::ILDX => Some("ILDX"),
-        op::ISTRX => Some("ISTRX"),
-        op::FLDX => Some("FLDX"),
-        op::FSTRX => Some("FSTRX"),
-        op::ZLDX => Some("ZLDX"),
-        op::ZSTRX => Some("ZSTRX"),
-        op::HFORK => Some("HFORK"),
-        op::HMERGE => Some("HMERGE"),
-        op::JMPF => Some("JMPF"),
-        op::JMPFN => Some("JMPFN"),
-        op::JGT => Some("JGT"),
-        op::JLE => Some("JLE"),
-        op::ICMP => Some("ICMP"),
-        op::ICMPI => Some("ICMPI"),
-        op::HREDUCE => Some("HREDUCE"),
-        op::RETI => Some("RETI"),
-        op::SETIV => Some("SETIV"),
-        op::ECALL => Some("ECALL"),
-        _ => None,
     }
 }
 
