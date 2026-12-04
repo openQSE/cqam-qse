@@ -26,6 +26,7 @@ use cqam_core::native_ir::NativeGateSet;
 use cqam_core::parser::{DataSection, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::{Precision, QuantumBackend};
 use cqam_core::register::HybridValue;
+use cqam_core::shot::ShotHistogram;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
 use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 use cqam_sim::backend::SimulationBackend;
@@ -33,6 +34,7 @@ use cqam_sim::engine::StateEngine;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::fork::ForkManager;
 use cqam_vm::step::{self, StepOutcome};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Run a complete CQAM program to termination with simulator configuration.
@@ -614,10 +616,7 @@ fn shot_outcomes(
     Ok(outcomes)
 }
 
-fn record_outcomes(
-    accumulators: &mut [std::collections::BTreeMap<u64, u32>; 8],
-    outcomes: [Option<u64>; 8],
-) {
+fn record_outcomes(accumulators: &mut [BTreeMap<u64, u32>; 8], outcomes: [Option<u64>; 8]) {
     for (acc, outcome) in accumulators.iter_mut().zip(outcomes) {
         if let Some(o) = outcome {
             *acc.entry(o).or_insert(0) += 1;
@@ -719,11 +718,13 @@ fn replay_in_parallel<B: QuantumBackend + Clone + Send + 'static>(
 /// section (QPREP→QOBSERVE while QF is on) is independently sampled
 /// N times:
 ///   - Fast path (deterministic section): resample the exact Dist in the H
-///     registers N times. Valid only when one run of the section determines
-///     the result, so every H result is a full distribution.
+///     registers N times ([`resample_hregs`]). Valid only when one run of
+///     the section determines the result, so every H result is a full
+///     distribution.
 ///   - Slow path (random section: QMEAS, QRESET or a sampled QOBSERVE in it,
 ///     or trajectory noise): replay the section N-1 more times from a
-///     snapshot and accumulate a histogram of the shots' outcomes.
+///     snapshot and accumulate a histogram of the shots' outcomes
+///     ([`replay_random_section`]).
 fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
@@ -732,12 +733,9 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     base_seed: u64,
     trajectory_noise: bool,
 ) -> Result<Option<EarlyStop>, CqamError> {
-    use cqam_core::shot::ShotHistogram;
-    use std::collections::BTreeMap;
-
-    let mut in_quantum_section = false;
-    let mut snapshot_ctx: Option<ExecutionContext> = None;
     let mut section_index: u64 = 0;
+    // The state the current quantum section began from, while in one.
+    let mut snapshot: Option<ExecutionContext> = None;
     // Whether the section must be replayed shot by shot: one run of it is a
     // single random draw (a measurement, reset or sample in it, or noise
     // trajectories), not the distribution every shot is drawn from.
@@ -753,17 +751,15 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
         let qf_before = ctx.psw.qf;
 
         // Section entry: QF is false, about to execute quantum-entry instruction
-        if !in_quantum_section && !qf_before && is_quantum_entry(instr) {
-            snapshot_ctx = Some(ctx.clone());
-            in_quantum_section = true;
+        if snapshot.is_none() && !qf_before && is_quantum_entry(instr) {
+            snapshot = Some(ctx.clone());
             section_random = trajectory_noise;
         }
 
-        if in_quantum_section && is_stochastic(instr) {
+        if snapshot.is_some() && is_stochastic(instr) {
             section_random = true;
         }
 
-        // Execute the instruction
         match step::step(ctx, &program, fork_mgr, backend) {
             Ok(StepOutcome::Halted { .. }) => break,
             Ok(_) => {}
@@ -771,118 +767,105 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
         }
 
         // Section exit: was in quantum section, QF just went false
-        if in_quantum_section && qf_before && !ctx.psw.qf {
-            let post_first_run = ctx.clone();
-
+        if qf_before
+            && !ctx.psw.qf
+            && let Some(snap) = snapshot.take()
+        {
+            let section = Section { base_seed, index: section_index, shots };
             if section_random {
-                // Slow path: replay the section for shots 1..N.
-                let mut accumulators: [BTreeMap<u64, u32>; 8] = Default::default();
-                record_outcomes(
-                    &mut accumulators,
-                    shot_outcomes(ctx, base_seed, section_index, 0)?,
-                );
-                let snap = snapshot_ctx.as_ref().unwrap();
-                let section = Section { base_seed, index: section_index, shots };
-                // Shots 1..N-1 run in parallel, on copies of the backend.
-                // The last runs on the backend itself and leaves its stream
-                // where a sequential replay would: the next section's first
-                // run continues it.
-                let last = shots.saturating_sub(1);
-                let parallel = if last > 1 {
-                    replay_in_parallel(snap, backend, 1..last, section)
-                } else {
-                    vec![]
-                };
-                let mut start = last;
-                for (shot_idx, outcomes) in parallel {
-                    match outcomes {
-                        Some(outcomes) => record_outcomes(&mut accumulators, outcomes),
-                        None => {
-                            start = shot_idx;
-                            break;
-                        }
-                    }
-                }
-                // From the first shot that stopped or failed, if any, the
-                // shots run here: the run stops in that shot's state, or
-                // with its error, as a sequential replay would.
-                for shot_idx in start.max(1)..shots {
-                    *ctx = snap.clone();
-                    if let Some(stop) = replay_section(ctx, backend, shot_idx, section)? {
-                        return Ok(Some(stop));
-                    }
-                    record_outcomes(
-                        &mut accumulators,
-                        shot_outcomes(ctx, base_seed, section_index, shot_idx as u64)?,
-                    );
-                }
-
-                // Restore canonical post-section state, write histograms
-                *ctx = post_first_run;
-                for i in 0..8u8 {
-                    if !accumulators[i as usize].is_empty() {
-                        let mut hist = ShotHistogram::new(shots);
-                        hist.counts = accumulators[i as usize].clone();
-                        let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
-                    }
+                if let Some(stop) = replay_random_section(ctx, backend, &snap, section)? {
+                    return Ok(Some(stop));
                 }
             } else {
-                // Fast path: resample exact distributions, read back once.
-                ctx.hregs_to_host()?;
-                for i in 0..8u8 {
-                    match ctx.hregs.get(i) {
-                        Ok(HybridValue::Dist(entries)) => {
-                            let hist = resample_dist(
-                                entries,
-                                shots,
-                                derive_seed(
-                                    base_seed,
-                                    section_index,
-                                    0,
-                                    STREAM_RESAMPLE + i as u64,
-                                ),
-                            );
-                            let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
-                        }
-                        Ok(HybridValue::Int(k)) => {
-                            let mut hist = ShotHistogram::new(shots);
-                            hist.counts.insert(*k as u64, shots);
-                            let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
-                        }
-                        _ => {}
-                    }
-                }
+                resample_hregs(ctx, section)?;
             }
-
-            in_quantum_section = false;
-            snapshot_ctx = None;
             section_index += 1;
         }
     }
 
-    // Program-exit flush: convert any remaining Dist/Int in H registers to Hist.
-    // This handles programs that end without closing a quantum section (QF still true)
-    // or programs where QOBSERVE results were never resampled.
-    ctx.hregs_to_host()?;
-    for i in 0..8u8 {
-        match ctx.hregs.get(i) {
-            Ok(HybridValue::Dist(entries)) => {
-                let hist = resample_dist(
-                    entries,
-                    shots,
-                    derive_seed(base_seed, section_index, 0, STREAM_RESAMPLE + i as u64),
-                );
-                let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
+    // Program exit: results not yet resampled, of a section the program did
+    // not close (QF still on) or of a QOBSERVE outside any section.
+    resample_hregs(ctx, Section { base_seed, index: section_index, shots })?;
+    Ok(None)
+}
+
+/// The shots of a random section: the first is the run that just ended
+/// (`ctx`), and shots 1..N replay the section from `snap`, the state it
+/// began from. The state is then the first run's, with each H register
+/// that gave the shots outcomes holding their histogram. If a replay
+/// stops the run, the state is that replay's, and its stop is returned.
+fn replay_random_section<B: QuantumBackend + Clone + Send + 'static>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    snap: &ExecutionContext,
+    section: Section,
+) -> Result<Option<EarlyStop>, CqamError> {
+    let Section { base_seed, index, shots } = section;
+    let first_run = ctx.clone();
+    let mut accumulators: [BTreeMap<u64, u32>; 8] = Default::default();
+    record_outcomes(&mut accumulators, shot_outcomes(ctx, base_seed, index, 0)?);
+    // Shots 1..N-1 run in parallel, on copies of the backend. The last runs
+    // on the backend itself and leaves its stream where a sequential replay
+    // would: the next section's first run continues it.
+    let last = shots.saturating_sub(1);
+    let parallel =
+        if last > 1 { replay_in_parallel(snap, backend, 1..last, section) } else { vec![] };
+    let mut start = last;
+    for (shot_idx, outcomes) in parallel {
+        match outcomes {
+            Some(outcomes) => record_outcomes(&mut accumulators, outcomes),
+            None => {
+                start = shot_idx;
+                break;
             }
-            Ok(HybridValue::Int(k)) => {
-                let mut hist = ShotHistogram::new(shots);
-                hist.counts.insert(*k as u64, shots);
-                let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
-            }
-            _ => {}
+        }
+    }
+    // From the first shot that stopped or failed, if any, the shots run
+    // here: the run stops in that shot's state, or with its error, as a
+    // sequential replay would.
+    for shot_idx in start.max(1)..shots {
+        *ctx = snap.clone();
+        if let Some(stop) = replay_section(ctx, backend, shot_idx, section)? {
+            return Ok(Some(stop));
+        }
+        record_outcomes(&mut accumulators, shot_outcomes(ctx, base_seed, index, shot_idx as u64)?);
+    }
+
+    *ctx = first_run;
+    for (i, counts) in (0u8..).zip(accumulators) {
+        if !counts.is_empty() {
+            let mut hist = ShotHistogram::new(shots);
+            hist.counts = counts;
+            let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
         }
     }
     Ok(None)
+}
+
+/// The shots of a section whose results are exact, from one run: each H
+/// register's distribution is resampled for every shot (with the
+/// section's own stream), and an integer is every shot's outcome. Device
+/// results are read back first.
+fn resample_hregs(ctx: &mut ExecutionContext, section: Section) -> Result<(), CqamError> {
+    let Section { base_seed, index, shots } = section;
+    ctx.hregs_to_host()?;
+    for i in 0..8u8 {
+        let hist = match ctx.hregs.get(i) {
+            Ok(HybridValue::Dist(entries)) => resample_dist(
+                entries,
+                shots,
+                derive_seed(base_seed, index, 0, STREAM_RESAMPLE + i as u64),
+            ),
+            Ok(HybridValue::Int(k)) => {
+                let mut hist = ShotHistogram::new(shots);
+                hist.counts.insert(*k as u64, shots);
+                hist
+            }
+            _ => continue,
+        };
+        let _ = ctx.hregs.set(i, HybridValue::Hist(hist));
+    }
+    Ok(())
 }
 
 // =============================================================================
