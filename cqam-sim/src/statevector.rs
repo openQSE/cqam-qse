@@ -19,9 +19,9 @@ use cqam_core::quantum_state::QuantumState;
 use cqam_core::sampling::pick;
 use cqam_engine::prim::Prim;
 use rand::Rng;
-use rayon::prelude::*;
 
-use crate::constants::{EF_EPSILON, MAX_QUBITS, MAX_SV_QUBITS, PAR_THRESHOLD, SF_EPSILON};
+use crate::constants::{EF_EPSILON, MAX_QUBITS, MAX_SV_QUBITS, SF_EPSILON};
+use crate::par;
 
 /// Pure-state quantum register represented as a statevector.
 #[derive(Debug, Clone)]
@@ -264,20 +264,10 @@ impl Statevector {
         let mask = 1usize << bit;
 
         // Compute p(0)
-        let mut p0: f64 = if dim >= PAR_THRESHOLD {
-            crate::par::ordered_sum(dim, 0.0, |k| {
-                if k & mask == 0 { self.amplitudes[k].norm_sq() } else { 0.0 }
-            })
-        } else {
-            let mut p0 = 0.0;
-            for k in 0..dim {
-                if k & mask == 0 {
-                    p0 += self.amplitudes[k].norm_sq();
-                }
-            }
-            p0
-        };
-        p0 = p0.clamp(0.0, 1.0);
+        let p0 = par::ordered_sum(dim, 0.0, |k| {
+            if k & mask == 0 { self.amplitudes[k].norm_sq() } else { 0.0 }
+        })
+        .clamp(0.0, 1.0);
         let p1 = 1.0 - p0;
 
         // Sample outcome
@@ -286,35 +276,10 @@ impl Statevector {
 
         // Project and renormalize
         let outcome_bit = if outcome == 0 { 0 } else { mask };
-        let mut result = if dim >= PAR_THRESHOLD {
-            self.amplitudes
-                .par_iter()
-                .enumerate()
-                .map(|(k, &val)| if (k & mask) != outcome_bit { C64::ZERO } else { val })
-                .collect::<Vec<C64>>()
-        } else {
-            let mut result = self.amplitudes.clone();
-            for (k, val) in result.iter_mut().enumerate().take(dim) {
-                if (k & mask) != outcome_bit {
-                    *val = C64::ZERO;
-                }
-            }
-            result
-        };
-
-        // Renormalize
-        if p_outcome > 1e-30 {
-            let inv_norm = 1.0 / p_outcome.sqrt();
-            if dim >= PAR_THRESHOLD {
-                result.par_iter_mut().for_each(|amp| {
-                    *amp = amp.scale(inv_norm);
-                });
-            } else {
-                for amp in result.iter_mut() {
-                    *amp = amp.scale(inv_norm);
-                }
-            }
-        }
+        let inv_norm = if p_outcome > 1e-30 { 1.0 / p_outcome.sqrt() } else { 1.0 };
+        let result = par::map(dim, |k| {
+            if (k & mask) != outcome_bit { C64::ZERO } else { self.amplitudes[k].scale(inv_norm) }
+        });
 
         (outcome, Statevector { num_qubits: self.num_qubits, amplitudes: result })
     }
@@ -351,12 +316,7 @@ impl Statevector {
 
     /// Extract diagonal probabilities: |alpha_k|^2 for each k.
     pub fn diagonal_probabilities(&self) -> Vec<f64> {
-        let dim = self.dimension();
-        if dim >= PAR_THRESHOLD {
-            self.amplitudes.par_iter().map(|z| z.norm_sq()).collect()
-        } else {
-            self.amplitudes.iter().map(|z| z.norm_sq()).collect()
-        }
+        par::map(self.dimension(), |k| self.amplitudes[k].norm_sq())
     }
 }
 
@@ -393,27 +353,9 @@ impl Statevector {
 
         let dim_a = self.dimension();
         let dim_b = other.dimension();
-        let total_dim = dim_a * dim_b;
 
-        let amplitudes: Vec<C64> = if total_dim >= PAR_THRESHOLD {
-            let self_amps = &self.amplitudes;
-            let other_amps = &other.amplitudes;
-            (0..dim_a)
-                .into_par_iter()
-                .flat_map(|i| {
-                    let a_i = self_amps[i];
-                    (0..dim_b).map(|j| a_i * other_amps[j]).collect::<Vec<_>>()
-                })
-                .collect()
-        } else {
-            let mut amplitudes = Vec::with_capacity(total_dim);
-            for i in 0..dim_a {
-                for j in 0..dim_b {
-                    amplitudes.push(self.amplitudes[i] * other.amplitudes[j]);
-                }
-            }
-            amplitudes
-        };
+        let amplitudes =
+            par::map(dim_a * dim_b, |x| self.amplitudes[x / dim_b] * other.amplitudes[x % dim_b]);
 
         Ok(Statevector { num_qubits: n_total, amplitudes })
     }
@@ -448,39 +390,12 @@ impl Statevector {
         let dim_a = 1usize << num_qubits_a;
         let dim_b = 1usize << (self.num_qubits - num_qubits_a);
 
-        let rho_a: Vec<C64> = if dim_a * dim_a >= PAR_THRESHOLD {
-            let amps = &self.amplitudes;
-            (0..dim_a)
-                .into_par_iter()
-                .flat_map(|i| {
-                    (0..dim_a)
-                        .map(|j| {
-                            let mut sum = C64::ZERO;
-                            for k in 0..dim_b {
-                                let psi_ik = amps[i * dim_b + k];
-                                let psi_jk = amps[j * dim_b + k];
-                                sum += psi_ik * psi_jk.conj();
-                            }
-                            sum
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect()
-        } else {
-            let mut rho_a = vec![C64::ZERO; dim_a * dim_a];
-            for i in 0..dim_a {
-                for j in 0..dim_a {
-                    let mut sum = C64::ZERO;
-                    for k in 0..dim_b {
-                        let psi_ik = self.amplitudes[i * dim_b + k];
-                        let psi_jk = self.amplitudes[j * dim_b + k];
-                        sum += psi_ik * psi_jk.conj();
-                    }
-                    rho_a[i * dim_a + j] = sum;
-                }
-            }
-            rho_a
-        };
+        let amps = &self.amplitudes;
+        let rho_a = par::map(dim_a * dim_a, |x| {
+            let (i, j) = (x / dim_a, x % dim_a);
+            (0..dim_b)
+                .fold(C64::ZERO, |sum, k| sum + amps[i * dim_b + k] * amps[j * dim_b + k].conj())
+        });
 
         DensityMatrix::from_raw(num_qubits_a, rho_a)
     }
