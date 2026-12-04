@@ -97,6 +97,27 @@ pub trait StateEngine: Send + Sync {
         range: Range<usize>,
     ) -> Result<Vec<f64>, CqamError>;
 
+    /// A basis state drawn with the uniform number `r` in \[0, 1): the
+    /// first k with r < P(0) + ... + P(k), summed left to right, or the
+    /// last basis state if there is none.
+    ///
+    /// The default reads every probability. An engine may search blocks of
+    /// them instead, comparing r against probabilities normalised by their
+    /// sum, so its outcome can differ from the default's only when r falls
+    /// within rounding of a boundary.
+    fn sample(&self, state: &Self::State, r: f64) -> Result<u64, CqamError> {
+        let dim = 1usize << self.num_qubits(state);
+        let probs = self.probabilities(state, 0..dim)?;
+        let mut cumulative = 0.0;
+        for (k, p) in probs.iter().enumerate() {
+            cumulative += p;
+            if r < cumulative {
+                return Ok(k as u64);
+            }
+        }
+        Ok(dim as u64 - 1)
+    }
+
     /// Amplitudes of the basis states in `range`; sqrt(P(k)) for a mixed
     /// state.
     fn amplitudes(&self, state: &Self::State, range: Range<usize>) -> Result<Vec<C64>, CqamError>;

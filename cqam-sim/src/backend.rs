@@ -485,12 +485,16 @@ impl<E: StateEngine> SimulationBackend<E> {
                 Ok(ObserveResult::Prob(p))
             }
             ObserveMode::Sample => {
-                let probs = self.observed_probabilities(state)?;
                 let r: f64 = if let Some(rng) = rng {
                     rng.gen_range(0.0..1.0)
                 } else {
                     rand::thread_rng().gen_range(0.0..1.0)
                 };
+                // Readout error mixes the outcomes: it needs them all.
+                if self.readout_noise().is_none() {
+                    return Ok(ObserveResult::Sample(self.engine.sample(state, r)? as i64));
+                }
+                let probs = self.observed_probabilities(state)?;
                 let mut cumulative = 0.0;
                 let mut outcome = (probs.len() - 1) as i64;
                 for (k, p) in probs.iter().enumerate() {

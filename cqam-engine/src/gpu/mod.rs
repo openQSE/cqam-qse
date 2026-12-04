@@ -20,6 +20,9 @@ use wgpu::util::DeviceExt;
 const WG: u64 = 256;
 /// Elements one thread of a reduction sums before the workgroup combines.
 const REDUCE_CHUNK: u32 = 16;
+/// Basis states per sum of [`Gpu::probability_blocks`]: one workgroup's
+/// share of a reduction.
+pub const PROBABILITY_BLOCK: usize = (WG as usize) * (REDUCE_CHUNK as usize);
 /// Elements one thread of a block sum adds.
 const BLOCK_CHUNK: u32 = 256;
 /// Largest k the in-place matrix kernels take (2^k entries per thread).
@@ -672,15 +675,51 @@ impl Gpu {
         )
     }
 
-    /// Run a reduction kernel over `items` items, REDUCE_CHUNK per thread,
-    /// and sum its per-workgroup partials in f64.
+    /// The probabilities of the basis states of `v` (a pure state, or a
+    /// density matrix of `num_qubits` qubits if `mixed`), summed over
+    /// consecutive blocks of [`PROBABILITY_BLOCK`] basis states, in order.
+    pub fn probability_blocks(
+        &self,
+        v: &GpuVec,
+        num_qubits: u8,
+        mixed: bool,
+    ) -> Result<Vec<f64>, CqamError> {
+        let dim = 1u64 << num_qubits;
+        let bits = if mixed { 2 * num_qubits as u32 } else { num_qubits as u32 };
+        assert_eq!(v.bits, bits, "not a state of {} qubits", num_qubits);
+        let mut p = Params::new();
+        let kernel = if mixed {
+            p.k = (dim + 1) as u32;
+            Kernel::DiagSum
+        } else {
+            Kernel::NormSqSum
+        };
+        let blocks = self.partials(kernel, p, dim, &[(SRC, &v.buf)])?;
+        Ok(blocks.into_iter().take(dim.div_ceil(PROBABILITY_BLOCK as u64) as usize).collect())
+    }
+
+    /// Run a reduction kernel over `items` items and sum its partials in
+    /// f64, in order.
     fn reduce_items(
+        &self,
+        kernel: Kernel,
+        params: Params,
+        items: u64,
+        bindings: &[(u32, &wgpu::Buffer)],
+    ) -> Result<f64, CqamError> {
+        Ok(self.partials(kernel, params, items, bindings)?.iter().sum())
+    }
+
+    /// Run a reduction kernel over `items` items, REDUCE_CHUNK per thread:
+    /// one partial sum per workgroup, each over [`PROBABILITY_BLOCK`]
+    /// consecutive items (zero past the end).
+    fn partials(
         &self,
         kernel: Kernel,
         mut params: Params,
         items: u64,
         bindings: &[(u32, &wgpu::Buffer)],
-    ) -> Result<f64, CqamError> {
+    ) -> Result<Vec<f64>, CqamError> {
         params.c = REDUCE_CHUNK;
         let (x, y) = self.grid(items.div_ceil(REDUCE_CHUNK as u64));
         let partials = self.storage(x * y * 4, "partials");
@@ -690,7 +729,7 @@ impl Gpu {
         self.encode(&mut enc, kernel, params, items, (x, y), &all);
         self.queue.submit([enc.finish()]);
         let sums = self.read_back(&partials, 0, x * y * 4)?;
-        Ok(sums.iter().map(|&s| s as f64).sum())
+        Ok(sums.iter().map(|&s| s as f64).collect())
     }
 
     // --- Measurement and structure ---------------------------------------------

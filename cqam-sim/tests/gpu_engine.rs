@@ -307,3 +307,39 @@ fn distributions_differ_only_by_rounding_noise() {
         assert!(noise < bound, "mixed {} n {}: noise {:e}", mixed, n, noise);
     }
 }
+
+/// Draws from blocks of probabilities summed on the device give the CPU's
+/// outcomes, except where r falls within rounding of a boundary.
+#[test]
+fn samples_match_the_cpu_draw() {
+    let Some(gpu) = gpu() else { return };
+    // Four blocks of a pure state; one block of a mixed state.
+    let (a, b) = (state(64, 5), state(64, 6));
+    let mixture = [(0.6, a.as_slice()), (0.4, b.as_slice())];
+    let cases = [
+        (
+            CpuEngine.prepare_amplitudes(state(1 << 14, 4)).unwrap(),
+            gpu.prepare_amplitudes(state(1 << 14, 4)).unwrap(),
+        ),
+        (CpuEngine.prepare_mixture(&mixture).unwrap(), gpu.prepare_mixture(&mixture).unwrap()),
+    ];
+    for (c, g) in &cases {
+        let dim = 1usize << CpuEngine.num_qubits(c);
+        let mut cumulative = CpuEngine.probabilities(c, 0..dim).unwrap();
+        for k in 1..dim {
+            cumulative[k] += cumulative[k - 1];
+        }
+        let mut draws: Vec<f64> = (0..2000).map(|i| i as f64 / 2000.0).collect();
+        // Draws on the boundaries themselves, and the largest one.
+        draws.extend(cumulative.iter().step_by(97).copied().filter(|&x| x < 1.0));
+        draws.push(1.0 - f64::EPSILON);
+        for r in draws {
+            let (kc, kg) = (CpuEngine.sample(c, r).unwrap(), gpu.sample(g, r).unwrap());
+            if kc != kg {
+                let (lo, hi) = (kc.min(kg) as usize, kc.max(kg) as usize);
+                let near = |k: usize| (cumulative[k] - r).abs() < 1e-5;
+                assert!(near(lo) || near(hi - 1), "r {}: cpu {} gpu {}", r, kc, kg);
+            }
+        }
+    }
+}

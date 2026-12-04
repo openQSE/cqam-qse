@@ -15,7 +15,7 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::DistId;
 use cqam_core::quantum_backend::{check_basis_index, check_basis_range};
 use cqam_engine::engine::{Capabilities, Precision, StateEngine};
-use cqam_engine::gpu::{Gpu, GpuVec, Layout};
+use cqam_engine::gpu::{Gpu, GpuVec, Layout, PROBABILITY_BLOCK};
 use cqam_engine::prim::Prim;
 use std::ops::Range;
 use std::sync::Arc;
@@ -327,6 +327,46 @@ impl StateEngine for WgpuEngine {
         } else {
             self.gpu.download(&state.vec, range)?.iter().map(|z| z.norm_sq()).collect()
         })
+    }
+
+    /// Sums blocks of probabilities on the device, then reads only the
+    /// block the draw falls in.
+    fn sample(&self, state: &GpuState, r: f64) -> Result<u64, CqamError> {
+        let blocks = self.gpu.probability_blocks(&state.vec, state.num_qubits, state.mixed)?;
+        let total: f64 = blocks.iter().sum();
+        let dim = state.dim();
+        if total.is_nan() || total <= 0.0 {
+            return Ok(dim as u64 - 1);
+        }
+        // r against probabilities normalised against f32 drift.
+        let target = r * total;
+        let mut before = 0.0;
+        let mut last = None;
+        for (b, &sum) in blocks.iter().enumerate() {
+            if sum <= 0.0 {
+                continue;
+            }
+            last = Some((b, before));
+            if target < before + sum {
+                break;
+            }
+            before += sum;
+        }
+        // The block the draw falls in: the last nonzero one if rounding put
+        // the target past them all.
+        let (b, before) = last.expect("a positive total has a positive block");
+        let start = b * PROBABILITY_BLOCK;
+        let probs = self.probabilities(state, start..(start + PROBABILITY_BLOCK).min(dim))?;
+        let mut cumulative = before;
+        for (k, &p) in probs.iter().enumerate() {
+            cumulative += p;
+            if target < cumulative {
+                return Ok((start + k) as u64);
+            }
+        }
+        // The block's own sum rounded differently: its last outcome.
+        let k = probs.iter().rposition(|&p| p > 0.0).unwrap_or(probs.len() - 1);
+        Ok((start + k) as u64)
     }
 
     fn amplitudes(&self, state: &GpuState, range: Range<usize>) -> Result<Vec<C64>, CqamError> {

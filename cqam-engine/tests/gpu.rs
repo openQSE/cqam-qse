@@ -7,7 +7,7 @@
 
 use cqam_core::complex::C64;
 use cqam_engine::cpu;
-use cqam_engine::gpu::{Gpu, Layout};
+use cqam_engine::gpu::{Gpu, Layout, PROBABILITY_BLOCK};
 use cqam_engine::prim::Prim;
 use std::sync::OnceLock;
 
@@ -271,6 +271,34 @@ fn reductions_match_the_host() {
     }
     let got = gpu.quad_form(&v, &[n as u32 - 2, n as u32 - 5], &g).unwrap();
     assert!((got - host).abs() < 1e-4 * host, "{} vs {}", got, host);
+}
+
+#[test]
+fn probability_blocks_sum_consecutive_basis_states() {
+    let Some(gpu) = gpu() else { return };
+    let mut rng = Rng(17);
+    // Four blocks of a pure state's probabilities, then one
+    // partial block of a density matrix's diagonal.
+    let n = 14;
+    let psi = rng.state(n);
+    let v = gpu.upload(&psi).unwrap();
+    let blocks = gpu.probability_blocks(&v, n, false).unwrap();
+    assert_eq!(blocks.len(), (1 << n) / PROBABILITY_BLOCK);
+    for (b, &sum) in blocks.iter().enumerate() {
+        let host: f64 = psi[b * PROBABILITY_BLOCK..(b + 1) * PROBABILITY_BLOCK]
+            .iter()
+            .map(|z| z.norm_sq())
+            .sum();
+        assert!((sum - host).abs() < 1e-6, "block {}: {} vs {}", b, sum, host);
+    }
+    let m = 5;
+    let rho = rng.density(m);
+    let r = gpu.upload(&rho).unwrap();
+    let d = 1usize << m;
+    let host: f64 = (0..d).map(|i| rho[i * d + i].0).sum();
+    let blocks = gpu.probability_blocks(&r, m, true).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert!((blocks[0] - host).abs() < 1e-6, "{} vs {}", blocks[0], host);
 }
 
 #[test]
