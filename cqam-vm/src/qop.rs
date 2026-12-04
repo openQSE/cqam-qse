@@ -226,10 +226,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
         Instruction::QLoad { dst_q, addr } => {
             // Teleportation semantics: MOVE from QMEM[addr] to Q[dst] (consumes QMEM slot)
-            let handle = ctx.qmem.take(*addr).ok_or_else(|| CqamError::UninitializedRegister {
-                file: "QMEM".to_string(),
-                index: *addr,
-            })?;
+            let handle = ctx.qmem.take(*addr).ok_or(CqamError::EmptyQMemSlot { addr: *addr })?;
 
             // Check Bell pair budget (0 = unlimited)
             if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {

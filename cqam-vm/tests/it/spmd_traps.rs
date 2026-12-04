@@ -157,7 +157,7 @@ QOBSERVE H1, Q1
 HALT
 ";
     let err = run(&mut context(src, 2), &mut ForkManager::new()).unwrap_err();
-    assert!(err.contains("Uninitialized register: QMEM[0]"), "{}", err);
+    assert!(err.contains("Empty QMEM slot: QMEM[0]"), "{}", err);
 
     let single = run(&mut context(src, 1), &mut ForkManager::new());
     assert!(single.is_ok(), "{:?}", single);

@@ -42,6 +42,9 @@ pub enum CqamError {
     /// Attempted to read an uninitialized register (e.g., empty quantum register).
     UninitializedRegister { file: String, index: u8 },
 
+    /// `qload` from a QMEM slot that holds no state.
+    EmptyQMemSlot { addr: u8 },
+
     /// Label not found during assembly / encoding.
     UnresolvedLabel(String),
 
@@ -136,6 +139,9 @@ impl fmt::Display for CqamError {
             }
             CqamError::UninitializedRegister { file, index } => {
                 write!(f, "Uninitialized register: {}[{}]", file, index)
+            }
+            CqamError::EmptyQMemSlot { addr } => {
+                write!(f, "Empty QMEM slot: QMEM[{}]", addr)
             }
             CqamError::UnresolvedLabel(name) => {
                 write!(f, "Unresolved label: {}", name)
