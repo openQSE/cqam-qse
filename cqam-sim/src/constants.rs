@@ -1,7 +1,8 @@
 //! Centralized constants for the cqam-sim simulation crate.
 
-// Re-export PAR_THRESHOLD from cqam-core (single source of truth).
-pub use cqam_core::constants::PAR_THRESHOLD;
+/// Minimum collection size to use parallel (Rayon) iteration.
+/// Below this threshold, sequential iteration is faster due to thread-pool overhead.
+pub const PAR_THRESHOLD: usize = 256;
 
 /// Tolerance for entanglement detection via single-qubit reduced purity.
 /// If any qubit's reduced purity falls below `1.0 - EF_EPSILON`, the state

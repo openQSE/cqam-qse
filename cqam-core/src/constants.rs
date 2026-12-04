@@ -20,7 +20,3 @@ pub const CMEM_SIZE: usize = 65536;
 
 /// Number of quantum memory slots (addressed by u8).
 pub const QMEM_SLOTS: usize = 256;
-
-/// Minimum collection size to use parallel (Rayon) iteration.
-/// Below this threshold, sequential iteration is faster due to thread-pool overhead.
-pub const PAR_THRESHOLD: usize = 256;

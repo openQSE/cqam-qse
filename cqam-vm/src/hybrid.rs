@@ -15,7 +15,7 @@ use cqam_sim::par::ordered_sum;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use cqam_core::constants::PAR_THRESHOLD;
+use cqam_sim::constants::PAR_THRESHOLD;
 
 /// Execute a hybrid instruction with fork/merge support.
 ///
