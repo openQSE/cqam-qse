@@ -342,13 +342,17 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         self.buffer.as_mut().unwrap()
     }
 
-    /// Clone wire mapping from an old handle to a new handle.
-    fn clone_handle_mapping(&mut self, old: QRegHandle, new_id: u64) {
+    /// Give `new_id` the wires of `old`: the state `old` evolves into after
+    /// a gate, kernel, measurement or reset. Both are marked evolved, so
+    /// neither can be cloned by re-preparing its distribution.
+    fn derive_handle(&mut self, old: QRegHandle, new_id: u64) {
         if let Some(wires) = self.handle_wires.get(&old.0).cloned() {
             let nq = self.handle_num_qubits[&old.0];
             self.handle_wires.insert(new_id, wires);
             self.handle_num_qubits.insert(new_id, nq);
         }
+        self.mark_evolved(old);
+        self.mark_evolved(QRegHandle(new_id));
     }
 
     /// Mark a handle as evolved (a gate has been applied to it).
@@ -428,10 +432,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             amplitudes: amplitudes.to_vec(),
         }));
 
-        self.mark_evolved(handle);
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
@@ -454,10 +457,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             params: params.clone(),
         }));
 
-        self.mark_evolved(handle);
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
@@ -473,10 +475,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let gate1q = recognize_gate1q(gate);
         self.ensure_buffer().push(Op::Gate1q(ApplyGate1q { wire, gate: gate1q }));
 
-        self.mark_evolved(handle);
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
@@ -494,10 +495,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let gate2q = recognize_gate2q(gate);
         self.ensure_buffer().push(Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate: gate2q }));
 
-        self.mark_evolved(handle);
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
@@ -523,10 +523,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.ensure_buffer()
             .push(Op::CustomUnitary { wires: wires.clone(), matrix: unitary.to_vec() });
 
-        self.mark_evolved(handle);
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
@@ -652,7 +651,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
 
         Ok((
             QRegHandle(new_id),
@@ -721,7 +720,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         let new_id = self.next_handle;
         self.next_handle += 1;
-        self.clone_handle_mapping(handle, new_id);
+        self.derive_handle(handle, new_id);
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
@@ -1173,6 +1172,30 @@ mod tests {
         assert_eq!(cb.handle_wires.keys().collect::<Vec<_>>(), vec![&h.0]);
         let buf = cb.buffer.as_ref().unwrap();
         assert_eq!(buf.ops.iter().filter(|op| matches!(op, Op::Gate1q(_))).count(), 2);
+    }
+
+    #[test]
+    fn test_states_derived_from_an_evolved_state_cannot_be_cloned() {
+        // The handle a gate, kernel, measurement or reset returns was not
+        // marked evolved, so QSTORE/QLOAD of it re-prepared |0...0> on fresh
+        // wires instead of refusing to clone.
+        type Step = fn(&mut CircuitBackend<MockQpuBackend>, QRegHandle) -> QRegHandle;
+        let steps: [(&str, Step); 4] = [
+            ("gate", |cb, h| cb.apply_single_gate(h, 0, &h_gate()).unwrap().0),
+            ("kernel", |cb, h| {
+                let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+                cb.apply_kernel(h, KernelId::Fourier, &params).unwrap().0
+            }),
+            ("measurement", |cb, h| cb.measure_qubit(h, 0).unwrap().0),
+            ("reset", |cb, h| cb.reset_qubit(h, 0).unwrap().0),
+        ];
+        for (name, step) in steps {
+            let mut cb = make_backend();
+            let (h, _) = cb.prep(DistId::Uniform, 2, false).unwrap();
+            let next = step(&mut cb, h);
+            assert!(cb.clone_state(h).is_err(), "{}: source cloned", name);
+            assert!(cb.clone_state(next).is_err(), "{}: result cloned", name);
+        }
     }
 
     #[test]
