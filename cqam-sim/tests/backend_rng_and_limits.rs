@@ -157,3 +157,25 @@ fn a_failed_tensor_product_keeps_its_operands() {
     assert_eq!(backend.num_qubits(b).unwrap(), 13);
     assert!((backend.amplitude(b, 0).unwrap().0 - (1.0 / 8192f64).sqrt()).abs() < 1e-12);
 }
+
+/// With no density-matrix limit, a mixed tensor product over MAX_QUBITS is
+/// an error. It was an assertion, so the VM panicked.
+#[test]
+fn a_mixed_tensor_product_over_the_qubit_limit_is_an_error() {
+    let mut backend = SimulationBackend::new();
+    backend.set_density_matrix_limit(None);
+    for (mixed_a, mixed_b) in [(true, true), (true, false), (false, true)] {
+        let (a, _) = backend.prep(DistId::Zero, 9, mixed_a).unwrap();
+        let (b, _) = backend.prep(DistId::Zero, 8, mixed_b).unwrap();
+        assert!(
+            matches!(
+                backend.tensor_product(a, b),
+                Err(CqamError::QubitLimitExceeded { required: 17, max: 16, .. })
+            ),
+            "mixed: {} and {}",
+            mixed_a,
+            mixed_b
+        );
+        assert_eq!(backend.num_qubits(a).unwrap(), 9);
+    }
+}

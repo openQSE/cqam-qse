@@ -5,6 +5,7 @@
 //! is performed (partial trace, decoherence, explicit mixing).
 
 use crate::complex::C64;
+use crate::constants::MAX_QUBITS;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::statevector::Statevector;
@@ -239,6 +240,16 @@ impl QuantumRegister {
     /// (Pure, Pure) -> Pure; any Mixed -> Mixed.
     /// Returns Err if the combined qubit count exceeds backend limits.
     pub fn tensor_product(&self, other: &QuantumRegister) -> Result<QuantumRegister, CqamError> {
+        let mixed =
+            matches!(self, QuantumRegister::Mixed(_)) || matches!(other, QuantumRegister::Mixed(_));
+        let required = self.num_qubits() + other.num_qubits();
+        if mixed && required > MAX_QUBITS {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: "QTENSOR".to_string(),
+                required,
+                max: MAX_QUBITS,
+            });
+        }
         match (self, other) {
             (QuantumRegister::Pure(a), QuantumRegister::Pure(b)) => {
                 Ok(QuantumRegister::Pure(a.tensor_product(b)?))
