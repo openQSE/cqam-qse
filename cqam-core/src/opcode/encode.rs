@@ -12,7 +12,7 @@ use crate::instruction::*;
 use super::constants::op;
 use super::constants::{
     MAX_ADDR16, MAX_ADDR24, MAX_DIST, MAX_FILE_SEL, MAX_FUNC, MAX_KERNEL, MAX_MODE, MAX_REG3,
-    MAX_REG4, MAX_SHIFT,
+    MAX_REG4, MAX_SHIFT, QPREPS_Z_REGS,
 };
 
 /// Encode an [`Instruction`] into a 32-bit instruction word.
@@ -298,6 +298,15 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
                     field: "count".to_string(),
                     value: *count as u32,
                     max: MAX_REG3 as u32,
+                });
+            }
+            // The amplitude pairs lie in z0-z7, as the parser requires.
+            let end = u32::from(*z_start) + 2 * u32::from(*count);
+            if end > QPREPS_Z_REGS {
+                return Err(CqamError::OperandOverflow {
+                    field: "z_start + 2*count (qpreps reads z0-z7)".to_string(),
+                    value: end,
+                    max: QPREPS_Z_REGS,
                 });
             }
             Ok(((op::QPREPS as u32) << 24)

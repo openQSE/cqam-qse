@@ -169,6 +169,10 @@ pub(super) const MAX_REG4: u8 = 15;
 /// Maximum value for a 3-bit register index (Q/H files).
 pub(super) const MAX_REG3: u8 = 7;
 
+/// How many Z registers qpreps reads its amplitude pairs from (z0-z7): a
+/// word needs z_start + 2*count <= 8.
+pub(crate) const QPREPS_Z_REGS: u32 = 8;
+
 /// Maximum value for a 6-bit shift amount.
 pub(super) const MAX_SHIFT: u8 = 63;
 

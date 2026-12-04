@@ -13,6 +13,7 @@ use super::symbols::{
 use super::types::{DataSection, ParseResult, ParseWarning, ParsedProgram, ProgramMetadata};
 use crate::error::CqamError;
 use crate::instruction::{FlagId, Instruction, address_target};
+use crate::opcode::constants::QPREPS_Z_REGS;
 
 // =============================================================================
 // Public API
@@ -784,15 +785,14 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             let dst = o.reg(0, RegFile::Q)?;
             let z_start = o.reg(1, RegFile::Z)?;
             let count = o.value(2, "count", parse_u8)?;
-            // Assembler check: z_start + 2*count must not exceed Z-file size (8 regs = Z0-Z7)
-            if (z_start as u16) + 2 * (count as u16) > 8 {
+            // The amplitude pairs lie in z0-z7 (the encoder checks it too).
+            let end = u32::from(z_start) + 2 * u32::from(count);
+            if end > QPREPS_Z_REGS {
                 return Err(CqamError::ParseError {
                     line: line_num,
                     message: format!(
-                        "QPREPS: z_start({}) + 2*count({}) = {} exceeds Z-file size (8)",
-                        z_start,
-                        count,
-                        z_start as u16 + 2 * count as u16
+                        "QPREPS: z_start({}) + 2*count({}) = {} is past z7 (qpreps reads z0-z7)",
+                        z_start, count, end
                     ),
                 });
             }

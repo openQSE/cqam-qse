@@ -36,14 +36,10 @@ fn test_parse_qpreps_count_4_at_z0() {
 fn test_parse_qpreps_z_overflow_error() {
     // z_start=2, count=4: 2 + 2*4 = 10 > 8, should error
     let result = parse_instruction("QPREPS Q0, Z2, 4");
-    assert!(result.is_err(), "Should error when z_start + 2*count exceeds Z-file size");
+    assert!(result.is_err(), "Should error when z_start + 2*count is past z7");
     let err = result.unwrap_err();
     let msg = format!("{:?}", err);
-    assert!(
-        msg.contains("exceeds Z-file size") || msg.contains("QPREPS"),
-        "Error should mention QPREPS: {}",
-        msg
-    );
+    assert!(msg.contains("QPREPS") && msg.contains("past z7"), "{}", msg);
 }
 
 #[test]
@@ -226,6 +222,27 @@ fn test_qpreps_encode_decode_roundtrip() {
     let word = encode(&instr, &label_map).unwrap();
     let decoded = decode(word).unwrap();
     assert_eq!(decoded, instr);
+}
+
+/// The encoder and decoder hold qpreps to z0-z7 as the parser does: the
+/// 3-bit fields alone would allow z_start 1 with count 4, which reads z8.
+#[test]
+fn test_qpreps_words_stay_in_z0_to_z7() {
+    use cqam_core::opcode::{decode, encode};
+    use std::collections::HashMap;
+
+    let labels = HashMap::new();
+    let preps = |z_start, count| Instruction::QPreps { dst: 3, z_start, count };
+    for (z_start, count) in [(0, 4), (1, 3), (6, 1), (7, 0)] {
+        let word = encode(&preps(z_start, count), &labels).unwrap();
+        assert_eq!(decode(word).unwrap(), preps(z_start, count));
+    }
+    for (z_start, count) in [(1, 4), (2, 4), (7, 1), (0, 7)] {
+        assert!(encode(&preps(z_start, count), &labels).is_err(), "z{z_start}, {count}");
+    }
+    // `qpreps q3, z1, 4` as a word: the fields fit, the registers do not.
+    let word = (0x5Du32 << 24) | (3 << 21) | (1 << 18) | (4 << 15);
+    assert!(decode(word).is_err(), "{:?}", decode(word));
 }
 
 /// Verify QPREPSM round-trips through encode/decode.
