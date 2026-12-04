@@ -1024,7 +1024,9 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
 /// Pre-read CMEM data needed for integer-context kernels.
 ///
 /// Returns a Vec<i64> of pre-read data. For kernels that don't need CMEM data,
-/// returns an empty vec.
+/// returns an empty vec. Blocks that leave CMEM are `AddressOutOfRange`;
+/// the values read are validated by the backend's kernel decoder
+/// ([`cqam_core::kernel_spec::KernelSpec::decode`]).
 fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
     ctx: &ExecutionContext,
     kernel: KernelId,
@@ -1035,116 +1037,93 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
 ) -> Result<Vec<i64>, CqamError> {
     match kernel {
         KernelId::GroverIter => {
-            let multi_addr = param1;
-            if multi_addr == 0 {
-                Ok(vec![])
-            } else {
-                // Multi-target: read count + targets from CMEM
-                let base = multi_addr as u16;
-                let count_raw = ctx.cmem.load(base);
-                let count = match usize::try_from(count_raw) {
-                    Ok(n) if n < CMEM_SIZE => n,
-                    _ => {
-                        return Err(CqamError::TypeMismatch {
-                            instruction: "QKERNEL/GROVER_ITER".to_string(),
-                            detail: format!(
-                                "target count must be 0..={}, got {}",
-                                CMEM_SIZE - 1,
-                                count_raw
-                            ),
-                        });
-                    }
-                };
-                let mut data = Vec::with_capacity(1 + count);
-                data.push(count as i64);
-                for i in 0..count {
-                    let t = ctx.cmem.load(base.wrapping_add(1 + i as u16));
-                    data.push(t);
-                }
-                Ok(data)
+            const INSTR: &str = "QKERNEL/GROVER_ITER";
+            // R[ctx1] = 0: single target in R[ctx0]; otherwise the CMEM
+            // address of [count, t0, t1, ...].
+            if param1 == 0 {
+                return Ok(vec![]);
             }
-        }
-        KernelId::ControlledU => {
-            // R[ctx0] = control qubit index
-            // R[ctx1] = CMEM base address for 5-cell parameter block
-            let base = param1 as u16;
-            let sub_kernel_id_raw = ctx.cmem.load(base);
-            let power = ctx.cmem.load(base.wrapping_add(1));
-            let param_re_bits = ctx.cmem.load(base.wrapping_add(2));
-            let param_im_bits = ctx.cmem.load(base.wrapping_add(3));
-            let target_qubits = ctx.cmem.load(base.wrapping_add(4));
-
-            let mut data =
-                vec![sub_kernel_id_raw, power, param_re_bits, param_im_bits, target_qubits];
-
-            // Check if sub-kernel needs CMEM data
-            let sub_kernel_id = KernelId::try_from(sub_kernel_id_raw as u8)?;
-            let tq = target_qubits as u8;
-            // The sub-kernel's data is sized by its target qubits: they must
-            // leave the control qubit out of the register.
-            if matches!(sub_kernel_id, KernelId::DiagonalUnitary | KernelId::Permutation) {
-                let n = backend.num_qubits(handle)?;
-                if tq >= n {
+            let count_raw = cmem_block(ctx, INSTR, param1, 1)?[0];
+            let count = match usize::try_from(count_raw) {
+                Ok(n) if n < CMEM_SIZE => n,
+                _ => {
                     return Err(CqamError::TypeMismatch {
-                        instruction: "QKERNEL/CONTROLLED_U".to_string(),
-                        detail: format!("target_qubits {} >= register size {}", tq, n),
+                        instruction: INSTR.to_string(),
+                        detail: format!(
+                            "target count must be 0..={}, got {}",
+                            CMEM_SIZE - 1,
+                            count_raw
+                        ),
                     });
                 }
-            }
-            match sub_kernel_id {
-                KernelId::DiagonalUnitary => {
-                    let sub_base = param_re_bits as u16; // CMEM[base+2] is the sub-data addr
-                    let t = if tq == 0 { backend.num_qubits(handle)? - 1 } else { tq };
-                    let sub_dim = 1usize << t;
-                    for k in 0..sub_dim {
-                        let addr = sub_base.wrapping_add((2 * k) as u16);
-                        data.push(ctx.cmem.load(addr));
-                        data.push(ctx.cmem.load(addr.wrapping_add(1)));
-                    }
-                }
-                KernelId::Permutation => {
-                    let sub_base = param_re_bits as u16;
-                    let t = if tq == 0 { backend.num_qubits(handle)? - 1 } else { tq };
-                    let sub_dim = 1usize << t;
-                    for k in 0..sub_dim {
-                        let addr = sub_base.wrapping_add(k as u16);
-                        data.push(ctx.cmem.load(addr));
-                    }
-                }
-                _ => {}
-            }
-
+            };
+            let mut data = Vec::with_capacity(1 + count);
+            data.push(count_raw);
+            data.extend(cmem_block(ctx, INSTR, param1 + 1, count)?);
+            Ok(data)
+        }
+        KernelId::ControlledU => {
+            const INSTR: &str = "QKERNEL/CONTROLLED_U";
+            // R[ctx0] = control qubit index
+            // R[ctx1] = CMEM base of [sub_kernel, power, param_re_bits,
+            //           param_im_bits, target_qubits]
+            let mut data = cmem_block(ctx, INSTR, param1, 5)?;
+            // A DiagonalUnitary or Permutation sub-kernel reads its diagonal
+            // or table at the address in CMEM[base+2], sized by its target
+            // qubits. Values that name neither are left to the decoder.
+            let sub = u8::try_from(data[0]).ok().and_then(|id| KernelId::try_from(id).ok());
+            let entry_cells = match sub {
+                Some(KernelId::DiagonalUnitary) => 2,
+                Some(KernelId::Permutation) => 1,
+                _ => return Ok(data),
+            };
+            let n = backend.num_qubits(handle)?;
+            let Some(t) = u8::try_from(data[4]).ok().filter(|&t| t < n) else {
+                return Ok(data);
+            };
+            let t = if t == 0 { n - 1 } else { t };
+            let cells = 1usize
+                .checked_shl(t.into())
+                .and_then(|dim| dim.checked_mul(entry_cells))
+                .unwrap_or(usize::MAX);
+            let sub_data = cmem_block(ctx, INSTR, data[2], cells)?;
+            data.extend(sub_data);
             Ok(data)
         }
         KernelId::DiagonalUnitary => {
+            const INSTR: &str = "QKERNEL/DIAGONAL_UNITARY";
             // R[ctx0] = CMEM base, R[ctx1] = dimension, that of Q[src]
-            let base = param0 as u16;
             let dim = backend.dimension(handle)?;
             if param1 != dim as i64 {
                 return Err(CqamError::TypeMismatch {
-                    instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
+                    instruction: INSTR.to_string(),
                     detail: format!("dim_reg={} but Q[src] dimension={}", param1, dim),
                 });
             }
-            let mut data = Vec::with_capacity(dim * 2);
-            for k in 0..dim {
-                let addr = base.wrapping_add((2 * k) as u16);
-                data.push(ctx.cmem.load(addr));
-                data.push(ctx.cmem.load(addr.wrapping_add(1)));
-            }
-            Ok(data)
+            cmem_block(ctx, INSTR, param0, dim.saturating_mul(2))
         }
         KernelId::Permutation => {
             // R[ctx0] = CMEM base
-            let base = param0 as u16;
-            let dim = backend.dimension(handle)?;
-            let mut data = Vec::with_capacity(dim);
-            for k in 0..dim {
-                let addr = base.wrapping_add(k as u16);
-                data.push(ctx.cmem.load(addr));
-            }
-            Ok(data)
+            cmem_block(ctx, "QKERNEL/PERMUTATION", param0, backend.dimension(handle)?)
         }
         _ => Ok(vec![]),
     }
+}
+
+/// The `len` CMEM cells from `base`. A block that starts or ends outside
+/// CMEM is `AddressOutOfRange` rather than wrapping around.
+fn cmem_block(
+    ctx: &ExecutionContext,
+    instruction: &str,
+    base: i64,
+    len: usize,
+) -> Result<Vec<i64>, CqamError> {
+    let start = usize::try_from(base)
+        .ok()
+        .filter(|&start| start.checked_add(len).is_some_and(|end| end <= CMEM_SIZE))
+        .ok_or_else(|| CqamError::AddressOutOfRange {
+            instruction: instruction.to_string(),
+            address: base,
+        })?;
+    Ok((start..start + len).map(|addr| ctx.cmem.load(addr as u16)).collect())
 }

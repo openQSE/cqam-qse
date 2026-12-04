@@ -2,6 +2,7 @@
 //! QLOAD, and QSTORE using the `DensityMatrix` simulation backend.
 
 use cqam_core::complex::C64;
+use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::HybridValue;
@@ -3215,9 +3216,9 @@ fn test_qtensor_pure_pure_stays_pure() {
 // =============================================================================
 
 /// The instruction a `TypeMismatch` names.
-fn mismatch_in(result: Result<(), cqam_core::error::CqamError>) -> String {
+fn mismatch_in(result: Result<(), CqamError>) -> String {
     match result {
-        Err(cqam_core::error::CqamError::TypeMismatch { instruction, .. }) => instruction,
+        Err(CqamError::TypeMismatch { instruction, .. }) => instruction,
         other => panic!("expected a type mismatch, got {:?}", other),
     }
 }
@@ -3286,7 +3287,7 @@ fn test_qcustom_rejects_a_unitary_larger_than_cmem() {
     ctx.iregs.set(1, 256).unwrap();
     let instr = Instruction::QCustom { dst: 0, src: 0, base_addr_reg: 0, dim_reg: 1 };
     match execute_qop(&mut ctx, &instr, &mut backend) {
-        Err(cqam_core::error::CqamError::TypeMismatch { instruction, detail }) => {
+        Err(CqamError::TypeMismatch { instruction, detail }) => {
             assert_eq!(instruction, "QCUSTOM");
             assert!(detail.contains("131072 CMEM cells"), "{}", detail);
         }
@@ -3369,5 +3370,42 @@ fn test_grover_rejects_a_target_count_out_of_range() {
             "count {}",
             count
         );
+    }
+}
+
+#[test]
+fn test_kernel_cmem_blocks_do_not_wrap_around() {
+    // The kernel parameter reads cast addresses to u16 and added with
+    // wrapping_add: a block at -1 or running past 65535 read from address 0.
+    fn run(kernel: KernelId, r0: i64, r1: Option<i64>, cmem: &[(u16, i64)]) -> CqamError {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+            .unwrap();
+        let dim = backend.dimension(ctx.qregs[0].unwrap()).unwrap() as i64;
+        for &(addr, v) in cmem {
+            ctx.cmem.store(addr, v);
+        }
+        ctx.iregs.set(0, r0).unwrap();
+        ctx.iregs.set(1, r1.unwrap_or(dim)).unwrap();
+        let instr = Instruction::QKernel { dst: 0, src: 0, kernel, ctx0: 0, ctx1: 1 };
+        execute_qop(&mut ctx, &instr, &mut backend).unwrap_err()
+    }
+    let perm = u8::from(KernelId::Permutation) as i64;
+    let cases = [
+        ("grover list at -1", run(KernelId::GroverIter, 0, Some(-1), &[])),
+        ("grover list past the end", run(KernelId::GroverIter, 0, Some(65535), &[(65535, 1)])),
+        ("controlled-U block at -2", run(KernelId::ControlledU, 0, Some(-2), &[])),
+        ("controlled-U block past the end", run(KernelId::ControlledU, 0, Some(65533), &[])),
+        (
+            "controlled permutation table past the end",
+            run(KernelId::ControlledU, 0, Some(100), &[(100, perm), (102, 65535)]),
+        ),
+        ("permutation table at -1", run(KernelId::Permutation, -1, None, &[])),
+        ("permutation table past the end", run(KernelId::Permutation, 65535, None, &[])),
+        ("diagonal past the end", run(KernelId::DiagonalUnitary, 65535, None, &[])),
+    ];
+    for (case, err) in cases {
+        assert!(matches!(err, CqamError::AddressOutOfRange { .. }), "{}: {:?}", case, err);
     }
 }
