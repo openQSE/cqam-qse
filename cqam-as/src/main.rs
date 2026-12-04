@@ -177,14 +177,12 @@ fn run_assemble(
         );
     }
 
-    binary::write_cqb_file(output, &result, include_debug)?;
+    // Built in memory, so the size reported is the file's.
+    let mut bytes = Vec::new();
+    binary::write_cqb(&mut bytes, &result, include_debug)?;
+    std::fs::write(output, &bytes)?;
 
-    eprintln!(
-        "Wrote {} bytes to {}",
-        // Header (12) + code words (N*4) + optional debug
-        12 + result.code.len() * 4,
-        output.display(),
-    );
+    eprintln!("Wrote {} bytes to {}", bytes.len(), output.display());
 
     Ok(())
 }

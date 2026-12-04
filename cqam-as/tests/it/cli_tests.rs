@@ -33,3 +33,26 @@ fn test_disassembly_goes_to_stdout_without_o() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The size `--assemble` reports is the size of the file it wrote, data
+/// and debug sections included.
+#[test]
+fn test_assemble_reports_the_file_size() {
+    let dir = std::env::temp_dir().join(format!("cqam-as-size-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("data.cqam");
+    fs::write(&source, ".data\n    .i64 1, 2, 3\n.code\nstart:\n    halt\n").unwrap();
+    let binary = dir.join("data.cqb");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_cqam-as"))
+        .args(["--assemble".as_ref(), source.as_os_str(), "-o".as_ref(), binary.as_os_str()])
+        .arg("--debug")
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let size = fs::metadata(&binary).unwrap().len();
+    let stderr = String::from_utf8(run.stderr).unwrap();
+    assert!(stderr.contains(&format!("Wrote {size} bytes")), "{size}: {stderr}");
+
+    fs::remove_dir_all(&dir).unwrap();
+}
