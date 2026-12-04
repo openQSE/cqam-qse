@@ -130,6 +130,8 @@ pub struct ConnectivityGraph {
     pub num_qubits: u32,
     /// Edges: pairs of physically connected qubits (normalized: a < b).
     edges: Vec<(u32, u32)>,
+    /// The neighbours of each qubit, built once from `edges`.
+    adjacency: Vec<Vec<u32>>,
 }
 
 impl ConnectivityGraph {
@@ -139,7 +141,20 @@ impl ConnectivityGraph {
             edges.iter().map(|&(a, b)| if a <= b { (a, b) } else { (b, a) }).collect();
         normalized.sort();
         normalized.dedup();
-        Self { num_qubits, edges: normalized }
+        Self::with_sorted_edges(num_qubits, normalized)
+    }
+
+    /// The graph of `edges`, already normalized, sorted and deduplicated.
+    fn with_sorted_edges(num_qubits: u32, edges: Vec<(u32, u32)>) -> Self {
+        let size = edges.iter().map(|&(_, b)| b + 1).max().unwrap_or(0).max(num_qubits);
+        let mut adjacency = vec![Vec::new(); size as usize];
+        for &(a, b) in &edges {
+            if a != b {
+                adjacency[a as usize].push(b);
+                adjacency[b as usize].push(a);
+            }
+        }
+        Self { num_qubits, edges, adjacency }
     }
 
     /// All-to-all connectivity (trapped-ion, simulation).
@@ -150,7 +165,7 @@ impl ConnectivityGraph {
                 edges.push((i, j));
             }
         }
-        Self { num_qubits: n, edges }
+        Self::with_sorted_edges(n, edges)
     }
 
     /// Linear chain connectivity.
@@ -159,7 +174,7 @@ impl ConnectivityGraph {
         for i in 0..n.saturating_sub(1) {
             edges.push((i, i + 1));
         }
-        Self { num_qubits: n, edges }
+        Self::with_sorted_edges(n, edges)
     }
 
     /// Heavy-hex topology (IBM Falcon 27-qubit).
@@ -226,13 +241,6 @@ impl ConnectivityGraph {
             return Vec::new();
         }
 
-        // Build adjacency list
-        let mut adj: Vec<Vec<u32>> = vec![Vec::new(); self.num_qubits as usize];
-        for &(a, b) in &self.edges {
-            adj[a as usize].push(b);
-            adj[b as usize].push(a);
-        }
-
         // BFS
         let mut visited = vec![false; self.num_qubits as usize];
         let mut parent = vec![u32::MAX; self.num_qubits as usize];
@@ -242,7 +250,7 @@ impl ConnectivityGraph {
         queue.push_back(from);
 
         while let Some(current) = queue.pop_front() {
-            for &neighbor in &adj[current as usize] {
+            for &neighbor in self.neighbors(current) {
                 if !visited[neighbor as usize] {
                     visited[neighbor as usize] = true;
                     parent[neighbor as usize] = current;
@@ -267,17 +275,9 @@ impl ConnectivityGraph {
         Vec::new()
     }
 
-    /// Neighbors of a qubit.
-    pub fn neighbors(&self, qubit: u32) -> Vec<u32> {
-        let mut result = Vec::new();
-        for &(a, b) in &self.edges {
-            if a == qubit {
-                result.push(b);
-            } else if b == qubit {
-                result.push(a);
-            }
-        }
-        result
+    /// Neighbors of a qubit, in increasing order.
+    pub fn neighbors(&self, qubit: u32) -> &[u32] {
+        self.adjacency.get(qubit as usize).map_or(&[], Vec::as_slice)
     }
 
     /// Degree of a qubit (number of connections).
@@ -508,6 +508,19 @@ mod tests {
         assert!(n.contains(&1));
         assert!(n.contains(&3));
         assert_eq!(n.len(), 2);
+    }
+
+    /// Neighbours come in increasing order, a self-loop is not one, and a
+    /// qubit outside the graph has none.
+    #[test]
+    fn test_neighbors_are_sorted_and_bounded() {
+        let g = ConnectivityGraph::heavy_hex(27);
+        assert_eq!(g.neighbors(1), &[0, 2, 4]);
+        assert_eq!(g.neighbors(12), &[10, 13, 15]);
+        assert!(g.neighbors(27).is_empty());
+        let g = ConnectivityGraph::from_edges(3, &[(2, 2), (2, 0)]);
+        assert_eq!(g.neighbors(2), &[0]);
+        assert_eq!(g.shortest_path(0, 2), vec![0, 2]);
     }
 
     #[test]
