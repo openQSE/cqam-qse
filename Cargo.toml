@@ -74,8 +74,18 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 
-# The test suite is dominated by state-vector and density-matrix loops:
-# opt-level 1 runs it in ~7 s instead of ~60 s, for ~20 s more on a clean
-# build. `cargo build` and the binaries keep the default dev profile.
-[profile.test]
+# One profile for `cargo build`, `cargo run` and `cargo test`, so they share
+# artifacts: a separate test profile made switching between them rebuild
+# the whole workspace and every dependency. Dependencies are built once,
+# optimized and without debug info (smaller, faster-linking test
+# binaries). The workspace keeps full debug info, and its two hot
+# simulation crates are optimized so the suite stays fast.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.dev.package.cqam-sim]
+opt-level = 1
+
+[profile.dev.package.cqam-micro]
 opt-level = 1
