@@ -990,10 +990,8 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         let n = backend.num_qubits(handle)?;
         let gate = gate_fn();
 
-        let ops: Vec<RegisterOp<'_>> = (0..n)
-            .filter(|&qubit| (mask >> qubit) & 1 == 1)
-            .map(|qubit| RegisterOp::SingleGate { qubit, gate })
-            .collect();
+        let ops: Vec<RegisterOp<'_>> =
+            masked_qubits(mask, n).map(|qubit| RegisterOp::SingleGate { qubit, gate }).collect();
         // An empty mask leaves the state as it was, mixed or not.
         let purity = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?.purity;
         ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
@@ -1046,6 +1044,13 @@ fn apply_to_qreg<B: QuantumBackend + ?Sized>(
     }
     ctx.set_qreg(dst, copy, backend);
     Ok(result)
+}
+
+/// The qubits of an `n`-qubit register that bit i of `mask` selects. A
+/// 64-bit mask reaches qubits 0..64 only; wider registers' upper qubits are
+/// never selected (a shift by 64 or more would overflow).
+fn masked_qubits(mask: u64, n: u8) -> impl Iterator<Item = u8> {
+    (0..n.min(64)).filter(move |&qubit| (mask >> qubit) & 1 == 1)
 }
 
 /// R-register value `raw` as a qubit of a register of `n` qubits. A value
@@ -1173,4 +1178,18 @@ pub(crate) fn cmem_block(
             address: base,
         })?;
     Ok((start..start + len).map(|addr| ctx.cmem.load(addr as u16)).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::masked_qubits;
+
+    #[test]
+    fn masks_select_only_qubits_they_reach() {
+        assert_eq!(masked_qubits(0b1011, 3).collect::<Vec<_>>(), vec![0, 1]);
+        // Qubit 64 of a 100-qubit register used to shift by 64: a panic in
+        // debug builds, bit 0 again in release builds.
+        assert_eq!(masked_qubits(1, 100).collect::<Vec<_>>(), vec![0]);
+        assert_eq!(masked_qubits(u64::MAX, 100).count(), 64);
+    }
 }
