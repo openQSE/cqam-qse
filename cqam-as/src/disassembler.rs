@@ -188,11 +188,13 @@ fn format_instruction(instr: &Instruction) -> String {
         }
         Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 } => {
             use cqam_core::instruction::ObserveMode;
+            // A short form leaves out the context registers its mode does
+            // not read, so only when they are 0: the word keeps them.
             if *mode == ObserveMode::Dist && *ctx0 == 0 && *ctx1 == 0 {
                 format!("QOBSERVE H{}, Q{}", dst_h, src_q)
-            } else if *mode == ObserveMode::Sample {
+            } else if *mode == ObserveMode::Sample && *ctx0 == 0 && *ctx1 == 0 {
                 format!("QOBSERVE H{}, Q{}, SAMPLE", dst_h, src_q)
-            } else if *mode == ObserveMode::Prob {
+            } else if *mode == ObserveMode::Prob && *ctx1 == 0 {
                 format!("QOBSERVE H{}, Q{}, {}, R{}", dst_h, src_q, u8::from(*mode), ctx0)
             } else {
                 format!(
@@ -313,6 +315,33 @@ fn format_instruction(instr: &Instruction) -> String {
 mod tests {
     use super::*;
     use cqam_core::instruction::KernelId;
+
+    /// qobserve's short forms appear only when the context registers they
+    /// leave out are 0; any other value is written, so the text parses back
+    /// to the same instruction.
+    #[test]
+    fn test_format_qobserve_keeps_every_field() {
+        use cqam_core::instruction::ObserveMode;
+        let observe =
+            |mode, ctx0, ctx1| Instruction::QObserve { dst_h: 7, src_q: 1, mode, ctx0, ctx1 };
+        assert_eq!(format_instruction(&observe(ObserveMode::Dist, 0, 0)), "QOBSERVE H7, Q1");
+        assert_eq!(
+            format_instruction(&observe(ObserveMode::Sample, 0, 0)),
+            "QOBSERVE H7, Q1, SAMPLE"
+        );
+        assert_eq!(format_instruction(&observe(ObserveMode::Prob, 4, 0)), "QOBSERVE H7, Q1, 1, R4");
+        assert_eq!(
+            format_instruction(&observe(ObserveMode::Prob, 0, 1)),
+            "QOBSERVE H7, Q1, 1, R0, R1"
+        );
+        for mode in [ObserveMode::Dist, ObserveMode::Prob, ObserveMode::Sample] {
+            for (ctx0, ctx1) in [(0, 0), (3, 0), (0, 5), (15, 15)] {
+                let instr = observe(mode, ctx0, ctx1);
+                let text = format_instruction(&instr);
+                assert_eq!(cqam_core::parser::parse_instruction(&text).unwrap(), instr, "{text}");
+            }
+        }
+    }
 
     #[test]
     fn test_format_nop() {
