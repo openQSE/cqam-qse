@@ -2020,3 +2020,20 @@ fn test_reserved_bits_are_rejected() {
     assert!(decode(label).is_ok());
     assert!(decode(label | 0x80).is_err());
 }
+
+/// hreduce's source field is 4 bits wide, but there are only eight H
+/// registers: h8-h15 neither encode nor decode.
+#[test]
+fn test_hreduce_source_is_an_h_register() {
+    let labels = HashMap::new();
+    let reduce = |src| Instruction::HReduce { src, dst: 2, func: ReduceFn::Round };
+    let word = encode(&reduce(7), &labels).unwrap();
+    assert_eq!(decode(word).unwrap(), reduce(7));
+    assert!(matches!(
+        encode(&reduce(8), &labels),
+        Err(CqamError::OperandOverflow { value: 8, max: 7, .. })
+    ));
+    // The same word with src 9 (bit 23 set): no instruction.
+    let src9 = (word & !(0xF << 20)) | (9 << 20);
+    assert!(matches!(decode(src9), Err(CqamError::DecodeError { .. })), "{:?}", decode(src9));
+}

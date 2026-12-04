@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use crate::constants::H_REG_COUNT;
 use crate::error::CqamError;
 use crate::instruction::*;
 
@@ -633,8 +634,16 @@ fn encode_qo_ext(
 }
 
 /// Encode an HR-format word: [opcode:8][src:4][dst:4][func:5][_:11]
+///
+/// `src` is an H register: the field holds 0-15, the file only 0-7.
 fn encode_hr(opcode: u8, src: u8, dst: u8, func: u8) -> Result<u32, CqamError> {
-    validate_reg4(src, "src")?;
+    if usize::from(src) >= H_REG_COUNT {
+        return Err(CqamError::OperandOverflow {
+            field: "src (an H register)".to_string(),
+            value: u32::from(src),
+            max: H_REG_COUNT as u32 - 1,
+        });
+    }
     validate_reg4(dst, "dst")?;
     if func > MAX_FUNC {
         return Err(CqamError::OperandOverflow {
