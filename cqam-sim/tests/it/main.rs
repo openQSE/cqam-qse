@@ -8,6 +8,7 @@ mod backend_kernel_params;
 mod backend_noise;
 mod backend_reads;
 mod backend_rng_and_limits;
+mod common;
 mod density_matrix_tests;
 mod engine_lowering;
 mod entanglement_detection;

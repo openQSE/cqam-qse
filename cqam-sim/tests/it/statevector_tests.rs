@@ -4,6 +4,8 @@ use cqam_sim::complex::C64;
 use cqam_sim::density_matrix::DensityMatrix;
 use cqam_sim::kernel::Kernel;
 use cqam_sim::statevector::Statevector;
+
+use crate::common::state;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 
@@ -472,28 +474,14 @@ fn test_sv_outcomes_above_16_bits() {
     assert_eq!(sv.measure_all(&mut ChaCha8Rng::seed_from_u64(4)).0, state as u64);
 }
 
-/// Deterministic normalised amplitudes with complex entries.
-fn complex_state(dim: usize, seed: u64) -> Vec<C64> {
-    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let mut next = || {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        (x >> 11) as f64 / (1u64 << 53) as f64 - 0.5
-    };
-    let v: Vec<C64> = (0..dim).map(|_| C64(next(), next())).collect();
-    let norm = v.iter().map(|z| z.norm_sq()).sum::<f64>().sqrt();
-    v.into_iter().map(|z| z.scale(1.0 / norm)).collect()
-}
-
 /// Tracing B out of |a>|b> leaves |a><a|, entry (i, j) = a_i conj(a_j),
 /// from the statevector and from the density matrix, with states small
 /// enough to be traced serially and large enough to be traced in parallel.
 #[test]
 fn test_partial_trace_of_a_product_state_is_the_first_factor() {
     for (na, nb) in [(1u8, 1u8), (2, 3), (4, 2), (5, 1)] {
-        let a = complex_state(1 << na, u64::from(na));
-        let b = complex_state(1 << nb, 10 + u64::from(nb));
+        let a = state(1 << na, u64::from(na));
+        let b = state(1 << nb, 10 + u64::from(nb));
         let sv_a = Statevector::from_amplitudes(a.clone()).unwrap();
         let sv_b = Statevector::from_amplitudes(b).unwrap();
         let psi = sv_a.tensor_product(&sv_b).unwrap();
