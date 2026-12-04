@@ -11,5 +11,6 @@ mod operand_register_files;
 mod parser_tests;
 mod props;
 mod qpreps_parser_tests;
+mod reference_tables;
 mod register_tests;
 mod symbols;
