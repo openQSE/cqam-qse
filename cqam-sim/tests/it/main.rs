@@ -16,5 +16,6 @@ mod gpu_engine;
 mod grover_correctness_tests;
 mod kernel_tests;
 mod measurable_tests;
+mod noise_profiles;
 mod qdist_tests;
 mod statevector_tests;
