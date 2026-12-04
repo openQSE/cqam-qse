@@ -1,0 +1,265 @@
+//! The wgpu engine against the CPU engine: lowered kernels at the engine
+//! level, and whole backend scenarios (kernels, gates, measurement, noise,
+//! structure) with the same seed. Skipped without a GPU adapter.
+
+#![cfg(feature = "gpu")]
+
+use std::sync::{Arc, OnceLock};
+
+use cqam_core::complex::C64;
+use cqam_core::error::CqamError;
+use cqam_core::instruction::{DistId, KernelId, ObserveMode};
+use cqam_core::kernel_spec::{ControlledUSpec, KernelSpec};
+use cqam_core::quantum_backend::{
+    KernelParams, ObserveResult, Precision, QRegHandle, QuantumBackend,
+};
+use cqam_engine::engine::StateEngine;
+use cqam_engine::lower::lower;
+use cqam_sim::backend::SimulationBackend;
+use cqam_sim::engine::{CpuEngine, WgpuEngine};
+use cqam_sim::noise::{NoiseMethod, SuperconductingNoise};
+
+fn gpu() -> Option<WgpuEngine> {
+    static GPU: OnceLock<Option<WgpuEngine>> = OnceLock::new();
+    GPU.get_or_init(|| match WgpuEngine::new() {
+        Ok(engine) => Some(engine),
+        Err(e) => {
+            eprintln!("skipped: {}", e);
+            None
+        }
+    })
+    .clone()
+}
+
+const TOL: f64 = 1e-4;
+
+fn close(a: &[f64], b: &[f64], what: &str) {
+    assert_eq!(a.len(), b.len(), "{}: lengths", what);
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert!((x - y).abs() < TOL, "{}: entry {}: gpu {} cpu {}", what, i, x, y);
+    }
+}
+
+fn flat(z: &[C64]) -> Vec<f64> {
+    z.iter().flat_map(|z| [z.0, z.1]).collect()
+}
+
+/// Deterministic pseudo-random normalised amplitudes.
+fn state(dim: usize, seed: u64) -> Vec<C64> {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    };
+    let v: Vec<C64> = (0..dim).map(|_| C64(next(), next())).collect();
+    let norm = v.iter().map(|z| z.norm_sq()).sum::<f64>().sqrt();
+    v.into_iter().map(|z| z.scale(1.0 / norm)).collect()
+}
+
+fn unit_diagonal(dim: usize, seed: u64) -> Vec<C64> {
+    state(dim, seed).into_iter().map(|z| z.scale(1.0 / z.norm())).collect()
+}
+
+/// Kernels on 4 qubits, plain and controlled at several powers.
+fn specs() -> Vec<KernelSpec> {
+    let plain = || {
+        vec![
+            KernelSpec::Entangle,
+            KernelSpec::Fourier,
+            KernelSpec::FourierInv,
+            KernelSpec::Diffuse,
+            KernelSpec::GroverIter { targets: vec![2, 9, 2, 14] },
+            KernelSpec::Rotate { theta: 0.37 },
+            KernelSpec::PhaseShift { amplitude: C64(0.3, -0.4) },
+            KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(16, 1) },
+            KernelSpec::Permutation {
+                table: vec![3, 0, 7, 1, 2, 15, 4, 5, 6, 8, 9, 10, 11, 14, 12, 13],
+            },
+        ]
+    };
+    let subs = || {
+        vec![
+            KernelSpec::Fourier,
+            KernelSpec::Diffuse,
+            KernelSpec::GroverIter { targets: vec![6] },
+            KernelSpec::Rotate { theta: 0.9 },
+            KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(8, 2) },
+            KernelSpec::Permutation { table: vec![2, 5, 0, 7, 1, 3, 6, 4] },
+        ]
+    };
+    let mut specs = plain();
+    for power in 0..4 {
+        for sub in subs() {
+            specs.push(KernelSpec::ControlledU(ControlledUSpec {
+                control: power as u8 % 4,
+                target_qubits: 3,
+                power,
+                sub: Box::new(sub),
+            }));
+        }
+    }
+    specs
+}
+
+#[test]
+fn lowered_kernels_match_the_cpu_engine() {
+    let Some(gpu) = gpu() else { return };
+    let n = 4u8;
+    for (i, spec) in specs().iter().enumerate() {
+        let prims = lower(spec, n).unwrap();
+        let what = format!("{:?}", spec);
+
+        let psi = state(16, i as u64);
+        let mut c = CpuEngine.prepare_amplitudes(psi.clone()).unwrap();
+        let mut g = gpu.prepare_amplitudes(psi).unwrap();
+        CpuEngine.apply(&mut c, &prims).unwrap();
+        gpu.apply(&mut g, &prims).unwrap();
+        close(
+            &flat(&gpu.amplitudes(&g, 0..16).unwrap()),
+            &flat(&CpuEngine.amplitudes(&c, 0..16).unwrap()),
+            &what,
+        );
+
+        let (a, b) = (state(16, 100 + i as u64), state(16, 200 + i as u64));
+        let mixture = [(0.7, a.as_slice()), (0.3, b.as_slice())];
+        let mut c = CpuEngine.prepare_mixture(&mixture).unwrap();
+        let mut g = gpu.prepare_mixture(&mixture).unwrap();
+        CpuEngine.apply(&mut c, &prims).unwrap();
+        gpu.apply(&mut g, &prims).unwrap();
+        for row in [0, 5, 15] {
+            close(
+                &flat(&gpu.row(&g, row, 0..16).unwrap()),
+                &flat(&CpuEngine.row(&c, row, 0..16).unwrap()),
+                &format!("mixed {} row {}", what, row),
+            );
+        }
+        assert!((gpu.purity(&g) - CpuEngine.purity(&c)).abs() < TOL, "{}: purity", what);
+    }
+}
+
+const H: [C64; 4] = {
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    [C64(s, 0.0), C64(s, 0.0), C64(s, 0.0), C64(-s, 0.0)]
+};
+
+fn cx() -> [C64; 16] {
+    let mut g = [C64::ZERO; 16];
+    for (r, c) in [(0, 0), (1, 1), (2, 3), (3, 2)] {
+        g[r * 4 + c] = C64::ONE;
+    }
+    g
+}
+
+fn int(param0: i64) -> KernelParams {
+    KernelParams::Int { param0, param1: 0, cmem_data: vec![] }
+}
+
+/// Everything a run reads, in order: probabilities, outcomes, purities.
+fn scenario<B: QuantumBackend>(b: &mut B, mixed: bool) -> Vec<f64> {
+    let mut trace = vec![];
+    let read = |b: &mut B, h: QRegHandle, trace: &mut Vec<f64>| {
+        trace.extend(b.diagonal_probabilities(h).unwrap());
+        trace.push(b.purity(h).unwrap());
+    };
+    b.set_rng_seed(42);
+    let (mut h, _) = b.prep(DistId::Uniform, 5, mixed).unwrap();
+    let kernels: [(KernelId, KernelParams); 6] = [
+        (KernelId::Entangle, int(0)),
+        (KernelId::Fourier, int(0)),
+        (KernelId::Rotate, KernelParams::Float { param0: 0.7, param1: 0.0 }),
+        (KernelId::PhaseShift, KernelParams::Complex { param0: C64(0.2, 0.5), param1: C64::ZERO }),
+        (KernelId::GroverIter, int(11)),
+        (KernelId::Diffuse, int(0)),
+    ];
+    for (kernel, params) in kernels {
+        h = b.apply_kernel(h, kernel, &params).unwrap().0;
+        read(b, h, &mut trace);
+    }
+    h = b.apply_single_gate(h, 0, &H).unwrap().0;
+    h = b.apply_two_qubit_gate(h, 0, 3, &cx()).unwrap().0;
+    read(b, h, &mut trace);
+    for q in [2, 0, 4] {
+        let (next, meas) = b.measure_qubit(h, q).unwrap();
+        trace.push(meas.outcome as f64);
+        h = next;
+        read(b, h, &mut trace);
+    }
+    h = b.reset_qubit(h, 1).unwrap().0;
+    read(b, h, &mut trace);
+    let (bell, _) = b.prep(DistId::Bell, 2, false).unwrap();
+    h = b.tensor_product(h, bell).unwrap().0;
+    read(b, h, &mut trace);
+    trace.extend(flat(&b.row_elements(h, 3, 0..8).unwrap()));
+    let reduced = b.partial_trace(h, 4).unwrap().0;
+    read(b, reduced, &mut trace);
+    let (post, meas) = b.measure_qubit(reduced, 1).unwrap();
+    trace.push(meas.outcome as f64);
+    read(b, post, &mut trace);
+    let copy = b.clone_state(post).unwrap();
+    match b.observe(copy, ObserveMode::Sample, 0, 0).unwrap() {
+        ObserveResult::Sample(k) => trace.push(k as f64),
+        other => panic!("{:?}", other),
+    }
+    match b.observe(post, ObserveMode::Prob, 6, 0).unwrap() {
+        ObserveResult::Prob(p) => trace.push(p),
+        other => panic!("{:?}", other),
+    }
+    trace
+}
+
+fn backends(gpu: &WgpuEngine) -> (SimulationBackend, SimulationBackend<WgpuEngine>) {
+    (SimulationBackend::new(), SimulationBackend::with_engine(gpu.clone()))
+}
+
+#[test]
+fn backend_scenarios_match_the_cpu() {
+    let Some(gpu) = gpu() else { return };
+    for mixed in [false, true] {
+        let (mut c, mut g) = backends(&gpu);
+        close(&scenario(&mut g, mixed), &scenario(&mut c, mixed), &format!("mixed {}", mixed));
+    }
+}
+
+#[test]
+fn noisy_scenarios_match_the_cpu() {
+    let Some(gpu) = gpu() else { return };
+    let noise = Arc::new(SuperconductingNoise::default());
+    for method in [NoiseMethod::DensityMatrix, NoiseMethod::Trajectory] {
+        let (mut c, mut g) = backends(&gpu);
+        c.set_noise_model(Some(noise.clone()), method);
+        g.set_noise_model(Some(noise.clone()), method);
+        c.set_idle_noise(true);
+        g.set_idle_noise(true);
+        close(&scenario(&mut g, false), &scenario(&mut c, false), &format!("{:?}", method));
+    }
+}
+
+#[test]
+fn the_engine_reports_f32_and_errors_like_the_cpu() {
+    let Some(gpu) = gpu() else { return };
+    let (mut c, mut g) = backends(&gpu);
+    let caps = g.capabilities();
+    assert!(caps.name.starts_with("wgpu"), "{}", caps.name);
+    assert_eq!(caps.precision, Precision::F32);
+    // The device's binding limit, within the simulator's own limits.
+    let bits = gpu.gpu().max_bits();
+    assert_eq!(caps.max_pure_qubits as u32, bits.min(24));
+    assert_eq!(caps.max_mixed_qubits as u32, (bits / 2).min(16));
+
+    fn errors<B: QuantumBackend>(b: &mut B) -> Vec<String> {
+        let kind = |e: CqamError| format!("{:?}", e);
+        let (h, _) = b.prep(DistId::Ghz, 3, true).unwrap();
+        let (big, _) = b.prep(DistId::Zero, 13, false).unwrap();
+        let (big2, _) = b.prep(DistId::Zero, 13, false).unwrap();
+        vec![
+            kind(b.partial_trace(h, 0).unwrap_err()),
+            kind(b.partial_trace(h, 3).unwrap_err()),
+            kind(b.tensor_product(big, big2).unwrap_err()),
+            kind(b.measure_qubit(h, 3).unwrap_err()),
+            kind(b.prep_from_amplitudes(&[C64::ONE; 3]).unwrap_err()),
+        ]
+    }
+    assert_eq!(errors(&mut g), errors(&mut c));
+}

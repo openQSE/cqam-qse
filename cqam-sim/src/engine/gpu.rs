@@ -1,0 +1,351 @@
+//! The wgpu state engine: states live on a GPU in f32
+//! ([`cqam_engine::gpu`]).
+//!
+//! States are created with the simulator's own constructors and then
+//! uploaded, so creation validates exactly as [`CpuEngine`] does; from then
+//! on everything runs on the device, and only reductions and reads come
+//! back. Probabilities match the CPU to f32 rounding: measurement and
+//! trajectory draws compare the same uniform number against them, so a seed
+//! gives the same outcomes except when a draw falls within rounding of a
+//! boundary.
+
+use super::CpuEngine;
+use crate::complex::C64;
+use crate::constants::{MAX_QUBITS, MAX_SV_QUBITS};
+use crate::density_matrix::DensityMatrix;
+use crate::quantum_register::QuantumRegister;
+use cqam_core::error::CqamError;
+use cqam_core::instruction::DistId;
+use cqam_core::quantum_backend::{check_basis_index, check_basis_range};
+use cqam_engine::engine::{Capabilities, Precision, StateEngine};
+use cqam_engine::gpu::{Gpu, GpuVec, Layout};
+use cqam_engine::prim::Prim;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// The GPU engine. Clones share the device.
+#[derive(Debug, Clone)]
+pub struct WgpuEngine {
+    gpu: Arc<Gpu>,
+}
+
+impl WgpuEngine {
+    /// An engine on the default (high-performance) adapter; an error if
+    /// there is none.
+    pub fn new() -> Result<Self, CqamError> {
+        Ok(Self { gpu: Arc::new(Gpu::new()?) })
+    }
+
+    /// The device.
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
+
+    fn max_pure(&self) -> u8 {
+        self.gpu.max_bits().min(MAX_SV_QUBITS as u32) as u8
+    }
+
+    fn max_mixed(&self) -> u8 {
+        (self.gpu.max_bits() / 2).min(MAX_QUBITS as u32) as u8
+    }
+
+    /// Fail unless the device holds a register of this size.
+    fn check_size(&self, num_qubits: u8, mixed: bool) -> Result<(), CqamError> {
+        let max = if mixed { self.max_mixed() } else { self.max_pure() };
+        if num_qubits > max {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: format!("GPU {} state", if mixed { "mixed" } else { "pure" }),
+                required: num_qubits,
+                max,
+            });
+        }
+        Ok(())
+    }
+
+    fn upload(&self, qr: &QuantumRegister) -> Result<GpuState, CqamError> {
+        let (data, mixed) = match qr {
+            QuantumRegister::Pure(sv) => (sv.amplitudes(), false),
+            QuantumRegister::Mixed(dm) => (dm.data(), true),
+        };
+        self.check_size(qr.num_qubits(), mixed)?;
+        Ok(GpuState { vec: self.gpu.upload(data)?, num_qubits: qr.num_qubits(), mixed })
+    }
+
+    /// A density-matrix copy of `state`.
+    fn as_mixed(&self, state: &GpuState) -> Result<GpuVec, CqamError> {
+        if state.mixed {
+            self.gpu.duplicate(&state.vec)
+        } else {
+            self.check_size(state.num_qubits, true)?;
+            self.gpu.promote(&state.vec)
+        }
+    }
+}
+
+/// A register on the device.
+#[derive(Debug)]
+pub struct GpuState {
+    vec: GpuVec,
+    num_qubits: u8,
+    mixed: bool,
+}
+
+impl GpuState {
+    fn layout(&self) -> Layout {
+        Layout { num_qubits: self.num_qubits, mixed: self.mixed }
+    }
+
+    fn dim(&self) -> usize {
+        1 << self.num_qubits
+    }
+}
+
+fn mismatch(instruction: &str, detail: String) -> CqamError {
+    CqamError::TypeMismatch { instruction: instruction.to_string(), detail }
+}
+
+impl StateEngine for WgpuEngine {
+    type State = GpuState;
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            name: format!("wgpu: {}", self.gpu.name()),
+            precision: Precision::F32,
+            max_pure_qubits: self.max_pure(),
+            max_mixed_qubits: self.max_mixed(),
+        }
+    }
+
+    fn flush(&self) -> Result<(), CqamError> {
+        self.gpu.flush()
+    }
+
+    fn prepare(&self, dist: DistId, num_qubits: u8, mixed: bool) -> Result<GpuState, CqamError> {
+        let qubits = if dist == DistId::Bell { 2 } else { num_qubits };
+        self.check_size(qubits, mixed)?;
+        self.upload(&CpuEngine.prepare(dist, num_qubits, mixed)?)
+    }
+
+    fn prepare_amplitudes(&self, amplitudes: Vec<C64>) -> Result<GpuState, CqamError> {
+        self.upload(&QuantumRegister::from_amplitudes(amplitudes)?)
+    }
+
+    fn prepare_mixture(&self, ensemble: &[(f64, &[C64])]) -> Result<GpuState, CqamError> {
+        self.upload(&QuantumRegister::Mixed(DensityMatrix::from_mixture(ensemble)?))
+    }
+
+    fn duplicate(&self, state: &GpuState) -> Result<GpuState, CqamError> {
+        Ok(GpuState {
+            vec: self.gpu.duplicate(&state.vec)?,
+            num_qubits: state.num_qubits,
+            mixed: state.mixed,
+        })
+    }
+
+    fn num_qubits(&self, state: &GpuState) -> u8 {
+        state.num_qubits
+    }
+
+    fn is_mixed(&self, state: &GpuState) -> bool {
+        state.mixed
+    }
+
+    fn promote(&self, state: &mut GpuState) -> Result<(), CqamError> {
+        if state.mixed {
+            return Ok(());
+        }
+        // The CPU's limit first, with its error.
+        if state.num_qubits > MAX_QUBITS {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: "DensityMatrix::from_statevector".to_string(),
+                required: state.num_qubits,
+                max: MAX_QUBITS,
+            });
+        }
+        state.vec = self.as_mixed(state)?;
+        state.mixed = true;
+        Ok(())
+    }
+
+    fn apply(&self, state: &mut GpuState, prims: &[Prim]) -> Result<(), CqamError> {
+        for prim in prims {
+            prim.validate(state.num_qubits)?;
+            if !state.mixed && matches!(prim, Prim::Channel { .. }) {
+                return Err(mismatch("engine", "a channel needs a mixed state".to_string()));
+            }
+        }
+        let layout = state.layout();
+        self.gpu.apply(&mut state.vec, layout, prims);
+        Ok(())
+    }
+
+    fn sample_channel(
+        &self,
+        state: &mut GpuState,
+        channel: &Prim,
+        r: f64,
+    ) -> Result<(), CqamError> {
+        channel.validate(state.num_qubits)?;
+        let (targets, kraus) = match channel {
+            Prim::Channel { targets, kraus } if targets.len() <= 2 && !state.mixed => {
+                (targets, kraus)
+            }
+            _ => {
+                return Err(mismatch(
+                    "engine",
+                    "trajectories sample one- or two-qubit channels on pure states".to_string(),
+                ));
+            }
+        };
+        let layout = state.layout();
+        let positions: Vec<u32> = targets.iter().map(|&q| layout.row(q)).collect();
+        let d = 1usize << targets.len();
+        // p_k = |K_k psi|^2 = <psi| K_k^dagger K_k |psi>.
+        let mut weights = Vec::with_capacity(kraus.len());
+        for k in kraus {
+            let g: Vec<C64> = (0..d * d)
+                .map(|rc| {
+                    let (r, c) = (rc / d, rc % d);
+                    (0..d).fold(C64::ZERO, |acc, j| acc + k[j * d + r].conj() * k[j * d + c])
+                })
+                .collect();
+            weights.push(self.gpu.quad_form(&state.vec, &positions, &g)?.max(0.0));
+        }
+        // The CPU's rule, on weights normalised against f32 drift.
+        let total: f64 = weights.iter().sum();
+        let mut selected = weights.iter().rposition(|&p| p > 0.0).unwrap_or(weights.len() - 1);
+        let mut cumulative = 0.0;
+        for (k, &p) in weights.iter().enumerate() {
+            cumulative += p / total;
+            if r < cumulative {
+                selected = k;
+                break;
+            }
+        }
+        let w = weights[selected];
+        let scale = if w > 0.0 { 1.0 / w.sqrt() } else { 1.0 };
+        let m: Vec<C64> = kraus[selected].iter().map(|z| z.scale(scale)).collect();
+        self.gpu.apply_matrix(&mut state.vec, &positions, &m);
+        Ok(())
+    }
+
+    fn measure(&self, state: &mut GpuState, qubit: u8, r: f64) -> Result<u8, CqamError> {
+        check_basis_index(qubit as usize, state.num_qubits as usize)?;
+        let n = state.num_qubits;
+        let layout = state.layout();
+        // The qubit's bit in a basis index (a row index of a density matrix).
+        let mask = 1u64 << (n - 1 - qubit);
+        let (s0, s1) = if state.mixed {
+            let s0 = self.gpu.diag_sum(&state.vec, n, mask, 0)?;
+            (s0, self.gpu.diag_sum(&state.vec, n, mask, mask)?)
+        } else {
+            let s0 = self.gpu.norm_sq_sum(&state.vec, mask, 0)?;
+            (s0, self.gpu.norm_sq_sum(&state.vec, mask, mask)?)
+        };
+        let total = s0 + s1;
+        let p0 = if total > 0.0 { (s0 / total).clamp(0.0, 1.0) } else { 0.0 };
+        let outcome: u8 = if r < p0 { 0 } else { 1 };
+        let kept = if outcome == 0 { s0 } else { s1 };
+        let (row, col, scale) = if state.mixed {
+            let scale = if kept > 1e-30 { 1.0 / kept } else { 1.0 };
+            (layout.row(qubit), Some(layout.col(qubit)), scale)
+        } else {
+            let scale = if kept > 1e-30 { 1.0 / kept.sqrt() } else { 1.0 };
+            (layout.row(qubit), None, scale)
+        };
+        self.gpu.collapse(&mut state.vec, row, col, outcome, scale);
+        Ok(outcome)
+    }
+
+    fn tensor(&self, a: &GpuState, b: &GpuState) -> Result<GpuState, CqamError> {
+        let num_qubits = a.num_qubits + b.num_qubits;
+        if !a.mixed && !b.mixed {
+            if num_qubits > MAX_SV_QUBITS {
+                return Err(CqamError::QubitLimitExceeded {
+                    instruction: "Statevector::tensor_product".to_string(),
+                    required: num_qubits,
+                    max: MAX_SV_QUBITS,
+                });
+            }
+            self.check_size(num_qubits, false)?;
+            let vec = self.gpu.tensor(&a.vec, &b.vec, None)?;
+            return Ok(GpuState { vec, num_qubits, mixed: false });
+        }
+        if num_qubits > MAX_QUBITS {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: "QTENSOR".to_string(),
+                required: num_qubits,
+                max: MAX_QUBITS,
+            });
+        }
+        self.check_size(num_qubits, true)?;
+        let (ra, rb) = (self.as_mixed(a)?, self.as_mixed(b)?);
+        let vec = self.gpu.tensor(&ra, &rb, Some((a.num_qubits, b.num_qubits)))?;
+        Ok(GpuState { vec, num_qubits, mixed: true })
+    }
+
+    fn partial_trace(&self, state: &GpuState, keep: u8) -> Result<GpuState, CqamError> {
+        let n = state.num_qubits;
+        let instruction = if state.mixed {
+            "DensityMatrix::partial_trace_b"
+        } else {
+            "Statevector::partial_trace_b"
+        };
+        if keep == 0 || keep >= n {
+            return Err(mismatch(
+                instruction,
+                format!("num_qubits_a must be 1..{}, got {}", n, keep),
+            ));
+        }
+        if keep > MAX_QUBITS {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: instruction.to_string(),
+                required: keep,
+                max: MAX_QUBITS,
+            });
+        }
+        self.check_size(keep, true)?;
+        let vec = self.gpu.partial_trace(&state.vec, n, keep, state.mixed)?;
+        Ok(GpuState { vec, num_qubits: keep, mixed: true })
+    }
+
+    fn probabilities(&self, state: &GpuState, range: Range<usize>) -> Result<Vec<f64>, CqamError> {
+        check_basis_range(&range, state.dim())?;
+        Ok(if state.mixed {
+            self.gpu.diagonal(&state.vec, state.num_qubits, range)?.iter().map(|z| z.0).collect()
+        } else {
+            self.gpu.download(&state.vec, range)?.iter().map(|z| z.norm_sq()).collect()
+        })
+    }
+
+    fn amplitudes(&self, state: &GpuState, range: Range<usize>) -> Result<Vec<C64>, CqamError> {
+        check_basis_range(&range, state.dim())?;
+        if state.mixed {
+            // f32 rounding can leave a zero probability slightly negative.
+            let diag = self.gpu.diagonal(&state.vec, state.num_qubits, range)?;
+            Ok(diag.iter().map(|z| C64(z.0.max(0.0).sqrt(), 0.0)).collect())
+        } else {
+            self.gpu.download(&state.vec, range)
+        }
+    }
+
+    fn row(&self, state: &GpuState, row: usize, cols: Range<usize>) -> Result<Vec<C64>, CqamError> {
+        let dim = state.dim();
+        check_basis_index(row, dim)?;
+        check_basis_range(&cols, dim)?;
+        if state.mixed {
+            self.gpu.download(&state.vec, row * dim + cols.start..row * dim + cols.end)
+        } else {
+            let a = self.gpu.download(&state.vec, row..row + 1)?[0];
+            Ok(self.gpu.download(&state.vec, cols)?.iter().map(|b| a * b.conj()).collect())
+        }
+    }
+
+    fn purity(&self, state: &GpuState) -> f64 {
+        if state.mixed {
+            self.gpu.norm_sq_sum(&state.vec, 0, 0).expect("the GPU could not compute a purity")
+        } else {
+            1.0
+        }
+    }
+}

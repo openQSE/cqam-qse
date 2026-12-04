@@ -27,6 +27,12 @@ impl DensityMatrix {
         self.data[i * dim + j]
     }
 
+    /// The matrix, row-major: rho\[i\]\[j\] at `i * dim + j`.
+    #[inline]
+    pub fn data(&self) -> &[C64] {
+        &self.data
+    }
+
     /// Row i of the matrix.
     #[inline]
     pub fn row(&self, i: usize) -> &[C64] {

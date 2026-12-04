@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+# The wgpu state engine, `engine::WgpuEngine`.
+gpu = ["cqam-engine/gpu"]
+
 [dependencies]
 cqam-core.workspace = true
 cqam-engine.workspace = true

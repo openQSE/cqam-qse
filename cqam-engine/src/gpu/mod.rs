@@ -178,12 +178,12 @@ impl Layout {
     }
 
     /// Bit position of qubit `q` in a row index (the index of a pure state).
-    fn row(self, q: u8) -> u32 {
+    pub fn row(self, q: u8) -> u32 {
         self.bits() - 1 - q as u32
     }
 
     /// Bit position of qubit `q` in a column index.
-    fn col(self, q: u8) -> u32 {
+    pub fn col(self, q: u8) -> u32 {
         self.num_qubits as u32 - 1 - q as u32
     }
 }

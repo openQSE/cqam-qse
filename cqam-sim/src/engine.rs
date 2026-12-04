@@ -15,6 +15,11 @@ use cqam_engine::engine::{Capabilities, Precision, StateEngine};
 use cqam_engine::prim::Prim;
 use std::ops::Range;
 
+#[cfg(feature = "gpu")]
+mod gpu;
+#[cfg(feature = "gpu")]
+pub use gpu::{GpuState, WgpuEngine};
+
 /// The CPU engine. It holds no state of its own; states are
 /// [`QuantumRegister`]s.
 #[derive(Debug, Clone, Copy, Default)]
