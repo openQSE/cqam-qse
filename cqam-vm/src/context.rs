@@ -115,7 +115,8 @@ pub struct ExecutionContext {
 
     /// Instructions this thread has executed, counting from the start of
     /// the program: a worker starts with thread 0's count at HFORK.
-    /// Checked against `config.max_cycles` by HFORK workers.
+    /// Checked against `config.max_cycles` before each
+    /// [`step`](crate::step::step).
     pub cycle_count: usize,
 }
 

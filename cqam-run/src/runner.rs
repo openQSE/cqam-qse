@@ -8,10 +8,11 @@
 //!   [`SimConfig`] for full control over cycle limits, interrupt masking, and
 //!   quantum fidelity thresholds.
 //!
-//! The runner owns the instruction fetch-execute loop and ISR dispatch.
-//! [`execute_instruction`] is the
-//! sole authority on PC advancement; this module must not advance the PC
-//! independently.
+//! Every loop here runs thread 0 one [`step::step`] at a time, which
+//! executes an instruction and dispatches the traps it raised, against the
+//! thread's own cycle count and limit. The executor is the sole authority
+//! on PC advancement: this module advances the PC itself only to skip an
+//! ECALL in a shot replay.
 
 use crate::shot::{
     EarlyStop, RunResult, STREAM_BACKEND, STREAM_RESAMPLE, STREAM_SAMPLE, derive_seed,
@@ -30,14 +31,11 @@ use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::engine::StateEngine;
 use cqam_vm::context::ExecutionContext;
-use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
-use cqam_vm::isr;
+use cqam_vm::step::{self, StepOutcome};
+use std::sync::Arc;
 
 /// Run a complete CQAM program to termination with simulator configuration.
-///
-/// The executor (`execute_instruction`) is the sole authority on PC advancement.
-/// This loop must NOT call `ctx.advance_pc()` independently.
 ///
 /// Creates a ForkManager internally for HFORK/HMERGE support.
 ///
@@ -266,7 +264,6 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         ctx.apply_config(config.to_vm_config(metadata));
 
         let mut fork_mgr = ForkManager::new();
-        let max_cycles = config.max_cycles_or_default();
 
         let _ = private;
 
@@ -278,7 +275,6 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
             &mut ctx,
             &mut backend,
             &mut fork_mgr,
-            max_cycles,
             shots,
             base_seed,
             trajectory_noise,
@@ -497,12 +493,12 @@ fn resolve_iqm_server_url(config: &SimConfig) -> Result<String, CqamError> {
         })
 }
 
-/// Generic execution loop: creates context, loads memory sections, and runs
-/// the program with the supplied backend.
+/// Generic execution: creates the context, loads memory sections, and runs
+/// the program with the supplied backend ([`step::run`]).
 ///
-/// This is the single authority on the fetch-execute loop. SimulationBackend-
-/// specific configuration (`set_force_density_matrix`, `set_noise_model`)
-/// must be applied by the caller before passing the backend here.
+/// SimulationBackend-specific configuration (`set_force_density_matrix`,
+/// `set_noise_model`) must be applied by the caller before passing the
+/// backend here.
 fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     program: Vec<Instruction>,
     config: &SimConfig,
@@ -518,47 +514,26 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     ctx.apply_config(config.to_vm_config(metadata));
 
     let mut fork_mgr = ForkManager::new();
-    let max_cycles = config.max_cycles_or_default();
-    let mut cycle_count: usize = 0;
-    let mut stop = None;
 
     // Store private section size
     let _ = private;
 
-    while ctx.pc < ctx.program.len() {
-        // Enforce max_cycles loop guard
-        if cycle_count >= max_cycles {
-            stop = Some(EarlyStop::CycleLimit {
-                thread: 0,
-                pc: ctx.pc,
-                limit: max_cycles,
-                shot: None,
-            });
-            break;
-        }
-
-        let pc = ctx.pc;
-        let instr = ctx.program[pc].clone();
-        if let Err(e) = execute_instruction(&mut ctx, &instr, &mut fork_mgr, &mut backend) {
-            stop = Some(cycle_limit_or(e, &mut fork_mgr)?);
-            break;
-        }
-        cycle_count += 1;
-
-        // ISR dispatch: route pending traps through the ISR table; an
-        // unhandled one halts and is recorded in ctx.unhandled_traps.
-        isr::dispatch_pending_traps(&mut ctx, pc);
-
-        if ctx.psw.trap_halt {
-            break;
-        }
-    }
+    let stop = match step::run(&mut ctx, &mut fork_mgr, &mut backend) {
+        Ok(StepOutcome::CycleLimit { limit }) => Some(out_of_cycles(&ctx, limit, None)),
+        Ok(_) => None,
+        Err(e) => Some(cycle_limit_or(e, &mut fork_mgr)?),
+    };
 
     // Queued device work finishes before the run counts as done, and its
     // results are read back: a result holds host values only.
     backend.flush()?;
     ctx.hregs_to_host()?;
     Ok(RunResult::exact(ctx, stop))
+}
+
+/// Thread 0 used its `limit` cycles (in shot replay `shot`, if any).
+fn out_of_cycles(ctx: &ExecutionContext, limit: usize, shot: Option<u32>) -> EarlyStop {
+    EarlyStop::CycleLimit { thread: ctx.thread_id, pc: ctx.pc, limit, shot }
 }
 
 /// A worker thread's cycle limit stops the run (it is reported, with exit
@@ -632,14 +607,13 @@ fn is_stochastic(instr: &Instruction) -> bool {
     )
 }
 
-/// A quantum section being replayed shot by shot.
+/// A quantum section being replayed shot by shot. (Its snapshot holds the
+/// cycles used before it began, `cycle_count`, which a replay goes on
+/// counting.)
 #[derive(Debug, Clone, Copy)]
 struct Section {
     base_seed: u64,
     index: u64,
-    /// Cycles used before the section began.
-    start_cycles: usize,
-    max_cycles: usize,
     shots: u32,
 }
 
@@ -698,38 +672,29 @@ fn replay_section<B: QuantumBackend + Clone + Send + 'static>(
         STREAM_BACKEND,
     ));
     let mut fork_mgr = ForkManager::new();
-    let mut cycles = section.start_cycles;
+    let program = Arc::clone(&ctx.program);
     let halted = |pc, trap| Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap });
     loop {
-        if ctx.pc >= ctx.program.len() {
-            return Ok(halted(ctx.pc, None));
-        }
-        if cycles >= section.max_cycles {
-            return Ok(Some(EarlyStop::CycleLimit {
-                thread: 0,
-                pc: ctx.pc,
-                limit: section.max_cycles,
-                shot: Some(shot_idx),
-            }));
-        }
-        let instr = ctx.program[ctx.pc].clone();
-        if matches!(instr, Instruction::Ecall { .. }) {
+        // An ECALL the thread could execute is skipped, without a cycle.
+        if step::cannot_step(ctx).is_none() && matches!(program[ctx.pc], Instruction::Ecall { .. })
+        {
             ctx.pc += 1;
             continue;
         }
         let qf_pre = ctx.psw.qf;
         let pc = ctx.pc;
-        execute_instruction(ctx, &instr, &mut fork_mgr, backend)?;
-        cycles += 1;
-        if let Some(trap) = isr::dispatch_pending_traps(ctx, pc) {
-            return Ok(halted(trap.pc, Some(trap)));
-        }
-        if ctx.psw.trap_halt {
-            return Ok(halted(pc, None));
-        }
-        // The section ends when QF goes from true to false.
-        if qf_pre && !ctx.psw.qf {
-            return Ok(None);
+        match step::step(ctx, &program, &mut fork_mgr, backend)? {
+            // The section ends when QF goes from true to false.
+            StepOutcome::Ran | StepOutcome::Merged => {
+                if qf_pre && !ctx.psw.qf {
+                    return Ok(None);
+                }
+            }
+            StepOutcome::Halted { trap } => return Ok(halted(pc, trap)),
+            StepOutcome::End => return Ok(halted(ctx.pc, None)),
+            StepOutcome::CycleLimit { limit } => {
+                return Ok(Some(out_of_cycles(ctx, limit, Some(shot_idx))));
+            }
         }
     }
 }
@@ -790,7 +755,6 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
     fork_mgr: &mut ForkManager,
-    max_cycles: usize,
     shots: u32,
     base_seed: u64,
     trajectory_noise: bool,
@@ -798,52 +762,39 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     use cqam_core::shot::ShotHistogram;
     use std::collections::BTreeMap;
 
-    let mut cycle_count: usize = 0;
     let mut in_quantum_section = false;
     let mut snapshot_ctx: Option<ExecutionContext> = None;
-    // Cycles used before the current section began.
-    let mut snapshot_cycles: usize = 0;
     let mut section_index: u64 = 0;
     // Whether the section must be replayed shot by shot: one run of it is a
     // single random draw (a measurement, reset or sample in it, or noise
     // trajectories), not the distribution every shot is drawn from.
     let mut section_random = false;
 
-    while ctx.pc < ctx.program.len() {
-        if cycle_count >= max_cycles {
-            return Ok(Some(EarlyStop::CycleLimit {
-                thread: 0,
-                pc: ctx.pc,
-                limit: max_cycles,
-                shot: None,
-            }));
+    let program = Arc::clone(&ctx.program);
+    while ctx.pc < program.len() {
+        if let Some(StepOutcome::CycleLimit { limit }) = step::cannot_step(ctx) {
+            return Ok(Some(out_of_cycles(ctx, limit, None)));
         }
 
-        let instr = ctx.program[ctx.pc].clone();
+        let instr = &program[ctx.pc];
         let qf_before = ctx.psw.qf;
 
         // Section entry: QF is false, about to execute quantum-entry instruction
-        if !in_quantum_section && !qf_before && is_quantum_entry(&instr) {
+        if !in_quantum_section && !qf_before && is_quantum_entry(instr) {
             snapshot_ctx = Some(ctx.clone());
-            snapshot_cycles = cycle_count;
             in_quantum_section = true;
             section_random = trajectory_noise;
         }
 
-        if in_quantum_section && is_stochastic(&instr) {
+        if in_quantum_section && is_stochastic(instr) {
             section_random = true;
         }
 
         // Execute the instruction
-        let pc = ctx.pc;
-        if let Err(e) = execute_instruction(ctx, &instr, fork_mgr, backend) {
-            return cycle_limit_or(e, fork_mgr).map(Some);
-        }
-        cycle_count += 1;
-        isr::dispatch_pending_traps(ctx, pc);
-
-        if ctx.psw.trap_halt {
-            break;
+        match step::step(ctx, &program, fork_mgr, backend) {
+            Ok(StepOutcome::Halted { .. }) => break,
+            Ok(_) => {}
+            Err(e) => return cycle_limit_or(e, fork_mgr).map(Some),
         }
 
         // Section exit: was in quantum section, QF just went false
@@ -858,13 +809,7 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
                     shot_outcomes(ctx, base_seed, section_index, 0)?,
                 );
                 let snap = snapshot_ctx.as_ref().unwrap();
-                let section = Section {
-                    base_seed,
-                    index: section_index,
-                    start_cycles: snapshot_cycles,
-                    max_cycles,
-                    shots,
-                };
+                let section = Section { base_seed, index: section_index, shots };
                 // Shots 1..N-1 run in parallel, on copies of the backend.
                 // The last runs on the backend itself and leaves its stream
                 // where a sequential replay would: the next section's first
