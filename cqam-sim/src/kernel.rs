@@ -76,15 +76,15 @@ pub fn from_spec(spec: &KernelSpec) -> Result<Box<dyn Kernel>, CqamError> {
         KernelSpec::Permutation { table } => Box::new(Permutation::new(table.clone())?),
         KernelSpec::ControlledU(cu) => {
             // ControlledU takes scalar sub-kernel parameters (and folds the
-            // power into Rotate and PhaseShift); kernels built from CMEM data
-            // are passed pre-built.
+            // power into Rotate and PhaseShift); kernels with more data than
+            // a scalar (a diagonal, a table, several Grover targets) are
+            // passed pre-built.
             let (param, sub_kernel_override) = match cu.sub.as_ref() {
                 KernelSpec::Rotate { theta } => (C64(*theta, 0.0), None),
                 KernelSpec::PhaseShift { amplitude } => (*amplitude, None),
-                KernelSpec::GroverIter { targets } => (C64(targets[0] as f64, 0.0), None),
-                sub @ (KernelSpec::DiagonalUnitary { .. } | KernelSpec::Permutation { .. }) => {
-                    (C64::ZERO, Some(from_spec(sub)?))
-                }
+                sub @ (KernelSpec::GroverIter { .. }
+                | KernelSpec::DiagonalUnitary { .. }
+                | KernelSpec::Permutation { .. }) => (C64::ZERO, Some(from_spec(sub)?)),
                 _ => (C64::ZERO, None),
             };
             Box::new(ControlledU {

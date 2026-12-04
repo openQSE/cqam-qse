@@ -769,3 +769,32 @@ fn test_fourier_is_dft() {
 fn test_fourier_inv_is_inverse_dft() {
     assert_kernel_is_dft(&FourierInv, -1.0, "FourierInv");
 }
+
+#[test]
+fn controlled_grover_from_a_spec_keeps_every_target() {
+    use cqam_core::kernel_spec::{ControlledUSpec, KernelSpec};
+    use cqam_sim::kernel::from_spec;
+    use cqam_sim::statevector::Statevector;
+    // Control 0 set; the sub-kernel acts on qubits 1 and 2. from_spec kept
+    // only the first Grover target.
+    let grover = KernelSpec::GroverIter { targets: vec![1, 2] };
+    let cu = KernelSpec::ControlledU(ControlledUSpec {
+        control: 0,
+        target_qubits: 0,
+        power: 0,
+        sub: Box::new(grover.clone()),
+    });
+    let phi = [C64(0.1, 0.2), C64(-0.5, 0.1), C64(0.3, 0.6), C64(0.4, -0.2)];
+    let norm = phi.iter().map(|z| z.norm_sq()).sum::<f64>().sqrt();
+    let phi: Vec<C64> = phi.iter().map(|z| z.scale(1.0 / norm)).collect();
+    let mut psi = vec![C64::ZERO; 4];
+    psi.extend_from_slice(&phi);
+    let out =
+        from_spec(&cu).unwrap().apply_sv(&Statevector::from_amplitudes(psi).unwrap()).unwrap();
+    let want =
+        from_spec(&grover).unwrap().apply_sv(&Statevector::from_amplitudes(phi).unwrap()).unwrap();
+    for k in 0..4 {
+        assert!(out.amplitude(k).norm_sq() < 1e-24, "control |0> branch changed");
+        assert!(out.amplitude(4 + k).approx_eq(want.amplitude(k), 1e-12), "amplitude {}", k);
+    }
+}
