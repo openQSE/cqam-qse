@@ -12,12 +12,10 @@
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
+use crate::par;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
 use cqam_core::kernel_spec::check_unit_modulus;
-use rayon::prelude::*;
-
-use crate::constants::PAR_THRESHOLD;
 
 /// Diagonal unitary kernel (kernel_id = 9).
 ///
@@ -93,14 +91,8 @@ impl Kernel for DiagonalUnitary {
         }
         self.check_unit_modulus()?;
         let amps = input.amplitudes();
-        let diag = &self.diagonal;
-        let result_amps: Vec<C64> = if dim >= PAR_THRESHOLD {
-            amps.par_iter().zip(diag.par_iter()).map(|(&a, &d)| d * a).collect()
-        } else {
-            amps.iter().zip(diag.iter()).map(|(&a, &d)| d * a).collect()
-        };
-        Ok(Statevector::from_amplitudes(result_amps)
-            .expect("DiagonalUnitary apply_sv produced invalid amplitudes"))
+        let result = par::map(dim, |k| self.diagonal[k] * amps[k]);
+        Ok(Statevector::from_amplitudes(result).expect("the diagonal has unit-modulus entries"))
     }
 }
 

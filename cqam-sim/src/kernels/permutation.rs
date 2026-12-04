@@ -8,15 +8,12 @@
 //! of 1 in each row and column. Together with DIAGONAL_UNITARY (kernel_id = 9),
 //! they form a composable basis for expressing arbitrary unitaries.
 
-use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
+use crate::par;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
 use cqam_core::kernel_spec::check_permutation;
-use rayon::prelude::*;
-
-use crate::constants::PAR_THRESHOLD;
 
 /// Permutation kernel (kernel_id = 10).
 ///
@@ -70,37 +67,9 @@ impl Kernel for Permutation {
         }
 
         // Gather pattern: result[i][j] = input[inverse[i]][inverse[j]]
-        let mut result = input.clone();
-        if dim >= PAR_THRESHOLD {
-            // Parallel: collect row data then write
-            let inv = &self.inverse;
-            let new_data: Vec<C64> = (0..dim)
-                .into_par_iter()
-                .flat_map(|i| {
-                    let src_i = inv[i];
-                    (0..dim)
-                        .map(move |j| {
-                            let src_j = inv[j];
-                            input.get(src_i, src_j)
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect();
-            for i in 0..dim {
-                for j in 0..dim {
-                    result.set(i, j, new_data[i * dim + j]);
-                }
-            }
-        } else {
-            for i in 0..dim {
-                let src_i = self.inverse[i];
-                for j in 0..dim {
-                    let src_j = self.inverse[j];
-                    result.set(i, j, input.get(src_i, src_j));
-                }
-            }
-        }
-        Ok(result)
+        let inv = &self.inverse;
+        let data = par::map(dim * dim, |x| input.get(inv[x / dim], inv[x % dim]));
+        Ok(DensityMatrix::from_raw(input.num_qubits(), data).expect("the input's size"))
     }
 
     fn supports_statevector(&self) -> bool {
@@ -124,11 +93,7 @@ impl Kernel for Permutation {
         let inv = &self.inverse;
 
         // Gather pattern: new_amps[j] = amps[inverse[j]]
-        let new_amps: Vec<C64> = if dim >= PAR_THRESHOLD {
-            (0..dim).into_par_iter().map(|j| amps[inv[j]]).collect()
-        } else {
-            (0..dim).map(|j| amps[inv[j]]).collect()
-        };
+        let new_amps = par::map(dim, |j| amps[inv[j]]);
 
         Statevector::from_amplitudes(new_amps)
     }
