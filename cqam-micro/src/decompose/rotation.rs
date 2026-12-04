@@ -6,6 +6,7 @@ use super::{Ancillas, decompose_spec};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::complex::C64;
+use cqam_core::instruction::KernelId;
 use cqam_core::kernel_spec::{ControlledUSpec, KernelSpec};
 
 // =============================================================================
@@ -69,7 +70,7 @@ pub fn decompose_controlled_u(
     let control = cu.control as usize;
     if n < 2 || control >= n {
         return Err(MicroError::DecompositionFailed {
-            kernel: "ControlledU".to_string(),
+            kernel: KernelId::ControlledU,
             detail: format!("control qubit {} needs a register of >= 2 wires, got {}", control, n),
         });
     }
@@ -179,7 +180,7 @@ fn decompose_power_of_two(
                     Ok(std::iter::repeat_n(ops, copies).flatten().collect())
                 }
                 _ => Err(MicroError::DecompositionFailed {
-                    kernel: "ControlledU".to_string(),
+                    kernel: KernelId::ControlledU,
                     detail: format!(
                         "{:?}^(2^{}) would repeat a {}-gate circuit 2^{} times (limit {} gates)",
                         spec.id(),

@@ -14,6 +14,7 @@ use super::grover::decompose_multi_cx;
 use super::helpers::{cx, x};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
+use cqam_core::instruction::KernelId;
 use cqam_core::kernel_spec::check_permutation;
 
 // =============================================================================
@@ -445,7 +446,7 @@ pub fn decompose_permutation(
     let n = wires.len();
     if n > 10 {
         return Err(MicroError::DecompositionFailed {
-            kernel: "Permutation".to_string(),
+            kernel: KernelId::Permutation,
             detail: format!("Permutation decomposition supports n <= 10, got {}", n),
         });
     }
@@ -456,7 +457,7 @@ pub fn decompose_permutation(
     let dim = 1usize << n;
     if table.len() != dim {
         return Err(MicroError::DecompositionFailed {
-            kernel: "Permutation".to_string(),
+            kernel: KernelId::Permutation,
             detail: format!("expected {} entries, got {}", dim, table.len()),
         });
     }

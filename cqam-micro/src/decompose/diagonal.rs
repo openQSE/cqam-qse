@@ -6,6 +6,7 @@ use super::helpers::{cx, rz};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
 use cqam_core::complex::C64;
+use cqam_core::instruction::KernelId;
 
 // =============================================================================
 // Kernel: DiagonalUnitary
@@ -21,7 +22,7 @@ pub fn decompose_diagonal_unitary(
     let n = wires.len();
     if n > 4 {
         return Err(MicroError::DecompositionFailed {
-            kernel: "DiagonalUnitary".to_string(),
+            kernel: KernelId::DiagonalUnitary,
             detail: format!("Phase 2 supports n <= 4, got {}", n),
         });
     }
@@ -31,7 +32,7 @@ pub fn decompose_diagonal_unitary(
     let dim = 1usize << n;
     if diagonal.len() != dim {
         return Err(MicroError::DecompositionFailed {
-            kernel: "DiagonalUnitary".to_string(),
+            kernel: KernelId::DiagonalUnitary,
             detail: format!("expected {} entries, got {}", dim, diagonal.len()),
         });
     }

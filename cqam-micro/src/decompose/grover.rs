@@ -6,6 +6,7 @@ use super::diagonal::diagonal_to_gates;
 use super::helpers::{cx, cz, h, rz, t_gate, tdg, x};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{Op, QWire};
+use cqam_core::instruction::KernelId;
 use std::f64::consts::PI;
 
 // =============================================================================
@@ -340,7 +341,7 @@ pub fn decompose_grover(
     let n = wires.len();
     if n == 0 {
         return Err(MicroError::DecompositionFailed {
-            kernel: "GroverIter".to_string(),
+            kernel: KernelId::GroverIter,
             detail: "requires >= 1 wire".to_string(),
         });
     }
@@ -349,7 +350,7 @@ pub fn decompose_grover(
 
     if targets.is_empty() {
         return Err(MicroError::DecompositionFailed {
-            kernel: "GroverIter".to_string(),
+            kernel: KernelId::GroverIter,
             detail: "no targets specified".to_string(),
         });
     }
@@ -357,7 +358,7 @@ pub fn decompose_grover(
     for &t in targets {
         if t >= dim {
             return Err(MicroError::DecompositionFailed {
-                kernel: "GroverIter".to_string(),
+                kernel: KernelId::GroverIter,
                 detail: format!("target {} >= dimension {}", t, dim),
             });
         }

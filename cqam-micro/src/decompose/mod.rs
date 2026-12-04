@@ -190,7 +190,7 @@ fn decode(
     params: &KernelParams,
 ) -> Result<KernelSpec, MicroError> {
     let num_qubits = u8::try_from(wires.len()).map_err(|_| MicroError::DecompositionFailed {
-        kernel: format!("{:?}", kernel),
+        kernel,
         detail: format!("{} wires exceed the 255-qubit register limit", wires.len()),
     })?;
     KernelSpec::decode(kernel, params, num_qubits).map_err(MicroError::InvalidParams)
@@ -321,7 +321,7 @@ fn decompose_init(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
 fn decompose_entangle(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
     if wires.len() < 2 {
         return Err(MicroError::DecompositionFailed {
-            kernel: "Entangle".to_string(),
+            kernel: KernelId::Entangle,
             detail: format!("requires >= 2 wires, got {}", wires.len()),
         });
     }

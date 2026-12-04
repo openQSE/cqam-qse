@@ -13,6 +13,7 @@
 use super::helpers::{cx, h, t_gate, tdg};
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Barrier, Gate1q, Gate2q, Op, Param, QWire};
+use cqam_core::instruction::KernelId;
 use std::f64::consts::PI;
 
 // =============================================================================
@@ -55,7 +56,7 @@ pub fn add_control(ctrl: QWire, ops: &[Op]) -> Result<Vec<Op>, MicroError> {
             }
             Op::Prep(_) | Op::Measure(_) | Op::Reset(_) | Op::MeasQubit { .. } => {
                 return Err(MicroError::DecompositionFailed {
-                    kernel: "add_control".to_string(),
+                    kernel: KernelId::ControlledU,
                     detail: format!(
                         "cannot add control to non-unitary op: {:?}",
                         std::mem::discriminant(op)
@@ -64,19 +65,19 @@ pub fn add_control(ctrl: QWire, ops: &[Op]) -> Result<Vec<Op>, MicroError> {
             }
             Op::Kernel(_) => {
                 return Err(MicroError::DecompositionFailed {
-                    kernel: "add_control".to_string(),
+                    kernel: KernelId::ControlledU,
                     detail: "Kernel op must be decomposed before add_control".to_string(),
                 });
             }
             Op::CustomUnitary { .. } => {
                 return Err(MicroError::DecompositionFailed {
-                    kernel: "add_control".to_string(),
+                    kernel: KernelId::ControlledU,
                     detail: "CustomUnitary must be decomposed before add_control".to_string(),
                 });
             }
             Op::PrepProduct(_) => {
                 return Err(MicroError::DecompositionFailed {
-                    kernel: "add_control".to_string(),
+                    kernel: KernelId::ControlledU,
                     detail: "PrepProduct must be decomposed before add_control".to_string(),
                 });
             }
@@ -224,7 +225,7 @@ fn controlled_gate1q(ctrl: QWire, tgt: QWire, gate: &Gate1q) -> Result<Vec<Op>, 
 
         // Custom 1q gate -- cannot control without matrix decomposition.
         Gate1q::Custom(_) => Err(MicroError::DecompositionFailed {
-            kernel: "add_control".to_string(),
+            kernel: KernelId::ControlledU,
             detail: "cannot add control to Custom 1q gate; decompose to U3 first".to_string(),
         }),
     }
@@ -290,12 +291,12 @@ fn controlled_gate2q(
         }
 
         Gate2q::EchoCrossResonance => Err(MicroError::DecompositionFailed {
-            kernel: "add_control".to_string(),
+            kernel: KernelId::ControlledU,
             detail: "cannot add control to EchoCrossResonance".to_string(),
         }),
 
         Gate2q::Custom(_) => Err(MicroError::DecompositionFailed {
-            kernel: "add_control".to_string(),
+            kernel: KernelId::ControlledU,
             detail: "cannot add control to Custom 2q gate".to_string(),
         }),
     }
