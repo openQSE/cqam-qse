@@ -2366,6 +2366,40 @@ fn test_qxch_uninitialized_qb_errors() {
     assert!(result.is_err(), "QXCH with uninitialized Qb must return error");
 }
 
+/// spec.md 8.3: a quantum instruction inside an hatms/hatme atomic section
+/// is an error; before and after the section it runs.
+#[test]
+fn test_quantum_instruction_in_atomic_section_is_refused() {
+    use cqam_core::error::CqamError;
+    use cqam_core::instruction::{DistId, Instruction};
+
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut fm = ForkManager::new();
+    let mut backend = SimulationBackend::new();
+    let mut run = |ctx: &mut ExecutionContext, instr: &Instruction| {
+        execute_instruction(ctx, instr, &mut fm, &mut backend)
+    };
+    let qprep = |dst| Instruction::QPrep { dst, dist: DistId::Zero };
+
+    // One thread: hatms enters the section at once.
+    ctx.psw.forked = true;
+    run(&mut ctx, &qprep(0)).unwrap();
+    run(&mut ctx, &qprep(1)).unwrap();
+    run(&mut ctx, &Instruction::HAtmS).unwrap();
+    for instr in [qprep(2), Instruction::QXch { qa: 0, qb: 1 }] {
+        match run(&mut ctx, &instr) {
+            Err(CqamError::QuantumInAtomicSection { instruction }) => {
+                assert!(instruction.starts_with("Q"), "{instruction}")
+            }
+            other => panic!("{instr:?} inside hatms/hatme: {other:?}"),
+        }
+    }
+    assert!(ctx.qregs[2].is_none(), "the refused qprep did nothing");
+    run(&mut ctx, &Instruction::HAtmE).unwrap();
+    run(&mut ctx, &qprep(2)).unwrap();
+    run(&mut ctx, &Instruction::QXch { qa: 0, qb: 1 }).unwrap();
+}
+
 /// spec.md: qxch(a, a) is the identity, with no condition on Q[a], as the
 /// `nop` the assembler writes for it is. A binary can still hold the word.
 #[test]

@@ -581,6 +581,10 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // QXCH -- quantum register handle swap (zero gates, handle-level only)
         // =====================================================================
+        // spec.md 8.3: no quantum instruction inside an atomic section.
+        Instruction::QXch { .. } if ctx.in_atomic_section => {
+            return Err(quantum_in_atomic_section(instr));
+        }
         // spec.md: qxch(a, a) is the identity, whatever Q[a] holds (the
         // assembler writes it as nop). Only a hand-built binary has one.
         Instruction::QXch { qa, qb } if qa == qb => {}
@@ -622,6 +626,9 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         | Instruction::QReset { .. }
         | Instruction::QPreps { .. }
         | Instruction::QPrepsm { .. } => {
+            if ctx.in_atomic_section {
+                return Err(quantum_in_atomic_section(instr));
+            }
             execute_qop(ctx, instr, backend)?;
         }
 
@@ -669,6 +676,12 @@ fn trap_id_to_maskable(trap_id: cqam_core::instruction::TrapId) -> MaskableTrap 
 ///
 /// Returns the validated address as u16 on success.
 /// Returns CqamError::AddressOutOfRange if value is negative or > max_addr.
+/// spec.md 8.3: an hatms/hatme atomic section is for shared memory; a
+/// quantum instruction there is an error.
+fn quantum_in_atomic_section(instr: &Instruction) -> CqamError {
+    CqamError::QuantumInAtomicSection { instruction: format!("{:?}", instr) }
+}
+
 fn validate_indirect_addr(val: i64, max_addr: u16, instruction: &str) -> Result<u16, CqamError> {
     if val < 0 || val > max_addr as i64 {
         return Err(CqamError::AddressOutOfRange {
