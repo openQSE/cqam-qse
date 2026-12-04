@@ -457,6 +457,16 @@ validate_kernel!(
     3
 );
 
+// A target listed twice is marked once, as the simulator's target set has
+// it: two oracles for it would unmark it.
+validate_kernel!(
+    grover_duplicate_targets_are_marked_once_3q,
+    KernelId::GroverIter,
+    GroverIter::multi(vec![5, 3, 5]),
+    KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![3, 5, 3, 5] },
+    3
+);
+
 // n=4 GroverIter uses the ancilla-assisted MCZ in both oracle and diffusion.
 #[test]
 fn grover_4q() {

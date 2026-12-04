@@ -333,6 +333,9 @@ pub fn decompose_diffuse(wires: &[QWire], ancilla: Ancillas) -> Result<Vec<Op>, 
 // =============================================================================
 
 /// Decompose the GroverIter kernel: Oracle + Diffusion.
+///
+/// The oracle marks each distinct target once: a target listed twice is
+/// marked once, as the simulator's kernel has it.
 pub fn decompose_grover(
     wires: &[QWire],
     targets: &[usize],
@@ -364,10 +367,16 @@ pub fn decompose_grover(
         }
     }
 
+    // Each oracle flips its target's sign, so a target listed twice would be
+    // flipped back.
+    let mut distinct = targets.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+
     let mut ops = Vec::new();
 
     // Oracle phase: for each target, flip its sign using X + MCZ + X
-    for &target in targets {
+    for &target in &distinct {
         // Apply X to each qubit where the target bit is 0
         for (i, &wire) in wires.iter().enumerate() {
             let bit_pos = n - 1 - i; // big-endian: qubit i corresponds to bit n-1-i
