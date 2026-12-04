@@ -178,11 +178,11 @@ fn test_hreduce_disassembly_names_the_destination_file_and_reparses() {
     // The parser checks the destination's register file, so the disassembly
     // must write r, f or z as the function requires.
     for (func, text) in [
-        (ReduceFn::Round, "HREDUCE ROUND, H2, R5"),
-        (ReduceFn::Argmax, "HREDUCE ARGMX, H2, R5"),
-        (ReduceFn::Mean, "HREDUCE MEANT, H2, F5"),
-        (ReduceFn::Expect, "HREDUCE EXPCT, H2, F5"),
-        (ReduceFn::ConjZ, "HREDUCE CONJZ, H2, Z5"),
+        (ReduceFn::Round, "hreduce round, h2, r5"),
+        (ReduceFn::Argmax, "hreduce argmx, h2, r5"),
+        (ReduceFn::Mean, "hreduce meant, h2, f5"),
+        (ReduceFn::Expect, "hreduce expct, h2, f5"),
+        (ReduceFn::ConjZ, "hreduce conjz, h2, z5"),
     ] {
         let instr = Instruction::HReduce { src: 2, dst: 5, func };
         let word = assemble_ok(vec![instr.clone()]).code[0];
@@ -783,7 +783,7 @@ end:
     let opts = AssemblyOptions { strip_labels: true };
     let stripped = assemble_source_with_options(source, &opts).unwrap();
     let text = cqam_as::disassembler::disassemble(&stripped.code, None).unwrap();
-    assert!(text.contains("JGT @2") && text.contains("JMP @10"), "{}", text);
+    assert!(text.contains("jgt @2") && text.contains("jmp @10"), "{}", text);
     for strip_labels in [true, false] {
         let again = assemble_source_with_options(&text, &AssemblyOptions { strip_labels }).unwrap();
         assert_eq!(again.code, stripped.code);

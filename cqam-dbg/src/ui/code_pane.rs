@@ -8,7 +8,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem};
 
 use crate::app::{AppState, PaneFocus};
-use crate::format::instruction::format_instruction;
 use crate::ui::theme;
 
 /// Breakpoint marker: filled red circle.
@@ -129,7 +128,7 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> 
     let addr_str = format!("{:04X}", idx);
 
     // Format instruction mnemonic + operands.
-    let instr_text = format_instruction(instr);
+    let instr_text = instr.to_string();
 
     // Build the line with spans.
     let line_style = if is_current_pc {

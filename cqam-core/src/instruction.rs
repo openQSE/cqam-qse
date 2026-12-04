@@ -903,6 +903,8 @@ pub fn address_target(target: &str) -> Option<usize> {
 // Type-safe ID enums
 // =============================================================================
 
+mod display;
+
 use crate::error::CqamError;
 use crate::register::RegFile;
 use std::fmt;

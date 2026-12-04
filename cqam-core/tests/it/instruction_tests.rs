@@ -363,3 +363,59 @@ fn test_instruction_registers() {
     assert_eq!(sorted(hist), [(R, 0), (R, 1), (R, 2)]);
     assert!(Instruction::Halt.registers().is_empty());
 }
+
+/// Display writes lowercase assembly that parses back to the instruction:
+/// keywords lowercased, label names and targets as they are.
+#[test]
+fn test_instruction_display() {
+    let cases = [
+        (Instruction::Nop, "nop"),
+        (Instruction::IAdd { dst: 0, lhs: 1, rhs: 2 }, "iadd r0, r1, r2"),
+        (Instruction::IInc { dst: 2, src: 2 }, "iinc r2, r2"),
+        (Instruction::ZLdi { dst: 3, imm_re: 5, imm_im: -2 }, "zldi z3, 5, -2"),
+        (Instruction::FEq { dst: 1, lhs: 2, rhs: 3 }, "feq r1, f2, f3"),
+        (Instruction::Label("myLoop".into()), "myLoop:"),
+        (Instruction::Label("Label".into()), "label: Label"),
+        (Instruction::Jmp { target: "myLoop".into() }, "jmp myLoop"),
+        (Instruction::Jif { pred: 3, target: "@7".into() }, "jif r3, @7"),
+        (
+            Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 },
+            "qkernel qfft, q1, q0, r3, r4",
+        ),
+        (
+            Instruction::QRot { dst: 0, src: 0, qubit_reg: 4, axis: RotAxis::Y, angle_freg: 2 },
+            "qrot q0, q0, r4, y, f2",
+        ),
+        (
+            Instruction::QEncode { dst: 0, src_base: 3, count: 2, file_sel: FileSel::ZFile },
+            "qencode q0, z3, 2, 2",
+        ),
+        (Instruction::HReduce { src: 1, dst: 3, func: ReduceFn::Argmax }, "hreduce argmx, h1, r3"),
+        (Instruction::HReduce { src: 1, dst: 3, func: ReduceFn::ConjZ }, "hreduce conjz, h1, z3"),
+        (Instruction::JmpF { flag: FlagId::Zf, target: "done".into() }, "jmpf zf, done"),
+        (Instruction::Ecall { proc_id: ProcId::PrintInt }, "ecall print_int"),
+        (
+            Instruction::SetIV { trap_id: TrapId::Arithmetic, target: "h".into() },
+            "setiv arithmetic, h",
+        ),
+    ];
+    for (instr, text) in cases {
+        assert_eq!(instr.to_string(), text);
+        assert_eq!(cqam_core::parser::parse_instruction(text).unwrap(), instr, "{text}");
+    }
+
+    // qobserve's short forms appear only when the context registers they
+    // leave out are 0; any other value is written.
+    let observe = |mode, ctx0, ctx1| Instruction::QObserve { dst_h: 7, src_q: 1, mode, ctx0, ctx1 };
+    assert_eq!(observe(ObserveMode::Dist, 0, 0).to_string(), "qobserve h7, q1");
+    assert_eq!(observe(ObserveMode::Sample, 0, 0).to_string(), "qobserve h7, q1, sample");
+    assert_eq!(observe(ObserveMode::Prob, 4, 0).to_string(), "qobserve h7, q1, 1, r4");
+    assert_eq!(observe(ObserveMode::Prob, 0, 1).to_string(), "qobserve h7, q1, 1, r0, r1");
+    for mode in [ObserveMode::Dist, ObserveMode::Prob, ObserveMode::Sample] {
+        for (ctx0, ctx1) in [(0, 0), (3, 0), (0, 5), (15, 15)] {
+            let instr = observe(mode, ctx0, ctx1);
+            let text = instr.to_string();
+            assert_eq!(cqam_core::parser::parse_instruction(&text).unwrap(), instr, "{text}");
+        }
+    }
+}

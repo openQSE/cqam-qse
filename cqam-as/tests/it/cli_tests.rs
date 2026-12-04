@@ -23,7 +23,7 @@ fn test_disassembly_goes_to_stdout_without_o() {
     let shown = cqam_as().arg("--disassemble").arg(&binary).output().unwrap();
     assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
     let text = String::from_utf8(shown.stdout).unwrap();
-    assert!(text.to_lowercase().contains("ildi r0, 7"), "{text}");
+    assert!(text.contains("ildi r0, 7"), "{text}");
     assert_eq!(fs::read_to_string(&source).unwrap(), "ildi r0, 7\nhalt\n");
 
     let out = dir.join("out.cqam");
