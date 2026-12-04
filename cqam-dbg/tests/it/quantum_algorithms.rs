@@ -44,7 +44,11 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
             None => continue,
             Some(StopReason::Halted) | Some(StopReason::EndOfProgram) => break,
             Some(StopReason::MaxCycles) => {
-                panic!("Max cycles ({}) exceeded at PC 0x{:04X}", engine.max_cycles, engine.ctx.pc)
+                panic!(
+                    "Max cycles ({}) exceeded at PC 0x{:04X}",
+                    engine.max_cycles(),
+                    engine.ctx.pc
+                )
             }
             Some(StopReason::Error(msg)) => {
                 panic!("Runtime error at PC 0x{:04X}: {}", engine.ctx.pc, msg)

@@ -124,7 +124,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         }
         Command::SetFidelityThreshold(threshold) => {
             let mid_run =
-                app.engine.cycle_count > 0 && app.engine.ctx.config.min_purity != *threshold;
+                app.engine.cycle_count() > 0 && app.engine.ctx.config.min_purity != *threshold;
             app.engine.set_fidelity_threshold(*threshold);
             app.add_diagnostic(format!(
                 "fidelity_threshold set to {}{}",
@@ -257,7 +257,7 @@ fn threads_report(app: &AppState) -> Vec<String> {
         "{} 0  PC 0x{:04X}  cycles {}  {}{}",
         marker(0),
         app.engine.ctx.pc,
-        app.engine.cycle_count,
+        app.engine.cycle_count(),
         match app.execution_state {
             ExecState::Running => "running",
             _ => "stopped",
@@ -647,7 +647,7 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 )
             };
             app.add_diagnostic(res_line);
-            let cyc = app.engine.cycle_count;
+            let cyc = app.engine.cycle_count();
             app.add_diagnostic(format!("Cycles: {}", cyc));
         }
         InfoSubcommand::Stack => {
@@ -695,7 +695,7 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 let count = app.engine.ctx.program.len();
                 let pc = app.engine.ctx.pc;
                 let nlabels = app.engine.ctx.labels.len();
-                let cycles = app.engine.cycle_count;
+                let cycles = app.engine.cycle_count();
                 format!(
                     "Program: '{}', {} instructions, {} labels, PC=0x{:04X}, Cycles={}",
                     path, count, nlabels, pc, cycles,
@@ -1186,10 +1186,10 @@ mod tests {
         let src = "#! qubits 2\nILDI R1, 1\nQPREP Q0, ZERO\nQHADM Q0, Q0, R1\nHALT\n";
         let mut app = loaded_app("bell.cqam", src);
         app.run_command("step 3");
-        assert_eq!(app.engine.cycle_count, 3);
+        assert_eq!(app.engine.cycle_count(), 3);
 
         app.run_command("set backend dm");
-        assert_eq!(app.engine.cycle_count, 0, "restarted");
+        assert_eq!(app.engine.cycle_count(), 0, "restarted");
         assert!(app.engine.backend_info().density_matrix);
 
         app.run_command("set noise superconducting");

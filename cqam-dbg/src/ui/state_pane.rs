@@ -91,7 +91,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     build_stack_line(ctx, &mut lines);
 
     // Cycle count.
-    build_cycle_line(app, ctx, &mut lines);
+    build_cycle_line(ctx, &mut lines);
 
     // Resources.
     build_resource_lines(ctx, &mut lines);
@@ -288,13 +288,10 @@ fn build_stack_line(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
 }
 
 /// Build cycle count display line.
-fn build_cycle_line(app: &AppState, ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
+fn build_cycle_line(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) {
     // A worker counts from where thread 0 was at HFORK, against the limit
     // it was forked with.
-    let (cycle, max) = match app.engine.selected_thread {
-        0 => (app.engine.cycle_count, app.engine.max_cycles),
-        _ => (ctx.cycle_count, ctx.config.max_cycles.unwrap_or(usize::MAX)),
-    };
+    let (cycle, max) = (ctx.cycle_count, ctx.config.max_cycles.unwrap_or(usize::MAX));
 
     let spans = vec![
         Span::styled("Cycle   ", theme::style_dimmed()),

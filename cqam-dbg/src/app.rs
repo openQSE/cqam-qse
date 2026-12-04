@@ -225,7 +225,7 @@ impl AppState {
 
     pub fn add_diagnostic(&mut self, text: String) {
         self.push_output(OutputLine {
-            cycle: self.engine.cycle_count,
+            cycle: self.engine.cycle_count(),
             source: OutputSource::Debugger,
             text,
         });
@@ -234,7 +234,7 @@ impl AppState {
     /// Add an error message to the output buffer.
     pub fn add_error(&mut self, text: String) {
         self.push_output(OutputLine {
-            cycle: self.engine.cycle_count,
+            cycle: self.engine.cycle_count(),
             source: OutputSource::Error,
             text,
         });
@@ -640,7 +640,7 @@ impl AppState {
                 self.add_diagnostic(format!(
                     "** Max cycle limit ({}) reached; cqam-run stops here. \
                      'set max-cycles N' raises it to go on **",
-                    self.engine.max_cycles
+                    self.engine.max_cycles()
                 ));
                 self.execution_state = ExecState::Stopped;
             }
@@ -738,7 +738,7 @@ impl AppState {
             if self.should_quit {
                 return Ok(Some(format!(
                     "cqam-dbg: exited after {} cycles.",
-                    self.engine.cycle_count
+                    self.engine.cycle_count()
                 )));
             }
 

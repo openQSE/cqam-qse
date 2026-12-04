@@ -65,7 +65,7 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
     let qreg = app.display.selected_qreg;
     let bp_count = app.engine.breakpoints.enabled_count();
     let wp_count = app.engine.watchpoints.len();
-    let cycle = app.engine.cycle_count;
+    let cycle = app.engine.cycle_count();
     let backend = app.engine.backend_info().short_label();
 
     // Build the error suffix if applicable.

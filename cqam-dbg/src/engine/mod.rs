@@ -25,8 +25,9 @@ use cqam_sim::noise::{NoiseMethod, NoiseModel};
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::ecall::OutputCapture;
 use cqam_vm::fork::ForkManager;
-use cqam_vm::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
+use cqam_vm::isr::{MaskableTrap, UnhandledAction, UnhandledTrap};
 use cqam_vm::monitor::{BreakpointTest, Inspection, SpmdMonitor, WorkerState, WorkerStatus};
+use cqam_vm::step::{self, StepOutcome};
 
 /// Result of a single step in the debugger engine.
 #[derive(Debug, Clone)]
@@ -287,10 +288,6 @@ pub struct DebuggerEngine {
     /// Register snapshot taken before the last executed instruction, for
     /// change detection.
     pub prev_snapshot: RegisterSnapshot,
-    /// Instruction cycle count.
-    pub cycle_count: usize,
-    /// Maximum allowed cycles.
-    pub max_cycles: usize,
     /// What to do when thread 0 raises a trap that has no handler.
     pub trap_policies: TrapPolicies,
     /// How this run departs from cqam-run (empty unless opted in).
@@ -407,7 +404,6 @@ impl DebuggerEngine {
 
         let output = OutputCollector::new();
         let ctx = init_context(program, &sim_config, metadata, data, shared, output.capture());
-        let max_cycles = sim_config.max_cycles_or_default();
         let prev_snapshot = RegisterSnapshot::capture(&ctx);
 
         let mut engine = Self {
@@ -417,8 +413,6 @@ impl DebuggerEngine {
             breakpoints: BreakpointTable::new(),
             watchpoints: WatchpointTable::new(),
             prev_snapshot,
-            cycle_count: 0,
-            max_cycles,
             trap_policies: TrapPolicies::default(),
             divergence: Divergence::default(),
             state_version: 0,
@@ -555,14 +549,23 @@ impl DebuggerEngine {
         let old = self.ctx.config.min_purity;
         self.sim_config.fidelity_threshold = Some(threshold);
         self.ctx.config.min_purity = threshold;
-        if self.cycle_count > 0 && old != threshold {
-            self.divergence.threshold_changes.push((old, threshold, self.cycle_count));
+        if self.cycle_count() > 0 && old != threshold {
+            self.divergence.threshold_changes.push((old, threshold, self.cycle_count()));
         }
+    }
+
+    /// Instructions thread 0 has executed (`ctx.cycle_count`).
+    pub fn cycle_count(&self) -> usize {
+        self.ctx.cycle_count
+    }
+
+    /// Thread 0's cycle limit (`ctx.config.max_cycles`).
+    pub fn max_cycles(&self) -> usize {
+        self.ctx.config.max_cycles.unwrap_or(usize::MAX)
     }
 
     /// Set the cycle limit; raising it lets a run stopped at the limit go on.
     pub fn set_max_cycles(&mut self, max_cycles: usize) {
-        self.max_cycles = max_cycles;
         self.sim_config.max_cycles = Some(max_cycles);
         // Workers forked from now on get the new limit.
         self.ctx.config.max_cycles = Some(max_cycles);
@@ -858,10 +861,10 @@ impl DebuggerEngine {
     /// Output not yet ended by a newline stays pending (see
     /// `OutputCollector::pending`) until the program halts.
     pub fn take_output(&mut self) -> Vec<OutputLine> {
-        let mut lines = self.output.collect(self.cycle_count);
+        let mut lines = self.output.collect(self.cycle_count());
         let terminated = self.ctx.psw.trap_halt || self.ctx.pc >= self.ctx.program.len();
         if terminated {
-            lines.extend(self.output.flush(self.cycle_count));
+            lines.extend(self.output.flush(self.cycle_count()));
         }
         lines
     }
@@ -890,14 +893,11 @@ impl DebuggerEngine {
             });
         }
 
-        // 1. Check PC bounds.
-        if self.ctx.pc >= self.ctx.program.len() {
-            return stop(StopReason::EndOfProgram);
-        }
-
-        // 2. Check max cycles.
-        if self.cycle_count >= self.max_cycles {
-            return stop(StopReason::MaxCycles);
+        // 1. Check PC bounds, then 2. the cycle limit.
+        match step::cannot_step(&self.ctx) {
+            Some(StepOutcome::CycleLimit { .. }) => return stop(StopReason::MaxCycles),
+            Some(_) => return stop(StopReason::EndOfProgram),
+            None => {}
         }
 
         // 3. Clone instruction at current PC.
@@ -927,23 +927,40 @@ impl DebuggerEngine {
         // 5. Snapshot registers for change detection.
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
 
-        // 6. Execute (ECALL output is captured by the VM, see `take_output`).
+        // 6. Execute (ECALL output is captured by the VM, see `take_output`),
+        //    and 7. dispatch the traps it raised: the VM's step, as in
+        //    cqam-run. Traps with handlers jump to them as usual; for traps
+        //    without one, the trap policy chooses between halting (`Halt`,
+        //    as cqam-run), pausing first (`Stop`) and running on (`Ignore`).
         let pc = self.ctx.pc;
         self.state_version += 1;
-        if let Err(e) = cqam_vm::executor::execute_instruction(
+        let program = Arc::clone(&self.ctx.program);
+        let policies = self.trap_policies;
+        let mut deferred: Vec<(MaskableTrap, TrapPolicy)> = Vec::new();
+        let outcome = step::step_with(
             &mut self.ctx,
-            &instr,
+            &program,
             &mut self.fork_mgr,
             &mut self.backend,
-        ) {
-            return StepResult {
-                stopped_reason: Some(StopReason::Error(format!("{}", e))),
-                instruction_executed: Some(instr),
-                waiting: None,
-            };
-        }
-
-        self.cycle_count += 1;
+            |trap| match policies.get(trap) {
+                TrapPolicy::Halt => UnhandledAction::Halt,
+                policy => {
+                    deferred.push((trap.clone(), policy));
+                    UnhandledAction::Suppress
+                }
+            },
+        );
+        let halted_by = match outcome {
+            Err(e) => {
+                return StepResult {
+                    stopped_reason: Some(StopReason::Error(format!("{}", e))),
+                    instruction_executed: Some(instr),
+                    waiting: None,
+                };
+            }
+            Ok(StepOutcome::Halted { trap }) => trap,
+            Ok(_) => None,
+        };
 
         // A new parallel region: its workers start paused; they run now if
         // execution is free-running, and check breakpoints.
@@ -951,9 +968,7 @@ impl DebuggerEngine {
             self.set_workers_running(self.workers_run);
         }
 
-        // 7. Dispatch pending traps: the VM's own dispatch (as in cqam-run),
-        //    with the trap policies deciding about traps with no handler.
-        let (halted_by, stopped_at) = self.dispatch_traps(pc);
+        let stopped_at = self.defer_traps(pc, deferred, halted_by.is_some());
         let executed = |reason| StepResult {
             stopped_reason: Some(reason),
             instruction_executed: Some(instr.clone()),
@@ -989,34 +1004,30 @@ impl DebuggerEngine {
         })
     }
 
-    /// Dispatch the traps raised by the instruction at `pc` with the VM's
-    /// own dispatch. Traps with handlers jump to them as usual; for traps
-    /// without one, the trap policy chooses between halting (`Halt`, as
-    /// cqam-run), pausing first (`Stop`) and running on (`Ignore`).
+    /// The traps with no handler raised by the instruction at `pc` whose
+    /// policy is not `Halt` (`deferred`): an ignored one is recorded as a
+    /// divergence; unless a trap halted the thread (`halted`), execution
+    /// pauses at the first of those with `Stop`, which take effect when it
+    /// resumes.
     ///
-    /// Returns (trap that halted, trap execution should pause at).
-    fn dispatch_traps(&mut self, pc: usize) -> (Option<UnhandledTrap>, Option<UnhandledTrap>) {
-        let policies = self.trap_policies;
-        let mut deferred: Vec<(MaskableTrap, TrapPolicy)> = Vec::new();
-        let halted_by =
-            isr::dispatch_pending_traps_with(&mut self.ctx, pc, |trap| match policies.get(trap) {
-                TrapPolicy::Halt => UnhandledAction::Halt,
-                policy => {
-                    deferred.push((trap.clone(), policy));
-                    UnhandledAction::Suppress
-                }
-            });
+    /// Returns the trap execution should pause at.
+    fn defer_traps(
+        &mut self,
+        pc: usize,
+        deferred: Vec<(MaskableTrap, TrapPolicy)>,
+        halted: bool,
+    ) -> Option<UnhandledTrap> {
         let mut stopped_at = None;
         for (trap, policy) in deferred {
             let record = UnhandledTrap { trap, pc, thread_id: self.ctx.thread_id };
             if policy == TrapPolicy::Ignore {
                 self.divergence.record_ignored(record);
-            } else if halted_by.is_none() {
+            } else if !halted {
                 stopped_at.get_or_insert(record.clone());
                 self.pending_traps.push(record);
             }
         }
-        (halted_by, stopped_at)
+        stopped_at
     }
 
     /// Apply the traps execution paused at: halt as cqam-run does, unless
@@ -1070,13 +1081,11 @@ impl DebuggerEngine {
         self.worker_view = None;
         self.backend = self.init_backend();
         self.prev_snapshot = RegisterSnapshot::capture(&self.ctx);
-        self.cycle_count = 0;
         self.resume_pc = None;
         self.pending_traps.clear();
         self.traps_reported = 0;
         self.divergence = Divergence::default();
         self.state_version += 1;
-        self.max_cycles = self.sim_config.max_cycles_or_default();
         self.set_source_lines(parsed.source_lines);
         // Breakpoints and watchpoints are preserved across restarts.
         self.rebind_breakpoints()
@@ -1170,7 +1179,7 @@ mod tests {
     fn new_engine_initial_state() {
         let engine = make_engine(vec![Instruction::ILdi { dst: 0, imm: 42 }, Instruction::Halt]);
         assert_eq!(engine.ctx.pc, 0, "PC should start at 0");
-        assert_eq!(engine.cycle_count, 0, "cycle count should start at 0");
+        assert_eq!(engine.cycle_count(), 0, "cycle count should start at 0");
         assert_eq!(engine.ctx.program.len(), 2, "program length should match");
         assert!(engine.breakpoints.is_empty(), "no breakpoints initially");
         assert!(engine.watchpoints.is_empty(), "no watchpoints initially");
@@ -1192,12 +1201,12 @@ mod tests {
         assert!(r1.stopped_reason.is_none(), "first step should not stop");
         assert!(r1.instruction_executed.is_some(), "should report executed instruction");
         assert_eq!(engine.ctx.pc, 1, "PC should advance to 1 after first step");
-        assert_eq!(engine.cycle_count, 1, "cycle count should be 1");
+        assert_eq!(engine.cycle_count(), 1, "cycle count should be 1");
 
         let r2 = engine.step_one();
         assert!(r2.stopped_reason.is_none(), "second step should not stop");
         assert_eq!(engine.ctx.pc, 2, "PC should advance to 2");
-        assert_eq!(engine.cycle_count, 2, "cycle count should be 2");
+        assert_eq!(engine.cycle_count(), 2, "cycle count should be 2");
     }
 
     #[test]
@@ -1502,7 +1511,7 @@ mod tests {
 
         engine.step_one();
         assert_eq!(engine.ctx.pc, 1, "ECALL should advance PC");
-        assert_eq!(engine.cycle_count, 1, "ECALL should increment cycle count");
+        assert_eq!(engine.cycle_count(), 1, "ECALL should increment cycle count");
     }
 
     // ---------------------------------------------------------------
@@ -1519,7 +1528,7 @@ mod tests {
 
         // Step to advance state.
         engine.step_one();
-        assert_eq!(engine.cycle_count, 1);
+        assert_eq!(engine.cycle_count(), 1);
 
         // Restart.
         engine.restart(parsed(
@@ -1528,7 +1537,7 @@ mod tests {
         ));
 
         assert_eq!(engine.ctx.pc, 0, "PC should reset to 0");
-        assert_eq!(engine.cycle_count, 0, "cycle count should reset to 0");
+        assert_eq!(engine.cycle_count(), 0, "cycle count should reset to 0");
         assert_eq!(engine.breakpoints.len(), 1, "breakpoints should be preserved");
         assert_eq!(engine.watchpoints.len(), 1, "watchpoints should be preserved");
     }
@@ -1944,7 +1953,7 @@ HALT
     #[test]
     fn cycle_limit_and_density_matrix_limit() {
         let mut engine = bell_engine(SimConfig::default());
-        assert_eq!(engine.max_cycles, crate::simconfig::DEFAULT_MAX_CYCLES);
+        assert_eq!(engine.max_cycles(), crate::simconfig::DEFAULT_MAX_CYCLES);
         engine.set_max_cycles(2);
         assert_eq!(run_until_stop(&mut engine), StopReason::MaxCycles);
         engine.set_max_cycles(100);

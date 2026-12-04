@@ -173,7 +173,7 @@ fn long_runs_are_interruptible() {
 
     app.run_command("step 250");
     assert!(matches!(app.execution_state, ExecState::Running), "first batch only");
-    let after_first_batch = app.engine.cycle_count;
+    let after_first_batch = app.engine.cycle_count();
     assert_eq!(after_first_batch, app.run_batch_size);
 
     // Typing works while running; Enter does not run the command yet.
@@ -184,7 +184,7 @@ fn long_runs_are_interruptible() {
 
     app.finish_run();
     assert!(matches!(app.execution_state, ExecState::Stopped));
-    assert_eq!(app.engine.cycle_count, 250, "step N stops after exactly N");
+    assert_eq!(app.engine.cycle_count(), 250, "step N stops after exactly N");
 
     app.run_command("continue");
     app.interrupt();
