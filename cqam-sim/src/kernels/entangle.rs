@@ -1,9 +1,9 @@
 //! Entanglement kernel: applies a CNOT gate between qubit 0 and qubit 1.
 
-use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
 use crate::statevector::Statevector;
+use cqam_core::circuit_ir::Gate2q;
 use cqam_core::error::CqamError;
 
 /// Entanglement kernel: applies CNOT between qubit 0 (control) and qubit 1
@@ -23,17 +23,8 @@ impl Kernel for Entangle {
             });
         }
 
-        // CNOT 4x4 matrix: |00>->|00>, |01>->|01>, |10>->|11>, |11>->|10>
-        #[rustfmt::skip]
-        let cnot: [C64; 16] = [
-            C64::ONE,  C64::ZERO, C64::ZERO, C64::ZERO,
-            C64::ZERO, C64::ONE,  C64::ZERO, C64::ZERO,
-            C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE,
-            C64::ZERO, C64::ZERO, C64::ONE,  C64::ZERO,
-        ];
-
         let mut result = input.clone();
-        result.apply_two_qubit_gate(0, 1, &cnot);
+        result.apply_two_qubit_gate(0, 1, &Gate2q::Cx.matrix());
         Ok(result)
     }
 
