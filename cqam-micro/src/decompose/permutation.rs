@@ -5,7 +5,9 @@
 //!
 //! For structured permutations — full cyclic shifts or coin-conditioned cyclic
 //! shifts (the quantum-walk pattern) — an O(p^2) increment/decrement circuit
-//! is emitted instead of the generic O(2^n) transposition path.
+//! is emitted instead of the generic O(2^n) transposition path, and an affine
+//! permutation over GF(2) (XOR masks, bit reorderings, CNOT networks) becomes
+//! at most n^2 CX and n X gates.
 
 use super::grover::decompose_multi_cx;
 use super::helpers::{cx, x};
@@ -22,6 +24,9 @@ use cqam_core::kernel_spec::check_permutation;
 enum PermutationStructure {
     /// Every element maps to itself (identity).
     Identity,
+    /// Affine over GF(2): sigma(x) = A x XOR offset, where `columns[i]` =
+    /// A e_i = sigma(1 << i) XOR sigma(0). A is invertible, as sigma is.
+    Affine { columns: Vec<usize>, offset: usize },
     /// Full cyclic shift: sigma(k) = (k + amount).rem_euclid(dim) for all k.
     CyclicShift { amount: i64 },
     /// Coin-conditioned cyclic shift (quantum walk pattern).
@@ -40,9 +45,10 @@ enum PermutationStructure {
 ///
 /// Checks for, in order:
 /// 1. Identity
-/// 2. Full cyclic shift (+1 or -1)
-/// 3. Coin-conditioned cyclic shift (quantum walk pattern, 1-bit coin = MSB)
-/// 4. Arbitrary (no structure recognised)
+/// 2. Affine over GF(2)
+/// 3. Full cyclic shift (+1 or -1)
+/// 4. Coin-conditioned cyclic shift (quantum walk pattern, 1-bit coin = MSB)
+/// 5. Arbitrary (no structure recognised)
 fn classify_permutation(table: &[usize], n: usize) -> PermutationStructure {
     let dim = 1usize << n;
     debug_assert_eq!(table.len(), dim);
@@ -50,6 +56,13 @@ fn classify_permutation(table: &[usize], n: usize) -> PermutationStructure {
     // --- Identity ---
     if table.iter().enumerate().all(|(i, &v)| v == i) {
         return PermutationStructure::Identity;
+    }
+
+    // --- Affine: sigma(x) = sigma(x without its lowest bit i) XOR A e_i ---
+    let offset = table[0];
+    let columns: Vec<usize> = (0..n).map(|i| table[1 << i] ^ offset).collect();
+    if (1..dim).all(|x| table[x] == table[x & (x - 1)] ^ columns[x.trailing_zeros() as usize]) {
+        return PermutationStructure::Affine { columns, offset };
     }
 
     // --- Full cyclic shift ---
@@ -106,6 +119,50 @@ fn classify_permutation(table: &[usize], n: usize) -> PermutationStructure {
     }
 
     PermutationStructure::Arbitrary
+}
+
+// =============================================================================
+// Affine permutations
+// =============================================================================
+
+/// The circuit of sigma(x) = A x XOR `offset` over GF(2), with A given by
+/// its columns: CX gates for A, then X on the bits of `offset`.
+///
+/// Bit i of a basis index is `wires[n-1-i]` (`wires[0]` = MSB). CX with
+/// control bit c and target bit t is the elementary matrix E = I + e_t e_c^T.
+/// Gauss-Jordan elimination finds E_k ... E_1 A = I with such row operations;
+/// each E is its own inverse, so A = E_1 ... E_k, and the circuit applies
+/// E_k first. At most n(n-1) + (n-1) CX, which is at most n^2.
+fn affine_circuit(wires: &[QWire], columns: &[usize], offset: usize) -> Vec<Op> {
+    let n = wires.len();
+    let wire = |bit: usize| wires[n - 1 - bit];
+    // rows[r] has bit c set when A[r][c] = 1.
+    let mut rows: Vec<usize> =
+        (0..n).map(|r| (0..n).fold(0, |row, c| row | ((columns[c] >> r) & 1) << c)).collect();
+    // Row operations (target, control): rows[target] ^= rows[control].
+    let mut steps = Vec::new();
+    let mut add = |rows: &mut Vec<usize>, target: usize, control: usize| {
+        rows[target] ^= rows[control];
+        steps.push((target, control));
+    };
+    for col in 0..n {
+        if rows[col] >> col & 1 == 0 {
+            let below = (col + 1..n)
+                .find(|&r| rows[r] >> col & 1 == 1)
+                .expect("a permutation's affine part is invertible");
+            add(&mut rows, col, below);
+        }
+        for r in (0..n).filter(|&r| r != col) {
+            if rows[r] >> col & 1 == 1 {
+                add(&mut rows, r, col);
+            }
+        }
+    }
+    debug_assert!(rows.iter().enumerate().all(|(r, &row)| row == 1 << r));
+    let mut ops: Vec<Op> =
+        steps.iter().rev().map(|&(target, control)| cx(wire(control), wire(target))).collect();
+    ops.extend((0..n).filter(|&bit| offset >> bit & 1 == 1).map(|bit| x(wire(bit))));
+    ops
 }
 
 // =============================================================================
@@ -416,6 +473,10 @@ pub fn decompose_permutation(
     match classify_permutation(table, n) {
         PermutationStructure::Identity => Ok(vec![]),
 
+        PermutationStructure::Affine { columns, offset } => {
+            Ok(affine_circuit(wires, &columns, offset))
+        }
+
         PermutationStructure::CyclicShift { amount } => match amount {
             1 => Ok(increment_circuit(wires, ancilla)),
             -1 => Ok(decrement_circuit(wires, ancilla)),
@@ -445,7 +506,7 @@ pub fn decompose_permutation(
 mod tests {
     use super::super::tests::{gate_sequence_unitary, unitaries_equal};
     use super::*;
-    use cqam_core::circuit_ir::QWire;
+    use cqam_core::circuit_ir::{Gate1q, Gate2q, QWire};
     use cqam_core::complex::C64;
 
     // -----------------------------------------------------------------------
@@ -527,18 +588,18 @@ mod tests {
     }
 
     #[test]
-    fn test_classify_coin_conditioned_3q() {
+    fn test_classify_coin_conditioned_3q_is_affine() {
         // 1 coin + 2 position (n=3, dim=8)
         // Coin=0: decrement (-1 mod 4): [3, 0, 1, 2]
         // Coin=1: increment (+1 mod 4): [5, 6, 7, 4]
+        // On two position bits p1 p0 both shifts are affine (p0 flips, p1
+        // gains p0 or NOT p0), so the walk is: p0' = NOT p0,
+        // p1' = p1 XOR p0 XOR NOT c.
         let table = vec![3, 0, 1, 2, 5, 6, 7, 4];
-        match classify_permutation(&table, 3) {
-            PermutationStructure::CoinConditionedShift { shift_0, shift_1 } => {
-                assert_eq!(shift_0, -1, "shift_0 should be -1");
-                assert_eq!(shift_1, 1, "shift_1 should be +1");
-            }
-            other => panic!("Expected CoinConditionedShift, got {:?}", other),
-        }
+        assert_eq!(
+            classify_permutation(&table, 3),
+            PermutationStructure::Affine { columns: vec![0b011, 0b010, 0b110], offset: 0b011 }
+        );
     }
 
     #[test]
@@ -689,6 +750,47 @@ mod tests {
         let ops = decompose_permutation(&wires, &table, Some(ancilla)).unwrap();
         let cx_count = count_cx(&ops);
         assert!(cx_count < 5_000, "10q walk shift should use < 5,000 CX, got {cx_count}");
+    }
+
+    /// Permutations that are affine over GF(2), sigma(x) = A x XOR b (XOR
+    /// masks, bit reorderings, CNOT networks such as the Gray code), compile
+    /// exactly to CX and X gates on the register alone: at most n^2 CX and n
+    /// X, with no ancilla, where transpositions would take hundreds of gates.
+    #[test]
+    fn test_affine_permutations_are_cx_and_x_networks() {
+        let reverse = |x: usize, n: usize| (0..n).fold(0, |r, i| r | ((x >> i) & 1) << (n - 1 - i));
+        let gray = |x: usize| x ^ (x >> 1);
+        let table = |n: usize, sigma: &dyn Fn(usize) -> usize| (0..1 << n).map(sigma).collect();
+        let cases: Vec<(usize, Vec<usize>)> = vec![
+            (4, table(4, &|x| x ^ 5)),
+            (4, table(4, &|x| reverse(x, 4))),
+            (4, table(4, &gray)),
+            (5, table(5, &|x| gray(reverse(x, 5)) ^ 0b10110)),
+            (5, table(5, &|x| (x << 2 | x >> 3) & 31)),
+        ];
+        for (n, table) in cases {
+            let wires: Vec<QWire> = (0..n as u32).map(QWire).collect();
+            let ops = decompose_permutation(&wires, &table, Some(QWire(n as u32))).unwrap();
+            assert!(
+                ops.iter().all(|op| match op {
+                    Op::Gate1q(g) => matches!(g.gate, Gate1q::X) && g.wire.0 < n as u32,
+                    Op::Gate2q(g) =>
+                        matches!(g.gate, Gate2q::Cx) && g.wire_a.0.max(g.wire_b.0) < n as u32,
+                    _ => false,
+                }),
+                "{:?}: {:?}",
+                table,
+                ops
+            );
+            assert!(
+                count_cx(&ops) <= n * n && ops.len() - count_cx(&ops) <= n,
+                "{:?}: {} ops",
+                table,
+                ops.len()
+            );
+            let u = gate_sequence_unitary(&ops, n as u8);
+            assert!(unitaries_equal(&u, &perm_matrix(&table), 1e-12), "{:?}", table);
+        }
     }
 
     #[test]
