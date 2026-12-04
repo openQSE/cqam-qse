@@ -185,6 +185,70 @@ impl Gate2q {
     }
 }
 
+/// A 2x2 unitary as Euler angles and a global phase:
+/// U = e^{i phase} U3(theta, phi, lambda), with U3 as [`Gate1q::U3`]:
+///
+/// ```text
+/// U3 = | cos(θ/2)           -e^{iλ} sin(θ/2)     |
+///      | e^{iφ} sin(θ/2)     e^{i(φ+λ)} cos(θ/2) |
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zyz {
+    pub theta: f64,
+    pub phi: f64,
+    pub lambda: f64,
+    pub phase: f64,
+}
+
+impl Zyz {
+    /// The decomposition of the unitary `u` (row-major [a, b, c, d]).
+    ///
+    /// With g the phase: a = e^{ig} cos(θ/2), b = -e^{i(g+λ)} sin(θ/2),
+    /// c = e^{i(g+φ)} sin(θ/2), d = e^{i(g+φ+λ)} cos(θ/2).
+    ///
+    /// θ = 2 atan2(|b, c|, |a, d|), which stays accurate near 0 and π, where
+    /// acos(|a|) turns rounding of |a| into an angle of order 1e-8. The
+    /// phases are read from the larger pair (a, d or b, c), so the phase of a
+    /// vanishing entry, which rounding makes arbitrary, only ever multiplies
+    /// a vanishing magnitude. With b and c zero, λ = 0; with a and d zero,
+    /// likewise.
+    pub fn of(u: &[C64; 4]) -> Zyz {
+        let arg = |z: C64| if z.norm() == 0.0 { 0.0 } else { z.1.atan2(z.0) };
+        let [a, b, c, d] = *u;
+        let cos = a.norm().hypot(d.norm());
+        let sin = b.norm().hypot(c.norm());
+        let theta = 2.0 * sin.atan2(cos);
+        let tiny = 1e-12 * cos.hypot(sin);
+        let (phase, phi, lambda) = if cos >= sin {
+            let g = arg(a);
+            if sin <= tiny {
+                (g, arg(d) - g, 0.0)
+            } else {
+                let phi = arg(c) - g;
+                (g, phi, arg(d) - g - phi)
+            }
+        } else {
+            let minus_b = arg(-b);
+            if cos <= tiny {
+                (minus_b, arg(c) - minus_b, 0.0)
+            } else {
+                let g = arg(c) + minus_b - arg(d);
+                (g, arg(c) - g, minus_b - g)
+            }
+        };
+        Zyz { theta, phi, lambda, phase }
+    }
+
+    /// The U3 gate, without the phase.
+    pub fn gate(&self) -> Gate1q {
+        Gate1q::U3(
+            Param::Resolved(self.theta),
+            Param::Resolved(self.phi),
+            Param::Resolved(self.lambda),
+        )
+    }
+}
+
 // =============================================================================
 // Operation wrapper structs (verb-oriented)
 // =============================================================================
@@ -381,6 +445,36 @@ mod tests {
         ));
         // A symbolic parameter has no matrix yet.
         assert!(Gate1q::Rx(Param::Symbolic { name: "t".into(), tier: None }).matrix().is_none());
+    }
+
+    /// e^{i phase} U3 rebuilds the matrix exactly, phase included: in the
+    /// general case and where theta is 0 or pi.
+    #[test]
+    fn test_zyz_rebuilds_the_unitary_with_its_phase() {
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let r = Param::Resolved;
+        let mut cases: Vec<[C64; 4]> = vec![
+            [C64::ONE, C64::ZERO, C64::ZERO, C64::ONE],
+            [C64(h, 0.0), C64(h, 0.0), C64(h, 0.0), C64(-h, 0.0)],
+            Gate1q::X.matrix().unwrap(),
+            Gate1q::Y.matrix().unwrap(),
+            Gate1q::S.matrix().unwrap(),
+            Gate1q::Rx(r(1.0)).matrix().unwrap(),
+            Gate1q::Rz(r(-2.2)).matrix().unwrap(),
+            [C64::ZERO, C64::exp_i(0.3), C64::exp_i(-1.4), C64::ZERO],
+            [C64::exp_i(2.5), C64::ZERO, C64::ZERO, C64::exp_i(-0.9)],
+        ];
+        for (t, p, l, g) in [(0.7, 1.9, -0.4, 0.6), (2.9, -2.8, 3.0, -3.1), (1.5, 0.0, 0.0, 1.0)] {
+            let u = Gate1q::U3(r(t), r(p), r(l)).matrix().unwrap();
+            cases.push(u.map(|z| C64::exp_i(g) * z));
+        }
+        for u in cases {
+            let z = Zyz::of(&u);
+            let rebuilt = z.gate().matrix().unwrap().map(|x| C64::exp_i(z.phase) * x);
+            for (got, want) in rebuilt.iter().zip(&u) {
+                assert!((*got - *want).norm() < 1e-12, "{:?}: rebuilt {:?}", u, rebuilt);
+            }
+        }
     }
 
     #[test]
