@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn print_int_ends_the_line_print_char_does_not() {
         let mut c = ctx();
-        c.iregs.regs[0] = 72;
+        c.iregs.set(0, 72).unwrap();
         assert_eq!(render(&c, ProcId::PrintInt).unwrap().text, "72\n");
         assert_eq!(render(&c, ProcId::PrintChar).unwrap().text, "H");
     }
@@ -197,18 +197,18 @@ mod tests {
         for (i, b) in b"n=%d x=%f 100%%".iter().enumerate() {
             c.cmem.store(10 + i as u16, *b as i64);
         }
-        c.iregs.regs[0] = 10;
-        c.iregs.regs[1] = 15;
-        c.iregs.regs[2] = 7;
-        c.fregs.regs[1] = 0.5;
+        c.iregs.set(0, 10).unwrap();
+        c.iregs.set(1, 15).unwrap();
+        c.iregs.set(2, 7).unwrap();
+        c.fregs.set(1, 0.5).unwrap();
         assert_eq!(render(&c, ProcId::PrintStr).unwrap().text, "n=7 x=0.5 100%");
     }
 
     #[test]
     fn dump_regs_goes_to_stderr() {
         let mut c = ctx();
-        c.iregs.regs[3] = 9;
-        c.fregs.regs[2] = 1.5;
+        c.iregs.set(3, 9).unwrap();
+        c.fregs.set(2, 1.5).unwrap();
         let out = render(&c, ProcId::DumpRegs).unwrap();
         assert_eq!(out.stream, OutputStream::Stderr);
         assert_eq!(out.text, "  R 3 = 9\n  F 2 = 1.5\n");
@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn print_hist_rejects_bad_register() {
         let mut c = ctx();
-        c.iregs.regs[0] = 8;
+        c.iregs.set(0, 8).unwrap();
         assert!(render(&c, ProcId::PrintHist).is_err());
     }
 

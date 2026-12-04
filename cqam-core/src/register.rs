@@ -72,173 +72,108 @@ impl From<FileSel> for RegFile {
 }
 
 // =============================================================================
-// Integer register file: R0-R15
+// Register files
 // =============================================================================
+
+/// A value a register file holds, and the file that holds it.
+pub trait RegisterValue: Clone + Default {
+    /// The register file for this value type, named in errors.
+    const FILE: RegFile;
+}
+
+impl RegisterValue for i64 {
+    const FILE: RegFile = RegFile::R;
+}
+
+impl RegisterValue for f64 {
+    const FILE: RegFile = RegFile::F;
+}
+
+impl RegisterValue for (f64, f64) {
+    const FILE: RegFile = RegFile::Z;
+}
+
+impl RegisterValue for HybridValue {
+    const FILE: RegFile = RegFile::H;
+}
+
+/// `N` registers holding `T`, all `T::default()` to start. Reads and writes
+/// check the index: one past the end is
+/// [`CqamError::RegisterOutOfBounds`], naming `T::FILE`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Registers<T, const N: usize> {
+    regs: [T; N],
+}
+
+impl<T: RegisterValue, const N: usize> Default for Registers<T, N> {
+    fn default() -> Self {
+        Self { regs: std::array::from_fn(|_| T::default()) }
+    }
+}
+
+impl<T: RegisterValue, const N: usize> Registers<T, N> {
+    /// A register file with every register `T::default()`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The error for register `idx`, which is past the end.
+    fn out_of_bounds(idx: u8) -> CqamError {
+        CqamError::RegisterOutOfBounds { file: T::FILE, index: idx }
+    }
+
+    /// Register `idx`, by reference.
+    pub fn get_ref(&self, idx: u8) -> Result<&T, CqamError> {
+        self.regs.get(idx as usize).ok_or(Self::out_of_bounds(idx))
+    }
+
+    /// Write register `idx`.
+    pub fn set(&mut self, idx: u8, val: T) -> Result<(), CqamError> {
+        let reg = self.regs.get_mut(idx as usize).ok_or(Self::out_of_bounds(idx))?;
+        *reg = val;
+        Ok(())
+    }
+
+    /// The registers, in order.
+    pub fn as_slice(&self) -> &[T] {
+        &self.regs
+    }
+
+    /// The registers, in order, to change in place.
+    pub fn as_slice_mut(&mut self) -> &mut [T] {
+        &mut self.regs
+    }
+}
+
+impl<T: RegisterValue + Copy, const N: usize> Registers<T, N> {
+    /// Register `idx`.
+    pub fn get(&self, idx: u8) -> Result<T, CqamError> {
+        self.get_ref(idx).copied()
+    }
+}
+
+impl<const N: usize> Registers<HybridValue, N> {
+    /// Register `idx`, by reference: hybrid values can be large.
+    pub fn get(&self, idx: u8) -> Result<&HybridValue, CqamError> {
+        self.get_ref(idx)
+    }
+}
 
 /// 16 general-purpose 64-bit signed integer registers (R0-R15).
 ///
 /// Used by all I-prefix instructions (IADD, ISUB, ILDI, etc.) and as
 /// the comparison result target for FEq/FLt/FGt.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct IntRegFile {
-    pub regs: [i64; INT_REG_COUNT],
-}
-
-impl IntRegFile {
-    /// Create a new zero-initialized integer register file.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Read integer register `R[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
-    pub fn get(&self, idx: u8) -> Result<i64, CqamError> {
-        if (idx as usize) < self.regs.len() {
-            Ok(self.regs[idx as usize])
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::R, index: idx })
-        }
-    }
-
-    /// Return the backing array as an immutable slice.
-    pub fn as_slice(&self) -> &[i64] {
-        &self.regs
-    }
-
-    /// Return the backing array as a mutable slice.
-    pub fn as_slice_mut(&mut self) -> &mut [i64] {
-        &mut self.regs
-    }
-
-    /// Write integer register `R[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
-    pub fn set(&mut self, idx: u8, val: i64) -> Result<(), CqamError> {
-        if (idx as usize) < self.regs.len() {
-            self.regs[idx as usize] = val;
-            Ok(())
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::R, index: idx })
-        }
-    }
-}
-
-// =============================================================================
-// Float register file: F0-F15
-// =============================================================================
+pub type IntRegFile = Registers<i64, INT_REG_COUNT>;
 
 /// 16 general-purpose 64-bit floating-point registers (F0-F15).
 ///
 /// Used by all F-prefix instructions (FADD, FSUB, FLDI, etc.).
-#[derive(Debug, Clone, PartialEq)]
-pub struct FloatRegFile {
-    pub regs: [f64; FLOAT_REG_COUNT],
-}
-
-impl Default for FloatRegFile {
-    fn default() -> Self {
-        Self { regs: [0.0; FLOAT_REG_COUNT] }
-    }
-}
-
-impl FloatRegFile {
-    /// Create a new zero-initialized float register file.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Read float register `F[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
-    pub fn get(&self, idx: u8) -> Result<f64, CqamError> {
-        if (idx as usize) < self.regs.len() {
-            Ok(self.regs[idx as usize])
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::F, index: idx })
-        }
-    }
-
-    /// Return the backing array as an immutable slice.
-    pub fn as_slice(&self) -> &[f64] {
-        &self.regs
-    }
-
-    /// Return the backing array as a mutable slice.
-    pub fn as_slice_mut(&mut self) -> &mut [f64] {
-        &mut self.regs
-    }
-
-    /// Write float register `F[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
-    pub fn set(&mut self, idx: u8, val: f64) -> Result<(), CqamError> {
-        if (idx as usize) < self.regs.len() {
-            self.regs[idx as usize] = val;
-            Ok(())
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::F, index: idx })
-        }
-    }
-}
-
-// =============================================================================
-// Complex register file: Z0-Z15
-// =============================================================================
+pub type FloatRegFile = Registers<f64, FLOAT_REG_COUNT>;
 
 /// 16 complex number registers (Z0-Z15), each a pair of f64 (real, imaginary).
 ///
 /// Used by all Z-prefix instructions (ZADD, ZSUB, ZLDI, etc.).
-#[derive(Debug, Clone, PartialEq)]
-pub struct ComplexRegFile {
-    pub regs: [(f64, f64); COMPLEX_REG_COUNT],
-}
-
-impl Default for ComplexRegFile {
-    fn default() -> Self {
-        Self { regs: [(0.0, 0.0); COMPLEX_REG_COUNT] }
-    }
-}
-
-impl ComplexRegFile {
-    /// Create a new zero-initialized complex register file.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Read complex register `Z[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
-    pub fn get(&self, idx: u8) -> Result<(f64, f64), CqamError> {
-        if (idx as usize) < self.regs.len() {
-            Ok(self.regs[idx as usize])
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::Z, index: idx })
-        }
-    }
-
-    /// Return the backing array as an immutable slice.
-    pub fn as_slice(&self) -> &[(f64, f64)] {
-        &self.regs
-    }
-
-    /// Return the backing array as a mutable slice.
-    pub fn as_slice_mut(&mut self) -> &mut [(f64, f64)] {
-        &mut self.regs
-    }
-
-    /// Write complex register `Z[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 16`.
-    pub fn set(&mut self, idx: u8, val: (f64, f64)) -> Result<(), CqamError> {
-        if (idx as usize) < self.regs.len() {
-            self.regs[idx as usize] = val;
-            Ok(())
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::Z, index: idx })
-        }
-    }
-}
+pub type ComplexRegFile = Registers<(f64, f64), COMPLEX_REG_COUNT>;
 
 // =============================================================================
 // Hybrid value type
@@ -335,53 +270,4 @@ impl PartialEq for DeviceDist {
 ///
 /// Used by QObserve (writes measurement results) and HReduce (reads for
 /// classical reduction).
-#[derive(Debug, Clone, PartialEq)]
-pub struct HybridRegFile {
-    pub regs: [HybridValue; H_REG_COUNT],
-}
-
-impl Default for HybridRegFile {
-    fn default() -> Self {
-        Self { regs: std::array::from_fn(|_| HybridValue::Empty) }
-    }
-}
-
-impl HybridRegFile {
-    /// Create a new hybrid register file with all slots empty.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Read hybrid register `H[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 8`.
-    pub fn get(&self, idx: u8) -> Result<&HybridValue, CqamError> {
-        if (idx as usize) < self.regs.len() {
-            Ok(&self.regs[idx as usize])
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::H, index: idx })
-        }
-    }
-
-    /// Return the backing array as an immutable slice.
-    pub fn as_slice(&self) -> &[HybridValue] {
-        &self.regs
-    }
-
-    /// Return the backing array as a mutable slice.
-    pub fn as_slice_mut(&mut self) -> &mut [HybridValue] {
-        &mut self.regs
-    }
-
-    /// Write hybrid register `H[idx]`.
-    ///
-    /// Returns `Err(CqamError::RegisterOutOfBounds)` if `idx >= 8`.
-    pub fn set(&mut self, idx: u8, val: HybridValue) -> Result<(), CqamError> {
-        if (idx as usize) < self.regs.len() {
-            self.regs[idx as usize] = val;
-            Ok(())
-        } else {
-            Err(CqamError::RegisterOutOfBounds { file: RegFile::H, index: idx })
-        }
-    }
-}
+pub type HybridRegFile = Registers<HybridValue, H_REG_COUNT>;

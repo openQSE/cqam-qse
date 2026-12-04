@@ -118,10 +118,10 @@ impl CondLhs {
     /// Read the current value from the execution context as f64.
     pub fn read(&self, ctx: &ExecutionContext) -> f64 {
         match self {
-            Self::IReg(idx) => ctx.iregs.regs[*idx as usize] as f64,
-            Self::FReg(idx) => ctx.fregs.regs[*idx as usize],
-            Self::ZRegRe(idx) => ctx.zregs.regs[*idx as usize].0,
-            Self::ZRegIm(idx) => ctx.zregs.regs[*idx as usize].1,
+            Self::IReg(idx) => ctx.iregs.as_slice()[*idx as usize] as f64,
+            Self::FReg(idx) => ctx.fregs.as_slice()[*idx as usize],
+            Self::ZRegRe(idx) => ctx.zregs.as_slice()[*idx as usize].0,
+            Self::ZRegIm(idx) => ctx.zregs.as_slice()[*idx as usize].1,
             Self::PswFlag(id) => {
                 if ctx.psw.get_flag(*id) {
                     1.0
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn test_evaluate_condition_true() {
         let mut ctx = make_ctx();
-        ctx.iregs.regs[3] = 42;
+        ctx.iregs.set(3, 42).unwrap();
         let cond = Condition::parse("R3 == 42").unwrap();
         assert!(cond.evaluate(&ctx));
     }

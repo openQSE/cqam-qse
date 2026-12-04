@@ -1205,7 +1205,7 @@ mod tests {
         let mut engine =
             make_engine(vec![Instruction::ILdi { dst: 3, imm: 99 }, Instruction::Halt]);
         engine.step_one();
-        assert_eq!(engine.ctx.iregs.regs[3], 99, "R3 should contain the loaded immediate");
+        assert_eq!(engine.ctx.iregs.as_slice()[3], 99, "R3 should contain the loaded immediate");
     }
 
     // ---------------------------------------------------------------
@@ -1323,7 +1323,7 @@ mod tests {
         );
         let r = engine.step_one();
         assert!(r.stopped_reason.is_none(), "resume must not re-hit the breakpoint");
-        assert_eq!(engine.ctx.iregs.regs[1], 2);
+        assert_eq!(engine.ctx.iregs.as_slice()[1], 2);
         assert_eq!(engine.ctx.pc, 2);
     }
 

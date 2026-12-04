@@ -115,7 +115,7 @@ fn build_ireg_lines(
     for chunk_start in (0..16).step_by(4) {
         let mut spans = vec![Span::styled("R-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 4 {
-            let val = ctx.iregs.regs[i];
+            let val = ctx.iregs.as_slice()[i];
             let changed = snap.ireg_changed(ctx, i);
             let style = reg_style(changed, is_int_zero(val));
             let text = format!("R{}={}", i, format_int(val));
@@ -135,7 +135,7 @@ fn build_freg_lines(
     for chunk_start in (0..16).step_by(4) {
         let mut spans = vec![Span::styled("F-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 4 {
-            let val = ctx.fregs.regs[i];
+            let val = ctx.fregs.as_slice()[i];
             let changed = snap.freg_changed(ctx, i);
             let style = reg_style(changed, is_float_zero(val));
             let text = format!("F{}={}", i, format_float(val));
@@ -155,7 +155,7 @@ fn build_zreg_lines(
     for chunk_start in (0..16).step_by(2) {
         let mut spans = vec![Span::styled("Z-file  ", theme::style_dimmed())];
         for i in chunk_start..chunk_start + 2 {
-            let (re, im) = ctx.zregs.regs[i];
+            let (re, im) = ctx.zregs.as_slice()[i];
             let changed = snap.zreg_changed(ctx, i);
             let style = reg_style(changed, is_complex_zero(re, im));
             let text = format!("Z{}={}", i, format_complex(re, im));
@@ -172,7 +172,7 @@ fn build_hreg_lines(ctx: &ExecutionContext, lines: &mut Vec<ListItem<'static>>) 
         let mut spans = vec![Span::styled("H-file  ", theme::style_dimmed())];
         let end = (chunk_start + 4).min(8);
         for i in chunk_start..end {
-            let val = &ctx.hregs.regs[i];
+            let val = &ctx.hregs.as_slice()[i];
             let style = if is_hybrid_empty(val) {
                 theme::style_reg_empty()
             } else {

@@ -207,7 +207,7 @@ mod tests {
     fn test_check_triggered() {
         let mut ctx = make_ctx();
         let snap = RegisterSnapshot::capture(&ctx);
-        ctx.iregs.regs[3] = 42;
+        ctx.iregs.set(3, 42).unwrap();
 
         let mut table = WatchpointTable::new();
         table.add(Watchpoint::parse("R3").unwrap());

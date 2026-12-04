@@ -281,6 +281,28 @@ fn test_hybrid_reg_file_clone() {
     assert_eq!(regs, cloned);
 }
 
+/// Each register file names itself when an index is one past its end, on
+/// read and on write.
+#[test]
+fn test_out_of_bounds_errors_name_each_file() {
+    let oob = |r: Result<(), CqamError>, file: RegFile, index: u8| matches!(r, Err(CqamError::RegisterOutOfBounds { file: f, index: i }) if f == file && i == index);
+    let mut r = IntRegFile::new();
+    let mut f = FloatRegFile::new();
+    let mut z = ComplexRegFile::new();
+    let mut h = HybridRegFile::new();
+    assert!(oob(r.get(16).map(|_| ()), RegFile::R, 16));
+    assert!(oob(r.set(16, 1), RegFile::R, 16));
+    assert!(oob(f.get(16).map(|_| ()), RegFile::F, 16));
+    assert!(oob(f.set(16, 1.0), RegFile::F, 16));
+    assert!(oob(z.get(16).map(|_| ()), RegFile::Z, 16));
+    assert!(oob(z.set(16, (1.0, 0.0)), RegFile::Z, 16));
+    assert!(oob(h.get(8).map(|_| ()), RegFile::H, 8));
+    assert!(oob(h.set(8, HybridValue::Int(1)), RegFile::H, 8));
+    // The last register of each is in range.
+    assert!(r.set(15, 1).is_ok() && f.set(15, 1.0).is_ok());
+    assert!(z.set(15, (1.0, 0.0)).is_ok() && h.set(7, HybridValue::Int(1)).is_ok());
+}
+
 #[test]
 fn test_register_out_of_bounds_returns_correct_error() {
     let regs = IntRegFile::new();

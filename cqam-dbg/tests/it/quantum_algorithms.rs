@@ -331,7 +331,7 @@ fn bv_with_watchpoint() {
             Some(StopReason::Watchpoint(regs)) => {
                 assert!(regs.contains(&"R6".to_string()), "R6 should be in triggered list");
                 // At this point, R6 should contain the recovered secret.
-                let r6 = engine.ctx.iregs.regs[6];
+                let r6 = engine.ctx.iregs.as_slice()[6];
                 println!("BV watchpoint: R6 changed to {}", r6);
                 // The first time R6 changes, it should be set to the mode of the measurement.
                 watchpoint_triggered = true;

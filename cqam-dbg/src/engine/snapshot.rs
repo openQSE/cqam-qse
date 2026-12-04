@@ -27,13 +27,13 @@ impl RegisterSnapshot {
     /// Create a snapshot from the current execution context.
     pub fn capture(ctx: &ExecutionContext) -> Self {
         let mut iregs = [0i64; 16];
-        iregs.copy_from_slice(&ctx.iregs.regs);
+        iregs.copy_from_slice(ctx.iregs.as_slice());
 
         let mut fregs = [0.0f64; 16];
-        fregs.copy_from_slice(&ctx.fregs.regs);
+        fregs.copy_from_slice(ctx.fregs.as_slice());
 
         let mut zregs = [(0.0f64, 0.0f64); 16];
-        zregs.copy_from_slice(&ctx.zregs.regs);
+        zregs.copy_from_slice(ctx.zregs.as_slice());
 
         let psw_flags = std::array::from_fn(|id| ctx.psw.get_flag(id as u8));
 
@@ -42,12 +42,12 @@ impl RegisterSnapshot {
 
     /// Check if integer register `idx` changed between this snapshot and current state.
     pub fn ireg_changed(&self, ctx: &ExecutionContext, idx: usize) -> bool {
-        idx < 16 && self.iregs[idx] != ctx.iregs.regs[idx]
+        idx < 16 && self.iregs[idx] != ctx.iregs.as_slice()[idx]
     }
 
     /// Check if float register `idx` changed between this snapshot and current state.
     pub fn freg_changed(&self, ctx: &ExecutionContext, idx: usize) -> bool {
-        idx < 16 && self.fregs[idx] != ctx.fregs.regs[idx]
+        idx < 16 && self.fregs[idx] != ctx.fregs.as_slice()[idx]
     }
 
     /// Check if complex register `idx` changed between this snapshot and current state.
@@ -56,7 +56,7 @@ impl RegisterSnapshot {
             return false;
         }
         let (old_re, old_im) = self.zregs[idx];
-        let (new_re, new_im) = ctx.zregs.regs[idx];
+        let (new_re, new_im) = ctx.zregs.as_slice()[idx];
         old_re != new_re || old_im != new_im
     }
 
@@ -95,7 +95,7 @@ mod tests {
     fn test_detect_ireg_change() {
         let mut ctx = make_ctx();
         let snap = RegisterSnapshot::capture(&ctx);
-        ctx.iregs.regs[3] = 42;
+        ctx.iregs.set(3, 42).unwrap();
         assert!(snap.ireg_changed(&ctx, 3));
         assert!(!snap.ireg_changed(&ctx, 0));
     }
@@ -104,7 +104,7 @@ mod tests {
     fn test_detect_freg_change() {
         let mut ctx = make_ctx();
         let snap = RegisterSnapshot::capture(&ctx);
-        ctx.fregs.regs[1] = 2.5;
+        ctx.fregs.set(1, 2.5).unwrap();
         assert!(snap.freg_changed(&ctx, 1));
         assert!(!snap.freg_changed(&ctx, 0));
     }
@@ -113,7 +113,7 @@ mod tests {
     fn test_detect_zreg_change() {
         let mut ctx = make_ctx();
         let snap = RegisterSnapshot::capture(&ctx);
-        ctx.zregs.regs[5] = (1.0, 2.0);
+        ctx.zregs.set(5, (1.0, 2.0)).unwrap();
         assert!(snap.zreg_changed(&ctx, 5));
         assert!(!snap.zreg_changed(&ctx, 0));
     }

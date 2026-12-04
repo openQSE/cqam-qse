@@ -523,7 +523,7 @@ fn format_register_value(
         if idx >= 16 {
             return Err(format!("Register index out of range: {}", idx));
         }
-        let val = ctx.iregs.regs[idx];
+        let val = ctx.iregs.as_slice()[idx];
         return Ok(format!("R{} = {} (0x{:016X})", idx, format_int(val), val as u64));
     }
     if let Some(rest) = upper.strip_prefix('F') {
@@ -531,14 +531,14 @@ fn format_register_value(
         if idx >= 16 {
             return Err(format!("Register index out of range: {}", idx));
         }
-        return Ok(format!("F{} = {}", idx, format_float(ctx.fregs.regs[idx])));
+        return Ok(format!("F{} = {}", idx, format_float(ctx.fregs.as_slice()[idx])));
     }
     if let Some(rest) = upper.strip_prefix('Z') {
         let idx: usize = rest.parse().map_err(|_| format!("Invalid register: {}", name))?;
         if idx >= 16 {
             return Err(format!("Register index out of range: {}", idx));
         }
-        let (re, im) = ctx.zregs.regs[idx];
+        let (re, im) = ctx.zregs.as_slice()[idx];
         return Ok(format!("Z{} = {}", idx, format_complex(re, im)));
     }
     if let Some(rest) = upper.strip_prefix('H') {
@@ -546,7 +546,7 @@ fn format_register_value(
         if idx >= 8 {
             return Err(format!("Register index out of range: {}", idx));
         }
-        return Ok(format!("H{} = {}", idx, format_hybrid(&ctx.hregs.regs[idx])));
+        return Ok(format!("H{} = {}", idx, format_hybrid(&ctx.hregs.as_slice()[idx])));
     }
     Err(format!("Unknown register name: {}", name))
 }
@@ -888,7 +888,7 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
         if show_nonzero || filter == "R" {
             let mut parts = Vec::new();
             for i in 0..16 {
-                let v = ctx.iregs.regs[i];
+                let v = ctx.iregs.as_slice()[i];
                 if !show_nonzero || v != 0 {
                     parts.push(format!("R{}={}", i, format_int(v)));
                 }
@@ -902,7 +902,7 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
         if show_nonzero || filter == "F" {
             let mut parts = Vec::new();
             for i in 0..16 {
-                let v = ctx.fregs.regs[i];
+                let v = ctx.fregs.as_slice()[i];
                 if !show_nonzero || v != 0.0 {
                     parts.push(format!("F{}={}", i, format_float(v)));
                 }
@@ -916,7 +916,7 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
         if show_nonzero || filter == "Z" {
             let mut parts = Vec::new();
             for i in 0..16 {
-                let (re, im) = ctx.zregs.regs[i];
+                let (re, im) = ctx.zregs.as_slice()[i];
                 if !show_nonzero || re != 0.0 || im != 0.0 {
                     parts.push(format!("Z{}={}", i, format_complex(re, im)));
                 }
@@ -930,7 +930,7 @@ fn info_registers(file: &Option<String>, app: &mut AppState) {
         if show_nonzero || filter == "H" {
             let mut parts = Vec::new();
             for i in 0..8 {
-                parts.push(format!("H{}={}", i, format_hybrid(&ctx.hregs.regs[i])));
+                parts.push(format!("H{}={}", i, format_hybrid(&ctx.hregs.as_slice()[i])));
             }
             lines.push(format!("H-file: {}", parts.join("  ")));
         }
@@ -1165,7 +1165,7 @@ mod tests {
         app.run_command("run to loop");
         assert_eq!(app.engine.ctx.pc, 1, "came back round to the loop head");
         assert!(matches!(app.execution_state, ExecState::Stopped));
-        assert_eq!(app.engine.ctx.iregs.regs[0], 2);
+        assert_eq!(app.engine.ctx.iregs.as_slice()[0], 2);
     }
 
     #[test]
