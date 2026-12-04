@@ -14,11 +14,9 @@
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
+use crate::par;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
-use rayon::prelude::*;
-
-use crate::constants::PAR_THRESHOLD;
 
 /// Diagonal rotation kernel parameterized by angle theta.
 ///
@@ -29,15 +27,18 @@ pub struct Rotate {
     pub theta: f64,
 }
 
+impl Rotate {
+    /// The diagonal entry `U[k][k] = exp(i * theta * k)`.
+    fn phase(&self, k: usize) -> C64 {
+        C64::exp_i(self.theta * (k as f64))
+    }
+}
+
 impl Kernel for Rotate {
-    /// Apply the diagonal rotation: rho' = U rho U^dagger.
-    ///
-    /// Constructs U as a dim x dim diagonal matrix with
-    /// `U[k][k] = C64::exp_i(self.theta * k)`, then delegates to
+    /// Apply the diagonal rotation: rho' = U rho U^dagger, by
     /// DensityMatrix::apply_diagonal_unitary.
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
-        let dim = input.dimension();
-        let phases: Vec<_> = (0..dim).map(|k| C64::exp_i(self.theta * (k as f64))).collect();
+        let phases = par::map(input.dimension(), |k| self.phase(k));
         let mut result = input.clone();
         result.apply_diagonal_unitary(&phases);
         Ok(result)
@@ -48,27 +49,8 @@ impl Kernel for Rotate {
     }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
-        let dim = input.dimension();
         let amps = input.amplitudes();
-        let theta = self.theta;
-        let result_amps: Vec<_> = if dim >= PAR_THRESHOLD {
-            amps.par_iter()
-                .enumerate()
-                .map(|(k, &amp)| {
-                    let phase = C64::exp_i(theta * (k as f64));
-                    phase * amp
-                })
-                .collect()
-        } else {
-            amps.iter()
-                .enumerate()
-                .map(|(k, &amp)| {
-                    let phase = C64::exp_i(theta * (k as f64));
-                    phase * amp
-                })
-                .collect()
-        };
-        Ok(Statevector::from_amplitudes(result_amps)
-            .expect("Rotate apply_sv produced invalid amplitudes"))
+        let result = par::map(amps.len(), |k| self.phase(k) * amps[k]);
+        Ok(Statevector::from_amplitudes(result).expect("a diagonal rotation is unitary"))
     }
 }
