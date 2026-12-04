@@ -36,15 +36,15 @@ Design philosophy:
 | IntRegFile | `r0-r15` | 16 | i64 | Integer arithmetic, comparisons, predicates |
 | FloatRegFile | `f0-f15` | 16 | f64 | Floating-point arithmetic |
 | ComplexRegFile | `z0-z15` | 16 | C64 (re, im: f64) | Complex number arithmetic |
-| Quantum registers | `q0-q7` | 8 | Option\<QuantumRegister\> | Pure or mixed quantum state |
-| HybridRegFile | `h0-h7` | 8 | HybridValue | Measurement results (Dist, Int, Float, Complex, Empty) |
+| Quantum registers | `q0-q7` | 8 | Option\<QRegHandle\> | A pure or mixed state the backend holds (see 6.1) |
+| HybridRegFile | `h0-h7` | 8 | HybridValue | Measurement results (Dist, DeviceDist, Hist, Int, Float, Complex, Empty) |
 
 ### 2.3 Memory Banks
 
 | Bank | Address Type | Size | Element Type | Description |
 |------|-------------|------|--------------|-------------|
 | CMEM | u16 | 65536 cells | i64 | Classical memory, heap-allocated |
-| QMEM | u8 | 256 slots | Option\<QuantumRegister\> | Quantum memory (teleportation semantics) |
+| QMEM | u8 | 256 slots | Option\<QRegHandle\> | Quantum memory (teleportation semantics) |
 
 CMEM is accessed by ILdm, IStr, FLdm, FStr, ZLdm, ZStr and their register-indirect
 variants (ILdx, IStrx, FLdx, FStrx, ZLdx, ZStrx).
@@ -190,8 +190,9 @@ Thread count precedence: CLI `--threads` > `#! threads N` pragma > default (1).
 
 ### 6.1 QuantumRegister -- Dual-Backend Representation
 
-Each quantum register slot Q[k] holds an `Option<QuantumRegister>`. The
-`QuantumRegister` enum has two variants:
+Each quantum register slot Q[k] holds an `Option<QRegHandle>`: a handle to
+a state that the simulation backend keeps. On the CPU engine that state is a
+`QuantumRegister`, an enum with two variants:
 
 - **`Pure(Statevector)`**: A length-2^n complex amplitude vector. Stores
   |psi> = sum_k alpha_k |k>. Gate application is O(2^n). This is the default

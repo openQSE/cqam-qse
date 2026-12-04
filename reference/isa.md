@@ -248,11 +248,13 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 | Integer | `r0-r15` | 16 | `i64` | I-prefix, comparison results |
 | Float | `f0-f15` | 16 | `f64` | F-prefix, `cvtif` output |
 | Complex | `z0-z15` | 16 | `C64` (re, im: f64) | Z-prefix |
-| Quantum | `q0-q7` | 8 | `Option<DensityMatrix>` | `qprep`, `qkernel`, `qkernelf`, `qkernelz`, `qprepr`, `qencode`, `qobserve`, `qhadm`, `qflip`, `qphase` |
+| Quantum | `q0-q7` | 8 | `Option<QRegHandle>` (a state the backend holds) | `qprep`, `qkernel`, `qkernelf`, `qkernelz`, `qprepr`, `qencode`, `qobserve`, `qhadm`, `qflip`, `qphase` |
 | Hybrid | `h0-h7` | 8 | `HybridValue` | `qobserve` output, `hreduce` input |
 
 `HybridValue` is a tagged union: `Empty`, `Int(i64)`, `Float(f64)`,
-`Complex(C64)`, or `Dist(Vec<(u16, f64)>)` (measurement outcome).
+`Complex(C64)`, `Dist(Vec<(u64, f64)>)` (a distribution, from `qobserve`),
+`Hist(ShotHistogram)` (the outcomes of a multi-shot run), or `DeviceDist` (a
+distribution left on the GPU that computed it).
 
 ---
 
