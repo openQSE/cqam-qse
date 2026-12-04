@@ -1148,3 +1148,31 @@ fn test_fragment_no_footer() {
     let output = emit_qasm_program(&program, &config);
     assert!(!output.contains("End CQAM"));
 }
+
+/// The scan declares what the VM reads: the mask register of qhadm, qflip
+/// and qphase, qpreps' Z registers, and no context register for a sample
+/// observe; and it sees CMEM read by qcustom, qmixed, qprepsm and expect.
+#[test]
+fn test_scan_follows_instruction_registers() {
+    let used = scan_registers(&[
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 5 },
+        Instruction::QFlip { dst: 0, src: 0, mask_reg: 6 },
+        Instruction::QPhase { dst: 0, src: 0, mask_reg: 7 },
+        Instruction::QPreps { dst: 1, z_start: 2, count: 2 },
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Sample, ctx0: 9, ctx1: 10 },
+    ]);
+    assert_eq!(used.int_regs.iter().copied().collect::<Vec<_>>(), [5, 6, 7]);
+    assert_eq!(used.complex_regs.iter().copied().collect::<Vec<_>>(), [2, 3, 4, 5]);
+    assert!(!used.uses_cmem);
+
+    for instr in [
+        Instruction::QCustom { dst: 0, src: 0, base_addr_reg: 1, dim_reg: 2 },
+        Instruction::QMixed { dst: 0, base_addr_reg: 1, count_reg: 2 },
+        Instruction::QPrepsm { dst: 0, r_base: 1, r_count: 2 },
+        Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Expect },
+    ] {
+        assert!(scan_registers(std::slice::from_ref(&instr)).uses_cmem, "{instr:?}");
+    }
+    let mean = Instruction::HReduce { src: 0, dst: 1, func: ReduceFn::Mean };
+    assert!(!scan_registers(&[mean]).uses_cmem);
+}
