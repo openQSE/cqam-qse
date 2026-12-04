@@ -17,8 +17,10 @@ use crate::error::CqamError;
 ///   - `.asciiz "string"` — alias for `.ascii`
 ///   - `.i64 val1, val2, ...` — stores literal i64 values
 ///   - `.f64 val1, val2, ...` — stores f64 values bit-cast to i64
-///   - `.c64 z1, z2, ...` — stores complex values (aJb format), 2 cells each;
-///     a trailing comma continues on the next line
+///   - `.c64 z1, z2, ...` — stores complex values (aJb format), 2 cells each
+///
+/// An `.i64`, `.f64` or `.c64` list that ends with a comma continues on the
+/// next line (see [`continued_list`]).
 pub(crate) fn parse_data_section(
     lines: &[(usize, &str)],
     subst: &Subst,
@@ -29,6 +31,35 @@ pub(crate) fn parse_data_section(
 /// Resolves the `@` references in one data line, given the section parsed so
 /// far (so a directive can use the labels defined above it).
 pub(crate) type Subst<'a> = dyn Fn(&str, usize, &DataSection) -> Result<String, CqamError> + 'a;
+
+/// A list directive's operands: `first`, then, while the list ends with a
+/// comma, each following line, skipping blank and comment-only lines and
+/// stopping before a directive or a label. `i` moves past the lines taken.
+fn continued_list(
+    first: &str,
+    lines: &[(usize, &str)],
+    i: &mut usize,
+    subst: &Subst,
+    ds: &DataSection,
+) -> Result<String, CqamError> {
+    let mut list = first.to_string();
+    while list.trim_end().ends_with(',') && *i < lines.len() {
+        let (next_num, next_raw) = lines[*i];
+        let next_resolved = subst(next_raw, next_num, ds)?;
+        let next = strip_comments(&next_resolved).trim();
+        if next.is_empty() {
+            *i += 1;
+            continue;
+        }
+        if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some() {
+            break;
+        }
+        *i += 1;
+        list.push_str(", ");
+        list.push_str(next);
+    }
+    Ok(list)
+}
 
 /// Parse data directives into a flat cell vector starting at address 0
 /// (`.org` zero-fills up to its address). Also returns the address of the
@@ -115,66 +146,13 @@ fn parse_data_cells(
         if let Some(rest) = strip_prefix_ignore_case(line, ".ascii") {
             parse_ascii_directive(rest.trim_start_matches(['z', 'Z']), line_num, &mut ds.cells)?;
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".i64") {
-            // .i64 supports continuation: trailing ',' continues on the next line.
-            let mut combined = rest.to_string();
-            while combined.trim_end().ends_with(',') && i < lines.len() {
-                let (next_num, next_raw) = lines[i];
-                let next_resolved = subst(next_raw, next_num, &ds)?;
-                let next = strip_comments(&next_resolved).trim();
-                if next.is_empty() {
-                    i += 1;
-                    continue;
-                }
-                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some()
-                {
-                    break;
-                }
-                i += 1;
-                combined.push_str(", ");
-                combined.push_str(next);
-            }
+            let combined = continued_list(rest, lines, &mut i, subst, &ds)?;
             parse_i64_directive(&combined, line_num, &mut ds.cells)?;
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".f64") {
-            // .f64 supports continuation: trailing ',' continues on the next line.
-            let mut combined = rest.to_string();
-            while combined.trim_end().ends_with(',') && i < lines.len() {
-                let (next_num, next_raw) = lines[i];
-                let next_resolved = subst(next_raw, next_num, &ds)?;
-                let next = strip_comments(&next_resolved).trim();
-                if next.is_empty() {
-                    i += 1;
-                    continue;
-                }
-                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some()
-                {
-                    break;
-                }
-                i += 1;
-                combined.push_str(", ");
-                combined.push_str(next);
-            }
+            let combined = continued_list(rest, lines, &mut i, subst, &ds)?;
             parse_f64_directive(&combined, line_num, &mut ds.cells)?;
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".c64") {
-            // .c64 supports continuation: if a line ends with ',', the next
-            // non-empty, non-comment line is a continuation of the same directive.
-            let mut combined = rest.to_string();
-            while combined.trim_end().ends_with(',') && i < lines.len() {
-                let (next_num, next_raw) = lines[i];
-                let next_resolved = subst(next_raw, next_num, &ds)?;
-                let next = strip_comments(&next_resolved).trim();
-                if next.is_empty() {
-                    i += 1;
-                    continue;
-                }
-                // Stop if next line is a label or another directive
-                if next.starts_with('.') || next.ends_with(':') || split_plain_label(next).is_some()
-                {
-                    break;
-                }
-                i += 1;
-                combined.push_str(", ");
-                combined.push_str(next);
-            }
+            let combined = continued_list(rest, lines, &mut i, subst, &ds)?;
             let n = parse_c64_directive(&combined, line_num, &mut ds.cells)?;
             logical_count = Some(n as u16);
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".qstate") {

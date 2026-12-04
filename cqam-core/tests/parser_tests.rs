@@ -2063,6 +2063,50 @@ b:
     assert_eq!(parsed.instructions[1], Instruction::ILdi { dst: 1, imm: 1 });
 }
 
+/// `.i64` and `.f64` lists continue after a trailing comma as `.c64` lists
+/// do: past blank and comment-only lines, up to a directive or a label.
+#[test]
+fn test_i64_and_f64_line_continuation() {
+    let src = "\
+.data
+ints:
+    .i64 1, 2,   # two so far
+         # a comment line
+
+         3,
+         4
+floats:
+    .f64 0.5,
+         -2.0
+tail:
+    .i64 9,
+    .i64 10
+end:
+    .f64 1.5,
+last:
+    .i64 7
+
+.code
+    ildi r0, @ints.len
+    ildi r1, @floats.len
+    ildi r2, @tail.len
+    ildi r3, @end.len
+    halt
+";
+    let parsed = parse_program(src).expect("continued lists parse");
+    let lens: Vec<_> = parsed.instructions[..4]
+        .iter()
+        .map(|i| match i {
+            Instruction::ILdi { imm, .. } => *imm,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    // tail's list stops before the next `.i64`, a directive of its own.
+    assert_eq!(lens, vec![4, 2, 1, 1]);
+    let f = |x: f64| x.to_bits() as i64;
+    assert_eq!(parsed.data_section.cells, vec![1, 2, 3, 4, f(0.5), f(-2.0), 9, 10, f(1.5), 7]);
+}
+
 // ===========================================================================
 // IINC / IDEC parser tests
 // ===========================================================================
