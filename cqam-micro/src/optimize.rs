@@ -259,6 +259,7 @@ impl Peephole {
 mod tests {
     use super::*;
     use cqam_core::complex::C64;
+    use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
     use cqam_core::native_ir::{
         ApplyGate1q, ApplyGate2q, Barrier, Circuit, NativeGate1, NativeGate2, Op, PhysicalQubit,
     };
@@ -422,35 +423,13 @@ mod tests {
                 for op in ops {
                     match op {
                         Op::Gate1q(g) => {
-                            let m = match g.gate {
-                                NativeGate1::X => [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO],
-                                NativeGate1::Sx => {
-                                    let (p, m) = (C64(0.5, 0.5), C64(0.5, -0.5));
-                                    [p, m, m, p]
-                                }
-                                NativeGate1::Rz(t) => [
-                                    C64::exp_i(-t / 2.0),
-                                    C64::ZERO,
-                                    C64::ZERO,
-                                    C64::exp_i(t / 2.0),
-                                ],
-                                NativeGate1::Id => [C64::ONE, C64::ZERO, C64::ZERO, C64::ONE],
-                            };
-                            let bit = 1 << (n - 1 - g.qubit.0 as usize);
-                            for i in (0..1 << n).filter(|i| i & bit == 0) {
-                                let (a, b) = (state[i], state[i | bit]);
-                                state[i] = m[0] * a + m[1] * b;
-                                state[i | bit] = m[2] * a + m[3] * b;
-                            }
+                            let q = qubit_mask(n, g.qubit.0 as usize);
+                            apply_1q(&mut state, q, &g.gate.matrix());
                         }
                         Op::Gate2q(g) => {
-                            let (c, t) = (
-                                1 << (n - 1 - g.qubit_a.0 as usize),
-                                1 << (n - 1 - g.qubit_b.0 as usize),
-                            );
-                            for i in (0..1 << n).filter(|i| i & c != 0 && i & t == 0) {
-                                state.swap(i, i | t);
-                            }
+                            let a = qubit_mask(n, g.qubit_a.0 as usize);
+                            let b = qubit_mask(n, g.qubit_b.0 as usize);
+                            apply_2q(&mut state, a, b, &g.gate.matrix());
                         }
                         _ => {}
                     }

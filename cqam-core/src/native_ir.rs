@@ -4,6 +4,8 @@
 //! and routing -- they reference physical qubits and modality-specific gates.
 //! Produced by `cqam-micro`'s synthesis pipeline, consumed by `QpuBackend`.
 
+use crate::complex::C64;
+
 // =============================================================================
 // Physical qubit
 // =============================================================================
@@ -34,6 +36,36 @@ pub enum NativeGate1 {
 pub enum NativeGate2 {
     /// CNOT / CX gate -- native on superconducting.
     Cx,
+}
+
+impl NativeGate1 {
+    /// The gate's 2x2 matrix, row-major: SX is (1/2) [[1+i, 1-i], [1-i, 1+i]]
+    /// and Rz(θ) is exp(-i θ Z / 2), as [`crate::circuit_ir::Gate1q`]'s.
+    #[rustfmt::skip]
+    pub fn matrix(&self) -> [C64; 4] {
+        let (o, l) = (C64::ZERO, C64::ONE);
+        match self {
+            NativeGate1::Sx => {
+                let (p, m) = (C64(0.5, 0.5), C64(0.5, -0.5));
+                [p, m, m, p]
+            }
+            NativeGate1::X => [o, l, l, o],
+            NativeGate1::Rz(theta) => {
+                [C64::exp_i(-theta / 2.0), o, o, C64::exp_i(theta / 2.0)]
+            }
+            NativeGate1::Id => [l, o, o, l],
+        }
+    }
+}
+
+impl NativeGate2 {
+    /// The gate's 4x4 matrix, row-major over |ab>, `a` being the first qubit
+    /// (CX's control).
+    pub fn matrix(&self) -> [C64; 16] {
+        match self {
+            NativeGate2::Cx => crate::circuit_ir::Gate2q::Cx.matrix(),
+        }
+    }
 }
 
 /// A gate set that circuits are lowered to.

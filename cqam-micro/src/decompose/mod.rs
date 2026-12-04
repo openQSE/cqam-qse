@@ -322,6 +322,7 @@ fn decompose_entangle(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
 
     /// Decode and decompose one kernel, as `decompose_to_standard` does.
     fn decompose_kernel(
@@ -356,18 +357,13 @@ pub(crate) mod tests {
         for op in ops {
             match op {
                 Op::Gate1q(g) => {
-                    let mat = gate1q_matrix(&g.gate);
-                    apply_1q_gate(&mut state, g.wire.0 as usize, n as usize, &mat);
+                    let q = qubit_mask(n as usize, g.wire.0 as usize);
+                    apply_1q(&mut state, q, &gate1q_matrix(&g.gate));
                 }
                 Op::Gate2q(g) => {
-                    let mat = gate2q_matrix(&g.gate);
-                    apply_2q_gate(
-                        &mut state,
-                        g.wire_a.0 as usize,
-                        g.wire_b.0 as usize,
-                        n as usize,
-                        &mat,
-                    );
+                    let a = qubit_mask(n as usize, g.wire_a.0 as usize);
+                    let b = qubit_mask(n as usize, g.wire_b.0 as usize);
+                    apply_2q(&mut state, a, b, &gate2q_matrix(&g.gate));
                 }
                 Op::GlobalPhase(phi) => {
                     let f = C64::exp_i(*phi);
@@ -408,61 +404,6 @@ pub(crate) mod tests {
             Gate2q::EchoCrossResonance => panic!("ECR not expected in decomposition output"),
             Gate2q::Custom(_) => panic!("Custom gate not expected in decomposition output"),
             _ => gate.matrix(),
-        }
-    }
-
-    /// Apply a single-qubit gate to the statevector (big-endian convention).
-    /// qubit_idx: the qubit number (0 = MSB).
-    pub(super) fn apply_1q_gate(state: &mut [C64], qubit_idx: usize, n: usize, mat: &[C64; 4]) {
-        let dim = 1 << n;
-        let bit = 1 << (n - 1 - qubit_idx);
-        for s in 0..dim {
-            if s & bit == 0 {
-                let partner = s | bit;
-                let a = state[s];
-                let b = state[partner];
-                state[s] = mat[0] * a + mat[1] * b;
-                state[partner] = mat[2] * a + mat[3] * b;
-            }
-        }
-    }
-
-    /// Apply a two-qubit gate to the statevector (big-endian convention).
-    /// wire_a, wire_b: qubit indices (0 = MSB).
-    pub(super) fn apply_2q_gate(
-        state: &mut [C64],
-        wire_a: usize,
-        wire_b: usize,
-        n: usize,
-        mat: &[C64; 16],
-    ) {
-        let dim = 1 << n;
-        let bit_a = 1 << (n - 1 - wire_a);
-        let bit_b = 1 << (n - 1 - wire_b);
-
-        let mut processed = vec![false; dim];
-        for s in 0..dim {
-            if processed[s] {
-                continue;
-            }
-            // The four basis states for the two-qubit subspace
-            let s00 = s & !(bit_a | bit_b);
-            let s01 = s00 | bit_b;
-            let s10 = s00 | bit_a;
-            let s11 = s00 | bit_a | bit_b;
-
-            let v = [state[s00], state[s01], state[s10], state[s11]];
-            for (i, &idx) in [s00, s01, s10, s11].iter().enumerate() {
-                let mut sum = C64::ZERO;
-                for (j, &_vidx) in [s00, s01, s10, s11].iter().enumerate() {
-                    sum += mat[i * 4 + j] * v[j];
-                }
-                state[idx] = sum;
-            }
-            processed[s00] = true;
-            processed[s01] = true;
-            processed[s10] = true;
-            processed[s11] = true;
         }
     }
 

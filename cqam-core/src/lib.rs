@@ -41,6 +41,7 @@ pub mod complex;
 pub mod config;
 pub mod constants;
 pub mod error;
+pub mod gate_sim;
 pub mod instruction;
 pub mod kernel_spec;
 pub mod memory;

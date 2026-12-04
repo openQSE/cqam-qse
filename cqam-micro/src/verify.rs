@@ -12,10 +12,11 @@
 //! multi-qubit custom unitary, symbolic parameters, a reset after the wire
 //! was acted on) is not checked.
 
-use cqam_core::circuit_ir::{self, Gate2q, MicroProgram};
+use cqam_core::circuit_ir::{self, MicroProgram};
 use cqam_core::complex::C64;
+use cqam_core::gate_sim::{apply_1q, apply_2q};
 use cqam_core::instruction::DistId;
-use cqam_core::native_ir::{self, Circuit, NativeGate1, NativeGate2};
+use cqam_core::native_ir::{self, Circuit};
 
 use crate::error::MicroError;
 
@@ -63,25 +64,12 @@ pub(crate) fn program_steps(program: &MicroProgram) -> Option<Vec<Step>> {
 /// The steps of a native circuit.
 pub(crate) fn circuit_steps(circuit: &Circuit) -> Vec<Step> {
     use native_ir::Op;
-    let (o, l) = (C64::ZERO, C64::ONE);
-    let (p, m) = (C64(0.5, 0.5), C64(0.5, -0.5));
     circuit
         .ops
         .iter()
         .filter_map(|op| match op {
-            Op::Gate1q(g) => Some(Step::Gate1(
-                g.qubit.0,
-                match g.gate {
-                    NativeGate1::X => [o, l, l, o],
-                    NativeGate1::Sx => [p, m, m, p],
-                    NativeGate1::Rz(t) => [C64::exp_i(-t / 2.0), o, o, C64::exp_i(t / 2.0)],
-                    NativeGate1::Id => [l, o, o, l],
-                },
-            )),
-            Op::Gate2q(g) => {
-                let NativeGate2::Cx = g.gate;
-                Some(Step::Gate2(g.qubit_a.0, g.qubit_b.0, Gate2q::Cx.matrix()))
-            }
+            Op::Gate1q(g) => Some(Step::Gate1(g.qubit.0, g.gate.matrix())),
+            Op::Gate2q(g) => Some(Step::Gate2(g.qubit_a.0, g.qubit_b.0, g.gate.matrix())),
             Op::Reset(r) => Some(Step::Reset(r.qubit.0)),
             Op::Measure(_) | Op::Barrier(_) => None,
         })
@@ -110,23 +98,13 @@ fn simulate(steps: &[Step], lines: &[u32]) -> Option<Vec<C64>> {
             Step::Gate1(w, u) => {
                 let b = bit(*w);
                 touched[k - 1 - b.trailing_zeros() as usize] = true;
-                for i in (0..state.len()).filter(|i| i & b == 0) {
-                    let (x, y) = (state[i], state[i | b]);
-                    state[i] = u[0] * x + u[1] * y;
-                    state[i | b] = u[2] * x + u[3] * y;
-                }
+                apply_1q(&mut state, b, u);
             }
             Step::Gate2(a, c, u) => {
                 let (ba, bc) = (bit(*a), bit(*c));
                 touched[k - 1 - ba.trailing_zeros() as usize] = true;
                 touched[k - 1 - bc.trailing_zeros() as usize] = true;
-                for i in (0..state.len()).filter(|i| i & (ba | bc) == 0) {
-                    let idx = [i, i | bc, i | ba, i | ba | bc];
-                    let v = idx.map(|j| state[j]);
-                    for (r, &j) in idx.iter().enumerate() {
-                        state[j] = (0..4).fold(C64::ZERO, |acc, col| acc + u[4 * r + col] * v[col]);
-                    }
-                }
+                apply_2q(&mut state, ba, bc, u);
             }
             Step::Reset(w) => {
                 if touched[k - 1 - bit(*w).trailing_zeros() as usize] {
@@ -190,7 +168,8 @@ pub(crate) fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Gate1q, Op, Param, QWire};
+    use cqam_core::circuit_ir::{ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, Param, QWire};
+    use cqam_core::native_ir::{NativeGate1, NativeGate2};
 
     fn program(n: u32, ops: Vec<Op>) -> MicroProgram {
         let mut mp = MicroProgram::new(n);

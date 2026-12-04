@@ -13,6 +13,7 @@ use std::f64::consts::PI;
 use cqam_core::circuit_ir::{ApplyKernel, MicroProgram, Op, QWire};
 use cqam_core::circuit_ir::{Gate1q, Gate2q};
 use cqam_core::complex::C64;
+use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
 use cqam_core::instruction::KernelId;
 use cqam_core::quantum_backend::KernelParams;
 
@@ -55,67 +56,21 @@ fn gate2q_matrix(gate: &Gate2q) -> [C64; 16] {
     }
 }
 
-fn apply_1q_gate(state: &mut [C64], qubit_idx: usize, n: usize, mat: &[C64; 4]) {
-    let dim = 1 << n;
-    let bit = 1 << (n - 1 - qubit_idx);
-    for s in 0..dim {
-        if s & bit == 0 {
-            let partner = s | bit;
-            let a = state[s];
-            let b = state[partner];
-            state[s] = mat[0] * a + mat[1] * b;
-            state[partner] = mat[2] * a + mat[3] * b;
-        }
-    }
-}
-
-fn apply_2q_gate(state: &mut [C64], wire_a: usize, wire_b: usize, n: usize, mat: &[C64; 16]) {
-    let dim = 1 << n;
-    let bit_a = 1 << (n - 1 - wire_a);
-    let bit_b = 1 << (n - 1 - wire_b);
-
-    let mut processed = vec![false; dim];
-    for s in 0..dim {
-        if processed[s] {
-            continue;
-        }
-        let s00 = s & !(bit_a | bit_b);
-        let s01 = s00 | bit_b;
-        let s10 = s00 | bit_a;
-        let s11 = s00 | bit_a | bit_b;
-
-        let v = [state[s00], state[s01], state[s10], state[s11]];
-        for (i, &idx) in [s00, s01, s10, s11].iter().enumerate() {
-            let mut sum = C64::ZERO;
-            for j in 0..4 {
-                sum += mat[i * 4 + j] * v[j];
-            }
-            state[idx] = sum;
-        }
-        processed[s00] = true;
-        processed[s01] = true;
-        processed[s10] = true;
-        processed[s11] = true;
-    }
-}
-
 fn apply_ops_to_sv(amps: &[C64], ops: &[Op], n: u8) -> Vec<C64> {
     let mut state = amps.to_vec();
     for op in ops {
         match op {
             Op::Gate1q(g) => {
-                let mat = gate1q_matrix(&g.gate);
-                apply_1q_gate(&mut state, g.wire.0 as usize, n as usize, &mat);
+                apply_1q(
+                    &mut state,
+                    qubit_mask(n as usize, g.wire.0 as usize),
+                    &gate1q_matrix(&g.gate),
+                );
             }
             Op::Gate2q(g) => {
-                let mat = gate2q_matrix(&g.gate);
-                apply_2q_gate(
-                    &mut state,
-                    g.wire_a.0 as usize,
-                    g.wire_b.0 as usize,
-                    n as usize,
-                    &mat,
-                );
+                let (a, b) = (g.wire_a.0 as usize, g.wire_b.0 as usize);
+                let (a, b) = (qubit_mask(n as usize, a), qubit_mask(n as usize, b));
+                apply_2q(&mut state, a, b, &gate2q_matrix(&g.gate));
             }
             Op::GlobalPhase(phi) => {
                 let f = C64::exp_i(*phi);

@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
-use cqam_core::native_ir::{self, NativeGate1, NativeGate2, NativeGateSet, Op};
+use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
+use cqam_core::native_ir::{self, NativeGateSet, Op};
 use cqam_core::sampling::Cdf;
 
 use crate::estimator::BayesianEstimator;
@@ -266,110 +267,6 @@ impl QpuBackend for MockQpuBackend {
 // Gate matrices
 // =============================================================================
 
-/// Returns the 2x2 matrix for a native 1-qubit gate.
-fn gate1q_matrix(gate: &NativeGate1) -> [[C64; 2]; 2] {
-    match gate {
-        NativeGate1::X => [[C64::ZERO, C64::ONE], [C64::ONE, C64::ZERO]],
-        NativeGate1::Sx => {
-            // Sx = 0.5 * [[1+i, 1-i], [1-i, 1+i]]
-            let a = C64(0.5, 0.5); // (1+i)/2
-            let b = C64(0.5, -0.5); // (1-i)/2
-            [[a, b], [b, a]]
-        }
-        NativeGate1::Rz(theta) => {
-            // Rz(theta) = [[e^{-i*theta/2}, 0], [0, e^{i*theta/2}]]
-            let half = theta / 2.0;
-            let e_neg = C64((-half).cos(), (-half).sin());
-            let e_pos = C64(half.cos(), half.sin());
-            [[e_neg, C64::ZERO], [C64::ZERO, e_pos]]
-        }
-        NativeGate1::Id => [[C64::ONE, C64::ZERO], [C64::ZERO, C64::ONE]],
-    }
-}
-
-/// Returns the 4x4 matrix for a native 2-qubit gate (row-major, basis order |00>,|01>,|10>,|11>).
-fn gate2q_matrix(gate: &NativeGate2) -> [[C64; 4]; 4] {
-    match gate {
-        NativeGate2::Cx => {
-            // CNOT: control=q0, target=q1
-            // |00>->|00>, |01>->|01>, |10>->|11>, |11>->|10>
-            [
-                [C64::ONE, C64::ZERO, C64::ZERO, C64::ZERO],
-                [C64::ZERO, C64::ONE, C64::ZERO, C64::ZERO],
-                [C64::ZERO, C64::ZERO, C64::ZERO, C64::ONE],
-                [C64::ZERO, C64::ZERO, C64::ONE, C64::ZERO],
-            ]
-        }
-    }
-}
-
-// =============================================================================
-// Statevector gate application (standalone, no cqam-sim dependency)
-// =============================================================================
-
-/// Apply a 2x2 matrix to a single qubit in the statevector.
-///
-/// Uses big-endian qubit ordering: qubit 0 is the MSB.
-/// For a state over n qubits, qubit `q` maps to bit position `n - 1 - q`
-/// in the basis index.
-fn apply_gate1q(sv: &mut [C64], n_qubits: u32, qubit: u32, matrix: [[C64; 2]; 2]) {
-    let dim = sv.len();
-    // Bit position in index corresponding to this qubit (big-endian: qubit 0 = MSB)
-    let bit = n_qubits - 1 - qubit;
-    let bit_val = 1usize << bit;
-
-    let mut k = 0usize;
-    while k < dim {
-        // Skip blocks where this bit is set (we only process pairs where bit=0)
-        if k & bit_val != 0 {
-            k += 1;
-            continue;
-        }
-        let k1 = k | bit_val;
-        let a = sv[k];
-        let b = sv[k1];
-        sv[k] = matrix[0][0] * a + matrix[0][1] * b;
-        sv[k1] = matrix[1][0] * a + matrix[1][1] * b;
-        k += 1;
-    }
-}
-
-/// Apply a 4x4 matrix to two qubits in the statevector.
-///
-/// `q0` is treated as the "control-like" qubit (higher significance in the 2-qubit
-/// subspace), `q1` as the "target-like" qubit (lower significance).
-/// Big-endian ordering is preserved.
-fn apply_gate2q(sv: &mut [C64], n_qubits: u32, q0: u32, q1: u32, matrix: [[C64; 4]; 4]) {
-    let dim = sv.len();
-    let bit0 = 1usize << (n_qubits - 1 - q0);
-    let bit1 = 1usize << (n_qubits - 1 - q1);
-
-    let mut base = 0usize;
-    while base < dim {
-        // Only process indices where both q0 and q1 bits are 0
-        if base & bit0 != 0 || base & bit1 != 0 {
-            base += 1;
-            continue;
-        }
-        let i00 = base;
-        let i01 = base | bit1;
-        let i10 = base | bit0;
-        let i11 = base | bit0 | bit1;
-
-        let a = sv[i00];
-        let b = sv[i01];
-        let c = sv[i10];
-        let d = sv[i11];
-
-        sv[i00] = matrix[0][0] * a + matrix[0][1] * b + matrix[0][2] * c + matrix[0][3] * d;
-        sv[i01] = matrix[1][0] * a + matrix[1][1] * b + matrix[1][2] * c + matrix[1][3] * d;
-        sv[i10] = matrix[2][0] * a + matrix[2][1] * b + matrix[2][2] * c + matrix[2][3] * d;
-        sv[i11] = matrix[3][0] * a + matrix[3][1] * b + matrix[3][2] * c + matrix[3][3] * d;
-
-        base += 1;
-    }
-}
-
 // =============================================================================
 // Evolution with mid-circuit measurement and reset
 // =============================================================================
@@ -443,15 +340,16 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
     for (i, op) in ops.iter().enumerate() {
         match op {
             Op::Gate1q(g) => {
-                let mat = gate1q_matrix(&g.gate);
+                let mat = g.gate.matrix();
                 for b in &mut branches {
-                    apply_gate1q(&mut b.sv, n, g.qubit.0, mat);
+                    apply_1q(&mut b.sv, qubit_mask(n as usize, g.qubit.0 as usize), &mat);
                 }
             }
             Op::Gate2q(g) => {
-                let mat = gate2q_matrix(&g.gate);
+                let mat = g.gate.matrix();
                 for b in &mut branches {
-                    apply_gate2q(&mut b.sv, n, g.qubit_a.0, g.qubit_b.0, mat);
+                    let (a, c) = (g.qubit_a.0 as usize, g.qubit_b.0 as usize);
+                    apply_2q(&mut b.sv, qubit_mask(n as usize, a), qubit_mask(n as usize, c), &mat);
                 }
             }
             Op::Barrier(_) => {}
@@ -589,6 +487,7 @@ fn sample_bitstrings(cdf: &Cdf, n_shots: u32, rng: &mut ChaCha8Rng) -> BTreeMap<
 mod tests {
     use super::*;
     use cqam_core::native_ir::{ApplyGate1q, ApplyGate2q, Circuit, Op, PhysicalQubit};
+    use cqam_core::native_ir::{NativeGate1, NativeGate2};
     use std::f64::consts::PI;
 
     #[test]
