@@ -39,6 +39,9 @@ fn z_score(confidence: f64) -> f64 {
     1.960
 }
 
+/// Outcomes observed with a lower frequency need not converge.
+const SIGNIFICANCE: f64 = 1e-4;
+
 // =============================================================================
 // BayesianEstimator
 // =============================================================================
@@ -71,82 +74,69 @@ impl BayesianEstimator {
         }
     }
 
+    /// The posterior means p = (c + 1) / (N + K) (uniform Dirichlet prior)
+    /// of the outcomes whose estimates must converge: those observed with
+    /// a frequency c / N of at least [`SIGNIFICANCE`].
+    fn significant_estimates(&self) -> impl Iterator<Item = f64> + '_ {
+        let n = self.total as f64;
+        let k = self.counts.len() as f64;
+        self.counts
+            .values()
+            .filter(move |&&c| c as f64 / n >= SIGNIFICANCE)
+            .map(move |&c| (c as f64 + 1.0) / (n + k))
+    }
+
+    /// N + K + 1 for which an estimate with posterior mean `p` reaches the
+    /// requested relative error: its Beta posterior's half-width
+    /// z * sqrt(p (1 - p) / (N + K + 1)) is then max_relative_error * p.
+    fn effective_shots_needed(&self, p: f64) -> f64 {
+        let z = z_score(self.criterion.confidence);
+        let max_re = self.criterion.max_relative_error;
+        z * z * (1.0 - p) / (p * max_re * max_re)
+    }
+
+    /// N + K + 1, the effective sample size of the posterior.
+    fn effective_shots(&self) -> f64 {
+        (self.total + self.counts.len() as u64 + 1) as f64
+    }
+
     /// Check whether the current estimates have converged to within the
     /// requested credible interval.
     ///
     /// Uses a Beta(c_k + 1, N - c_k + 1) posterior (uniform Dirichlet prior)
     /// for each observed outcome k. Convergence requires that all outcomes
-    /// with posterior mean >= 1e-4 have relative half-width <= max_relative_error.
+    /// observed with a frequency of at least 1e-4 have relative half-width
+    /// <= max_relative_error.
     pub fn is_converged(&self) -> bool {
         if self.total == 0 {
             return false;
         }
-
-        let n = self.total as f64;
-        let k = self.counts.len() as f64;
-        let z = z_score(self.criterion.confidence);
-
         // Special case: single outcome -> uncertainty is trivially low
         if self.counts.len() == 1 {
-            // With all shots on one outcome, p_hat ~ 1.0, relative error ~ 0
             return self.total >= u64::from(self.criterion.min_batch_size);
         }
-
-        let significance = 1e-4_f64;
-
-        for &count in self.counts.values() {
-            // Use empirical frequency for significance check (matches spec intent:
-            // outcomes with p_hat_k >= 1e-4 must converge; rare outcomes are skipped).
-            let empirical = count as f64 / n;
-            if empirical < significance {
-                continue; // ignore rare outcomes
-            }
-            let p_hat = (count as f64 + 1.0) / (n + k);
-            let sigma = (p_hat * (1.0 - p_hat) / (n + k + 1.0)).sqrt();
-            let half_width = z * sigma;
-            let relative_error = half_width / p_hat;
-            if relative_error > self.criterion.max_relative_error {
-                return false;
-            }
-        }
-
-        true
+        let have = self.effective_shots();
+        self.significant_estimates().all(|p| have >= self.effective_shots_needed(p))
     }
 
     /// Suggest the next batch size based on current convergence status.
     ///
-    /// Returns a number of shots estimated to bring the worst-converged
-    /// outcome within the requested relative error. Clamped to
-    /// `[min_batch_size, 10 * min_batch_size]`.
+    /// Returns the number of further shots that would bring the outcome
+    /// furthest from convergence ([`Self::is_converged`]'s outcomes and
+    /// bound) within the requested relative error, if its estimate stayed
+    /// where it is. Clamped to `[min_batch_size, 10 * min_batch_size]`.
     pub fn suggest_batch_size(&self) -> u32 {
         let min = self.criterion.min_batch_size;
-
         if self.total == 0 {
             return min;
         }
-
-        let n = self.total as f64;
-        let k = self.counts.len() as f64;
-        let z = z_score(self.criterion.confidence);
-        let max_re = self.criterion.max_relative_error;
-
-        let mut worst_needed: u32 = min;
-
-        for &count in self.counts.values() {
-            let p_hat = (count as f64 + 1.0) / (n + k);
-            if p_hat < 1e-4 {
-                continue;
-            }
-            // N_needed = ceil(z^2 * (1 - p) / (p * max_re^2))
-            let n_needed = (z * z * (1.0 - p_hat) / (p_hat * max_re * max_re)).ceil() as u64;
-            let additional = u32::try_from(n_needed.saturating_sub(self.total)).unwrap_or(u32::MAX);
-            if additional > worst_needed {
-                worst_needed = additional;
-            }
-        }
-
-        // Clamp to [min, 10 * min]
-        worst_needed.clamp(min, 10 * min)
+        let have = self.effective_shots();
+        let needed = self
+            .significant_estimates()
+            .map(|p| (self.effective_shots_needed(p) - have).ceil())
+            .fold(0.0, f64::max);
+        // A float above u32::MAX converts to u32::MAX.
+        (needed as u32).clamp(min, 10 * min)
     }
 
     /// Return the accumulated counts, ready for use as `RawResults::counts`.
@@ -295,6 +285,34 @@ mod tests {
         assert!(est.is_converged());
         assert_eq!(est.finalize(), [(0, u32::MAX), (1, u32::MAX)].into());
         assert_eq!(est.suggest_batch_size(), 100);
+    }
+
+    /// is_converged and suggest_batch_size decide which outcomes count by
+    /// the same rule: a converged estimator asks for no more than the
+    /// minimum batch. One outcome at 1 in 15000 (observed frequency 6.7e-5,
+    /// posterior mean 1.3e-4) made suggest_batch_size, which used the
+    /// posterior mean, ask for the maximum batch.
+    #[test]
+    fn test_converged_estimator_asks_for_the_minimum_batch() {
+        let mut est = BayesianEstimator::new(criterion_with(0.95, 0.05, 100));
+        est.update(&[(0, 14_999), (1, 1)].into());
+        assert!(est.is_converged());
+        assert_eq!(est.suggest_batch_size(), 100);
+    }
+
+    /// After as many shots as suggested, at the same frequencies, the
+    /// estimate has converged.
+    #[test]
+    fn test_suggested_shots_reach_convergence() {
+        let mut est = BayesianEstimator::new(criterion_with(0.95, 0.05, 1000));
+        est.update(&[(0, 300), (1, 100)].into());
+        assert!(!est.is_converged());
+        let more = est.suggest_batch_size();
+        assert!(more > 1000, "{more}");
+        // Slightly more than suggested: the posterior mean moves a little.
+        let more = more + more / 50;
+        est.update(&[(0, 3 * more / 4), (1, more / 4)].into());
+        assert!(est.is_converged(), "after {more} more shots");
     }
 
     #[test]
