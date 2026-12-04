@@ -227,7 +227,9 @@ qubit or table at run time. Such a kernel is written as a comment,
 does not implement.
 
 When `EmitConfig.expand_kernels` is true, a kernel's circuit is written
-inline on `q{dst}`. Otherwise the kernel is called as a subroutine:
+inline on `q{dst}`. It is by default (`EmitConfig::default()` and
+`EmitConfig::standalone()`, and `cqam2qasm` without options), and not in a
+fragment (`EmitConfig::fragment()`, `cqam2qasm --fragment`). Otherwise the kernel is called as a subroutine:
 `fourier(q0);`, or `rotate(q0, F1);` for a kernel with an angle.
 
 ## 6. Kernel Subroutines

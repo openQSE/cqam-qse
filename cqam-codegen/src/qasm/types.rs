@@ -36,21 +36,24 @@ pub struct EmitConfig {
     pub qubits: Option<u8>,
 }
 
+/// The default is [`EmitConfig::standalone`], as for `cqam2qasm` without
+/// options.
 impl Default for EmitConfig {
     fn default() -> Self {
-        EmitConfig { mode: EmitMode::Standalone, expand_kernels: false, qubits: None }
+        EmitConfig::standalone()
     }
 }
 
 impl EmitConfig {
-    /// Create a standalone config with kernel expansion enabled.
+    /// A standalone program, kernels written inline: `cqam2qasm`'s default.
     pub fn standalone() -> Self {
-        EmitConfig { mode: EmitMode::Standalone, expand_kernels: true, ..Default::default() }
+        EmitConfig { mode: EmitMode::Standalone, expand_kernels: true, qubits: None }
     }
 
-    /// Create a fragment config with kernel expansion disabled.
+    /// A fragment, kernels called as subroutines the embedding program
+    /// defines: `cqam2qasm --fragment`.
     pub fn fragment() -> Self {
-        EmitConfig { mode: EmitMode::Fragment, expand_kernels: false, ..Default::default() }
+        EmitConfig { mode: EmitMode::Fragment, expand_kernels: false, qubits: None }
     }
 
     /// The size of the quantum registers: [`EmitConfig::qubits`], or the

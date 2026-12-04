@@ -102,3 +102,32 @@ fn test_cqam2qasm_reports_unsupported_instructions() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The library's defaults are the command's: `EmitConfig::default()` is
+/// what cqam2qasm writes without options (standalone, kernels inline), and
+/// `EmitConfig::fragment()` what it writes with --fragment (kernels
+/// called).
+#[test]
+fn test_cqam2qasm_defaults_match_the_library() {
+    use cqam_codegen::qasm::{EmitConfig, emit_qasm};
+    let dir = std::env::temp_dir().join(format!("cqam2qasm-defaults-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("kernels.cqam");
+    let source = "#! qubits 3\nqprep q0, zero\nqkernel qfft, q0, q0, r0, r0\nqobserve h0, q0\n";
+    fs::write(&input, source).unwrap();
+    let parsed = cqam_core::parser::parse_program(source).unwrap();
+    let run = |args: &[&str]| {
+        let out =
+            Command::new(env!("CARGO_BIN_EXE_cqam2qasm")).args(args).arg(&input).output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let standalone = run(&[]);
+    assert!(standalone.contains("h q0[0];"), "{standalone}");
+    assert_eq!(standalone.trim_end(), emit_qasm(&parsed, &EmitConfig::default()).qasm.trim_end());
+    let fragment = run(&["--fragment"]);
+    assert!(fragment.contains("fourier(q0);"), "{fragment}");
+    assert_eq!(fragment.trim_end(), emit_qasm(&parsed, &EmitConfig::fragment()).qasm.trim_end());
+    fs::remove_dir_all(&dir).unwrap();
+}
