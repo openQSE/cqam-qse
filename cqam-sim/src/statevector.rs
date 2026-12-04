@@ -418,7 +418,7 @@ impl Statevector {
     }
 
     /// Measure all qubits, returning (outcome, collapsed state).
-    pub fn measure_all(&self) -> (u16, Statevector) {
+    pub fn measure_all(&self) -> (u64, Statevector) {
         let dim = self.dimension();
         let probs = self.diagonal_probabilities();
 
@@ -439,11 +439,11 @@ impl Statevector {
         let mut amplitudes = vec![C64::ZERO; dim];
         amplitudes[outcome] = C64::ONE;
 
-        (outcome as u16, Statevector { num_qubits: self.num_qubits, amplitudes })
+        (outcome as u64, Statevector { num_qubits: self.num_qubits, amplitudes })
     }
 
     /// Deterministic measurement: argmax of |alpha_k|^2.
-    pub fn measure_deterministic(&self) -> u16 {
+    pub fn measure_deterministic(&self) -> u64 {
         let mut max_idx = 0;
         let mut max_prob = f64::NEG_INFINITY;
         for (k, amp) in self.amplitudes.iter().enumerate() {
@@ -453,7 +453,7 @@ impl Statevector {
                 max_idx = k;
             }
         }
-        max_idx as u16
+        max_idx as u64
     }
 
     /// Extract diagonal probabilities: |alpha_k|^2 for each k.

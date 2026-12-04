@@ -456,3 +456,15 @@ fn test_from_amplitudes_rejects_zero_or_non_finite_norm() {
     let sv = Statevector::from_amplitudes(vec![C64(3.0, 0.0), C64(0.0, 4.0)]).unwrap();
     assert!((sv.amplitude(0).0 - 0.6).abs() < 1e-12);
 }
+
+#[test]
+fn test_sv_outcomes_above_16_bits() {
+    // Outcomes were returned as u16, so state 2^16 + 1 read back as 1.
+    let dim = 1usize << 17;
+    let state = (1usize << 16) + 1;
+    let mut amps = vec![C64::ZERO; dim];
+    amps[state] = C64::ONE;
+    let sv = Statevector::from_amplitudes(amps).unwrap();
+    assert_eq!(sv.measure_deterministic(), state as u64);
+    assert_eq!(sv.measure_all().0, state as u64);
+}

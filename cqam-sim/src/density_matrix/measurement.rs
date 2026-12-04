@@ -85,7 +85,7 @@ impl DensityMatrix {
     }
 
     /// Stochastic measurement of all qubits using the Born rule.
-    pub fn measure_all(&self) -> (u16, DensityMatrix) {
+    pub fn measure_all(&self) -> (u64, DensityMatrix) {
         let dim = self.dimension();
         let probs = self.diagonal_probabilities();
 
@@ -110,12 +110,12 @@ impl DensityMatrix {
         }
         collapsed.data[outcome * dim + outcome] = C64::ONE;
 
-        (outcome as u16, collapsed)
+        (outcome as u64, collapsed)
     }
 
     /// Deterministic measurement: return the basis state with the highest
     /// diagonal probability (argmax of `Re(rho[k][k])`).
-    pub fn measure_deterministic(&self) -> u16 {
+    pub fn measure_deterministic(&self) -> u64 {
         let dim = self.dimension();
         let mut max_idx = 0;
         let mut max_prob = f64::NEG_INFINITY;
@@ -126,7 +126,7 @@ impl DensityMatrix {
                 max_idx = k;
             }
         }
-        max_idx as u16
+        max_idx as u64
     }
 
     /// Extract the diagonal probabilities as a Vec.
