@@ -3,6 +3,7 @@
 //! Covers successful parsing of every instruction variant, comment stripping,
 //! register range validation, error propagation, and `parse_program`.
 
+use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
 use cqam_core::parser::{parse_instruction, parse_line_at, parse_program};
 
@@ -2245,7 +2246,7 @@ fn test_shared_section_org_only_is_empty() {
 /// The (line, message) of the parse error `source` must give.
 fn data_error(source: &str) -> (usize, String) {
     match parse_program(source) {
-        Err(cqam_core::error::CqamError::ParseError { line, message }) => (line, message),
+        Err(CqamError::ParseError { line, message }) => (line, message),
         other => {
             panic!("expected a parse error, got {:?}", other.map(|p| p.data_section.cells.len()))
         }
@@ -2302,4 +2303,55 @@ fn test_shared_past_cmem_end_is_rejected() {
     assert!(message.contains("past the end of CMEM"), "{}", message);
     let (line, _) = data_error(".shared\n    .org 70000\n.code\nhalt\n");
     assert_eq!(line, 2);
+}
+
+/// A jump, call or handler target is one label name or `@` and a word
+/// address; `jmp foo bar` used to jump to a label called "foo bar".
+#[test]
+fn test_jump_targets_are_one_label() {
+    for line in [
+        "jmp foo bar",
+        "jmp foo, bar",
+        "jmp 12",
+        "jmp loop:",
+        "jmp @",
+        "jmp @1x",
+        "call a b",
+        "jgt a b",
+        "jle a b",
+        "jz x y",
+        "jnrm x y",
+        "jif r0, foo bar",
+        "jmpf zf, foo bar",
+        "jmpfn zf, x y",
+        "setiv arithmetic, foo bar",
+        "label: foo bar",
+        "label: 3d",
+    ] {
+        match parse_instruction(line) {
+            Err(CqamError::ParseError { message, .. }) => {
+                assert!(message.contains("is not a"), "`{line}`: {message}")
+            }
+            other => panic!("`{line}` should be rejected, got {other:?}"),
+        }
+    }
+
+    let target = |line: &str| match parse_instruction(line).unwrap() {
+        Instruction::Jmp { target }
+        | Instruction::Call { target }
+        | Instruction::Jif { target, .. }
+        | Instruction::JmpF { target, .. }
+        | Instruction::JmpFN { target, .. }
+        | Instruction::SetIV { target, .. } => target,
+        Instruction::Label(name) => name,
+        other => panic!("`{line}`: {other:?}"),
+    };
+    assert_eq!(target("jmp loop"), "loop");
+    assert_eq!(target("call _L3"), "_L3");
+    assert_eq!(target("jmp @12"), "@12");
+    assert_eq!(target("jif r0, Done_2"), "Done_2");
+    assert_eq!(target("jmpfn zf, @0"), "@0");
+    assert_eq!(target("jz  end  # spaces and a comment"), "end");
+    assert_eq!(target("setiv arithmetic, handler"), "handler");
+    assert_eq!(target("label: Loop_2"), "Loop_2");
 }

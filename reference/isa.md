@@ -22,6 +22,11 @@ Mnemonics, register names, `label:`, directives and keyword operands are
 case-insensitive (`iadd r0, r1, r2` is `IADD R0, R1, R2`). This card writes
 them in lowercase. Label and data-label names are case-sensitive.
 
+A label name is a letter or `_`, then letters, digits or `_`. A jump, call
+or `setiv` target is one label name, or `@` and a word address (`jmp @12`,
+as the disassembler writes a target with no label); `jmp foo bar` is an
+error.
+
 ### 1.1 No-operation and pseudo-instructions
 
 | Mnemonic | Operands | Description | Encoding |

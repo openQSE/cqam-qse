@@ -7,10 +7,12 @@ use super::helpers::*;
 use super::sections::{
     parse_data_section, parse_pragma, parse_private_section, parse_shared_section,
 };
-use super::symbols::{Constants, Symbols, parse_equ, split_plain_label, substitute_refs};
+use super::symbols::{
+    Constants, Symbols, is_identifier, parse_equ, split_plain_label, substitute_refs,
+};
 use super::types::{DataSection, ParseResult, ParsedProgram, ProgramMetadata};
 use crate::error::CqamError;
-use crate::instruction::{FlagId, Instruction};
+use crate::instruction::{FlagId, Instruction, address_target};
 
 // =============================================================================
 // Public API
@@ -56,6 +58,15 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
             return Err(CqamError::ParseError {
                 line: line_num,
                 message: "LABEL requires a name".to_string(),
+            });
+        }
+        if !is_identifier(name) {
+            return Err(CqamError::ParseError {
+                line: line_num,
+                message: format!(
+                    "LABEL: '{}' is not a name (a letter or _, then letters, digits or _)",
+                    name
+                ),
             });
         }
         return Ok(Instruction::Label(name.to_string()));
@@ -568,13 +579,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                 });
             }
             let pred = reg(ops[0], RegFile::R, "JIF", line_num)?;
-            let target = ops[1].to_string();
-            if target.is_empty() {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: "JIF: missing target label".to_string(),
-                });
-            }
+            let target = label_operand(ops[1], opcode, line_num)?;
             Ok(Instruction::Jif { pred, target })
         }
         "CALL" => Ok(Instruction::Call { target: label_operand(remainder, opcode, line_num)? }),
@@ -594,13 +599,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("SETIV: invalid trap ID '{}'", ops[0]),
                 }
             })?;
-            let target = ops[1].to_string();
-            if target.is_empty() {
-                return Err(CqamError::ParseError {
-                    line: line_num,
-                    message: "SETIV: missing target label".to_string(),
-                });
-            }
+            let target = label_operand(ops[1], opcode, line_num)?;
             Ok(Instruction::SetIV { trap_id, target })
         }
 
@@ -994,7 +993,7 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
                     message: format!("{}: invalid flag ID {}", opcode, raw),
                 })?
             };
-            let target = ops[1].to_string();
+            let target = label_operand(ops[1], opcode, line_num)?;
             Ok(if opcode == "JMPF" {
                 Instruction::JmpF { flag, target }
             } else {
@@ -1229,13 +1228,23 @@ fn flag_jump_alias(mnemonic: &str) -> Option<(FlagId, bool)> {
     })
 }
 
-/// The target label of a one-operand jump or call.
-fn label_operand(remainder: &str, mnemonic: &str, line_num: usize) -> Result<String, CqamError> {
-    let label = remainder.trim();
+/// A jump, call or handler target: a label name, or `@` and a word address
+/// (as the disassembler writes an address with no label).
+fn label_operand(operand: &str, mnemonic: &str, line_num: usize) -> Result<String, CqamError> {
+    let label = operand.trim();
     if label.is_empty() {
         return Err(CqamError::ParseError {
             line: line_num,
             message: format!("{} requires a target label", mnemonic),
+        });
+    }
+    if !is_identifier(label) && address_target(label).is_none() {
+        return Err(CqamError::ParseError {
+            line: line_num,
+            message: format!(
+                "{}: '{}' is not a target (a label name, or @ and a word address)",
+                mnemonic, label
+            ),
         });
     }
     Ok(label.to_string())
