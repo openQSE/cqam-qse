@@ -6,9 +6,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+# The wgpu engine (Metal, Vulkan, DX12): `gpu` module.
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+
 [dependencies]
 cqam-core.workspace = true
 rayon.workspace = true
+bytemuck = { workspace = true, optional = true, features = ["derive"] }
+pollster = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
 
 [lints]
 workspace = true

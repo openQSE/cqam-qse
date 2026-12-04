@@ -45,6 +45,7 @@ crossterm = "0.28"
 env_logger = "0.11"
 log = "0.4"
 mockito = "1"
+pollster = "1"
 rand = "0.8"
 rand_chacha = "0.3"
 ratatui = "0.29"
@@ -60,6 +61,8 @@ tracing = "0.1"
 # Every crate opts in with `[lints] workspace = true`. CI runs clippy with
 # `-D warnings`, so these warnings fail the build there. Levels stay at
 # "warn" so cqam-qpu-ibm, which CI cannot build, cannot be broken by them.
+wgpu = "30"
+
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
 unused_qualifications = "warn"

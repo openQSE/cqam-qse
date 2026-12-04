@@ -15,5 +15,7 @@
 
 pub mod cpu;
 pub mod engine;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod lower;
 pub mod prim;

@@ -35,6 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets $PACKAGES -- -D warnings
       - run: cargo clippy --all-targets -p cqam-run --features ionq,iqm -- -D warnings
+      - run: cargo clippy --all-targets -p cqam-engine --features gpu -- -D warnings
 
   test:
     strategy:
@@ -47,6 +48,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --no-fail-fast $PACKAGES
+      # GPU kernels against the CPU; skipped where the runner has no adapter.
+      - run: cargo test --no-fail-fast -p cqam-engine --features gpu
 
   doc:
     runs-on: ubuntu-latest
@@ -57,6 +60,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --no-deps $PACKAGES
+      - run: cargo doc --no-deps -p cqam-engine --features gpu
 
   msrv:
     runs-on: ubuntu-latest
