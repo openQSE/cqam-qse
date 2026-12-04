@@ -7,13 +7,13 @@ use super::{
     Command, DeleteTarget, FocusTarget, InfoSubcommand, PrintTarget, RunTarget, UnwatchTarget,
 };
 use crate::app::{AppState, ExecState, PaneFocus, RunGoal};
-use crate::engine::breakpoint::InstrClass;
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
 use crate::engine::{BackendInfo, TrapPolicy, format_bytes, worker_state_label};
 use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
 use cqam_core::complex::C64;
+use cqam_core::instruction::InstrClass;
 use cqam_core::instruction::Instruction;
 use cqam_sim::noise::NoiseMethod;
 use cqam_sim::noise::profile::{BUILTIN_PROFILES, density_matrix_bytes};
@@ -409,12 +409,14 @@ fn exec_break_line(app: &mut AppState, line: usize, cond_str: Option<&str>) -> R
     Ok(())
 }
 
+/// Every instruction class name, separated by commas.
+fn class_names() -> String {
+    InstrClass::ALL.map(InstrClass::name).join(", ")
+}
+
 fn exec_break_class(app: &mut AppState, class_name: &str) -> Result<(), String> {
     let class = InstrClass::from_name(class_name).ok_or_else(|| {
-        format!(
-            "Unknown instruction class '{}'. Available: quantum, hybrid, branch, memory, ecall, float, complex",
-            class_name
-        )
+        format!("Unknown instruction class '{}'. Available: {}", class_name, class_names())
     })?;
     let id = app.engine.breakpoints.add_class(class);
     app.add_diagnostic(format!("Breakpoint {} set on class '{}'", id, class_name));

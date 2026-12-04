@@ -183,10 +183,8 @@ fn parse_break(args: &[&str]) -> Result<Command, String> {
     // break class CLASSNAME
     if args[0].to_lowercase() == "class" {
         if args.len() < 2 {
-            return Err(
-                "Usage: break class CLASSNAME (quantum|hybrid|branch|memory|ecall|float|complex)"
-                    .to_string(),
-            );
+            let names = cqam_core::instruction::InstrClass::ALL.map(|c| c.name()).join("|");
+            return Err(format!("Usage: break class CLASSNAME ({names})"));
         }
         return Ok(Command::BreakClass(args[1].to_lowercase()));
     }

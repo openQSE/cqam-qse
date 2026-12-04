@@ -520,6 +520,114 @@ impl Instruction {
         }
     }
 
+    /// The class of the instruction: what it works on. The match has no
+    /// catch-all arm, so a new instruction must be given a class.
+    pub fn class(&self) -> InstrClass {
+        match self {
+            Instruction::IAdd { .. }
+            | Instruction::ISub { .. }
+            | Instruction::IMul { .. }
+            | Instruction::IDiv { .. }
+            | Instruction::IMod { .. }
+            | Instruction::IAnd { .. }
+            | Instruction::IOr { .. }
+            | Instruction::IXor { .. }
+            | Instruction::INot { .. }
+            | Instruction::IInc { .. }
+            | Instruction::IDec { .. }
+            | Instruction::IMov { .. }
+            | Instruction::IShl { .. }
+            | Instruction::IShr { .. }
+            | Instruction::ILdi { .. }
+            | Instruction::IEq { .. }
+            | Instruction::ILt { .. }
+            | Instruction::IGt { .. }
+            | Instruction::ICmp { .. }
+            | Instruction::ICmpI { .. } => InstrClass::Integer,
+            Instruction::FAdd { .. }
+            | Instruction::FSub { .. }
+            | Instruction::FMul { .. }
+            | Instruction::FDiv { .. }
+            | Instruction::FLdi { .. }
+            | Instruction::FMov { .. }
+            | Instruction::FEq { .. }
+            | Instruction::FLt { .. }
+            | Instruction::FGt { .. }
+            | Instruction::FSin { .. }
+            | Instruction::FCos { .. }
+            | Instruction::FAtan2 { .. }
+            | Instruction::FSqrt { .. } => InstrClass::Float,
+            Instruction::ZAdd { .. }
+            | Instruction::ZSub { .. }
+            | Instruction::ZMul { .. }
+            | Instruction::ZDiv { .. }
+            | Instruction::ZMov { .. }
+            | Instruction::ZLdi { .. } => InstrClass::Complex,
+            Instruction::CvtIF { .. }
+            | Instruction::CvtFI { .. }
+            | Instruction::CvtFZ { .. }
+            | Instruction::CvtZF { .. } => InstrClass::Conversion,
+            Instruction::ILdm { .. }
+            | Instruction::IStr { .. }
+            | Instruction::FLdm { .. }
+            | Instruction::FStr { .. }
+            | Instruction::ZLdm { .. }
+            | Instruction::ZStr { .. }
+            | Instruction::ILdx { .. }
+            | Instruction::IStrx { .. }
+            | Instruction::FLdx { .. }
+            | Instruction::FStrx { .. }
+            | Instruction::ZLdx { .. }
+            | Instruction::ZStrx { .. } => InstrClass::Memory,
+            Instruction::Jmp { .. }
+            | Instruction::Jif { .. }
+            | Instruction::Jgt { .. }
+            | Instruction::Jle { .. }
+            | Instruction::Call { .. }
+            | Instruction::Ret
+            | Instruction::Halt => InstrClass::Branch,
+            Instruction::QPrep { .. }
+            | Instruction::QPrepR { .. }
+            | Instruction::QPrepN { .. }
+            | Instruction::QPreps { .. }
+            | Instruction::QPrepsm { .. }
+            | Instruction::QEncode { .. }
+            | Instruction::QKernel { .. }
+            | Instruction::QKernelF { .. }
+            | Instruction::QKernelZ { .. }
+            | Instruction::QObserve { .. }
+            | Instruction::QLoad { .. }
+            | Instruction::QStore { .. }
+            | Instruction::QHadM { .. }
+            | Instruction::QFlip { .. }
+            | Instruction::QPhase { .. }
+            | Instruction::QCnot { .. }
+            | Instruction::QCz { .. }
+            | Instruction::QSwap { .. }
+            | Instruction::QRot { .. }
+            | Instruction::QMeas { .. }
+            | Instruction::QTensor { .. }
+            | Instruction::QCustom { .. }
+            | Instruction::QMixed { .. }
+            | Instruction::QPtrace { .. }
+            | Instruction::QReset { .. }
+            | Instruction::QXch { .. } => InstrClass::Quantum,
+            Instruction::HFork
+            | Instruction::HMerge
+            | Instruction::HAtmS
+            | Instruction::HAtmE
+            | Instruction::JmpF { .. }
+            | Instruction::JmpFN { .. }
+            | Instruction::HReduce { .. } => InstrClass::Hybrid,
+            Instruction::Reti | Instruction::SetIV { .. } => InstrClass::Interrupt,
+            Instruction::Ecall { .. } => InstrClass::Ecall,
+            Instruction::IQCfg { .. } | Instruction::ICCfg { .. } | Instruction::ITid { .. } => {
+                InstrClass::Config
+            }
+            Instruction::Nop | Instruction::Label(_) => InstrClass::Nop,
+        }
+    }
+
     /// Mutable access to the target; see [`Instruction::target`].
     pub fn target_mut(&mut self) -> Option<&mut String> {
         match self {
@@ -533,6 +641,77 @@ impl Instruction {
             | Instruction::SetIV { target, .. } => Some(target),
             _ => None,
         }
+    }
+}
+
+/// What an instruction works on; see [`Instruction::class`]. The debugger's
+/// `break class` takes these names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InstrClass {
+    /// Integer arithmetic, logic, comparisons and moves (R registers).
+    Integer,
+    /// Float arithmetic, comparisons, moves and math (F registers).
+    Float,
+    /// Complex arithmetic and moves (Z registers).
+    Complex,
+    /// Conversions between register files.
+    Conversion,
+    /// Loads and stores between registers and CMEM.
+    Memory,
+    /// Jumps, calls, returns and halt.
+    Branch,
+    /// Quantum preparation, kernels, gates, measurement, QMEM and qxch.
+    Quantum,
+    /// Threads, atomic sections, flag jumps and H-register reductions.
+    Hybrid,
+    /// Interrupt handlers: reti and setiv.
+    Interrupt,
+    /// Host procedure calls.
+    Ecall,
+    /// Configuration and thread queries: iqcfg, iccfg and itid.
+    Config,
+    /// No operation: nop and labels.
+    Nop,
+}
+
+impl InstrClass {
+    /// Every class, in the order above.
+    pub const ALL: [InstrClass; 12] = [
+        InstrClass::Integer,
+        InstrClass::Float,
+        InstrClass::Complex,
+        InstrClass::Conversion,
+        InstrClass::Memory,
+        InstrClass::Branch,
+        InstrClass::Quantum,
+        InstrClass::Hybrid,
+        InstrClass::Interrupt,
+        InstrClass::Ecall,
+        InstrClass::Config,
+        InstrClass::Nop,
+    ];
+
+    /// The class's name, in lowercase.
+    pub fn name(self) -> &'static str {
+        match self {
+            InstrClass::Integer => "integer",
+            InstrClass::Float => "float",
+            InstrClass::Complex => "complex",
+            InstrClass::Conversion => "conversion",
+            InstrClass::Memory => "memory",
+            InstrClass::Branch => "branch",
+            InstrClass::Quantum => "quantum",
+            InstrClass::Hybrid => "hybrid",
+            InstrClass::Interrupt => "interrupt",
+            InstrClass::Ecall => "ecall",
+            InstrClass::Config => "config",
+            InstrClass::Nop => "nop",
+        }
+    }
+
+    /// The class named `name`, in any case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|class| class.name().eq_ignore_ascii_case(name))
     }
 }
 

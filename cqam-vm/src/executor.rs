@@ -15,7 +15,7 @@ use crate::isr::{MaskableTrap, Trap};
 use crate::qop::execute_qop;
 use crate::resource::resource_cost;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::Instruction;
+use cqam_core::instruction::{InstrClass, Instruction};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::RegFile;
 
@@ -46,6 +46,11 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             ctx.advance_pc();
             return Ok(());
         }
+    }
+
+    // spec.md 8.3: no quantum instruction inside an atomic section.
+    if ctx.in_atomic_section && instr.class() == InstrClass::Quantum {
+        return Err(quantum_in_atomic_section(instr));
     }
 
     match instr {
@@ -583,10 +588,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // QXCH -- quantum register handle swap (zero gates, handle-level only)
         // =====================================================================
-        // spec.md 8.3: no quantum instruction inside an atomic section.
-        Instruction::QXch { .. } if ctx.in_atomic_section => {
-            return Err(quantum_in_atomic_section(instr));
-        }
         // spec.md: qxch(a, a) is the identity, whatever Q[a] holds (the
         // assembler writes it as nop). Only a hand-built binary has one.
         Instruction::QXch { qa, qb } if qa == qb => {}
@@ -628,9 +629,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         | Instruction::QReset { .. }
         | Instruction::QPreps { .. }
         | Instruction::QPrepsm { .. } => {
-            if ctx.in_atomic_section {
-                return Err(quantum_in_atomic_section(instr));
-            }
             execute_qop(ctx, instr, backend)?;
         }
 

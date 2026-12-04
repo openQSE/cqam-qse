@@ -5,54 +5,7 @@
 //! conditional breakpoints.
 
 use crate::engine::condition::Condition;
-use crate::format::instruction::instruction_class;
 use cqam_core::instruction::*;
-
-/// Instruction class categories for `break class` commands.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InstrClass {
-    Quantum,
-    Hybrid,
-    Branch,
-    Memory,
-    Ecall,
-    Float,
-    Complex,
-}
-
-impl InstrClass {
-    /// Parse a class name string (case-insensitive) into an InstrClass.
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name.to_lowercase().as_str() {
-            "quantum" => Some(Self::Quantum),
-            "hybrid" => Some(Self::Hybrid),
-            "branch" => Some(Self::Branch),
-            "memory" => Some(Self::Memory),
-            "ecall" => Some(Self::Ecall),
-            "float" => Some(Self::Float),
-            "complex" => Some(Self::Complex),
-            _ => None,
-        }
-    }
-
-    /// Return the string name for this class.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Quantum => "quantum",
-            Self::Hybrid => "hybrid",
-            Self::Branch => "branch",
-            Self::Memory => "memory",
-            Self::Ecall => "ecall",
-            Self::Float => "float",
-            Self::Complex => "complex",
-        }
-    }
-
-    /// Check if an instruction matches this class.
-    pub fn matches(&self, instr: &Instruction) -> bool {
-        instruction_class(instr) == Some(self.name())
-    }
-}
 
 /// The kind of breakpoint trigger.
 #[derive(Debug, Clone)]
@@ -105,7 +58,7 @@ impl Breakpoint {
         match &self.kind {
             BreakpointKind::Address(addr) => pc == *addr,
             BreakpointKind::Label(_, addr) | BreakpointKind::Line(_, addr) => pc == *addr,
-            BreakpointKind::InstructionClass(class) => class.matches(instr),
+            BreakpointKind::InstructionClass(class) => instr.class() == *class,
         }
     }
 

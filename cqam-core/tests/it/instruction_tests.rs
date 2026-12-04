@@ -277,3 +277,43 @@ fn test_instruction_different_variants_not_equal() {
     let b = Instruction::ISub { dst: 0, lhs: 1, rhs: 2 };
     assert_ne!(a, b);
 }
+
+/// Class names are distinct and read back in any case; sample instructions
+/// have the class the debugger's `break class` and the VM's atomic-section
+/// rule rely on; and every class has an opcode.
+#[test]
+fn test_instruction_classes() {
+    use cqam_core::instruction::InstrClass;
+    use cqam_core::opcode::{OPCODES, decode};
+
+    for class in InstrClass::ALL {
+        assert_eq!(InstrClass::from_name(class.name()), Some(class));
+        assert_eq!(InstrClass::from_name(&class.name().to_uppercase()), Some(class));
+    }
+    assert_eq!(InstrClass::from_name("unknown"), None);
+
+    let samples = [
+        (Instruction::IAdd { dst: 0, lhs: 1, rhs: 2 }, InstrClass::Integer),
+        (Instruction::FSqrt { dst: 0, src: 1 }, InstrClass::Float),
+        (Instruction::ZMov { dst: 0, src: 1 }, InstrClass::Complex),
+        (Instruction::CvtIF { dst_f: 0, src_i: 1 }, InstrClass::Conversion),
+        (Instruction::ZLdx { dst: 0, addr_reg: 1 }, InstrClass::Memory),
+        (Instruction::Jgt { target: "l".into() }, InstrClass::Branch),
+        (Instruction::QXch { qa: 0, qb: 1 }, InstrClass::Quantum),
+        (Instruction::QLoad { dst_q: 0, addr: 1 }, InstrClass::Quantum),
+        (Instruction::JmpF { flag: FlagId::Zf, target: "l".into() }, InstrClass::Hybrid),
+        (Instruction::Reti, InstrClass::Interrupt),
+        (Instruction::Ecall { proc_id: ProcId::PrintInt }, InstrClass::Ecall),
+        (Instruction::ITid { dst: 0 }, InstrClass::Config),
+        (Instruction::Label("l".into()), InstrClass::Nop),
+    ];
+    for (instr, class) in samples {
+        assert_eq!(instr.class(), class, "{instr:?}");
+    }
+
+    let used: Vec<InstrClass> =
+        OPCODES.iter().map(|&(code, _)| decode((code as u32) << 24).unwrap().class()).collect();
+    for class in InstrClass::ALL {
+        assert!(used.contains(&class), "no opcode is {}", class.name());
+    }
+}

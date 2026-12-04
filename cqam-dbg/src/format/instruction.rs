@@ -209,99 +209,6 @@ pub fn format_instruction(instr: &Instruction) -> String {
     }
 }
 
-/// Classify an instruction into a high-level class for breakpoint matching.
-pub fn instruction_class(instr: &Instruction) -> Option<&'static str> {
-    match instr {
-        // Quantum class
-        Instruction::QPrep { .. }
-        | Instruction::QPrepR { .. }
-        | Instruction::QPrepN { .. }
-        | Instruction::QKernel { .. }
-        | Instruction::QKernelF { .. }
-        | Instruction::QKernelZ { .. }
-        | Instruction::QObserve { .. }
-        | Instruction::QLoad { .. }
-        | Instruction::QStore { .. }
-        | Instruction::QEncode { .. }
-        | Instruction::QHadM { .. }
-        | Instruction::QFlip { .. }
-        | Instruction::QPhase { .. }
-        | Instruction::QCnot { .. }
-        | Instruction::QCz { .. }
-        | Instruction::QSwap { .. }
-        | Instruction::QRot { .. }
-        | Instruction::QMeas { .. }
-        | Instruction::QTensor { .. }
-        | Instruction::QCustom { .. }
-        | Instruction::QMixed { .. }
-        | Instruction::QPtrace { .. }
-        | Instruction::QReset { .. }
-        | Instruction::QPreps { .. }
-        | Instruction::QPrepsm { .. }
-        | Instruction::QXch { .. } => Some("quantum"),
-
-        // Hybrid class
-        Instruction::HFork
-        | Instruction::HMerge
-        | Instruction::HAtmS
-        | Instruction::HAtmE
-        | Instruction::JmpF { .. }
-        | Instruction::JmpFN { .. }
-        | Instruction::HReduce { .. } => Some("hybrid"),
-
-        // Branch class
-        Instruction::Jmp { .. }
-        | Instruction::Jif { .. }
-        | Instruction::Jgt { .. }
-        | Instruction::Jle { .. }
-        | Instruction::Call { .. }
-        | Instruction::Ret
-        | Instruction::Halt => Some("branch"),
-
-        // Memory class
-        Instruction::ILdm { .. }
-        | Instruction::IStr { .. }
-        | Instruction::FLdm { .. }
-        | Instruction::FStr { .. }
-        | Instruction::ZLdm { .. }
-        | Instruction::ZStr { .. }
-        | Instruction::ILdx { .. }
-        | Instruction::IStrx { .. }
-        | Instruction::FLdx { .. }
-        | Instruction::FStrx { .. }
-        | Instruction::ZLdx { .. }
-        | Instruction::ZStrx { .. } => Some("memory"),
-
-        // Ecall class
-        Instruction::Ecall { .. } => Some("ecall"),
-
-        // Float class
-        Instruction::FAdd { .. }
-        | Instruction::FSub { .. }
-        | Instruction::FMul { .. }
-        | Instruction::FDiv { .. }
-        | Instruction::FLdi { .. }
-        | Instruction::FEq { .. }
-        | Instruction::FLt { .. }
-        | Instruction::FGt { .. }
-        | Instruction::FMov { .. }
-        | Instruction::FSin { .. }
-        | Instruction::FCos { .. }
-        | Instruction::FAtan2 { .. }
-        | Instruction::FSqrt { .. } => Some("float"),
-
-        // Complex class
-        Instruction::ZAdd { .. }
-        | Instruction::ZSub { .. }
-        | Instruction::ZMul { .. }
-        | Instruction::ZDiv { .. }
-        | Instruction::ZMov { .. }
-        | Instruction::ZLdi { .. } => Some("complex"),
-
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,22 +242,5 @@ mod tests {
     fn test_format_label() {
         let instr = Instruction::Label("loop".to_string());
         assert_eq!(format_instruction(&instr), "loop:");
-    }
-
-    #[test]
-    fn test_instruction_class_quantum() {
-        let instr = Instruction::QPrep { dst: 0, dist: cqam_core::instruction::DistId::Uniform };
-        assert_eq!(instruction_class(&instr), Some("quantum"));
-    }
-
-    #[test]
-    fn test_instruction_class_branch() {
-        assert_eq!(instruction_class(&Instruction::Halt), Some("branch"));
-    }
-
-    #[test]
-    fn test_instruction_class_ecall() {
-        let instr = Instruction::Ecall { proc_id: cqam_core::instruction::ProcId::PrintInt };
-        assert_eq!(instruction_class(&instr), Some("ecall"));
     }
 }
