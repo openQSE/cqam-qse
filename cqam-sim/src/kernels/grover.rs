@@ -3,11 +3,9 @@
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
 use crate::kernel::Kernel;
+use crate::kernels::diffuse::Diffuse;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
-use rayon::prelude::*;
-
-use crate::constants::PAR_THRESHOLD;
 
 /// One Grover iteration kernel (kernel_id = 4).
 ///
@@ -46,92 +44,44 @@ impl GroverIter {
     }
 }
 
+impl GroverIter {
+    /// Refuse targets outside a register of dimension `dim`.
+    fn check(&self, dim: usize) -> Result<(), CqamError> {
+        match self.targets.iter().find(|&&t| t >= dim) {
+            Some(t) => Err(CqamError::TypeMismatch {
+                instruction: "QKERNEL/GROVER".to_string(),
+                detail: format!("Grover target {} exceeds dimension {}", t, dim),
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
 impl Kernel for GroverIter {
+    /// G rho G^dagger: the oracle as a diagonal unitary, then [`Diffuse`].
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
         let dim = input.dimension();
-        let n_f64 = dim as f64;
-
-        // Validate targets against dimension
-        for &t in &self.targets {
-            if t >= dim {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QKERNEL/GROVER".to_string(),
-                    detail: format!("Grover target {} exceeds dimension {}", t, dim),
-                });
-            }
+        self.check(dim)?;
+        let mut oracle = vec![C64::ONE; dim];
+        for &t in &self.target_set {
+            oracle[t] = -C64::ONE;
         }
-        let target_set = &self.target_set;
-
-        // Compose G = D * O
-        let mut g = vec![C64::ZERO; dim * dim];
-        for j in 0..dim {
-            for k in 0..dim {
-                let d_jk = 2.0 / n_f64 - if j == k { 1.0 } else { 0.0 };
-                let o_kk = if target_set.contains(&k) { -1.0 } else { 1.0 };
-                g[j * dim + k] = C64(d_jk * o_kk, 0.0);
-            }
-        }
-
-        let mut result = input.clone();
-        result.apply_unitary(&g);
-        Ok(result)
+        let mut marked = input.clone();
+        marked.apply_diagonal_unitary(&oracle);
+        Diffuse.apply(&marked)
     }
 
     fn supports_statevector(&self) -> bool {
         true
     }
 
+    /// The oracle flips the sign of each target amplitude, then [`Diffuse`].
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
-        let dim = input.dimension();
-        let n_f64 = dim as f64;
-
-        // Validate targets
-        for &t in &self.targets {
-            if t >= dim {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "QKERNEL/GROVER".to_string(),
-                    detail: format!("Grover target {} exceeds dimension {}", t, dim),
-                });
-            }
+        self.check(input.dimension())?;
+        let mut amps = input.amplitudes().to_vec();
+        for &t in &self.target_set {
+            amps[t] = -amps[t];
         }
-        let target_set = &self.target_set;
-
-        // Step 1: Oracle - flip sign of target amplitudes (O(dim))
-        let mut amps: Vec<C64> = input.amplitudes().to_vec();
-        if dim >= PAR_THRESHOLD {
-            amps.par_iter_mut().enumerate().for_each(|(k, amp)| {
-                if target_set.contains(&k) {
-                    *amp = -*amp;
-                }
-            });
-        } else {
-            for &t in target_set {
-                amps[t] = -amps[t];
-            }
-        }
-
-        // Step 2: Diffusion - D|psi> = 2*mean - psi_k (O(dim))
-        let mean = if dim >= PAR_THRESHOLD {
-            let sum = crate::par::ordered_sum(dim, C64::ZERO, |k| amps[k]);
-            sum.scale(1.0 / n_f64)
-        } else {
-            let mut m = C64::ZERO;
-            for amp in amps.iter().take(dim) {
-                m += *amp;
-            }
-            m.scale(1.0 / n_f64)
-        };
-
-        let two_mean = mean.scale(2.0);
-        if dim >= PAR_THRESHOLD {
-            amps = amps.par_iter().map(|amp| two_mean - *amp).collect();
-        } else {
-            for amp in amps.iter_mut().take(dim) {
-                *amp = two_mean - *amp;
-            }
-        }
-
-        Ok(Statevector::from_amplitudes(amps)
-            .expect("GroverIter apply_sv produced invalid amplitudes"))
+        Diffuse.apply_sv(&Statevector::from_amplitudes(amps).expect("the oracle is unitary"))
     }
 }
