@@ -6,3 +6,4 @@ pub mod optimize;
 pub mod pass;
 pub mod pipeline;
 pub mod routing;
+pub mod verify;

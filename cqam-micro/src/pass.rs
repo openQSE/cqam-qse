@@ -5,7 +5,9 @@
 //! program to the target's native gates, and passes over the native
 //! [`Circuit`] (optimization). A [`PassManager`] holds the passes of the two
 //! pass stages, in order; [`PassManager::new`] gives the passes of an
-//! [`OptLevel`], and any [`Pass`] can be added to them.
+//! [`OptLevel`], and any [`Pass`] can be added to them. In debug builds the
+//! manager also checks that each pass, and the lowering, kept what the
+//! circuit computes ([`crate::verify`]).
 
 use std::sync::Arc;
 
@@ -18,6 +20,7 @@ use crate::error::MicroError;
 use crate::native_map::map_to_native;
 use crate::optimize::optimize;
 use crate::routing::{InitialLayout, RoutingResult, route_from};
+use crate::verify;
 
 /// What passes share besides the code they transform: the target, and what
 /// earlier passes found out.
@@ -51,6 +54,13 @@ pub trait Pass<Ir>: Send + Sync {
 
     /// Transform `ir` in place.
     fn run(&self, ir: &mut Ir, ctx: &mut PassContext<'_>) -> Result<(), MicroError>;
+
+    /// For a pass that moves qubits between wires, after it has run: the
+    /// wire each wire's qubit ended on, by the wire it started on. `None`
+    /// (the default) means each stays on its own wire.
+    fn moved_to<'c>(&self, _ctx: &'c PassContext<'_>) -> Option<&'c [u32]> {
+        None
+    }
 }
 
 /// Decomposes kernels, preparations and custom unitaries into standard
@@ -85,6 +95,10 @@ impl Pass<MicroProgram> for Route {
         *ir = routed;
         ctx.routing = Some(result);
         Ok(())
+    }
+
+    fn moved_to<'c>(&self, ctx: &'c PassContext<'_>) -> Option<&'c [u32]> {
+        ctx.routing.as_ref().map(|r| r.virtual_to_physical.as_slice())
     }
 }
 
@@ -125,6 +139,10 @@ pub struct PassManager {
     pub program_passes: Vec<ProgramPass>,
     /// Run on the native circuit.
     pub circuit_passes: Vec<CircuitPass>,
+    /// Whether to check that each pass kept what the circuit computes,
+    /// failing with [`MicroError::PassChangedCircuit`] if one did not
+    /// ([`crate::verify`]). On in debug builds.
+    pub verify: bool,
 }
 
 impl PassManager {
@@ -137,6 +155,7 @@ impl PassManager {
                     Arc::new(Route { layout: InitialLayout::Identity }),
                 ],
                 circuit_passes: vec![],
+                verify: cfg!(debug_assertions),
             },
             OptLevel::Full => Self {
                 program_passes: vec![
@@ -144,6 +163,7 @@ impl PassManager {
                     Arc::new(Route { layout: InitialLayout::Search }),
                 ],
                 circuit_passes: vec![Arc::new(Peephole)],
+                verify: cfg!(debug_assertions),
             },
         }
     }
@@ -165,11 +185,27 @@ impl PassManager {
     ) -> Result<Circuit, MicroError> {
         let mut program = program.clone();
         for pass in &self.program_passes {
+            let before = self.verify.then(|| verify::program_steps(&program)).flatten();
             pass.run(&mut program, ctx)?;
+            if let Some(before) = before
+                && let Some(after) = verify::program_steps(&program)
+            {
+                verify::check(pass.name(), &before, &after, pass.moved_to(ctx))?;
+            }
         }
         let mut circuit = map_to_native(&program, ctx.gate_set)?;
+        if self.verify
+            && let Some(before) = verify::program_steps(&program)
+        {
+            verify::check("lower", &before, &verify::circuit_steps(&circuit), None)?;
+        }
         for pass in &self.circuit_passes {
+            let before = self.verify.then(|| verify::circuit_steps(&circuit));
             pass.run(&mut circuit, ctx)?;
+            if let Some(before) = before {
+                let after = verify::circuit_steps(&circuit);
+                verify::check(pass.name(), &before, &after, pass.moved_to(ctx))?;
+            }
         }
         Ok(circuit)
     }
@@ -192,6 +228,137 @@ mod tests {
     fn test_levels_run_their_passes_in_order() {
         assert_eq!(PassManager::new(OptLevel::Minimal).names(), ["decompose", "route", "lower"]);
         assert_eq!(PassManager::default().names(), ["decompose", "route", "lower", "peephole"]);
+    }
+
+    /// Drops a program's last op.
+    struct DropLast;
+
+    impl Pass<MicroProgram> for DropLast {
+        fn name(&self) -> &'static str {
+            "drop-last"
+        }
+
+        fn run(&self, ir: &mut MicroProgram, _: &mut PassContext<'_>) -> Result<(), MicroError> {
+            ir.ops.pop();
+            Ok(())
+        }
+    }
+
+    /// Negates every Rz angle.
+    struct NegateRz;
+
+    impl Pass<Circuit> for NegateRz {
+        fn name(&self) -> &'static str {
+            "negate-rz"
+        }
+
+        fn run(&self, ir: &mut Circuit, _: &mut PassContext<'_>) -> Result<(), MicroError> {
+            for op in &mut ir.ops {
+                if let cqam_core::native_ir::Op::Gate1q(g) = op
+                    && let cqam_core::native_ir::NativeGate1::Rz(t) = &mut g.gate
+                {
+                    *t = -*t;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// H then T on wire 0, and a CX to wire 2.
+    fn h_t_cx() -> MicroProgram {
+        use cqam_core::circuit_ir::{ApplyGate2q, Gate2q};
+        let mut mp = MicroProgram::new(3);
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::H }));
+        mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate: Gate1q::T }));
+        mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(2), gate: Gate2q::Cx }));
+        mp
+    }
+
+    /// With the check on, a pass that changes what the circuit computes
+    /// fails the compilation; without it, it does not. The real passes,
+    /// routing included, pass it.
+    #[test]
+    fn test_the_check_finds_broken_passes() {
+        let (gate_set, graph) = (NativeGateSet::Superconducting, ConnectivityGraph::linear(3));
+        let compile = |passes: &PassManager| {
+            passes.run(&h_t_cx(), &mut PassContext::new(&gate_set, &graph, None))
+        };
+        let passes = PassManager { verify: true, ..PassManager::default() };
+        let circuit = compile(&passes).unwrap();
+        assert!(circuit.gate2q_count() >= 1);
+
+        let mut broken = passes.clone();
+        broken.program_passes.push(Arc::new(DropLast));
+        let err = compile(&broken).unwrap_err();
+        assert!(matches!(&err, MicroError::PassChangedCircuit { pass, .. } if pass == "drop-last"));
+        broken.verify = false;
+        assert!(compile(&broken).is_ok());
+
+        let mut broken = passes.clone();
+        broken.circuit_passes.push(Arc::new(NegateRz));
+        let err = compile(&broken).unwrap_err();
+        assert!(matches!(&err, MicroError::PassChangedCircuit { pass, .. } if pass == "negate-rz"));
+    }
+
+    /// Every standard gate the lowering maps, applied to a generic state of
+    /// two qubits, compiles and passes the check.
+    #[test]
+    fn test_every_lowered_gate_is_checked() {
+        use cqam_core::circuit_ir::{ApplyGate2q, Gate2q, Param};
+        let r = Param::Resolved;
+        let gates1 = [
+            Gate1q::H,
+            Gate1q::X,
+            Gate1q::Y,
+            Gate1q::Z,
+            Gate1q::S,
+            Gate1q::Sdg,
+            Gate1q::T,
+            Gate1q::Tdg,
+            Gate1q::Rx(r(0.3)),
+            Gate1q::Ry(r(-1.1)),
+            Gate1q::Rz(r(2.2)),
+            Gate1q::U3(r(0.4), r(1.3), r(-0.8)),
+        ];
+        let gates2 = [Gate2q::Cx, Gate2q::Cz, Gate2q::Swap];
+        let (gate_set, graph) = (NativeGateSet::Superconducting, ConnectivityGraph::linear(2));
+        let mut passes = PassManager::new(OptLevel::Minimal);
+        passes.verify = true;
+        let generic = |mp: &mut MicroProgram| {
+            for (w, (t, p, l)) in [(0, (0.7, 0.2, 1.9)), (1, (2.1, -0.6, 0.5))] {
+                let gate = Gate1q::U3(r(t), r(p), r(l));
+                mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(w), gate }));
+            }
+            let gate = Gate2q::Cx;
+            mp.push(Op::Gate2q(ApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate }));
+        };
+        let programs = gates1
+            .into_iter()
+            .flat_map(|gate| {
+                (0..2).map(move |w| Op::Gate1q(ApplyGate1q { wire: QWire(w), gate: gate.clone() }))
+            })
+            .chain(gates2.into_iter().flat_map(|gate| {
+                [(0, 1), (1, 0)].map(|(a, b)| {
+                    Op::Gate2q(ApplyGate2q {
+                        wire_a: QWire(a),
+                        wire_b: QWire(b),
+                        gate: gate.clone(),
+                    })
+                })
+            }));
+        for op in programs {
+            let mut mp = MicroProgram::new(2);
+            generic(&mut mp);
+            mp.push(op.clone());
+            let result = passes.run(&mp, &mut PassContext::new(&gate_set, &graph, None));
+            assert!(result.is_ok(), "{:?}: {:?}", op, result.err());
+        }
+    }
+
+    #[test]
+    fn test_the_check_is_on_in_debug_builds() {
+        assert_eq!(PassManager::default().verify, cfg!(debug_assertions));
+        assert_eq!(PassManager::new(OptLevel::Minimal).verify, cfg!(debug_assertions));
     }
 
     /// Records what it sees: the circuit's size and whether routing ran.

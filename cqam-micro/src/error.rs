@@ -33,6 +33,12 @@ pub enum MicroError {
     /// ([`cqam_core::kernel_spec::KernelSpec::decode`] refused them). Converts
     /// back to the same error the simulator reports.
     InvalidParams(CqamError),
+
+    /// A compiler pass changed what the circuit computes: the state its
+    /// output leaves |0...0> in has overlap `overlap` (not 1) with its
+    /// input's. Found by the check [`crate::pass::PassManager::verify`]
+    /// turns on.
+    PassChangedCircuit { pass: String, overlap: f64 },
 }
 
 impl fmt::Display for MicroError {
@@ -56,6 +62,11 @@ impl fmt::Display for MicroError {
             }
             MicroError::CacheError { detail } => write!(f, "circuit cache error: {}", detail),
             MicroError::InvalidParams(err) => write!(f, "{}", err),
+            MicroError::PassChangedCircuit { pass, overlap } => write!(
+                f,
+                "compiler pass {} changed what the circuit computes (overlap {:.12})",
+                pass, overlap
+            ),
         }
     }
 }
@@ -79,6 +90,7 @@ impl From<MicroError> for CqamError {
             MicroError::InvalidWire { .. } => "wire_validation".to_string(),
             MicroError::UnresolvedParam { .. } => "param_resolution".to_string(),
             MicroError::CacheError { .. } => "cache".to_string(),
+            MicroError::PassChangedCircuit { pass, .. } => format!("verify/{}", pass),
             MicroError::InvalidParams(_) => unreachable!("returned above"),
         };
         CqamError::QpuUnsupportedOperation { operation, detail: format!("{}", err) }
@@ -129,5 +141,13 @@ mod tests {
         let ce2: CqamError = e2.into();
         let s2 = format!("{}", ce2);
         assert!(s2.contains("routing"));
+
+        let e3 = MicroError::PassChangedCircuit { pass: "peephole".to_string(), overlap: 0.5 };
+        let ce3: CqamError = e3.into();
+        assert!(matches!(
+            &ce3,
+            CqamError::QpuUnsupportedOperation { operation, detail }
+                if operation == "verify/peephole" && detail.contains("overlap 0.5")
+        ));
     }
 }
