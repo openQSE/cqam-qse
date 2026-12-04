@@ -117,6 +117,23 @@ pub fn assemble_with_options(
     instructions: &[Instruction],
     options: &AssemblyOptions,
 ) -> Result<AssemblyResult, CqamError> {
+    assemble_lines(instructions, &[], options)
+}
+
+/// [`assemble_with_options`], with `lines[i]` the source line of
+/// instruction `i`: an error that one instruction raises is
+/// [`CqamError::AtLine`] at its line. `lines` may be empty, or short.
+fn assemble_lines(
+    instructions: &[Instruction],
+    lines: &[usize],
+    options: &AssemblyOptions,
+) -> Result<AssemblyResult, CqamError> {
+    let at = |index: usize| {
+        move |error: CqamError| match lines.get(index) {
+            Some(&line) => CqamError::AtLine { line, error: Box::new(error) },
+            None => error,
+        }
+    };
     // Word addresses are u32.
     let length = u32::try_from(instructions.len()).map_err(|_| CqamError::OperandOverflow {
         field: "program length".to_string(),
@@ -134,7 +151,7 @@ pub fn assemble_with_options(
         if let Instruction::Label(name) = instr {
             if labels.contains_key(name) {
                 let existing = labels[name];
-                return Err(CqamError::DuplicateLabel {
+                return Err(at(word_addr as usize)(CqamError::DuplicateLabel {
                     name: name.clone(),
                     first: existing,
                     second: if options.strip_labels {
@@ -142,7 +159,7 @@ pub fn assemble_with_options(
                     } else {
                         word_addr
                     },
-                });
+                }));
             }
 
             let addr = if options.strip_labels {
@@ -154,12 +171,13 @@ pub fn assemble_with_options(
 
             labels.insert(name.clone(), addr);
             // A label's id is its 16-bit LABEL operand: 65536 at most.
-            let id =
-                u16::try_from(debug_symbols.len()).map_err(|_| CqamError::OperandOverflow {
+            let id = u16::try_from(debug_symbols.len())
+                .map_err(|_| CqamError::OperandOverflow {
                     field: "number of labels".to_string(),
                     value: debug_symbols.len() as u32 + 1,
                     max: 1 << 16,
-                })?;
+                })
+                .map_err(at(word_addr as usize))?;
             debug_symbols.push((id, name.clone()));
             labels_before += 1;
         } else if !options.strip_labels && entry_point.is_none() {
@@ -183,7 +201,7 @@ pub fn assemble_with_options(
     // of the program; past that it is unresolved. The encoder reads `@N`
     // as address N; stripping moves it down by the labels before it.
     let mut targets = labels.clone();
-    for instr in instructions {
+    for (index, instr) in instructions.iter().enumerate() {
         let Some(target) = instr.target() else { continue };
         if labels.contains_key(target) {
             continue;
@@ -192,7 +210,7 @@ pub fn assemble_with_options(
             continue; // not a label either: reported by the encoder
         };
         if n > instructions.len() {
-            return Err(CqamError::UnresolvedLabel(target.to_string()));
+            return Err(at(index)(CqamError::UnresolvedLabel(target.to_string())));
         }
         if options.strip_labels {
             let labels_before =
@@ -214,12 +232,12 @@ pub fn assemble_with_options(
     };
     let mut code = Vec::with_capacity(capacity);
 
-    for instr in instructions {
+    for (index, instr) in instructions.iter().enumerate() {
         if options.strip_labels {
             if matches!(instr, Instruction::Label(_)) {
                 continue; // Skip label words in stripped mode
             }
-            let word = opcode::encode(instr, &targets)?;
+            let word = opcode::encode(instr, &targets).map_err(at(index))?;
             code.push(word);
         } else {
             let word = match instr {
@@ -227,7 +245,7 @@ pub fn assemble_with_options(
                     let lid = label_name_to_id[name];
                     opcode::encode_label(lid)
                 }
-                _ => opcode::encode(instr, &targets)?,
+                _ => opcode::encode(instr, &targets).map_err(at(index))?,
             };
             code.push(word);
         }
@@ -260,11 +278,15 @@ pub fn assemble_source_with_options(
 
 /// Assemble a parsed program, carrying its data sections and metadata
 /// through to the result. Its warnings are the caller's to report.
+///
+/// An error that one instruction raises (an unresolved or duplicate
+/// label, an operand too wide for its field) is [`CqamError::AtLine`],
+/// at that instruction's source line.
 pub fn assemble_parsed(
     parsed: ParsedProgram,
     options: &AssemblyOptions,
 ) -> Result<AssemblyResult, CqamError> {
-    let mut result = assemble_with_options(&parsed.instructions, options)?;
+    let mut result = assemble_lines(&parsed.instructions, &parsed.source_lines, options)?;
 
     // Carry through sections that the instruction assembler does not touch.
     result.data_cells = parsed.data_section.cells;

@@ -68,6 +68,11 @@ pub enum CqamError {
     /// Operand value out of range for its bit-field width.
     OperandOverflow { field: String, value: u32, max: u32 },
 
+    /// `error`, raised by the source line `line` (1-based): how the
+    /// assembler locates an error it finds after parsing, such as an
+    /// unresolved label or an operand too wide for its field.
+    AtLine { line: usize, error: Box<CqamError> },
+
     /// Invalid binary file (bad magic, truncated, etc.).
     InvalidBinary(String),
 
@@ -173,6 +178,7 @@ impl fmt::Display for CqamError {
             CqamError::OperandOverflow { field, value, max } => {
                 write!(f, "Operand overflow: {} = {} exceeds max {}", field, value, max)
             }
+            CqamError::AtLine { line, error } => write!(f, "line {}: {}", line, error),
             CqamError::InvalidBinary(msg) => {
                 write!(f, "Invalid binary: {}", msg)
             }
@@ -266,6 +272,7 @@ impl std::error::Error for CqamError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             CqamError::IoError(err) => Some(err),
+            CqamError::AtLine { error, .. } => Some(error.as_ref()),
             _ => None,
         }
     }

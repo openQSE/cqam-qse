@@ -811,10 +811,41 @@ b:
 fn test_address_target_past_the_end_is_unresolved() {
     let err = assemble_source("    jmp @3\n    halt\n").unwrap_err();
     assert!(
-        matches!(err, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "@3"),
+        matches!(err, cqam_core::error::CqamError::AtLine { line: 1, ref error }
+            if matches!(**error, cqam_core::error::CqamError::UnresolvedLabel(ref t) if t == "@3")),
         "{:?}",
         err
     );
+}
+
+/// An error the assembler finds after parsing names the source line of
+/// the instruction that raised it, stripped or not; without source lines
+/// it is the bare error.
+#[test]
+fn test_assembler_errors_name_the_source_line() {
+    use cqam_core::error::CqamError;
+    let line_of = |source: &str, options: &AssemblyOptions| match assemble_source_with_options(
+        source, options,
+    ) {
+        Err(CqamError::AtLine { line, error }) => (line, error.to_string()),
+        other => panic!("{source:?}: {other:?}"),
+    };
+    let strip = AssemblyOptions { strip_labels: true };
+    for options in [&AssemblyOptions::default(), &strip] {
+        let (line, message) = line_of("# shifts\nstart:\n    ishl r0, r0, 99\n", options);
+        assert_eq!(line, 3);
+        assert!(message.contains("shift_amount = 99"), "{message}");
+        assert_eq!(line_of("a:\n\n    nop\na:\n", options).0, 4);
+        assert_eq!(line_of("    nop\n    jmp nowhere\n", options).0, 2);
+        assert_eq!(line_of("    jif r0, @9\n", options).0, 1);
+    }
+    let err = assemble_source("    qencode q0, r0, 99, 0\n").unwrap_err();
+    assert!(err.to_string().starts_with("line 1: Operand overflow: count = 99"), "{err}");
+    assert!(std::error::Error::source(&err).is_some());
+
+    // Instructions alone carry no lines.
+    let bare = assemble(&[Instruction::Jmp { target: "nowhere".into() }]).unwrap_err();
+    assert!(matches!(bare, CqamError::UnresolvedLabel(_)), "{bare:?}");
 }
 
 /// A label's id is 16 bits, and so is the entry point: past either, the
