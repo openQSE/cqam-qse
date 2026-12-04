@@ -33,6 +33,9 @@ use crate::quantum_register::QuantumRegister;
 pub struct SimulationBackend {
     /// State storage: handle -> QuantumRegister.
     states: HashMap<u64, QuantumRegister>,
+    /// Purity of mixed states, where known: computed once, then carried
+    /// through operations that preserve it (noiseless unitaries).
+    purities: HashMap<u64, f64>,
     /// Next handle ID to assign (monotonically increasing).
     next_id: u64,
     /// Seedable RNG for reproducible measurements.
@@ -57,6 +60,7 @@ impl SimulationBackend {
     pub fn new() -> Self {
         Self {
             states: HashMap::new(),
+            purities: HashMap::new(),
             next_id: 0,
             rng: ChaCha8Rng::from_entropy(),
             force_density_matrix: false,
@@ -276,12 +280,23 @@ impl SimulationBackend {
     }
 
     /// Apply `op` to `qr` in place, followed by the noise the model attaches
-    /// to it. On error `qr` is unchanged.
+    /// to it, and return the purity after it given `purity` before it (if
+    /// either is known). On error `qr` is unchanged.
+    ///
+    /// Every kernel and gate is unitary except INIT, whose result is pure;
+    /// only noise changes the purity.
     fn apply_op_to(
         &mut self,
         qr: &mut QuantumRegister,
         op: RegisterOp<'_>,
-    ) -> Result<(), CqamError> {
+        purity: Option<f64>,
+    ) -> Result<Option<f64>, CqamError> {
+        let noiseless = self.noise_model.is_none();
+        let after = match op {
+            RegisterOp::Kernel { kernel: KernelId::Init, .. } if noiseless => Some(1.0),
+            _ if noiseless => purity,
+            _ => None,
+        };
         match op {
             RegisterOp::Kernel { kernel, params } => {
                 let k = self.build_kernel(kernel, params, qr)?;
@@ -310,7 +325,7 @@ impl SimulationBackend {
                 qr.apply_unitary(unitary);
             }
         }
-        Ok(())
+        Ok(after)
     }
 
     /// Fail unless `unitary` is a `dim` x `dim` unitary on `qr`'s space.
@@ -359,9 +374,45 @@ impl SimulationBackend {
         Ok(())
     }
 
-    /// Make a QOpResult from a QuantumRegister reference.
-    fn op_result(qr: &QuantumRegister) -> QOpResult {
-        QOpResult { purity: qr.purity(), num_qubits: qr.num_qubits() }
+    /// The metadata of the state under `handle`. A mixed state's purity,
+    /// an O(dim^2) reduction, is computed only if it is not already known.
+    fn op_result(&mut self, handle: QRegHandle) -> QOpResult {
+        let qr = &self.states[&handle.0];
+        let purity = match qr {
+            QuantumRegister::Pure(_) => 1.0,
+            QuantumRegister::Mixed(dm) => {
+                *self.purities.entry(handle.0).or_insert_with(|| dm.purity())
+            }
+        };
+        QOpResult { purity, num_qubits: qr.num_qubits() }
+    }
+
+    /// The purity of the state under `handle`, if known without computing it.
+    fn known_purity(&self, handle: QRegHandle) -> Option<f64> {
+        match self.states.get(&handle.0)? {
+            QuantumRegister::Pure(_) => Some(1.0),
+            QuantumRegister::Mixed(_) => self.purities.get(&handle.0).copied(),
+        }
+    }
+
+    /// Store a state whose purity is `known` (if it is), returning its
+    /// handle and metadata.
+    fn alloc_result(
+        &mut self,
+        state: QuantumRegister,
+        known: Option<f64>,
+    ) -> (QRegHandle, QOpResult) {
+        let handle = self.alloc(state);
+        if let Some(purity) = known {
+            self.purities.insert(handle.0, purity);
+        }
+        (handle, self.op_result(handle))
+    }
+
+    /// Remove the state under `handle`.
+    fn take_state(&mut self, handle: QRegHandle) -> Result<QuantumRegister, CqamError> {
+        self.purities.remove(&handle.0);
+        self.states.remove(&handle.0).ok_or_else(Self::unknown_handle)
     }
 
     /// Build the kernel a QKERNEL/F/Z invocation runs on `qr`: the
@@ -451,6 +502,7 @@ impl Clone for SimulationBackend {
     fn clone(&self) -> Self {
         Self {
             states: self.states.clone(),
+            purities: self.purities.clone(),
             next_id: self.next_id,
             rng: self.rng.clone(),
             force_density_matrix: self.force_density_matrix,
@@ -498,9 +550,7 @@ impl QuantumBackend for SimulationBackend {
                 None => {}
             }
         }
-        let result = Self::op_result(&qr);
-        let handle = self.alloc(qr);
-        Ok((handle, result))
+        Ok(self.alloc_result(qr, None))
     }
 
     fn prep_from_amplitudes(
@@ -511,9 +561,7 @@ impl QuantumBackend for SimulationBackend {
             self.check_density_matrix_size("QENCODE", amplitudes.len().trailing_zeros() as u8)?;
         }
         let qr = QuantumRegister::from_amplitudes(amplitudes.to_vec())?;
-        let result = Self::op_result(&qr);
-        let handle = self.alloc(qr);
-        Ok((handle, result))
+        Ok(self.alloc_result(qr, None))
     }
 
     fn prep_mixed(
@@ -525,9 +573,7 @@ impl QuantumBackend for SimulationBackend {
         }
         let dm = DensityMatrix::from_mixture(ensemble)?;
         let qr = QuantumRegister::Mixed(dm);
-        let result = Self::op_result(&qr);
-        let handle = self.alloc(qr);
-        Ok((handle, result))
+        Ok(self.alloc_result(qr, None))
     }
 
     fn apply_kernel(
@@ -573,9 +619,8 @@ impl QuantumBackend for SimulationBackend {
         op: RegisterOp<'_>,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let mut qr = self.get_state(handle)?.clone();
-        self.apply_op_to(&mut qr, op)?;
-        let result = Self::op_result(&qr);
-        Ok((self.alloc(qr), result))
+        let purity = self.apply_op_to(&mut qr, op, self.known_purity(handle))?;
+        Ok(self.alloc_result(qr, purity))
     }
 
     fn apply_in_place(
@@ -583,11 +628,17 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         ops: &[RegisterOp<'_>],
     ) -> Result<QOpResult, CqamError> {
-        let mut qr = self.states.remove(&handle.0).ok_or_else(Self::unknown_handle)?;
-        let outcome = ops.iter().try_for_each(|&op| self.apply_op_to(&mut qr, op));
-        let result = Self::op_result(&qr);
+        let mut purity = self.known_purity(handle);
+        let mut qr = self.take_state(handle)?;
+        let outcome = ops.iter().try_for_each(|&op| {
+            purity = self.apply_op_to(&mut qr, op, purity)?;
+            Ok(())
+        });
         self.states.insert(handle.0, qr);
-        outcome.map(|()| result)
+        if let Some(purity) = purity.filter(|_| outcome.is_ok()) {
+            self.purities.insert(handle.0, purity);
+        }
+        outcome.map(|()| self.op_result(handle))
     }
 
     fn observe(
@@ -597,10 +648,7 @@ impl QuantumBackend for SimulationBackend {
         ctx0: usize,
         ctx1: usize,
     ) -> Result<ObserveResult, CqamError> {
-        let qr = self
-            .states
-            .remove(&handle.0)
-            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })?;
+        let qr = self.take_state(handle)?;
         let mut rng = self.rng.clone();
         let result = self.observe_impl(&qr, mode, ctx0, ctx1, Some(&mut rng));
         // Advance the real RNG if Sample mode was used (to keep determinism)
@@ -627,11 +675,10 @@ impl QuantumBackend for SimulationBackend {
             }
         }
 
-        let qr = self.states.remove(&handle.0).unwrap();
+        let qr = self.take_state(handle)?;
         let (outcome, post_qr) = qr.measure_qubit_with_rng(target_qubit, &mut self.rng);
-        let purity = post_qr.purity();
-        let new_handle = self.alloc(post_qr);
-        Ok((new_handle, MeasResult { outcome, purity }))
+        let (new_handle, result) = self.alloc_result(post_qr, None);
+        Ok((new_handle, MeasResult { outcome, purity: result.purity }))
     }
 
     fn tensor_product(
@@ -650,14 +697,12 @@ impl QuantumBackend for SimulationBackend {
             self.check_density_matrix_size("QTENSOR", qubits)?;
         }
 
-        let qr_a = self.states.remove(&handle_a.0).unwrap();
-        let qr_b = self.states.remove(&handle_b.0).unwrap();
+        let qr_a = self.take_state(handle_a)?;
+        let qr_b = self.take_state(handle_b)?;
 
         let result_qr = qr_a.tensor_product(&qr_b)?;
 
-        let result = Self::op_result(&result_qr);
-        let new_handle = self.alloc(result_qr);
-        Ok((new_handle, result))
+        Ok(self.alloc_result(result_qr, None))
     }
 
     fn partial_trace(
@@ -671,9 +716,7 @@ impl QuantumBackend for SimulationBackend {
             self.check_density_matrix_size("QPTRACE", num_qubits_a)?;
         }
         let result_qr = qr.partial_trace_b(num_qubits_a)?;
-        let result = Self::op_result(&result_qr);
-        let new_handle = self.alloc(result_qr);
-        Ok((new_handle, result))
+        Ok(self.alloc_result(result_qr, None))
     }
 
     fn reset_qubit(
@@ -693,7 +736,7 @@ impl QuantumBackend for SimulationBackend {
             }
         }
 
-        let qr = self.states.remove(&handle.0).unwrap();
+        let qr = self.take_state(handle)?;
 
         let (outcome, mut post_qr) = qr.measure_qubit_with_rng(target_qubit, &mut self.rng);
         if outcome == 1 {
@@ -706,9 +749,7 @@ impl QuantumBackend for SimulationBackend {
             post_qr.apply_single_qubit_gate(target_qubit, &x_gate);
         }
 
-        let result = Self::op_result(&post_qr);
-        let new_handle = self.alloc(post_qr);
-        Ok((new_handle, result))
+        Ok(self.alloc_result(post_qr, None))
     }
 
     fn prep_product_state(
@@ -716,10 +757,7 @@ impl QuantumBackend for SimulationBackend {
         handle: QRegHandle,
         amplitudes: &[(C64, C64)],
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        let mut qr = self
-            .states
-            .remove(&handle.0)
-            .ok_or_else(|| CqamError::UninitializedRegister { file: "Q".to_string(), index: 0 })?;
+        let mut qr = self.take_state(handle)?;
 
         let n = qr.num_qubits() as usize;
         if amplitudes.len() > n {
@@ -768,9 +806,7 @@ impl QuantumBackend for SimulationBackend {
             self.inject_single_gate_noise(&mut qr, i as u8);
         }
 
-        let result = Self::op_result(&qr);
-        let new_handle = self.alloc(qr);
-        Ok((new_handle, result))
+        Ok(self.alloc_result(qr, None))
     }
 
     fn apply_teleportation_noise(&mut self, handle: QRegHandle) -> Result<(), CqamError> {
@@ -784,6 +820,7 @@ impl QuantumBackend for SimulationBackend {
         }
         let p = 1.0 - fidelity; // depolarizing parameter
         let kraus = channels::depolarizing_single(p);
+        self.purities.remove(&handle.0);
         let qr = self
             .states
             .get_mut(&handle.0)
@@ -829,13 +866,18 @@ impl QuantumBackend for SimulationBackend {
         if !self.states.contains_key(&dst.0) {
             return Err(Self::unknown_handle());
         }
-        let qr = self.states.remove(&src.0).ok_or_else(Self::unknown_handle)?;
+        let purity = self.known_purity(src);
+        let qr = self.take_state(src)?;
+        self.take_state(dst)?;
         self.states.insert(dst.0, qr);
+        if let Some(purity) = purity {
+            self.purities.insert(dst.0, purity);
+        }
         Ok(())
     }
 
     fn release(&mut self, handle: QRegHandle) {
-        self.states.remove(&handle.0);
+        let _ = self.take_state(handle);
     }
 
     fn num_qubits(&self, handle: QRegHandle) -> Result<u8, CqamError> {
@@ -868,7 +910,7 @@ impl QuantumBackend for SimulationBackend {
 
     fn purity(&self, handle: QRegHandle) -> Result<f64, CqamError> {
         let state = self.get_state(handle)?;
-        Ok(state.purity())
+        Ok(self.known_purity(handle).unwrap_or_else(|| state.purity()))
     }
 
     fn is_pure(&self, handle: QRegHandle) -> Result<bool, CqamError> {

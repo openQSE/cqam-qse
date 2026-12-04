@@ -78,3 +78,75 @@ fn replace_state_moves_the_state_and_frees_the_source() {
     assert!((backend.diagonal_probabilities(zero).unwrap()[1] - 0.5).abs() < 1e-12);
     assert!(backend.num_qubits(uniform).is_err());
 }
+
+/// Tr(rho^2) from the matrix elements, independently of the backend's cache.
+fn purity_from_elements(backend: &SimulationBackend, h: QRegHandle) -> f64 {
+    let dim = backend.dimension(h).unwrap();
+    (0..dim)
+        .flat_map(|i| (0..dim).map(move |j| (i, j)))
+        .map(|(i, j)| backend.get_element(h, i, j).unwrap().norm_sq())
+        .sum()
+}
+
+fn mixed_register(backend: &mut SimulationBackend) -> QRegHandle {
+    // 3/4 |00><00| + 1/4 |++><++|
+    let zero = [C64(1.0, 0.0), C64(0.0, 0.0), C64(0.0, 0.0), C64(0.0, 0.0)];
+    let plus = [C64(0.5, 0.0); 4];
+    backend.prep_mixed(&[(0.75, &zero), (0.25, &plus)]).unwrap().0
+}
+
+#[test]
+fn purity_is_carried_through_unitaries_and_recomputed_after_noise() {
+    use cqam_sim::noise::{NoiseMethod, SuperconductingNoise};
+    use std::sync::Arc;
+
+    let rotate = KernelParams::Float { param0: 0.7, param1: 0.0 };
+    let empty = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let ops = [
+        RegisterOp::SingleGate { qubit: 0, gate: H },
+        RegisterOp::TwoQubitGate { qubit_a: 0, qubit_b: 1, gate: CNOT },
+        RegisterOp::Kernel { kernel: KernelId::Rotate, params: &rotate },
+    ];
+    for noisy in [false, true] {
+        let mut backend = SimulationBackend::new();
+        if noisy {
+            backend.set_noise_model(
+                Some(Arc::new(SuperconductingNoise::default())),
+                NoiseMethod::DensityMatrix,
+            );
+        }
+        let h = mixed_register(&mut backend);
+        for op in ops {
+            let result = backend.apply_in_place(h, &[op]).unwrap();
+            let exact = purity_from_elements(&backend, h);
+            assert!((result.purity - exact).abs() < 1e-12, "noisy {}: {:?}", noisy, op);
+            assert!((backend.purity(h).unwrap() - exact).abs() < 1e-12);
+            let (copy, result) = backend.apply(h, op).unwrap();
+            assert!((result.purity - purity_from_elements(&backend, copy)).abs() < 1e-12);
+        }
+        if !noisy {
+            // INIT discards the input: the result is pure.
+            let init = RegisterOp::Kernel { kernel: KernelId::Init, params: &empty };
+            assert!((backend.apply_in_place(h, &[init]).unwrap().purity - 1.0).abs() < 1e-12);
+            assert!((purity_from_elements(&backend, h) - 1.0).abs() < 1e-12);
+        }
+    }
+}
+
+#[test]
+fn teleportation_noise_invalidates_the_cached_purity() {
+    use cqam_sim::noise::{NoiseMethod, SuperconductingNoise};
+    use std::sync::Arc;
+
+    let mut backend = SimulationBackend::new();
+    backend.set_noise_model(
+        Some(Arc::new(SuperconductingNoise::default())),
+        NoiseMethod::DensityMatrix,
+    );
+    let h = mixed_register(&mut backend);
+    let before = backend.purity(h).unwrap();
+    backend.apply_teleportation_noise(h).unwrap();
+    let exact = purity_from_elements(&backend, h);
+    assert!(exact < before);
+    assert!((backend.purity(h).unwrap() - exact).abs() < 1e-12);
+}
