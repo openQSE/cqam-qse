@@ -46,6 +46,33 @@ fn dist_intent(dist: DistId) -> (bool, bool) {
     }
 }
 
+/// The state in Q[`q`].
+///
+/// # Errors
+///
+/// `UninitializedRegister` if Q[`q`] holds none.
+fn require_qreg(ctx: &ExecutionContext, q: u8) -> Result<QRegHandle, CqamError> {
+    ctx.qregs[q as usize].ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: q })
+}
+
+/// The state in Q[`q`], taken out of it: Q[`q`] is then empty.
+///
+/// # Errors
+///
+/// `UninitializedRegister` if Q[`q`] holds none.
+fn take_required_qreg(ctx: &mut ExecutionContext, q: u8) -> Result<QRegHandle, CqamError> {
+    ctx.take_qreg(q).ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: q })
+}
+
+/// The flags an operation that leaves a state of `purity` sets: the
+/// decoherence flags from the purity, and its intent flags (SF, EF, IF).
+fn finish_qop(ctx: &mut ExecutionContext, purity: f64, (sf, ef, inf): (bool, bool, bool)) {
+    ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
+    ctx.psw.sf = sf;
+    ctx.psw.ef = ef;
+    ctx.psw.inf = inf;
+}
+
 /// Execute a quantum instruction using the given backend.
 ///
 /// Returns `Ok(())` on success, or `Err(CqamError)` on runtime errors.
@@ -118,110 +145,86 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let param0 = ctx.iregs.get(*ctx0)?;
             let param1 = ctx.iregs.get(*ctx1)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                // Pre-read CMEM data for kernels that need it
-                let cmem_data = pre_read_cmem_int(ctx, *kernel, param0, param1, handle, backend)?;
+            let handle = require_qreg(ctx, *src)?;
+            // Pre-read CMEM data for kernels that need it
+            let cmem_data = pre_read_cmem_int(ctx, *kernel, param0, param1, handle, backend)?;
 
-                let params = KernelParams::Int { param0, param1, cmem_data };
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                let (sf, ef, inf) = kernel_intent(*kernel);
-                ctx.psw.sf = sf;
-                ctx.psw.ef = ef;
-                ctx.psw.inf = inf;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
-            }
+            let params = KernelParams::Int { param0, param1, cmem_data };
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
+            )?;
+            finish_qop(ctx, result.purity, kernel_intent(*kernel));
+            Ok(())
         }
 
         Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
             let fparam0 = ctx.fregs.get(*fctx0)?;
             let fparam1 = ctx.fregs.get(*fctx1)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let params = KernelParams::Float { param0: fparam0, param1: fparam1 };
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                let (sf, ef, inf) = kernel_intent(*kernel);
-                ctx.psw.sf = sf;
-                ctx.psw.ef = ef;
-                ctx.psw.inf = inf;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
-            }
+            let handle = require_qreg(ctx, *src)?;
+            let params = KernelParams::Float { param0: fparam0, param1: fparam1 };
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
+            )?;
+            finish_qop(ctx, result.purity, kernel_intent(*kernel));
+            Ok(())
         }
 
         Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 } => {
             let zparam0 = ctx.zregs.get(*zctx0)?;
             let zparam1 = ctx.zregs.get(*zctx1)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let params = KernelParams::Complex {
-                    param0: C64(zparam0.0, zparam0.1),
-                    param1: C64(zparam1.0, zparam1.1),
-                };
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                let (sf, ef, inf) = kernel_intent(*kernel);
-                ctx.psw.sf = sf;
-                ctx.psw.ef = ef;
-                ctx.psw.inf = inf;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
-            }
+            let handle = require_qreg(ctx, *src)?;
+            let params = KernelParams::Complex {
+                param0: C64(zparam0.0, zparam0.1),
+                param1: C64(zparam1.0, zparam1.1),
+            };
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::Kernel { kernel: *kernel, params: &params }],
+            )?;
+            finish_qop(ctx, result.purity, kernel_intent(*kernel));
+            Ok(())
         }
 
         Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 } => {
-            if let Some(handle) = ctx.take_qreg(*src_q) {
-                let c0 = ctx.iregs.get(*ctx0)? as usize;
-                let c1 = ctx.iregs.get(*ctx1)? as usize;
-                let obs_result = backend.observe(handle, *mode, c0, c1)?;
-                // observe consumes the handle; no need to release
+            let handle = take_required_qreg(ctx, *src_q)?;
+            let c0 = ctx.iregs.get(*ctx0)? as usize;
+            let c1 = ctx.iregs.get(*ctx1)? as usize;
+            let obs_result = backend.observe(handle, *mode, c0, c1)?;
+            // observe consumes the handle; no need to release
 
-                let hval = match obs_result {
-                    ObserveResult::Dist(pairs) => HybridValue::Dist(pairs),
-                    ObserveResult::DeviceDist(dist) => HybridValue::DeviceDist(dist),
-                    ObserveResult::Prob(p) => HybridValue::Float(p),
-                    ObserveResult::Sample(k) => {
-                        ctx.psw.zf = k == 0;
-                        HybridValue::Int(k)
-                    }
-                };
-                ctx.hregs.set(*dst_h, hval)?;
-                ctx.psw.sf = false;
-                ctx.psw.ef = false;
-                ctx.psw.inf = false;
-                ctx.psw.mark_decohered();
-                ctx.psw.mark_collapsed();
-                ctx.psw.qf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src_q })
-            }
+            let hval = match obs_result {
+                ObserveResult::Dist(pairs) => HybridValue::Dist(pairs),
+                ObserveResult::DeviceDist(dist) => HybridValue::DeviceDist(dist),
+                ObserveResult::Prob(p) => HybridValue::Float(p),
+                ObserveResult::Sample(k) => {
+                    ctx.psw.zf = k == 0;
+                    HybridValue::Int(k)
+                }
+            };
+            ctx.hregs.set(*dst_h, hval)?;
+            ctx.psw.sf = false;
+            ctx.psw.ef = false;
+            ctx.psw.inf = false;
+            ctx.psw.mark_decohered();
+            ctx.psw.mark_collapsed();
+            ctx.psw.qf = false;
+            Ok(())
         }
 
         Instruction::QLoad { dst_q, addr } => {
@@ -261,8 +264,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
         Instruction::QStore { src_q, addr } => {
             // Teleportation semantics: MOVE from Q[src] to QMEM[addr] (consumes source)
-            let handle = ctx.qregs[*src_q as usize]
-                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *src_q })?;
+            let handle = require_qreg(ctx, *src_q)?;
 
             // Check Bell pair budget (0 = unlimited)
             if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {
@@ -300,7 +302,6 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             *src,
             *mask_reg,
             Gate1q::H,
-            "QHADM",
             (true, false, false),
         ),
 
@@ -311,7 +312,6 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             *src,
             *mask_reg,
             Gate1q::X,
-            "QFLIP",
             (false, false, false),
         ),
 
@@ -322,7 +322,6 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             *src,
             *mask_reg,
             Gate1q::Z,
-            "QPHASE",
             (false, false, false),
         ),
 
@@ -366,10 +365,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             let (handle, result) = backend.prep_from_amplitudes(&psi)?;
             ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-            ctx.psw.sf = true;
-            ctx.psw.ef = false;
-            ctx.psw.inf = false;
+            finish_qop(ctx, result.purity, (true, false, false));
             Ok(())
         }
 
@@ -377,109 +373,87 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let ctrl_raw = ctx.iregs.get(*ctrl_qubit_reg)?;
             let tgt_raw = ctx.iregs.get(*tgt_qubit_reg)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let n = backend.num_qubits(handle)?;
-                let ctrl = qubit_arg(ctrl_raw, n, "QCNOT")?;
-                let tgt = qubit_arg(tgt_raw, n, "QCNOT")?;
-                if ctrl == tgt {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QCNOT".to_string(),
-                        detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
-                    });
-                }
-
-                let gate = Gate2q::Cx;
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = false;
-                ctx.psw.ef = true;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
+            let handle = require_qreg(ctx, *src)?;
+            let n = backend.num_qubits(handle)?;
+            let ctrl = qubit_arg(ctrl_raw, n, "QCNOT")?;
+            let tgt = qubit_arg(tgt_raw, n, "QCNOT")?;
+            if ctrl == tgt {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QCNOT".to_string(),
+                    detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
+                });
             }
+
+            let gate = Gate2q::Cx;
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
+            )?;
+            finish_qop(ctx, result.purity, (false, true, false));
+            Ok(())
         }
 
         Instruction::QRot { dst, src, qubit_reg, axis, angle_freg } => {
             let qubit_raw = ctx.iregs.get(*qubit_reg)?;
             let theta = ctx.fregs.get(*angle_freg)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let n = backend.num_qubits(handle)?;
-                let qubit = qubit_arg(qubit_raw, n, "QROT")?;
+            let handle = require_qreg(ctx, *src)?;
+            let n = backend.num_qubits(handle)?;
+            let qubit = qubit_arg(qubit_raw, n, "QROT")?;
 
-                let gate = match *axis {
-                    RotAxis::X => Gate1q::Rx(Param::Resolved(theta)),
-                    RotAxis::Y => Gate1q::Ry(Param::Resolved(theta)),
-                    RotAxis::Z => Gate1q::Rz(Param::Resolved(theta)),
-                };
+            let gate = match *axis {
+                RotAxis::X => Gate1q::Rx(Param::Resolved(theta)),
+                RotAxis::Y => Gate1q::Ry(Param::Resolved(theta)),
+                RotAxis::Z => Gate1q::Rz(Param::Resolved(theta)),
+            };
 
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::SingleGate { qubit, gate }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = true;
-                ctx.psw.ef = false;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
-            }
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::SingleGate { qubit, gate }],
+            )?;
+            finish_qop(ctx, result.purity, (true, false, false));
+            Ok(())
         }
 
         Instruction::QMeas { dst_r, src_q, qubit_reg } => {
             let qubit_raw = ctx.iregs.get(*qubit_reg)?;
 
-            if let Some(handle) = ctx.take_qreg(*src_q) {
-                let n = backend.num_qubits(handle)?;
-                let qubit = match qubit_arg(qubit_raw, n, "QMEAS") {
-                    Ok(qubit) => qubit,
-                    Err(e) => {
-                        ctx.qregs[*src_q as usize] = Some(handle);
-                        return Err(e);
-                    }
-                };
+            let handle = take_required_qreg(ctx, *src_q)?;
+            let n = backend.num_qubits(handle)?;
+            let qubit = match qubit_arg(qubit_raw, n, "QMEAS") {
+                Ok(qubit) => qubit,
+                Err(e) => {
+                    ctx.qregs[*src_q as usize] = Some(handle);
+                    return Err(e);
+                }
+            };
 
-                let (new_handle, meas) = backend.measure_qubit(handle, qubit)?;
-                // Old handle consumed by measure_qubit
+            let (new_handle, meas) = backend.measure_qubit(handle, qubit)?;
+            // Old handle consumed by measure_qubit
 
-                ctx.iregs.set(*dst_r, meas.outcome as i64)?;
-                ctx.qregs[*src_q as usize] = Some(new_handle);
+            ctx.iregs.set(*dst_r, meas.outcome as i64)?;
+            ctx.qregs[*src_q as usize] = Some(new_handle);
 
-                ctx.psw.update_from_qmeta(meas.purity, ctx.config.min_purity);
-                ctx.psw.sf = false;
-                ctx.psw.ef = false;
-                ctx.psw.inf = false;
-                ctx.psw.mark_decohered();
-                ctx.psw.mark_collapsed();
-                ctx.psw.zf = meas.outcome == 0;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src_q })
-            }
+            finish_qop(ctx, meas.purity, (false, false, false));
+            ctx.psw.mark_decohered();
+            ctx.psw.mark_collapsed();
+            ctx.psw.zf = meas.outcome == 0;
+            Ok(())
         }
 
         Instruction::QTensor { dst, src0, src1 } => {
-            let h0 = ctx
-                .take_qreg(*src0)
-                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *src0 })?;
-            let h1 = ctx.take_qreg(*src1).ok_or_else(|| {
-                // Put h0 back
-                ctx.qregs[*src0 as usize] = Some(h0);
-                CqamError::UninitializedRegister { file: RegFile::Q, index: *src1 }
-            })?;
+            let h0 = take_required_qreg(ctx, *src0)?;
+            // Without Q[src1], Q[src0] gets its state back.
+            let h1 = take_required_qreg(ctx, *src1)
+                .inspect_err(|_| ctx.qregs[*src0 as usize] = Some(h0))?;
 
             // tensor_product consumes both handles, unless it fails.
             let (new_handle, result) = backend.tensor_product(h0, h1).inspect_err(|_| {
@@ -488,10 +462,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             })?;
 
             ctx.set_qreg(*dst, new_handle, backend);
-            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-            ctx.psw.sf = false;
-            ctx.psw.ef = false;
-            ctx.psw.inf = false;
+            finish_qop(ctx, result.purity, (false, false, false));
             Ok(())
         }
 
@@ -499,121 +470,103 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let base_addr = ctx.iregs.get(*base_addr_reg)?;
             let dim_raw = ctx.iregs.get(*dim_reg)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                // R[dim_reg] sizes the read: check it first. U is the size of
-                // Q[src], and its 2 * dim * dim cells must fit in CMEM.
-                let dim_val = backend.dimension(handle)?;
-                if dim_raw != dim_val as i64 {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QCUSTOM".to_string(),
-                        detail: format!("dim={} but Q[src] dimension={}", dim_raw, dim_val),
-                    });
-                }
-                if 2 * dim_val * dim_val > CMEM_SIZE {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QCUSTOM".to_string(),
-                        detail: format!(
-                            "a {0}x{0} unitary takes {1} CMEM cells; CMEM has {2}",
-                            dim_val,
-                            2 * dim_val * dim_val,
-                            CMEM_SIZE
-                        ),
-                    });
-                }
-
-                // Read unitary from CMEM: 2 * dim * dim cells (re, im pairs)
-                let cells = cmem_block(ctx, "QCUSTOM", base_addr, 2 * dim_val * dim_val)?;
-                let unitary: Vec<C64> = cells
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|&[re, im]| C64(f64::from_bits(re as u64), f64::from_bits(im as u64)))
-                    .collect();
-
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::CustomUnitary { unitary: &unitary, dim: dim_val }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = true;
-                ctx.psw.ef = true;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
+            let handle = require_qreg(ctx, *src)?;
+            // R[dim_reg] sizes the read: check it first. U is the size of
+            // Q[src], and its 2 * dim * dim cells must fit in CMEM.
+            let dim_val = backend.dimension(handle)?;
+            if dim_raw != dim_val as i64 {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QCUSTOM".to_string(),
+                    detail: format!("dim={} but Q[src] dimension={}", dim_raw, dim_val),
+                });
             }
+            if 2 * dim_val * dim_val > CMEM_SIZE {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QCUSTOM".to_string(),
+                    detail: format!(
+                        "a {0}x{0} unitary takes {1} CMEM cells; CMEM has {2}",
+                        dim_val,
+                        2 * dim_val * dim_val,
+                        CMEM_SIZE
+                    ),
+                });
+            }
+
+            // Read unitary from CMEM: 2 * dim * dim cells (re, im pairs)
+            let cells = cmem_block(ctx, "QCUSTOM", base_addr, 2 * dim_val * dim_val)?;
+            let unitary: Vec<C64> = cells
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&[re, im]| C64(f64::from_bits(re as u64), f64::from_bits(im as u64)))
+                .collect();
+
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::CustomUnitary { unitary: &unitary, dim: dim_val }],
+            )?;
+            finish_qop(ctx, result.purity, (true, true, false));
+            Ok(())
         }
 
         Instruction::QCz { dst, src, ctrl_qubit_reg, tgt_qubit_reg } => {
             let ctrl_raw = ctx.iregs.get(*ctrl_qubit_reg)?;
             let tgt_raw = ctx.iregs.get(*tgt_qubit_reg)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let n = backend.num_qubits(handle)?;
-                let ctrl = qubit_arg(ctrl_raw, n, "QCZ")?;
-                let tgt = qubit_arg(tgt_raw, n, "QCZ")?;
-                if ctrl == tgt {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QCZ".to_string(),
-                        detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
-                    });
-                }
-
-                let gate = Gate2q::Cz;
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = false;
-                ctx.psw.ef = true;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
+            let handle = require_qreg(ctx, *src)?;
+            let n = backend.num_qubits(handle)?;
+            let ctrl = qubit_arg(ctrl_raw, n, "QCZ")?;
+            let tgt = qubit_arg(tgt_raw, n, "QCZ")?;
+            if ctrl == tgt {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QCZ".to_string(),
+                    detail: format!("ctrl ({}) == tgt ({})", ctrl, tgt),
+                });
             }
+
+            let gate = Gate2q::Cz;
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::TwoQubitGate { qubit_a: ctrl, qubit_b: tgt, gate }],
+            )?;
+            finish_qop(ctx, result.purity, (false, true, false));
+            Ok(())
         }
 
         Instruction::QSwap { dst, src, qubit_a_reg, qubit_b_reg } => {
             let qubit_a_raw = ctx.iregs.get(*qubit_a_reg)?;
             let qubit_b_raw = ctx.iregs.get(*qubit_b_reg)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let n = backend.num_qubits(handle)?;
-                let qubit_a = qubit_arg(qubit_a_raw, n, "QSWAP")?;
-                let qubit_b = qubit_arg(qubit_b_raw, n, "QSWAP")?;
-                if qubit_a == qubit_b {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QSWAP".to_string(),
-                        detail: format!("qubit_a ({}) == qubit_b ({})", qubit_a, qubit_b),
-                    });
-                }
-
-                let gate = Gate2q::Swap;
-                let result = apply_to_qreg(
-                    ctx,
-                    backend,
-                    *dst,
-                    *src,
-                    handle,
-                    &[RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }],
-                )?;
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = false;
-                ctx.psw.ef = false;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
+            let handle = require_qreg(ctx, *src)?;
+            let n = backend.num_qubits(handle)?;
+            let qubit_a = qubit_arg(qubit_a_raw, n, "QSWAP")?;
+            let qubit_b = qubit_arg(qubit_b_raw, n, "QSWAP")?;
+            if qubit_a == qubit_b {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QSWAP".to_string(),
+                    detail: format!("qubit_a ({}) == qubit_b ({})", qubit_a, qubit_b),
+                });
             }
+
+            let gate = Gate2q::Swap;
+            let result = apply_to_qreg(
+                ctx,
+                backend,
+                *dst,
+                *src,
+                handle,
+                &[RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }],
+            )?;
+            finish_qop(ctx, result.purity, (false, false, false));
+            Ok(())
         }
 
         Instruction::QMixed { dst, base_addr_reg, count_reg } => {
@@ -671,72 +624,56 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let (handle, result) = backend.prep_mixed(&refs)?;
 
             ctx.set_qreg(*dst, handle, backend);
-            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-            ctx.psw.sf = true;
-            ctx.psw.ef = false;
-            ctx.psw.inf = false;
+            finish_qop(ctx, result.purity, (true, false, false));
             Ok(())
         }
 
         Instruction::QPtrace { dst, src, num_qubits_a_reg } => {
             let num_qubits_a_raw = ctx.iregs.get(*num_qubits_a_reg)?;
 
-            if let Some(handle) = ctx.qregs[*src as usize] {
-                let n = backend.num_qubits(handle)?;
-                let Some(num_qubits_a) =
-                    u8::try_from(num_qubits_a_raw).ok().filter(|&a| a >= 1 && a < n)
-                else {
-                    return Err(CqamError::TypeMismatch {
-                        instruction: "QPTRACE".to_string(),
-                        detail: format!("num_qubits_a must be 1..{}, got {}", n, num_qubits_a_raw),
-                    });
-                };
+            let handle = require_qreg(ctx, *src)?;
+            let n = backend.num_qubits(handle)?;
+            let Some(num_qubits_a) =
+                u8::try_from(num_qubits_a_raw).ok().filter(|&a| a >= 1 && a < n)
+            else {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QPTRACE".to_string(),
+                    detail: format!("num_qubits_a must be 1..{}, got {}", n, num_qubits_a_raw),
+                });
+            };
 
-                let (new_handle, result) = backend.partial_trace(handle, num_qubits_a)?;
+            let (new_handle, result) = backend.partial_trace(handle, num_qubits_a)?;
 
-                ctx.set_qreg(*dst, new_handle, backend);
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = false;
-                ctx.psw.ef = false;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
-            }
+            ctx.set_qreg(*dst, new_handle, backend);
+            finish_qop(ctx, result.purity, (false, false, false));
+            Ok(())
         }
 
         Instruction::QReset { dst, src, qubit_reg } => {
             let qubit_raw = ctx.iregs.get(*qubit_reg)?;
 
-            if let Some(handle) = ctx.take_qreg(*src) {
-                let n = backend.num_qubits(handle)?;
-                let qubit = match qubit_arg(qubit_raw, n, "QRESET") {
-                    Ok(qubit) => qubit,
-                    Err(e) => {
-                        ctx.qregs[*src as usize] = Some(handle);
-                        return Err(e);
-                    }
-                };
+            let handle = take_required_qreg(ctx, *src)?;
+            let n = backend.num_qubits(handle)?;
+            let qubit = match qubit_arg(qubit_raw, n, "QRESET") {
+                Ok(qubit) => qubit,
+                Err(e) => {
+                    ctx.qregs[*src as usize] = Some(handle);
+                    return Err(e);
+                }
+            };
 
-                let (new_handle, result) = backend.reset_qubit(handle, qubit)?;
+            let (new_handle, result) = backend.reset_qubit(handle, qubit)?;
 
-                ctx.set_qreg(*dst, new_handle, backend);
-                ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-                ctx.psw.sf = false;
-                ctx.psw.ef = false;
-                ctx.psw.inf = false;
-                Ok(())
-            } else {
-                Err(CqamError::UninitializedRegister { file: RegFile::Q, index: *src })
-            }
+            ctx.set_qreg(*dst, new_handle, backend);
+            finish_qop(ctx, result.purity, (false, false, false));
+            Ok(())
         }
 
         Instruction::QPreps { dst, z_start, count } => {
             let count_val = *count as usize;
 
             // Validate Qdst holds a valid handle
-            let handle = ctx.qregs[*dst as usize]
-                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *dst })?;
+            let handle = require_qreg(ctx, *dst)?;
 
             // Validate count does not exceed register qubit count
             let n = backend.num_qubits(handle)?;
@@ -794,10 +731,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.set_qreg(*dst, new_handle, backend);
 
             // PSW updates
-            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-            ctx.psw.sf = any_beta_nonzero;
-            ctx.psw.ef = false;
-            ctx.psw.inf = false;
+            finish_qop(ctx, result.purity, (any_beta_nonzero, false, false));
             Ok(())
         }
 
@@ -806,8 +740,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let count_val = ctx.iregs.get(*r_count)? as usize;
 
             // Validate Qdst holds a valid handle
-            let handle = ctx.qregs[*dst as usize]
-                .ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: *dst })?;
+            let handle = require_qreg(ctx, *dst)?;
 
             // Validate count does not exceed register qubit count
             let n = backend.num_qubits(handle)?;
@@ -866,10 +799,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.set_qreg(*dst, new_handle, backend);
 
             // PSW updates
-            ctx.psw.update_from_qmeta(result.purity, ctx.config.min_purity);
-            ctx.psw.sf = any_beta_nonzero;
-            ctx.psw.ef = false;
-            ctx.psw.inf = false;
+            finish_qop(ctx, result.purity, (any_beta_nonzero, false, false));
             Ok(())
         }
 
@@ -885,7 +815,6 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 // =============================================================================
 
 /// Execute a masked single-qubit gate across selected qubits using the backend.
-#[allow(clippy::too_many_arguments)]
 fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
@@ -893,26 +822,19 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
     src: u8,
     mask_reg: u8,
     gate: Gate1q,
-    _instr_name: &str,
     intent: (bool, bool, bool),
 ) -> Result<(), CqamError> {
-    if let Some(handle) = ctx.qregs[src as usize] {
-        let mask = ctx.iregs.get(mask_reg)? as u64;
-        let n = backend.num_qubits(handle)?;
+    let handle = require_qreg(ctx, src)?;
+    let mask = ctx.iregs.get(mask_reg)? as u64;
+    let n = backend.num_qubits(handle)?;
 
-        let ops: Vec<RegisterOp<'_>> = masked_qubits(mask, n)
-            .map(|qubit| RegisterOp::SingleGate { qubit, gate: gate.clone() })
-            .collect();
-        // An empty mask leaves the state as it was, mixed or not.
-        let purity = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?.purity;
-        ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
-        ctx.psw.sf = intent.0;
-        ctx.psw.ef = intent.1;
-        ctx.psw.inf = intent.2;
-        Ok(())
-    } else {
-        Err(CqamError::UninitializedRegister { file: RegFile::Q, index: src })
-    }
+    let ops: Vec<RegisterOp<'_>> = masked_qubits(mask, n)
+        .map(|qubit| RegisterOp::SingleGate { qubit, gate: gate.clone() })
+        .collect();
+    // An empty mask leaves the state as it was, mixed or not.
+    let purity = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?.purity;
+    finish_qop(ctx, purity, intent);
+    Ok(())
 }
 
 // =============================================================================
