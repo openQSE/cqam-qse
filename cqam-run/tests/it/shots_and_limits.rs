@@ -267,6 +267,26 @@ fn binary_exits_with_status_4_at_the_cycle_limit() {
     assert!(stderr.contains("cycle limit (50) reached at PC 2"), "{}", stderr);
 }
 
+#[test]
+fn an_ecall_in_a_replayed_section_runs_once() {
+    // The section is random (a measurement): its other shots replay it,
+    // skipping the ECALL, whose output is the first run's.
+    let src = "#! qubits 2\nildi r1, 0\nqprep q0, uniform\nqmeas r2, q0, r1\n\
+               ildi r0, 27183\necall print_int\nqobserve h0, q0\nhalt\n";
+    let dir = std::env::temp_dir().join(format!("cqam-run-ecall-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("ecall.cqam");
+    std::fs::write(&path, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cqam-run"))
+        .arg(&path)
+        .args(["--shots", "20"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.matches("27183").count(), 1, "{}", stdout);
+}
+
 /// Two random sections, the second's first run continuing the stream the
 /// first's last replay left.
 const TWO_SECTIONS: &str = "#! qubits 4\nildi r1, 1\nqprep q0, uniform\nqmeas r2, q0, r1\n\
