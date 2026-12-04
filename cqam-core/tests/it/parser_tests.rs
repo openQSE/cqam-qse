@@ -950,6 +950,17 @@ fn test_parse_error_contains_line_info() {
     assert!(msg.contains("line 2"), "Error message should contain line number: {}", msg);
 }
 
+/// A single line parsed alone is line 1 of its text, not line 0.
+#[test]
+fn test_parse_instruction_errors_are_at_line_1() {
+    for text in ["foobar", "iadd r0", "ildi r16, 1"] {
+        match parse_instruction(text) {
+            Err(CqamError::ParseError { line, .. }) => assert_eq!(line, 1, "{text}"),
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn test_parse_error_missing_operands_message() {
     let err = parse_instruction("IADD R0").unwrap_err();

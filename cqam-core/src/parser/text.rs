@@ -26,9 +26,10 @@ use crate::register::RegFile;
 /// Unknown instructions return `Err(CqamError::ParseError { ... })`.
 /// Missing or invalid operands return `Err(CqamError::ParseError { ... })`.
 ///
-/// The `line_num` parameter is used for error reporting (1-based line number).
+/// The text is one line, so an error is at line 1. Use
+/// [`parse_instruction_at`] to give the line's number in a larger source.
 pub fn parse_instruction(line: &str) -> ParseResult {
-    parse_instruction_at(line, 0)
+    parse_instruction_at(line, 1)
 }
 
 /// Parse a single line with a line number for error reporting.
