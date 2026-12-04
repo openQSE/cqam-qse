@@ -1158,6 +1158,7 @@ mod tests {
             data_section: DataSection::default(),
             shared_section: SharedSection::default(),
             private_section: Default::default(),
+            warnings: Vec::new(),
         }
     }
 

@@ -90,7 +90,12 @@ fn main() {
     };
 
     let program = match parse_program(&input) {
-        Ok(p) => p.instructions,
+        Ok(p) => {
+            for warning in &p.warnings {
+                eprintln!("warning: {}: {}", input_path, warning);
+            }
+            p.instructions
+        }
         Err(e) => {
             eprintln!("Parse error: {}", e);
             process::exit(1);

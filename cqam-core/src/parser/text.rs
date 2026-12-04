@@ -10,7 +10,7 @@ use super::sections::{
 use super::symbols::{
     Constants, Symbols, is_identifier, parse_equ, split_plain_label, substitute_refs,
 };
-use super::types::{DataSection, ParseResult, ParsedProgram, ProgramMetadata};
+use super::types::{DataSection, ParseResult, ParseWarning, ParsedProgram, ProgramMetadata};
 use crate::error::CqamError;
 use crate::instruction::{FlagId, Instruction, address_target};
 
@@ -39,18 +39,29 @@ pub fn parse_instruction_at(line: &str, line_num: usize) -> ParseResult {
 
 /// Parse a single line: `Ok(None)` when it holds no instruction (blank or
 /// comment only), `Ok(Some(..))` for an instruction or label, `nop` included.
+///
+/// A single line's warnings are dropped; [`parse_program`] collects them.
 pub fn parse_line_at(line: &str, line_num: usize) -> Result<Option<Instruction>, CqamError> {
+    parse_line_into(line, line_num, &mut Vec::new())
+}
+
+/// [`parse_line_at`], adding any warning about the line to `warnings`.
+fn parse_line_into(
+    line: &str,
+    line_num: usize,
+    warnings: &mut Vec<ParseWarning>,
+) -> Result<Option<Instruction>, CqamError> {
     let line = strip_comments(line).trim();
 
     if line.is_empty() {
         return Ok(None);
     }
 
-    parse_code_at(line, line_num).map(Some)
+    parse_code_at(line, line_num, warnings).map(Some)
 }
 
 /// Parse a non-empty, comment-free line.
-fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
+fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) -> ParseResult {
     // Special case: LABEL: prefix (any case; the label name keeps its case)
     if let Some(rest) = strip_prefix_ignore_case(line, "LABEL:") {
         let name = rest.trim();
@@ -963,7 +974,11 @@ fn parse_code_at(line: &str, line_num: usize) -> ParseResult {
             let qa = reg(ops[0], RegFile::Q, "QXCH", line_num)?;
             let qb = reg(ops[1], RegFile::Q, "QXCH", line_num)?;
             if qa == qb {
-                eprintln!("warning: QXCH Q{}, Q{}: self-swap is a NOP", qa, qb);
+                // isa.md: a self-swap is encoded as nop.
+                warnings.push(ParseWarning {
+                    line: line_num,
+                    message: format!("qxch q{qa}, q{qb} swaps a register with itself; it is a nop"),
+                });
                 return Ok(Instruction::Nop);
             }
             Ok(Instruction::QXch { qa, qb })
@@ -1180,6 +1195,7 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
     };
     let mut instructions = Vec::new();
     let mut source_lines = Vec::new();
+    let mut warnings = Vec::new();
     for (line_num, line) in code_lines {
         let substituted = substitute_refs(line, line_num, &symbols)?;
         let code = strip_comments(&substituted).trim();
@@ -1188,7 +1204,7 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
             Some((name, rest)) => (Some(Instruction::Label(name.to_string())), rest),
             None => (None, code),
         };
-        let instr = parse_line_at(code, line_num)?;
+        let instr = parse_line_into(code, line_num, &mut warnings)?;
         for instr in label.into_iter().chain(instr) {
             instructions.push(instr);
             source_lines.push(line_num);
@@ -1202,6 +1218,7 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
         data_section,
         shared_section,
         private_section,
+        warnings,
     })
 }
 

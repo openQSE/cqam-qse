@@ -82,6 +82,7 @@ fn load_binary(path: &str) -> Result<ParsedProgram, CqamError> {
             labels: HashMap::new(), // labels are resolved at assembly time
         },
         private_section: PrivateSection { size: image.private_size },
+        warnings: Vec::new(),
     })
 }
 

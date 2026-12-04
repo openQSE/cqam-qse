@@ -955,11 +955,13 @@ fn exec_load(app: &mut AppState, path: &str) -> Result<(), String> {
     let parsed = cqam_as::loader::load_program(path)
         .map_err(|e| format!("Failed to load '{}': {}", path, e))?;
     let count = parsed.instructions.len();
+    let warnings = parsed.warnings.clone();
     // Breakpoints, watchpoints, and backend settings carry over.
     let unresolved = app.engine.load(parsed, std::path::PathBuf::from(path));
     app.execution_state = ExecState::Stopped;
     app.code_scroll = 0;
     app.add_diagnostic(format!("Loaded {} instructions from '{}'", count, path));
+    app.report_parse_warnings(&warnings);
     app.note_synthetic_lines();
     app.report_unresolved_breakpoints(&unresolved);
     app.report_backend();
@@ -1141,6 +1143,19 @@ mod tests {
     }
 
     const LOOP_SRC: &str = "ILDI R0, 3\nLABEL: loop\nIDEC R0, R0\nJIF R0, loop\nHALT\n";
+
+    /// `load` and `restart` show the parser's warnings.
+    #[test]
+    fn load_and_restart_show_parse_warnings() {
+        let path = write_program("self_swap.cqam", "qprep q0, zero\nqxch q0, q0\nhalt\n");
+        let mut app = loaded_app("plain.cqam", "halt\n");
+        let warning = "warning: line 2: qxch q0, q0 swaps a register with itself; it is a nop";
+        let count = |app: &AppState| app.output_buffer.iter().filter(|l| l.text == warning).count();
+        execute_command(&Command::Load(path), &mut app).unwrap();
+        assert_eq!(count(&app), 1);
+        execute_command(&Command::Restart, &mut app).unwrap();
+        assert_eq!(count(&app), 2);
+    }
 
     #[test]
     fn run_to_a_target_behind_the_pc() {

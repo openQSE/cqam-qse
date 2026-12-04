@@ -216,6 +216,13 @@ impl AppState {
     }
 
     /// Add a debugger diagnostic message to the output buffer.
+    /// Show the parser's warnings about the loaded program.
+    pub fn report_parse_warnings(&mut self, warnings: &[cqam_core::parser::ParseWarning]) {
+        for warning in warnings {
+            self.add_diagnostic(format!("warning: {}", warning));
+        }
+    }
+
     pub fn add_diagnostic(&mut self, text: String) {
         self.push_output(OutputLine {
             cycle: self.engine.cycle_count,
@@ -860,11 +867,13 @@ impl AppState {
         let path = self.engine.program_path.to_string_lossy().to_string();
         let parsed = cqam_as::loader::load_program(&path)
             .map_err(|e| format!("Failed to reload program: {}", e))?;
+        let warnings = parsed.warnings.clone();
         let unresolved = self.engine.restart(parsed);
         self.execution_state = ExecState::Stopped;
         self.code_scroll = 0;
         self.code_cursor = None;
         self.add_diagnostic("** Program restarted **".to_string());
+        self.report_parse_warnings(&warnings);
         self.report_unresolved_breakpoints(&unresolved);
         self.report_density_matrix_warning();
         Ok(())

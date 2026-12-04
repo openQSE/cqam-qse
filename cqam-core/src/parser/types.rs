@@ -1,9 +1,10 @@
 //! Type definitions used across the parser module.
 //!
 //! Contains `ParseResult`, `ProgramMetadata`, `DataSection`, `SharedSection`,
-//! `PrivateSection`, and `ParsedProgram`.
+//! `PrivateSection`, `ParseWarning` and `ParsedProgram`.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use crate::error::CqamError;
 use crate::instruction::Instruction;
@@ -58,6 +59,22 @@ pub struct PrivateSection {
     pub size: u16,
 }
 
+/// A line that parses but is probably not what was meant, such as
+/// `qxch q2, q2` (a swap of a register with itself, assembled as `nop`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseWarning {
+    /// 1-based source line.
+    pub line: usize,
+    /// What is odd about it.
+    pub message: String,
+}
+
+impl fmt::Display for ParseWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}: {}", self.line, self.message)
+    }
+}
+
 /// Result of parsing a complete CQAM program.
 ///
 /// Contains both the instruction stream and any pragma metadata.
@@ -82,4 +99,8 @@ pub struct ParsedProgram {
     pub shared_section: SharedSection,
     /// Per-thread private memory configuration (zero size if none).
     pub private_section: PrivateSection,
+
+    /// Warnings, in source order: the parser returns them for the caller to
+    /// show, and prints nothing. Empty for a binary.
+    pub warnings: Vec<ParseWarning>,
 }

@@ -156,7 +156,11 @@ fn run_assemble(
 ) -> Result<(), CqamError> {
     let source = std::fs::read_to_string(input)?;
     let options = AssemblyOptions { strip_labels };
-    let result = assembler::assemble_source_with_options(&source, &options)?;
+    let parsed = cqam_core::parser::parse_program(&source)?;
+    for warning in &parsed.warnings {
+        eprintln!("warning: {}: {}", input.display(), warning);
+    }
+    let result = assembler::assemble_parsed(parsed, &options)?;
 
     if strip_labels {
         eprintln!(

@@ -5,7 +5,7 @@
 
 use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
-use cqam_core::parser::{parse_instruction, parse_line_at, parse_program};
+use cqam_core::parser::{ParseWarning, parse_instruction, parse_line_at, parse_program};
 
 // ===========================================================================
 // Blank lines and comments
@@ -818,6 +818,25 @@ fn test_parse_program_keeps_qxch_self_swap_as_nop() {
     // isa.md: a self-swap encodes as `nop`; it still takes its address.
     let program = parse_program("qxch q2, q2\nhalt\n").unwrap().instructions;
     assert_eq!(program, vec![Instruction::Nop, Instruction::Halt]);
+}
+
+/// The parser returns its warnings, with their lines, instead of printing
+/// them.
+#[test]
+fn test_parse_program_returns_warnings() {
+    let parsed = parse_program("# swap\nqxch q1, q2\n\nqxch q3, q3\nhalt\n").unwrap();
+    assert_eq!(
+        parsed.warnings,
+        vec![ParseWarning {
+            line: 4,
+            message: "qxch q3, q3 swaps a register with itself; it is a nop".to_string(),
+        }]
+    );
+    assert_eq!(
+        parsed.warnings[0].to_string(),
+        "line 4: qxch q3, q3 swaps a register with itself; it is a nop"
+    );
+    assert!(parse_program("qxch q1, q2\nhalt\n").unwrap().warnings.is_empty());
 }
 
 #[test]
@@ -2156,7 +2175,7 @@ fn test_parse_qxch_max_regs() {
 
 #[test]
 fn test_parse_qxch_self_swap_becomes_nop() {
-    // Self-swap emits a warning and produces NOP
+    // A self-swap is a nop; parse_program warns about it.
     let instr = parse_instruction("QXCH Q2, Q2").unwrap();
     assert_eq!(instr, Instruction::Nop);
 }

@@ -266,6 +266,7 @@ fn main() {
     };
 
     let num_instructions = parsed.instructions.len();
+    let warnings = parsed.warnings.clone();
 
     // Create the debugger engine with pragmas, data/shared sections, and lines.
     let engine = match DebuggerEngine::from_parsed(parsed, PathBuf::from(&cli.input), config) {
@@ -283,6 +284,7 @@ fn main() {
         "cqam-dbg {} -- loaded {} instructions from '{}'",
         VERSION, num_instructions, cli.input,
     ));
+    app.report_parse_warnings(&warnings);
     app.note_synthetic_lines();
     app.report_backend();
     app.add_diagnostic(

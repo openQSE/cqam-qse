@@ -13,7 +13,7 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
 use cqam_core::opcode;
 use cqam_core::parser;
-use cqam_core::parser::ProgramMetadata;
+use cqam_core::parser::{ParsedProgram, ProgramMetadata};
 
 // =============================================================================
 // Public types
@@ -237,7 +237,15 @@ pub fn assemble_source_with_options(
     source: &str,
     options: &AssemblyOptions,
 ) -> Result<AssemblyResult, CqamError> {
-    let parsed = parser::parse_program(source)?;
+    assemble_parsed(parser::parse_program(source)?, options)
+}
+
+/// Assemble a parsed program, carrying its data sections and metadata
+/// through to the result. Its warnings are the caller's to report.
+pub fn assemble_parsed(
+    parsed: ParsedProgram,
+    options: &AssemblyOptions,
+) -> Result<AssemblyResult, CqamError> {
     let mut result = assemble_with_options(&parsed.instructions, options)?;
 
     // Carry through sections that the instruction assembler does not touch.

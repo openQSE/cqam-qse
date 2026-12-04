@@ -587,6 +587,10 @@ fn main() {
         }
     };
 
+    for warning in &parsed.warnings {
+        eprintln!("warning: {}: {}", cli.input, warning);
+    }
+
     if cli.verbose {
         eprintln!("Loaded {} instructions from {}", parsed.instructions.len(), cli.input);
     }
