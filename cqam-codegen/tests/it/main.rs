@@ -3,5 +3,6 @@
 //! file and, on macOS, a check of each new executable on its first run.
 //! A new test file goes here, as a module.
 
+mod kernel_circuits;
 mod qasm_emit_tests;
 mod qasm_validation_test;

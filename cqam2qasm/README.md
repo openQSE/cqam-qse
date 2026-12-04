@@ -17,9 +17,9 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-o <file>` | Write output to `<file>` (default: stdout) |
-| `--fragment` | Emit the circuit body only — no QASM header, no register declarations, no gate stubs |
-| `--expand` | Expand `qkernel` invocations to gate-level QASM templates |
-| `--no-expand` | Emit opaque kernel stub calls instead of expanding templates (default) |
+| `--fragment` | Emit the circuit body only — no QASM header, no register declarations, no kernel definitions |
+| `--expand` | Write each kernel's circuit inline (the default without `--fragment`) |
+| `--no-expand` | Call kernels as subroutines, defined in standalone output (the default with `--fragment`) |
 | `--strict` | Refuse a program with an instruction the QASM does not implement (exit status 1, no output) |
 | `--doc` | Print the CQAM instruction mnemonics by class and exit |
 
@@ -54,9 +54,13 @@ definitions for each kernel invoked, and the translated circuit body.
 the CQAM snippet is to be embedded in a hand-written QASM context where
 declarations already exist.
 
-**Kernel expansion (`--expand`):** Rather than emitting a stub call such as
-`fourier(q);`, the translator inlines the gate-level QASM template for each
-kernel. Templates are available for all eleven CQAM kernels.
+**Kernel expansion (`--expand`):** Rather than calling a subroutine such as
+`fourier(q0);`, the translator writes the kernel's circuit inline. init,
+entangle, fourier, fourier_inv, diffuse, rotate and phase_shift have
+circuits, for the register size of the program's `#! qubits` pragma, and
+each equals the simulator's kernel. grover_iter, controlled_u,
+diagonal_unitary and permutation take their targets or tables at run time
+and have none; see [the QASM reference](../reference/qasm.md#5-kernel-circuits).
 
 ## Instruction Translation
 

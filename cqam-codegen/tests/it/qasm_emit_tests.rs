@@ -836,28 +836,71 @@ fn test_emit_qprep_zero_dist() {
 
 #[test]
 fn test_emit_qkernel_no_expand() {
-    let config = EmitConfig { expand_templates: false, ..EmitConfig::default() };
+    let config = EmitConfig { expand_kernels: false, ..EmitConfig::default() };
     let instr =
         Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
     let lines = instr.to_qasm(&config);
-    assert!(lines.len() >= 2);
+    assert_eq!(lines.len(), 2);
     assert!(lines[0].contains("QKernel:"));
     assert!(lines[0].contains("fourier"));
-    assert_eq!(lines[1], "fourier q0;");
+    assert_eq!(lines[1], "fourier(q0);");
 }
 
+/// An expanded kernel is its circuit on the destination register, sized by
+/// the configuration; a kernel without a circuit is a comment saying why.
 #[test]
-fn test_emit_qkernel_with_expand_missing_template() {
-    let config = EmitConfig {
-        expand_templates: true,
-        template_dir: "/nonexistent/path".to_string(),
-        ..EmitConfig::default()
-    };
-    let instr =
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 };
-    let lines = instr.to_qasm(&config);
-    assert!(lines.len() >= 2);
-    assert!(lines[1].contains("[Missing QASM template for fourier]"));
+fn test_emit_qkernel_expanded() {
+    let config = EmitConfig { expand_kernels: true, qubits: Some(3), ..EmitConfig::fragment() };
+    let fourier =
+        Instruction::QKernel { dst: 1, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 };
+    assert_eq!(
+        fourier.to_qasm(&config)[1..],
+        [
+            "h q1[0];",
+            "cp(pi / 2.0) q1[1], q1[0];",
+            "cp(pi / 4.0) q1[2], q1[0];",
+            "h q1[1];",
+            "cp(pi / 2.0) q1[2], q1[1];",
+            "h q1[2];",
+            "swap q1[0], q1[2];",
+        ]
+    );
+    let diffuse =
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Diffuse, ctx0: 0, ctx1: 0 };
+    assert!(diffuse.to_qasm(&config).contains(&"ctrl(2) @ z q0[0], q0[1], q0[2];".to_string()));
+    let grover =
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::GroverIter, ctx0: 0, ctx1: 0 };
+    assert_eq!(
+        grover.to_qasm(&config)[1],
+        "// no QASM circuit: grover_iter takes its targets at run time"
+    );
+}
+
+/// rotate's angle is F[fctx0] or Z[zctx0].re; phase_shift's is the
+/// modulus of either. The VM refuses both with integer parameters.
+#[test]
+fn test_emit_angle_kernels() {
+    let config = EmitConfig { expand_kernels: true, qubits: Some(2), ..EmitConfig::fragment() };
+    let rotate_f =
+        Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::Rotate, fctx0: 3, fctx1: 0 };
+    assert_eq!(rotate_f.to_qasm(&config)[1..], ["p(F3 * 2.0) q0[0];", "p(F3 * 1.0) q0[1];"]);
+    let phase_f =
+        Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::PhaseShift, fctx0: 3, fctx1: 0 };
+    assert_eq!(phase_f.to_qasm(&config)[1], "p(sqrt(F3 * F3) * 2.0) q0[0];");
+    let rotate_z =
+        Instruction::QKernelZ { dst: 0, src: 0, kernel: KernelId::Rotate, zctx0: 1, zctx1: 0 };
+    assert_eq!(rotate_z.to_qasm(&config)[1], "p(Z1_re * 2.0) q0[0];");
+    let phase_z =
+        Instruction::QKernelZ { dst: 0, src: 0, kernel: KernelId::PhaseShift, zctx0: 1, zctx1: 0 };
+    assert_eq!(phase_z.to_qasm(&config)[1], "p(sqrt(Z1_re * Z1_re + Z1_im * Z1_im) * 2.0) q0[0];");
+    let called = EmitConfig { expand_kernels: false, ..config.clone() };
+    assert_eq!(
+        phase_z.to_qasm(&called)[1],
+        "phase_shift(q0, sqrt(Z1_re * Z1_re + Z1_im * Z1_im));"
+    );
+    let rotate_r =
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Rotate, ctx0: 0, ctx1: 0 };
+    assert!(rotate_r.to_qasm(&config)[1].starts_with("// no QASM circuit: rotate takes a float"));
 }
 
 #[test]
@@ -1037,11 +1080,23 @@ fn test_fragment_body_only() {
 
 #[test]
 fn test_kernel_stubs_emitted() {
-    let program =
-        vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 }];
-    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
+    let program = vec![
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
+        Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::Rotate, fctx0: 1, fctx1: 0 },
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Permutation, ctx0: 0, ctx1: 0 },
+    ];
+    let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
-    assert!(output.contains("gate fourier q {"));
+    assert!(output.contains("def entangle(qubit[2] q) {\n    cx q[0], q[1];\n}"), "{output}");
+    assert!(
+        output.contains(
+            "def rotate(qubit[2] q, float[64] theta) {\n    p(theta * 2.0) q[0];\n    p(theta * 1.0) q[1];\n}"
+        ),
+        "{output}"
+    );
+    assert!(output.contains("entangle(q0);") && output.contains("rotate(q0, F1);"), "{output}");
+    // permutation has no circuit: no definition, and no call.
+    assert!(!output.contains("def permutation") && !output.contains("permutation(q0)"), "{output}");
 }
 
 #[test]
@@ -1050,9 +1105,9 @@ fn test_kernel_stubs_deduplicated() {
         Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
         Instruction::QKernel { dst: 2, src: 3, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
     ];
-    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
+    let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
-    let gate_count = output.matches("gate entangle").count();
+    let gate_count = output.matches("def entangle").count();
     assert_eq!(gate_count, 1);
 }
 
@@ -1060,10 +1115,10 @@ fn test_kernel_stubs_deduplicated() {
 fn test_kernel_stubs_not_emitted_when_expanding() {
     let program =
         vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 }];
-    let config = EmitConfig::standalone(); // expand_templates = true
+    let config = EmitConfig::standalone(); // expand_kernels = true
     let output = emit_qasm_program(&program, &config);
-    // Gate stubs should NOT be present when expanding templates
-    assert!(!output.contains("gate fourier q {"));
+    // No definitions when kernels are expanded
+    assert!(!output.contains("def fourier"));
 }
 
 #[test]
@@ -1231,16 +1286,15 @@ fn test_comment_only_instructions_are_listed() {
 }
 
 /// Quantum and hybrid registers are as wide as the `#! qubits` pragma says,
-/// or 2 qubits, the VM's default, without one. A kernel template, written
-/// for 4 qubits, is listed as unsupported on registers of another size.
+/// or 2 qubits, the VM's default, without one; the configuration overrides
+/// both. Kernel circuits are sized to match.
 #[test]
 fn test_registers_have_the_pragma_qubit_count() {
     use cqam_codegen::qasm::emit_qasm;
     let source = |pragma: &str| {
         format!("{pragma}qprep q0, zero\nqkernel qfft, q0, q0, r0, r0\nqobserve h0, q0\n")
     };
-    let template_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../kernels/qasm_templates");
-    let config = EmitConfig { template_dir: template_dir.to_string(), ..EmitConfig::standalone() };
+    let config = EmitConfig::standalone();
 
     let five = emit_qasm(&parse_program(&source("#! qubits 5\n")).unwrap(), &config);
     assert!(
@@ -1249,13 +1303,13 @@ fn test_registers_have_the_pragma_qubit_count() {
         five.qasm
     );
     assert!(!five.qasm.contains("[16]"), "{}", five.qasm);
-    assert_eq!(five.unsupported.len(), 1, "{:?}", five.unsupported);
-    assert!(five.unsupported[0].reason.contains("written for 4 qubits"), "{:?}", five.unsupported);
+    assert!(five.qasm.contains("swap q0[1], q0[3];"), "{}", five.qasm);
+    assert!(five.unsupported.is_empty(), "{:?}", five.unsupported);
 
     let default = emit_qasm(&parse_program(&source("")).unwrap(), &config);
     assert!(default.qasm.contains("qubit[2] q0;") && default.qasm.contains("bit[2] H0;"));
 
-    let four = emit_qasm(&parse_program(&source("#! qubits 4\n")).unwrap(), &config);
-    assert!(four.qasm.contains("qubit[4] q0;"));
-    assert!(four.unsupported.is_empty(), "{:?}", four.unsupported);
+    let three = EmitConfig { qubits: Some(3), ..config };
+    let three = emit_qasm(&parse_program(&source("#! qubits 4\n")).unwrap(), &three);
+    assert!(three.qasm.contains("qubit[3] q0;") && three.qasm.contains("swap q0[0], q0[2];"));
 }

@@ -24,8 +24,8 @@ Abstract Machine (CQAM).
 
 - [QASM Generation Semantics](./qasm.md) — How the `cqam-codegen` crate
   translates CQAM instructions into OpenQASM 3.0 output, including the
-  scan-declare-emit pipeline, register declaration mapping, kernel template
-  expansion (including fourier_inv), gate stub generation, and annotation
+  scan-declare-emit pipeline, register declaration mapping, kernels as
+  circuits, kernel subroutine definitions, and annotation
   comment conventions for instructions without direct QASM equivalents.
 
 - [Instruction Examples](./examples.md) — Syntax reference and usage examples

@@ -20,7 +20,7 @@
 //! | Module | Type / function | Purpose |
 //! |--------|-----------------|---------|
 //! | [`qasm`] | [`EmitMode`](qasm::EmitMode) | Standalone vs. fragment output |
-//! | [`qasm`] | [`EmitConfig`](qasm::EmitConfig) | Mode + template expansion flag |
+//! | [`qasm`] | [`EmitConfig`](qasm::EmitConfig) | Mode, kernel expansion, register size |
 //! | [`qasm`] | [`UsedRegisters`](qasm::UsedRegisters) | Per-program register census |
 //! | [`qasm`] | [`emit_qasm`](qasm::emit_qasm) | Full pipeline: QASM and what it does not implement |
 //! | [`qasm`] | [`emit_qasm_program`](qasm::emit_qasm_program) | Full pipeline: QASM only |

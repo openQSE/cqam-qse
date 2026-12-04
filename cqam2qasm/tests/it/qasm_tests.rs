@@ -235,7 +235,7 @@ fn test_qasm_quantum_flow() {
         Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
     ];
-    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
+    let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
 
     // Declarations
@@ -245,7 +245,8 @@ fn test_qasm_quantum_flow() {
 
     // Body sequence
     assert!(output.contains("reset q0;"));
-    assert!(output.contains("fourier q0;"));
+    assert!(output.contains("def fourier(qubit[2] q) {"));
+    assert!(output.contains("fourier(q0);"));
     assert!(output.contains("H0 = measure q0;"));
 }
 
@@ -422,31 +423,28 @@ fn test_qasm_type_conversion() {
 }
 
 // ===========================================================================
-// Section 9: Kernel template expansion tests
+// Section 9: Kernel expansion tests
 // ===========================================================================
 
 #[test]
 fn test_qasm_kernel_expansion() {
-    // When expand_templates is true and template does NOT exist,
-    // we get the fallback comment.
+    // Expanded, a kernel is its circuit on the destination register.
     let instr =
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
-    let config = EmitConfig {
-        expand_templates: true,
-        template_dir: "/nonexistent/path".to_string(),
-        ..EmitConfig::standalone()
-    };
-    let lines = instr.to_qasm(&config);
-    assert!(lines.iter().any(|l| l.contains("[Missing QASM template for fourier]")));
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+    let lines = instr.to_qasm(&EmitConfig::standalone());
+    assert_eq!(
+        lines[1..],
+        ["h q0[0];", "cp(pi / 2.0) q0[1], q0[0];", "h q0[1];", "swap q0[0], q0[1];"]
+    );
 }
 
 #[test]
 fn test_qasm_kernel_no_expansion() {
     let instr =
         Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 };
-    let config = EmitConfig { expand_templates: false, ..EmitConfig::standalone() };
+    let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let lines = instr.to_qasm(&config);
-    assert!(lines.iter().any(|l| l == "entangle q0;"));
+    assert!(lines.iter().any(|l| l == "entangle(q0);"));
 }
 
 // ===========================================================================

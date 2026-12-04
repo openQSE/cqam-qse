@@ -15,7 +15,7 @@ The entry point is `emit_qasm_program()` in `cqam-codegen/src/qasm.rs`.
 
 | Mode | Description |
 |------|-------------|
-| Standalone | Full program: OPENQASM header, includes, declarations, kernel gate definitions, body, footer. |
+| Standalone | Full program: OPENQASM header, includes, declarations, kernel subroutine definitions (§6), body, footer. |
 | Fragment | Body only: no header, no includes, no declarations. Suitable for embedding in a larger QASM program. |
 
 ## 3. Register Declaration Mapping
@@ -134,7 +134,7 @@ Complex operations are lowered to paired float operations:
 
 | CQAM | QASM |
 |------|------|
-| `qkernel qfft, q1, q0, r0, r1` | Kernel header comment + gate call or expanded template |
+| `qkernel qfft, q1, q0, r0, r1` | Kernel header comment, then the kernel's circuit or a subroutine call (§5) |
 | `qkernelf drot, q1, q0, f0, f1` | Same as `qkernel` but params from F-file |
 | `qkernelz phsh, q1, q0, z0, z1` | Same as `qkernel` but params from Z-file |
 
@@ -194,59 +194,56 @@ All hybrid operations emit CQAM-specific annotation comments:
 | `setiv 0, handler` | `// @cqam.setiv: trap[0] -> handler` (no QASM equivalent) |
 | `reti` | `// @cqam.reti: return from interrupt handler` (no QASM equivalent) |
 
-## 5. Kernel Template Expansion
+## 5. Kernel Circuits
 
-When `EmitConfig.expand_templates` is true, `qkernel` instructions inline the
-content of the corresponding template file from the template directory.
+A kernel acts on a whole quantum register. The emitter writes the kernels
+below as circuits of standard gates on registers of n qubits (n as in §3).
+Each circuit equals the simulator's kernel up to a global phase: a test
+applies both to the same states on 1 to 5 qubits. Qubit i of `q{r}` is the
+VM's qubit i, qubit 0 being the most significant bit of a basis state.
 
-### 5.1 Template Resolution
+| Kernel | Circuit |
+|--------|---------|
+| init (ID 0) | `reset`, then `h` on each qubit: the uniform superposition, whatever the input |
+| entangle (ID 1) | `cx q[0], q[1];`; at least 2 qubits |
+| fourier (ID 2) | for each qubit i: `h`, then `cp(pi / 2^(j-i))` controlled by each later qubit j; then swaps that reverse the order |
+| fourier_inv (ID 7) | the fourier circuit backwards, each phase negated |
+| diffuse (ID 3) | `h` and `x` on each qubit, `ctrl(n-1) @ z` on all of them, `x` and `h` again |
+| rotate (ID 5) | `p(angle * 2^(n-1-i))` on qubit i: `\|k> -> e^(i angle k) \|k>` |
+| phase_shift (ID 6) | the same as rotate |
 
-Templates are loaded from `{template_dir}/{kernel_name}.qasm` where
-`kernel_name` is returned by `kernel_name(kernel_id)`.
+The angle of rotate and phase_shift comes from the instruction; the VM
+refuses both with integer parameters (`qkernel`):
 
-### 5.2 Variable Substitution
+| Instruction | rotate | phase_shift |
+|-------------|--------|-------------|
+| `qkernelf k, qd, qs, f0, f1` | `F0` | `sqrt(F0 * F0)` |
+| `qkernelz k, qd, qs, z0, z1` | `Z0_re` | `sqrt(Z0_re * Z0_re + Z0_im * Z0_im)` |
 
-| Placeholder | Substitution | Description |
-|-------------|-------------|-------------|
-| `{{DST}}` | `q{dst}` | Destination quantum register |
-| `{{SRC}}` | `q{src}` | Source quantum register |
-| `{{PARAM0}}` | `R{ctx0}` | First classical context register |
-| `{{PARAM1}}` | `R{ctx1}` | Second classical context register |
+grover_iter (ID 4), controlled_u (ID 8), diagonal_unitary (ID 9) and
+permutation (ID 10) have no circuit: they take their targets, control
+qubit or table at run time. Such a kernel is written as a comment,
+`// no QASM circuit: <reason>`, and listed among the instructions the QASM
+does not implement.
 
-### 5.3 Template Files
+When `EmitConfig.expand_kernels` is true, a kernel's circuit is written
+inline on `q{dst}`. Otherwise the kernel is called as a subroutine:
+`fourier(q0);`, or `rotate(q0, F1);` for a kernel with an angle.
 
-| Kernel | File | Description |
-|--------|------|-------------|
-| init (ID 0) | `init.qasm` | Hadamard gates for uniform superposition |
-| entangle (ID 1) | `entangle.qasm` | CNOT cascade for GHZ-like entanglement |
-| fourier (ID 2) | `fourier.qasm` | QFT circuit with controlled-phase gates |
-| diffuse (ID 3) | `diffuse.qasm` | Grover diffusion (inversion about the mean) |
-| grover_iter (ID 4) | `grover_iter.qasm` | Oracle phase-flip + diffusion |
-| rotate (ID 5) | `rotate.qasm` | Diagonal rotation gate |
-| phase_shift (ID 6) | `phase_shift.qasm` | Phase shift gate |
-| fourier_inv (ID 7) | `fourier_inv.qasm` | Inverse QFT circuit |
+## 6. Kernel Subroutines
 
-Kernels 8 (controlled_u), 9 (diagonal_unitary), and 10 (permutation) do not
-have QASM templates. They emit `@cqam` annotation comments:
-
-| Kernel | Annotation |
-|--------|------------|
-| controlled_u (ID 8) | `// @cqam.controlled_u: C-U^{2^k} on Q[src], ctrl=R[ctrl], params at CMEM[R[base]]` |
-| diagonal_unitary (ID 9) | `// @cqam.diagonal_unitary: apply diag from CMEM[R[base]], dim=R[dim]` |
-| permutation (ID 10) | `// @cqam.permutation: apply sigma from CMEM[R[base]]` |
-
-When no template is found for a kernel, the emitter generates a stub or
-annotation comment instead.
-
-## 6. Kernel Gate Stubs
-
-When `expand_templates` is false and mode is Standalone, the emitter generates
-gate definition stubs for each referenced kernel:
+When `expand_kernels` is false and the mode is Standalone, the emitter
+defines each kernel the program calls that has a circuit:
 
 ```qasm
-gate init q {
-    // init kernel logic
+def entangle(qubit[2] q) {
+    cx q[0], q[1];
+}
+def rotate(qubit[2] q, float[64] theta) {
+    p(theta * 2.0) q[0];
+    p(theta * 1.0) q[1];
 }
 ```
 
-These stubs are omitted in Fragment mode or when template expansion is enabled.
+Fragment mode defines nothing: the program the fragment is embedded in
+defines the subroutines it calls.

@@ -8,5 +8,9 @@ license.workspace = true
 [dependencies]
 cqam-core.workspace = true
 
+[dev-dependencies]
+# The kernel circuits are checked against the simulator's kernels.
+cqam-sim.workspace = true
+
 [lints]
 workspace = true

@@ -175,7 +175,7 @@ The CQAM toolchain is implemented as a Rust workspace of these crates:
 | `cqam-vm` | Execution engine | Instruction dispatch, program status word, fork/merge parallelism, ISR table, resource accounting, purity-based fidelity monitoring |
 | `cqam-run` | CLI runner | Program loader, execution driver, shot-mode sampling, state and resource reporting |
 | `cqam-as` | Assembler | Two-pass assembler (label resolution + encoding), binary `.cqb` format reader/writer, disassembler |
-| `cqam-codegen` | Code generation | Three-stage OpenQASM 3.0 emission pipeline (scan, declare, emit) with kernel template expansion |
+| `cqam-codegen` | Code generation | Three-stage OpenQASM 3.0 emission pipeline (scan, declare, emit); kernels as circuits checked against the simulator |
 | `cqam2qasm` | CLI translator | Command-line interface for CQAM-to-OpenQASM 3.0 translation |
 | `cqam-qpu-ibm`, `cqam-qpu-ionq`, `cqam-qpu-iqm` | Vendor clients | `QpuBackend`s for IBM Quantum (needs the Qiskit C library), IonQ Cloud and IQM Server; enabled in `cqam-run` with `--features ibm`, `ionq`, `iqm` |
 | `cqam-dbg` | Debugger | Interactive TUI step-through debugger: breakpoints, watchpoints, state inspection, statevector or density-matrix backend, noise profiles |
@@ -650,9 +650,10 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 | Option | Description |
 |--------|-------------|
 | `-o <file>` | Output file path (default: stdout) |
-| `--fragment` | Emit body only — no header, no declarations, no gate stubs |
-| `--expand` | Expand kernel invocations to gate-level QASM templates |
-| `--no-expand` | Emit kernel stubs instead of expanding templates |
+| `--fragment` | Emit body only — no header, no declarations, no kernel definitions |
+| `--expand` | Write each kernel's circuit inline (the default without `--fragment`) |
+| `--no-expand` | Call kernels as subroutines instead (the default with `--fragment`) |
+| `--strict` | Refuse a program with an instruction the QASM does not implement |
 | `--doc` | Print the CQAM instruction reference |
 
 Example:
@@ -951,7 +952,7 @@ default implementation uses the `apply_*` methods and `replace_state`.
 | [ISA Reference Card](reference/isa.md) | Complete instruction table, encoding formats, all named constants, binary file format |
 | [Machine Specification](reference/spec.md) | Register files, memory banks, PSW, interrupt model, quantum simulation model (dual backends, fidelity metrics), hybrid execution model, formal operational semantics |
 | [Binary Encoding Reference](reference/opcodes.md) | 32-bit word layout, opcode table, bit-field assignments for all encoding formats |
-| [QASM Generation Semantics](reference/qasm.md) | Codegen pipeline, emit modes, kernel template expansion |
+| [QASM Generation Semantics](reference/qasm.md) | Codegen pipeline, emit modes, kernel circuits |
 | [Instruction Examples](reference/examples.md) | Text-format syntax for every instruction with annotated usage examples |
 
 API documentation from inline Rust doc comments:

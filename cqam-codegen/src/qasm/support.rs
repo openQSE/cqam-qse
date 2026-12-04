@@ -7,8 +7,8 @@
 //! which instructions those are, and why; [`emit_qasm`](super::emit_qasm)
 //! returns them with the QASM.
 
-use super::helpers::load_gate_template;
-use super::types::{EmitConfig, EmitMode};
+use super::kernels::kernel_call;
+use super::types::EmitConfig;
 use cqam_core::instruction::{DistId, Instruction, ObserveMode};
 
 /// An instruction the QASM output does not implement.
@@ -24,8 +24,7 @@ pub struct Unsupported {
 /// Why the QASM for `instr` does not do what `instr` does, or `None` if
 /// it does. The match has no catch-all arm: a new instruction must be
 /// placed.
-/// `qubits` is the size of the program's quantum registers.
-pub(super) fn unsupported(instr: &Instruction, qubits: u8, config: &EmitConfig) -> Option<String> {
+pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<String> {
     let mnemonic = || instr.to_string().split_whitespace().next().unwrap_or_default().to_string();
     let none = |what: &str| Some(format!("{}: {} no QASM equivalent", mnemonic(), what));
     // `dst = op(src)` moves the state from Q[src]; the QASM applies the
@@ -124,29 +123,12 @@ pub(super) fn unsupported(instr: &Instruction, qubits: u8, config: &EmitConfig) 
             mnemonic(),
             dist.name()
         )),
-        Instruction::QKernel { dst, src, kernel, .. } => moved(*dst, *src).or_else(|| {
-            // A fragment without expansion calls the kernel as a gate the
-            // embedding program defines; otherwise its body is the template.
-            let needs_template = config.expand_templates || config.mode == EmitMode::Standalone;
-            if !needs_template {
-                None
-            } else if load_gate_template(&config.template_dir, kernel.name()).is_none() {
-                Some(format!("{}: kernel {} has no QASM template", mnemonic(), kernel.name()))
-            } else {
-                // The templates name qubits 0 to 3.
-                (qubits != 4).then(|| {
-                    format!(
-                        "{}: the {} template is written for 4 qubits; the registers have {}",
-                        mnemonic(),
-                        kernel.name(),
-                        qubits
-                    )
-                })
-            }
+        Instruction::QKernel { dst, src, .. }
+        | Instruction::QKernelF { dst, src, .. }
+        | Instruction::QKernelZ { dst, src, .. } => moved(*dst, *src).or_else(|| {
+            let call = kernel_call(instr, config.register_qubits())?;
+            call.err().map(|reason| format!("{}: {}", mnemonic(), reason))
         }),
-        Instruction::QKernelF { .. } | Instruction::QKernelZ { .. } => {
-            none("a kernel with float or complex parameters has")
-        }
         Instruction::QObserve { mode: ObserveMode::Dist, .. } => None,
         Instruction::QObserve { mode, .. } => none(&format!("{} observation has", mode.name())),
         Instruction::QLoad { .. } | Instruction::QStore { .. } => none("quantum memory (QMEM) has"),

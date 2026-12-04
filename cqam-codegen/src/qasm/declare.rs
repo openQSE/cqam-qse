@@ -1,10 +1,12 @@
 //! Declaration phase of the QASM code generator.
 //!
-//! Emits register declarations and kernel gate stub definitions for the
+//! Emits register declarations and kernel subroutine definitions for the
 //! OpenQASM 3.0 output.
 
-use super::helpers::load_gate_template;
+use super::kernels::{kernel_call, render};
 use super::types::{EmitConfig, EmitMode, UsedRegisters};
+use cqam_core::instruction::Instruction;
+use std::collections::BTreeSet;
 
 // ---------------------------------------------------------------------------
 // Declaration phase
@@ -61,40 +63,34 @@ pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Kernel gate stubs
+// Kernel subroutines
 // ---------------------------------------------------------------------------
 
-/// Emit gate definitions for all referenced kernels.
+/// Define each kernel the program calls, if it has a circuit, as a
+/// subroutine on a register of the configured size: `def fourier(qubit[n]
+/// q) { ... }`, with a `float[64] theta` angle parameter for `rotate` and
+/// `phase_shift`.
 ///
-/// For each unique kernel ID in `used.kernel_ids`, emits a QASM 3.0
-/// `gate` definition. If `config.expand_templates` is true, gate stubs
-/// are NOT emitted (templates are inlined at call sites instead).
-///
-/// Returns an empty string if no kernels are used, if the mode is Fragment,
-/// or if template expansion is enabled.
-pub fn emit_kernel_stubs(used: &UsedRegisters, config: &EmitConfig) -> String {
-    if used.kernel_ids.is_empty() || config.mode == EmitMode::Fragment || config.expand_templates {
+/// Returns an empty string in fragment mode, when kernels are expanded
+/// inline, or when no kernel with a circuit is called.
+pub fn emit_kernel_definitions(program: &[Instruction], config: &EmitConfig) -> String {
+    if config.mode == EmitMode::Fragment || config.expand_kernels {
         return String::new();
     }
-
+    let qubits = config.register_qubits();
+    let mut defined = BTreeSet::new();
     let mut lines: Vec<String> = Vec::new();
-    for &kid in &used.kernel_ids {
-        let kname = kid.name();
-        lines.push(format!("gate {} q {{", kname));
-        match load_gate_template(&config.template_dir, kname) {
-            Some(body) => {
-                for line in body.lines() {
-                    if !line.trim().is_empty() {
-                        lines.push(format!("    {}", line));
-                    }
-                }
-            }
-            None => {
-                lines.push(format!("    // {} kernel logic", kname));
-            }
+    for instr in program {
+        let Some(Ok(call)) = kernel_call(instr, qubits) else {
+            continue;
+        };
+        if !defined.insert(call.kernel) {
+            continue;
         }
+        let angle = if call.angle.is_some() { ", float[64] theta" } else { "" };
+        lines.push(format!("def {}(qubit[{}] q{}) {{", call.kernel.name(), qubits, angle));
+        lines.extend(call.gates.iter().map(|gate| format!("    {}", render(gate, "q", "theta"))));
         lines.push("}".to_string());
     }
-
     lines.join("\n")
 }

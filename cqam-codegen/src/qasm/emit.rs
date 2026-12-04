@@ -4,12 +4,12 @@
 //! `to_qasm()` match) and the `emit_qasm_program()` entry point that
 //! orchestrates the scan-declare-emit pipeline.
 
-use super::declare::{emit_declarations, emit_kernel_stubs};
-use super::helpers::{emit_comparison, hreduce_dst_file, load_template};
+use super::declare::{emit_declarations, emit_kernel_definitions};
+use super::helpers::{emit_comparison, hreduce_dst_file};
+use super::kernels::{kernel_call, render};
 use super::scan::scan_registers;
 use super::support::{Unsupported, unsupported};
 use super::types::{EmitConfig, EmitMode, QasmFormat};
-use cqam_core::config::VmConfig;
 use cqam_core::instruction::{Instruction, ObserveMode, RotAxis};
 use cqam_core::parser::ParsedProgram;
 
@@ -272,42 +272,37 @@ impl QasmFormat for Instruction {
                 ]
             }
             Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
-                let kname = kernel.name();
                 let header = format!(
                     "// QKernel: q{} = {}(q{}, ctx=[R{}, R{}])",
-                    dst, kname, src, ctx0, ctx1
+                    dst,
+                    kernel.name(),
+                    src,
+                    ctx0,
+                    ctx1
                 );
-
-                if config.expand_templates {
-                    match load_template(&config.template_dir, kname, *dst, *src, *ctx0, *ctx1) {
-                        Some(expanded) => {
-                            let mut lines = vec![header];
-                            for line in expanded.lines() {
-                                lines.push(line.to_string());
-                            }
-                            lines
-                        }
-                        None => {
-                            vec![header, format!("// [Missing QASM template for {}]", kname)]
-                        }
-                    }
-                } else {
-                    vec![header, format!("{} q{};", kname, dst)]
-                }
+                kernel_lines(header, self, *dst, config)
             }
             Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
-                let kname = kernel.name();
-                vec![format!(
+                let header = format!(
                     "// QKernelF: q{} = {}(q{}, ctx=[F{}, F{}])",
-                    dst, kname, src, fctx0, fctx1
-                )]
+                    dst,
+                    kernel.name(),
+                    src,
+                    fctx0,
+                    fctx1
+                );
+                kernel_lines(header, self, *dst, config)
             }
             Instruction::QKernelZ { dst, src, kernel, zctx0, zctx1 } => {
-                let kname = kernel.name();
-                vec![format!(
+                let header = format!(
                     "// QKernelZ: q{} = {}(q{}, ctx=[Z{}, Z{}])",
-                    dst, kname, src, zctx0, zctx1
-                )]
+                    dst,
+                    kernel.name(),
+                    src,
+                    zctx0,
+                    zctx1
+                );
+                kernel_lines(header, self, *dst, config)
             }
             Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1: _ } => match *mode {
                 ObserveMode::Dist => vec![format!("H{} = measure q{};", dst_h, src_q)],
@@ -503,6 +498,27 @@ impl QasmFormat for Instruction {
     }
 }
 
+/// The QASM of a kernel instruction: `header`, then the kernel's circuit on
+/// `q{dst}` when expanding, or else a call of the subroutine that
+/// [`emit_kernel_definitions`] defines. A kernel without a circuit gets a
+/// comment saying why.
+fn kernel_lines(header: String, instr: &Instruction, dst: u8, config: &EmitConfig) -> Vec<String> {
+    let mut lines = vec![header];
+    let reg = format!("q{}", dst);
+    match kernel_call(instr, config.register_qubits()).expect("a kernel instruction") {
+        Ok(call) if config.expand_kernels => {
+            let angle = call.angle.as_deref().unwrap_or_default();
+            lines.extend(call.gates.iter().map(|gate| render(gate, &reg, angle)));
+        }
+        Ok(call) => match call.angle {
+            Some(angle) => lines.push(format!("{}({}, {});", call.kernel.name(), reg, angle)),
+            None => lines.push(format!("{}({});", call.kernel.name(), reg)),
+        },
+        Err(reason) => lines.push(format!("// no QASM circuit: {}", reason)),
+    }
+    lines
+}
+
 // ---------------------------------------------------------------------------
 // Program emission (pipeline orchestrator)
 // ---------------------------------------------------------------------------
@@ -517,7 +533,7 @@ impl QasmFormat for Instruction {
 /// In Standalone mode, the output includes:
 ///   - OPENQASM 3.0 header and include
 ///   - Register declarations
-///   - Kernel gate definitions (when not expanding templates)
+///   - Kernel subroutine definitions (when not expanding kernels)
 ///   - Program body
 ///   - Footer comment
 ///
@@ -527,7 +543,7 @@ impl QasmFormat for Instruction {
 /// registers have the VM's default size (2 qubits), without the list of
 /// what it does not implement.
 pub fn emit_qasm_program(program: &[Instruction], config: &EmitConfig) -> String {
-    emit(program, VmConfig::default().default_qubits, config).qasm
+    emit(program, config).qasm
 }
 
 /// QASM for a program, and what it does not implement.
@@ -545,27 +561,27 @@ pub struct Emitted {
 /// not implement (see [`Emitted::unsupported`]).
 ///
 /// Each quantum register is a `qubit[n]` and each hybrid register a
-/// `bit[n]`, where n is the `#! qubits` pragma, or the VM's default of 2
-/// qubits without one.
+/// `bit[n]`, where n is [`EmitConfig::qubits`], or else the `#! qubits`
+/// pragma, or else the VM's default of 2 qubits.
 pub fn emit_qasm(program: &ParsedProgram, config: &EmitConfig) -> Emitted {
-    let qubits = program.metadata.qubits.unwrap_or(VmConfig::default().default_qubits);
-    emit(&program.instructions, qubits, config)
+    let config = EmitConfig { qubits: config.qubits.or(program.metadata.qubits), ..config.clone() };
+    emit(&program.instructions, &config)
 }
 
-/// The QASM of `program`, whose quantum registers have `qubits` qubits.
-fn emit(program: &[Instruction], qubits: u8, config: &EmitConfig) -> Emitted {
+/// The QASM of `program`, and what it does not implement.
+fn emit(program: &[Instruction], config: &EmitConfig) -> Emitted {
     let unsupported = program
         .iter()
         .enumerate()
         .filter_map(|(index, instr)| {
-            unsupported(instr, qubits, config).map(|reason| Unsupported { index, reason })
+            unsupported(instr, config).map(|reason| Unsupported { index, reason })
         })
         .collect();
-    Emitted { qasm: emit_lines(program, qubits, config), unsupported }
+    Emitted { qasm: emit_lines(program, config), unsupported }
 }
 
 /// The QASM text of [`emit`].
-fn emit_lines(program: &[Instruction], qubits: u8, config: &EmitConfig) -> String {
+fn emit_lines(program: &[Instruction], config: &EmitConfig) -> String {
     // 1. Scan
     let used = scan_registers(program);
 
@@ -579,21 +595,19 @@ fn emit_lines(program: &[Instruction], qubits: u8, config: &EmitConfig) -> Strin
         lines.push(String::new());
 
         // Declarations
-        let decls = emit_declarations(&used, qubits);
+        let decls = emit_declarations(&used, config.register_qubits());
         if !decls.is_empty() {
             lines.push("// === CQAM Register Declarations ===".to_string());
             lines.push(decls);
             lines.push(String::new());
         }
 
-        // Kernel gate stubs (only when not expanding templates inline)
-        if !config.expand_templates {
-            let stubs = emit_kernel_stubs(&used, config);
-            if !stubs.is_empty() {
-                lines.push("// === Kernel Gate Definitions ===".to_string());
-                lines.push(stubs);
-                lines.push(String::new());
-            }
+        // Kernel subroutines (only when not expanding kernels inline)
+        let definitions = emit_kernel_definitions(program, config);
+        if !definitions.is_empty() {
+            lines.push("// === Kernel Definitions ===".to_string());
+            lines.push(definitions);
+            lines.push(String::new());
         }
 
         lines.push("// === Program Body ===".to_string());

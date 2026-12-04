@@ -4,6 +4,7 @@
 //! census struct (`UsedRegisters`), and the `QasmFormat` trait for converting
 //! CQAM instructions into OpenQASM 3.0 strings.
 
+use cqam_core::config::VmConfig;
 use cqam_core::instruction::KernelId;
 use std::collections::BTreeSet;
 
@@ -16,7 +17,8 @@ use std::collections::BTreeSet;
 pub enum EmitMode {
     /// Full program: OPENQASM header, includes, declarations, body, footer.
     Standalone,
-    /// Body only: no header, no includes, no declarations, no gate stubs.
+    /// Body only: no header, no includes, no declarations, no kernel
+    /// definitions.
     /// Suitable for embedding in a larger QASM program.
     Fragment,
 }
@@ -26,32 +28,35 @@ pub enum EmitMode {
 pub struct EmitConfig {
     /// Standalone or fragment mode.
     pub mode: EmitMode,
-    /// Whether to expand kernel templates from disk.
-    pub expand_templates: bool,
-    /// Base directory for template file lookup.
-    /// Default: "kernels/qasm_templates"
-    pub template_dir: String,
+    /// Write each kernel's circuit inline. Otherwise a kernel is called
+    /// as a subroutine (`fourier(q0);`), which standalone output defines.
+    pub expand_kernels: bool,
+    /// The size of the quantum registers, in qubits. `None`: the program's
+    /// `#! qubits` pragma, or the VM's default of 2 without one.
+    pub qubits: Option<u8>,
 }
 
 impl Default for EmitConfig {
     fn default() -> Self {
-        EmitConfig {
-            mode: EmitMode::Standalone,
-            expand_templates: false,
-            template_dir: "kernels/qasm_templates".to_string(),
-        }
+        EmitConfig { mode: EmitMode::Standalone, expand_kernels: false, qubits: None }
     }
 }
 
 impl EmitConfig {
-    /// Create a standalone config with template expansion enabled.
+    /// Create a standalone config with kernel expansion enabled.
     pub fn standalone() -> Self {
-        EmitConfig { mode: EmitMode::Standalone, expand_templates: true, ..Default::default() }
+        EmitConfig { mode: EmitMode::Standalone, expand_kernels: true, ..Default::default() }
     }
 
-    /// Create a fragment config with template expansion disabled.
+    /// Create a fragment config with kernel expansion disabled.
     pub fn fragment() -> Self {
-        EmitConfig { mode: EmitMode::Fragment, expand_templates: false, ..Default::default() }
+        EmitConfig { mode: EmitMode::Fragment, expand_kernels: false, ..Default::default() }
+    }
+
+    /// The size of the quantum registers: [`EmitConfig::qubits`], or the
+    /// VM's default of 2.
+    pub fn register_qubits(&self) -> u8 {
+        self.qubits.unwrap_or(VmConfig::default().default_qubits)
     }
 }
 

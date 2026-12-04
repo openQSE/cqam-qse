@@ -8,13 +8,14 @@
 mod declare;
 mod emit;
 mod helpers;
+mod kernels;
 mod scan;
 mod support;
 mod types;
 
-pub use declare::{emit_declarations, emit_kernel_stubs};
+pub use declare::{emit_declarations, emit_kernel_definitions};
 pub use emit::{Emitted, emit_qasm, emit_qasm_program};
-pub use helpers::{load_gate_template, load_template};
+pub use kernels::{Gate, kernel_circuit, takes_angle};
 pub use scan::scan_registers;
 pub use support::Unsupported;
 pub use types::{EmitConfig, EmitMode, QasmFormat, UsedRegisters};

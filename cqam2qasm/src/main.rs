@@ -22,15 +22,17 @@ struct Cli {
     #[arg(short = 'o', long = "out", value_name = "FILE")]
     out: Option<PathBuf>,
 
-    /// Emit the body only: no header, declarations or gate stubs
+    /// Emit the body only: no header, declarations or kernel definitions
     #[arg(long)]
     fragment: bool,
 
-    /// Expand kernel templates (the default for a standalone program)
+    /// Write each kernel's circuit inline (the default for a standalone
+    /// program)
     #[arg(long, conflicts_with = "no_expand")]
     expand: bool,
 
-    /// Emit kernel stubs instead of expanding templates (the default with
+    /// Call kernels as subroutines, defined in a standalone program,
+    /// instead of writing their circuits inline (the default with
     /// --fragment)
     #[arg(long)]
     no_expand: bool,
@@ -131,14 +133,11 @@ fn main() {
 
     let mode = if cli.fragment { EmitMode::Fragment } else { EmitMode::Standalone };
 
-    // Template expansion defaults:
-    //   Standalone -> true (expand by default)
-    //   Fragment   -> false (no expansion by default)
-    // --expand / --no-expand override the default
-    let expand_templates = cli.expand || (!cli.no_expand && !cli.fragment);
+    // Kernels are expanded by default in a standalone program, and called
+    // by default in a fragment; --expand and --no-expand choose.
+    let expand_kernels = cli.expand || (!cli.no_expand && !cli.fragment);
 
-    let config =
-        EmitConfig { mode, expand_templates, template_dir: "kernels/qasm_templates".to_string() };
+    let config = EmitConfig { mode, expand_kernels, qubits: None };
 
     let emitted = emit_qasm(&parsed, &config);
     report_unsupported(&emitted.unsupported, &parsed.source_lines, &input_path, cli.strict);
