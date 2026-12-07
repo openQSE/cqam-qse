@@ -37,16 +37,17 @@ cp -r ftdetect syntax indent ~/.config/nvim/
 ## Features
 
 - Filetype detection for `.cqam` files
-- Syntax highlighting for all 71 ISA instructions
+- Syntax highlighting for all 101 instructions, `nop`, `label` and the conditional
+  jump aliases (`jeq`, `jz`, `jsup`, ...), in any case
 - Quantum operations highlighted distinctly from classical
 - Register files color-coded by type (R=integer, F=float, Z=complex, Q=quantum, H=hybrid)
-- Named constants: distribution IDs (`zero`/`unif`/`bell`/`ghzs`), kernel IDs, reduce functions, flags
-- `ecall` procedure names, observe modes, rotation axes
-- String literals with escape sequences
-- Complex number literals (aJb format)
+- Named constants: distribution IDs (`zero`/`unif`/`bell`/`ghzs`), kernel IDs, reduce functions, the 15 PSW flags
+- `ecall` procedure names, observe modes, `qrot` axes (`x`/`y`/`z`)
+- String literals with escape sequences (`\n`, `\t`, `\\`, `\"`, `\0`)
+- Complex number literals (`ajb` format)
 - Label definitions and @label references
-- Section headers and data directives
-- Comment highlighting with TODO/FIXME/XXX support
+- Section headers (`.data`, `.code`, `.shared`, `.private`) and data directives
+- `#` and `//` comments, with TODO/FIXME/XXX/NOTE support
 - Auto-indentation (4 spaces for instructions, 0 for labels/sections)
 
 ## Highlight Groups
@@ -63,6 +64,6 @@ cp -r ftdetect syntax indent ~/.config/nvim/
 | Special | Magenta | Q-registers, H-registers, label refs |
 | String | Green | String literals |
 | Number | Orange | Integer and float literals |
-| Comment | Gray | Comments (#) |
-| PreProc | Blue | Pragmas (#!), directives (.ascii, .org) |
+| Comment | Gray | Comments (`#`, `//`) |
+| PreProc | Blue | Pragmas (`#!`), directives (`.ascii`, `.org`, `.equ`, ...) |
 | Label | Yellow bold | Label definitions |
