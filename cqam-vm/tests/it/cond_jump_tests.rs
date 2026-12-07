@@ -2,6 +2,7 @@
 //! and all assembler aliases (JEQ/JNE/JLT/JGE/JZ/JNZ/JOV/JNO + quantum aliases).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use cqam_core::instruction::{FlagId, Instruction};
 use cqam_core::opcode::{decode, encode};
@@ -139,7 +140,7 @@ fn jmpfn_jumps_when_flag_clear() {
         Instruction::Label("target".to_string()),
         Instruction::Nop,
     ]);
-    ctx.labels.insert("target".to_string(), 5);
+    Arc::make_mut(&mut ctx.labels).insert("target".to_string(), 5);
     ctx.psw.zf = false;
     let old_pc = ctx.pc;
     execute_instruction(
@@ -159,7 +160,7 @@ fn jmpfn_does_not_jump_when_flag_set() {
     let mut be = SimulationBackend::new();
     let mut ctx =
         ExecutionContext::new(vec![Instruction::Nop, Instruction::Label("target".to_string())]);
-    ctx.labels.insert("target".to_string(), 1);
+    Arc::make_mut(&mut ctx.labels).insert("target".to_string(), 1);
     ctx.psw.zf = true; // flag IS set → should NOT jump
     let start_pc = ctx.pc;
     execute_instruction(
@@ -187,7 +188,7 @@ fn jgt_jumps_when_greater_than() {
         Instruction::Nop,
         Instruction::Label("tgt".to_string()),
     ]);
-    ctx.labels.insert("tgt".to_string(), 3);
+    Arc::make_mut(&mut ctx.labels).insert("tgt".to_string(), 3);
     // ZF=0, NF=false, OF=false → NF==OF → JGT should jump
     ctx.psw.zf = false;
     ctx.psw.nf = false;
@@ -208,7 +209,7 @@ fn jgt_does_not_jump_when_equal() {
     let mut be = SimulationBackend::new();
     let mut ctx =
         ExecutionContext::new(vec![Instruction::Nop, Instruction::Label("tgt".to_string())]);
-    ctx.labels.insert("tgt".to_string(), 1);
+    Arc::make_mut(&mut ctx.labels).insert("tgt".to_string(), 1);
     // ZF=1 → equal, NOT greater than
     ctx.psw.zf = true;
     ctx.psw.nf = false;
@@ -233,7 +234,7 @@ fn jle_jumps_when_equal() {
         Instruction::Nop,
         Instruction::Label("tgt".to_string()),
     ]);
-    ctx.labels.insert("tgt".to_string(), 2);
+    Arc::make_mut(&mut ctx.labels).insert("tgt".to_string(), 2);
     // ZF=1 → ZF=1 OR NF!=OF → should jump
     ctx.psw.zf = true;
     ctx.psw.nf = false;
@@ -257,7 +258,7 @@ fn jle_jumps_when_less_than() {
         Instruction::Nop,
         Instruction::Label("tgt".to_string()),
     ]);
-    ctx.labels.insert("tgt".to_string(), 2);
+    Arc::make_mut(&mut ctx.labels).insert("tgt".to_string(), 2);
     // NF=true, OF=false → NF!=OF → should jump (less-than case)
     ctx.psw.zf = false;
     ctx.psw.nf = true;
@@ -278,7 +279,7 @@ fn jle_does_not_jump_when_greater_than() {
     let mut be = SimulationBackend::new();
     let mut ctx =
         ExecutionContext::new(vec![Instruction::Nop, Instruction::Label("tgt".to_string())]);
-    ctx.labels.insert("tgt".to_string(), 1);
+    Arc::make_mut(&mut ctx.labels).insert("tgt".to_string(), 1);
     // ZF=0, NF=false, OF=false → NOT (ZF=1 OR NF!=OF) → should NOT jump
     ctx.psw.zf = false;
     ctx.psw.nf = false;

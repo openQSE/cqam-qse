@@ -51,6 +51,12 @@ fn test_label_resolution_cache() {
 }
 
 #[test]
+fn a_copy_of_a_context_shares_its_labels() {
+    let ctx = ExecutionContext::new(vec![Instruction::Label("start".into()), Instruction::Halt]);
+    assert!(std::sync::Arc::ptr_eq(&ctx.clone().labels, &ctx.labels));
+}
+
+#[test]
 fn test_jump_to_label() {
     let program = vec![Instruction::Label("TARGET".into()), Instruction::ILdi { dst: 0, imm: 1 }];
 

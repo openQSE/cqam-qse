@@ -78,8 +78,10 @@ pub struct ExecutionContext {
     pub program: Arc<[Instruction]>,
 
     /// Label resolution cache: label name -> instruction index.
-    /// Populated once during construction by `resolve_labels()`.
-    pub labels: HashMap<String, usize>,
+    /// Populated once during construction by `resolve_labels()`, then
+    /// shared, like the program, by every copy of the context (HFORK's
+    /// workers, the shot loop's replays).
+    pub labels: Arc<HashMap<String, usize>>,
 
     /// Thread identity (0 = primary/single-threaded, 1..N-1 = workers).
     pub thread_id: u16,
@@ -141,7 +143,7 @@ impl ExecutionContext {
             config: VmConfig::default(),
             isr_table: IsrTable::new(),
             resource_tracker: ResourceTracker::new(),
-            labels: HashMap::new(),
+            labels: Arc::default(),
             thread_id: 0,
             thread_count: 1,
             in_atomic_section: false,
@@ -353,11 +355,10 @@ impl ExecutionContext {
     /// Called once during construction. Subsequent label lookups are O(1)
     /// via the HashMap, replacing the previous O(n) linear scan per jump.
     fn resolve_labels(&mut self) {
-        self.labels.clear();
-        for (idx, instr) in self.program.iter().enumerate() {
-            if let Instruction::Label(name) = instr {
-                self.labels.insert(name.clone(), idx);
-            }
-        }
+        let labels = self.program.iter().enumerate().filter_map(|(idx, instr)| match instr {
+            Instruction::Label(name) => Some((name.clone(), idx)),
+            _ => None,
+        });
+        self.labels = Arc::new(labels.collect());
     }
 }
