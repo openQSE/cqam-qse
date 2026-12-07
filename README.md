@@ -655,8 +655,10 @@ cargo run --bin cqam-as -- --disassemble <file.cqb> [-o <output.cqam>]
 ```
 
 The `.cqb` binary format uses a fixed 12-byte header (magic, version, entry
-point, code length) followed by 32-bit instruction words and an optional debug
-symbol section for label restoration during disassembly.
+point, code length) followed by 32-bit instruction words, then sections for
+the `.data`, `.shared` and `.private` contents and the pragmas, and, with
+`--debug`, the label names that disassembly restores (see the
+[ISA reference](reference/isa.md), §6). A `.cqb` runs as its source does.
 
 | Option | Description |
 |--------|-------------|
