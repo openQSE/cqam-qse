@@ -19,7 +19,7 @@ pub fn decompose_rotate(wires: &[QWire], theta: f64) -> Vec<Op> {
     binary_phase_ramp(wires, theta)
 }
 
-/// diag(e^{i*theta*k}) over the wires (wires[0] = MSB), exactly.
+/// `diag(e^{i*theta*k})` over the wires (`wires[0]` = MSB), exactly.
 ///
 /// The phase of basis state k is theta * sum_j 2^{n-1-j} k_j, one phase gate
 /// P(theta * 2^{n-1-j}) per qubit. Each is emitted as Rz, which is P times

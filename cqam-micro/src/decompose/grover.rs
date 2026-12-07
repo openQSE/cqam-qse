@@ -71,9 +71,9 @@ fn reset_gadget(c0: QWire, c1: QWire, target: QWire) -> Vec<Op> {
 /// For m >= 4: double-pass action/reset cascade (Iten 2016), ~8m CX.
 ///
 /// The algorithm uses TWO passes over the cascade. Each pass:
-///   1. Toffoli(c[m-1], d[m-3], target)    — fires when controls[-1] AND dirty[-1] set
+///   1. `Toffoli(c[m-1], d[m-3], target)`    — fires when controls[-1] AND dirty[-1] set
 ///   2. action_gadget cascade (reverse order)
-///   3. RCCX(c[0], c[1], d[0])
+///   3. `RCCX(c[0], c[1], d[0])`
 ///   4. reset_gadget cascade (forward order)
 ///
 /// The two passes together produce the exact MCX action despite dirty ancillae.

@@ -39,13 +39,13 @@ pub fn decompose_diagonal_unitary(
 }
 
 /// Convert a phase vector into an Rz+CNOT gate sequence implementing
-/// the diagonal unitary diag(e^{i*phases[0]}, ..., e^{i*phases[2^n-1]}).
+/// the diagonal unitary `diag(e^{i*phases[0]}, ..., e^{i*phases[2^n-1]})`.
 ///
 /// Uses the Walsh-Hadamard synthesis; the mean phase is emitted as a
 /// GlobalPhase, so the sequence is exact.
 ///
-/// Convention: wires[0] is the MSB qubit. phases[k] is indexed where
-/// the MSB of k corresponds to wires[0] and LSB to wires[n-1].
+/// Convention: `wires[0]` is the MSB qubit. `phases[k]` is indexed where
+/// the MSB of k corresponds to `wires[0]` and LSB to `wires[n-1]`.
 pub(super) fn diagonal_to_gates(wires: &[QWire], phases: &[f64]) -> Vec<Op> {
     let n = wires.len();
     if n == 0 || phases.is_empty() {
@@ -77,7 +77,7 @@ pub(super) fn diagonal_to_gates(wires: &[QWire], phases: &[f64]) -> Vec<Op> {
 }
 
 /// Compute Walsh-Hadamard coefficients.
-/// alpha[k] = (1/dim) * sum_j phases[j] * (-1)^{popcount(j & k)}
+/// `alpha[k] = (1/dim) * sum_j phases[j] * (-1)^{popcount(j & k)}`
 fn wht_coefficients(phases: &[f64]) -> Vec<f64> {
     let dim = phases.len();
     let mut alpha = phases.to_vec();
@@ -103,7 +103,7 @@ fn wht_coefficients(phases: &[f64]) -> Vec<f64> {
 }
 
 /// Gray-code parity network for the terms `alpha[1..]` of a Walsh-Hadamard
-/// expansion: each term k becomes Rz(-2 alpha[k]) on a wire holding the
+/// expansion: each term k becomes `Rz(-2 alpha[k])` on a wire holding the
 /// parity of the bits set in k (bit b is wire `wires[n-1-b]`).
 ///
 /// The terms whose highest bit is t are taken together, on the wire of bit

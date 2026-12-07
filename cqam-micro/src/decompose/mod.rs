@@ -136,8 +136,8 @@ pub fn decompose_to_standard(
 ///
 /// - Zero: no gates needed (already |0...0>).
 /// - Uniform: H on every wire → equal superposition.
-/// - Bell: H on wire[0], CX(wire[0], wire[1]). Requires >= 2 wires.
-/// - Ghz: H on wire[0], CX(wire[0], wire[k]) for k in 1..n.
+/// - Bell: H on `wire[0]`, `CX(wire[0], wire[1])`. Requires >= 2 wires.
+/// - Ghz: H on `wire[0]`, `CX(wire[0], wire[k])` for k in 1..n.
 fn decompose_prep_dist(wires: &[QWire], dist: DistId) -> Vec<Op> {
     match dist {
         DistId::Zero => vec![],
@@ -304,7 +304,7 @@ fn decompose_init(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
 // Kernel: Entangle
 // =============================================================================
 
-/// Decompose Entangle kernel: CX(wires[0], wires[1]).
+/// Decompose Entangle kernel: `CX(wires[0], wires[1])`.
 fn decompose_entangle(wires: &[QWire]) -> Result<Vec<Op>, MicroError> {
     if wires.len() < 2 {
         return Err(MicroError::DecompositionFailed {
