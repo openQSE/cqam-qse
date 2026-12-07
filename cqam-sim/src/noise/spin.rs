@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 /// Noise parameters for semiconductor spin qubits.
 #[derive(Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SpinQubitNoise {
     /// T1 relaxation time in seconds.
     pub t1: f64,

@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 /// Noise parameters for neutral atom (Rydberg) qubits.
 #[derive(Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct NeutralAtomNoise {
     /// T1 (trap lifetime) in seconds.
     pub t1: f64,

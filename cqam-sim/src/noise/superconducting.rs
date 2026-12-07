@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 /// Noise parameters for superconducting transmon qubits.
 #[derive(Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SuperconductingNoise {
     /// T1 relaxation time in seconds.
     pub t1: f64,

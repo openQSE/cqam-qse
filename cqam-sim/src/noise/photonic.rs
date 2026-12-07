@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 /// Noise parameters for photonic qubits.
 #[derive(Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PhotonicNoise {
     /// Photon loss per optical component in linear scale.
     pub loss_per_component: f64,

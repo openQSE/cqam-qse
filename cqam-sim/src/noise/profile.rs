@@ -70,16 +70,10 @@ pub fn is_profile_file(spec: &str) -> bool {
     spec.ends_with(".toml")
 }
 
-/// TOML envelope used to read the `modality` field before full deserialization.
-#[derive(serde::Deserialize)]
-struct NoiseTomlEnvelope {
-    modality: String,
-}
-
 /// Build a noise model from a built-in profile name or a `.toml` file path.
 ///
 /// A file's `modality` field selects the model; its other fields override
-/// that model's defaults. A name selects a built-in profile with default
+/// that model's defaults, and a field the model does not have is an error. A name selects a built-in profile with default
 /// parameters (see [`BUILTIN_PROFILES`]).
 ///
 /// Prints a warning to stderr (once per process for each profile and
@@ -145,26 +139,43 @@ pub fn build_noise_model_from_toml(
     content: &str,
     origin: &str,
 ) -> Result<Arc<dyn NoiseModel>, CqamError> {
-    let envelope: NoiseTomlEnvelope = toml::from_str(content).map_err(|e| {
+    let mut params: toml::Table = toml::from_str(content).map_err(|e| {
         CqamError::ConfigError(format!("Failed to parse noise TOML '{}': {}", origin, e))
     })?;
+    // The modality picks the model; the rest are its parameters.
+    let modality = match params.remove("modality") {
+        Some(toml::Value::String(modality)) => modality,
+        Some(_) => {
+            return Err(CqamError::ConfigError(format!(
+                "noise TOML '{}': `modality` must be a string",
+                origin
+            )));
+        }
+        None => {
+            return Err(CqamError::ConfigError(format!(
+                "noise TOML '{}' has no `modality` (one of: {})",
+                origin,
+                BUILTIN_PROFILES.join(", ")
+            )));
+        }
+    };
 
     fn parse<T: serde::de::DeserializeOwned + NoiseModel + 'static>(
-        content: &str,
+        params: toml::Table,
         modality: &str,
     ) -> Result<Arc<dyn NoiseModel>, CqamError> {
-        let model: T = toml::from_str(content).map_err(|e| {
+        let model: T = toml::Value::Table(params).try_into().map_err(|e| {
             CqamError::ConfigError(format!("Failed to parse {} noise config: {}", modality, e))
         })?;
         Ok(Arc::new(model))
     }
 
-    match envelope.modality.as_str() {
-        "superconducting" => parse::<SuperconductingNoise>(content, "superconducting"),
-        "trapped-ion" => parse::<TrappedIonNoise>(content, "trapped-ion"),
-        "neutral-atom" => parse::<NeutralAtomNoise>(content, "neutral-atom"),
-        "photonic" => parse::<PhotonicNoise>(content, "photonic"),
-        "spin" => parse::<SpinQubitNoise>(content, "spin"),
+    match modality.as_str() {
+        "superconducting" => parse::<SuperconductingNoise>(params, "superconducting"),
+        "trapped-ion" => parse::<TrappedIonNoise>(params, "trapped-ion"),
+        "neutral-atom" => parse::<NeutralAtomNoise>(params, "neutral-atom"),
+        "photonic" => parse::<PhotonicNoise>(params, "photonic"),
+        "spin" => parse::<SpinQubitNoise>(params, "spin"),
         other => Err(CqamError::ConfigError(format!(
             "unknown modality '{}' in noise TOML '{}'. Valid: {}",
             other,
@@ -197,6 +208,27 @@ mod tests {
         assert_eq!(model.name(), "superconducting");
         assert_eq!(model.single_gate_time(), 1e-6);
         assert!(build_noise_model_from_toml("modality = \"x\"", "inline").is_err());
+    }
+
+    #[test]
+    fn a_misspelt_profile_key_is_an_error() {
+        let err = |content: &str| {
+            build_noise_model_from_toml(content, "inline").err().map(|e| e.to_string())
+        };
+        let typo = err("modality = \"superconducting\"\nsingle_gate_tim = 1e-6\n");
+        assert!(typo.as_deref().is_some_and(|e| e.contains("unknown field `single_gate_tim`")));
+        // Another modality's parameter is no parameter of this one.
+        let other = err("modality = \"spin\"\nms_gate_error = 0.01\n");
+        assert!(other.as_deref().is_some_and(|e| e.contains("unknown field `ms_gate_error`")));
+        let missing = err("t1 = 1.0\n");
+        assert!(missing.as_deref().is_some_and(|e| e.contains("modality")), "{:?}", missing);
+
+        let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/noise_profiles");
+        for entry in fs::read_dir(examples).unwrap() {
+            let path = entry.unwrap().path();
+            let spec = path.to_str().unwrap();
+            assert!(build_noise_model_quietly(spec).is_ok(), "{}", spec);
+        }
     }
 
     #[test]
