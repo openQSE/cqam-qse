@@ -61,8 +61,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --no-deps
-      - run: cargo doc --no-deps -p cqam-engine -p cqam-sim -p cqam-run --features gpu
+      # Private items too: their docs had 96 broken links that nothing saw.
+      # Cargo passes the flag to workspace crates only.
+      - run: cargo doc --no-deps --document-private-items
+      - run: cargo doc --no-deps --document-private-items -p cqam-engine -p cqam-sim -p cqam-run --features gpu
 
   msrv:
     runs-on: ubuntu-latest
