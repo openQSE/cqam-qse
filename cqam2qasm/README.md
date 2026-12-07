@@ -16,8 +16,8 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `-o <file>` | Write output to `<file>` (default: stdout) |
-| `--fragment` | Emit the circuit body only — no QASM header, no register declarations, no kernel definitions |
+| `-o, --out <file>` | Write output to `<file>` (default: stdout) |
+| `--fragment` | Emit the circuit body only — no QASM header, no register declarations, no gate or kernel subroutine definitions |
 | `--expand` | Write each kernel's circuit inline (the default without `--fragment`) |
 | `--no-expand` | Call kernels as subroutines, defined in standalone output (the default with `--fragment`) |
 | `--strict` | Refuse a program with an instruction the QASM does not implement (exit status 1, no output) |
@@ -59,18 +59,25 @@ declarations and the subroutines it calls already exist.
 `fourier(q0);`, the translator writes the kernel's circuit inline. init,
 entangle, fourier, fourier_inv, diffuse, rotate and phase_shift have
 circuits, for the register size of the program's `#! qubits` pragma, and
-each equals the simulator's kernel. grover_iter, controlled_u,
+each equals the simulator's kernel up to a global phase. grover_iter, controlled_u,
 diagonal_unitary and permutation take their targets or tables at run time
 and have none; see [the QASM reference](../reference/qasm.md#5-kernel-circuits).
 
 ## Instruction Translation
 
-CQAM instructions that have direct QASM equivalents — single-qubit gates
-(`qhadm`, `qflip`, `qphase`, `qrot`), two-qubit gates (`qcnot`, `qcz`, `qswap`), and
-measurement (`qmeas`) — are translated literally. Instructions with no QASM
-equivalent — classical memory, jumps, threads, hybrid reductions, host calls —
-are written as `// @cqam...` comments, so the program still reads in order,
-but the QASM then does not do what the CQAM program does. `cqam2qasm` warns
+Integer, float and complex arithmetic, preparations of `zero`, `unif`,
+`bell` and `ghzs`, kernels with circuits and `qobserve` in `dist` mode
+translate to QASM statements. The gates take their qubits from integer
+registers, known at run time, so each becomes a call of a subroutine that
+compares the registers with every qubit index: `qcnot`, `qcz`, `qswap`,
+`qrot`, `qreset` and `qmeas` (`cx_at(q0, R0, R1);`), and the masked gates
+`qhadm`, `qflip` and `qphase` (`h_mask(q0, R2);`). A standalone program
+defines the subroutines it calls. Instructions with no QASM equivalent —
+classical memory, jumps, flag comparisons, threads, hybrid reductions,
+interrupts, host calls, `prob` and `sample` observations and the others
+[the QASM reference](../reference/qasm.md#7-what-the-qasm-does-not-implement)
+lists — are written as comments, so the program still reads in order, but
+the QASM then does not do what the CQAM program does. `cqam2qasm` warns
 about each of them on stderr, with its source lines, and `--strict` refuses
 the program instead.
 
