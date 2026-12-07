@@ -251,7 +251,10 @@ impl QpuBackend for IbmQpuBackend {
             let (batch_counts, batch_shots) = result_to_counts(&result);
             // As IonQ's: the total stops at u32::MAX rather than overflow.
             total_shots = total_shots.saturating_add(batch_shots);
-            remaining_budget = remaining_budget.saturating_sub(batch_shots);
+            // The budget pays for the shots asked for (batch_size is at most
+            // what is left). Charging the samples returned instead never
+            // ended the loop when jobs returned none.
+            remaining_budget -= batch_size;
             estimator.update(&batch_counts);
 
             batches += 1;
