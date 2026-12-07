@@ -169,7 +169,7 @@ qprep q0, unif       # Prepares a 4-qubit uniform state
 
     qkernel grov, q0, q0, r0, r1   # one Grover iteration
     jsup superpos_active            # always taken: grov sets SF
-    jent entangled                  # always taken: grov sets EF
+    jent entangled                  # not taken: grov does not set EF
     jinf interference_present       # always taken: grov sets IF
 
     qkernel entg, q1, q0, r0, r1   # entangle
@@ -281,7 +281,8 @@ Four-letter kernel mnemonics: `unit` (init), `entg` (entangle), `qfft` (fourier)
     qprep q0, zero           # |00> state (2 qubits)
     ildi r0, 0               # ctrl = qubit 0
     ildi r1, 1               # tgt  = qubit 1
-    qhadm q1, q0, r0         # Hadamard on qubit 0 -> (|00>+|10>)/sqrt(2)
+    ildi r2, 1               # mask = qubit 0
+    qhadm q1, q0, r2         # Hadamard on qubit 0 -> (|00>+|10>)/sqrt(2)
     qcnot q2, q1, r0, r1     # CNOT -> Bell state (|00>+|11>)/sqrt(2)
 
 ### `qrot` example (Rx rotation)
@@ -381,7 +382,7 @@ bookkeeping operation on the register file.
 
     qprep q0, unif           # q0 = uniform superposition
     qprep q1, zero           # q1 = |0...0>
-    qkernel qfft, q2, q0, r0, r1   # q2 = QFT result; q0 consumed
+    qkernel qfft, q2, q0, r0, r1   # q2 = QFT result; q0 unchanged
 
     # A downstream routine expects its input in q1, but the result is in q2.
     # Rename the slots at zero cost:
@@ -413,9 +414,11 @@ Masked gates apply single-qubit gates to qubits selected by a classical bitmask:
 
 ### `qtensor` example
 
+    #! qubits 1
     qprep q0, zero           # 1-qubit state |0>
     qprep q1, zero           # 1-qubit state |0>
-    qhadm q2, q0, r0         # q2 = |+> (mask qubit 0)
+    ildi r0, 1               # mask = qubit 0
+    qhadm q2, q0, r0         # q2 = |+>
     qtensor q3, q2, q1       # q3 = |+> tensor |0> = (|00>+|10>)/sqrt(2); q2, q1 consumed
 
 ### `qptrace` example
