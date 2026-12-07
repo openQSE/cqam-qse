@@ -566,6 +566,22 @@ session behaves as `cqam-run` does with the same settings. Settings that make
 a run depart from that are opt-in, shown in the status bar (`≠cqam-run`), and
 summarized when the program ends.
 
+Commands are typed at the prompt (any case, unambiguous prefixes accepted);
+`help` lists them all and `help CMD` explains one:
+
+```
+step [N]                                   # N instructions (F10 or Space: one)
+next                                       # step over a call
+finish                                     # run until the current call returns
+continue                                   # run to a breakpoint or the end (F5)
+run to loop                                # run until the PC reaches a label or address
+break loop if r3 == 42                     # also: break ADDR, break line N, break class NAME
+delete 1                                   # or: delete all, enable N, disable N
+watch r3                                   # stop when a register changes; unwatch r3|all
+print CMEM[100..108]                       # a register, a cell or a range of cells
+info registers                             # also: breakpoints, psw, quantum, stack, labels, ...
+```
+
 The backend can also be changed inside the debugger. Each change restarts the
 program, keeping breakpoints and watchpoints:
 
