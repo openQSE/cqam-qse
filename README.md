@@ -898,7 +898,7 @@ cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threa
 | `r0-r15` | 16 | i64 | Integer general-purpose registers |
 | `f0-f15` | 16 | f64 | Floating-point general-purpose registers |
 | `z0-z15` | 16 | C64 | Complex general-purpose registers |
-| `h0-h7` | 8 | HybridValue | Hybrid bridge: holds Scalar, Prob, Dist, or Hist |
+| `h0-h7` | 8 | HybridValue | Hybrid bridge: holds what `qobserve` (or shot mode) leaves: a distribution, a probability, an outcome or a histogram |
 | `q0-q7` | 8 | QRegHandle | Quantum register handles (live quantum states) |
 | CMEM | 64K | i64 | Classical random-access memory |
 | QMEM | 256 | QRegHandle | Quantum memory (stored quantum states) |
@@ -907,10 +907,14 @@ cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threa
 | ISR | 16 | usize table | Interrupt service routine vector table |
 
 `HybridValue` variants:
-- `Scalar(i64)` — integer scalar from `hreduce`
-- `Prob(f64)` — single probability
-- `Dist(Vec<(u64, f64)>)` — full Born-rule distribution over basis states
+- `Empty` — not yet written
+- `Dist(Vec<(u64, f64)>)` — full Born-rule distribution over basis states (`qobserve ... dist`)
+- `DeviceDist` — a distribution left on the GPU that computed it (`--engine wgpu`); `hreduce` reduces it there, and anything else reads it back as a `Dist`
+- `Float(f64)` — one basis-state probability (`qobserve ... prob`)
+- `Int(i64)` — one sampled outcome (`qobserve ... sample`)
 - `Hist(ShotHistogram)` — shot-sampled outcome histogram (from `--shots N`)
+
+`hreduce` reads an H register and writes its result to an R, F or Z register.
 
 ## Quantum Backend Interface
 
