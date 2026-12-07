@@ -387,11 +387,17 @@ reproducible.
 ### Parallel regions
 
 `hfork` starts the thread count's threads (`--threads`, `#! threads N`); each
-runs the code after it with its own copy of the classical registers, its own
-quantum registers and its own random-number stream, until `hmerge`, after
-which thread 0 goes on alone. `hatms`/`hatme` delimit an atomic section: all
-threads wait for each other there, and thread 0, the lowest thread ID, executes
-it.
+runs the code after it with its own copy of the classical registers and CMEM,
+its own quantum registers and its own random-number stream, until `hmerge`,
+after which thread 0 goes on alone. `hatms`/`hatme` delimit an atomic section:
+all threads wait for each other there, and thread 0, the lowest thread ID,
+executes it.
+
+A `.shared` section (laid out like `.data`) declares the CMEM cells all
+threads share. Outside an atomic section they read the values last committed
+and may not write them (a `SharedMemoryViolation`); inside it thread 0 writes
+them, and `hatme` commits the writes. At `hmerge` the shared cells are copied
+into thread 0's CMEM. See the [ISA reference](reference/isa.md), §5.3.
 
 Quantum registers are thread-local, so no state may cross the region's
 boundaries:
