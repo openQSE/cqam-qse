@@ -33,5 +33,9 @@ rand.workspace = true
 rayon.workspace = true
 rand_chacha.workspace = true
 
+# A closed pipe ends the process (`signal`).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [lints]
 workspace = true

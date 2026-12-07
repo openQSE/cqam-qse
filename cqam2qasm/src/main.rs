@@ -103,6 +103,13 @@ fn report_unsupported(
 }
 
 fn main() {
+    // A reader that closes the pipe (`cqam2qasm ... | head`) ends the process,
+    // as it does cat's, instead of the next write failing or panicking.
+    #[cfg(unix)]
+    // SAFETY: restores SIGPIPE's default action; no other thread runs yet.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     if cli.doc {
         print!("{}", instruction_reference());

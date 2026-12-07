@@ -167,6 +167,13 @@ fn convergence(cli: &RunArgs) -> ConvergenceCriterion {
 }
 
 fn main() {
+    // A reader that closes the pipe (`cqam-run ... | head`) ends the process,
+    // as it does cat's, instead of the next write failing or panicking.
+    #[cfg(unix)]
+    // SAFETY: restores SIGPIPE's default action; no other thread runs yet.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     env_logger::init();
 
     let cli = RunArgs::parse();

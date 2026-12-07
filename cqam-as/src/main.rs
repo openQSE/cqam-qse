@@ -54,6 +54,13 @@ fn default_binary_path(input: &Path) -> PathBuf {
 }
 
 fn main() {
+    // A reader that closes the pipe (`cqam-as --disassemble ... | head`) ends the process,
+    // as it does cat's, instead of the next write failing or panicking.
+    #[cfg(unix)]
+    // SAFETY: restores SIGPIPE's default action; no other thread runs yet.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     let result = if cli.assemble {
         let output = cli.output.unwrap_or_else(|| default_binary_path(&cli.input));

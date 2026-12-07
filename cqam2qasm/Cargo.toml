@@ -12,6 +12,10 @@ clap.workspace = true
 cqam-core.workspace = true
 cqam-codegen.workspace = true
 
+# A closed pipe ends the process (`signal`).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [[bin]]
 name = "cqam2qasm"
 path = "src/main.rs"

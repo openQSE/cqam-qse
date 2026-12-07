@@ -322,3 +322,25 @@ fn print_hist_calls_a_qpus_distribution_measured() {
     assert_eq!(status, Some(0), "{stderr}");
     assert!(stdout.contains("H0 (measured, 4 outcomes):"), "{stdout}");
 }
+
+/// Output to a pipe whose reader has gone (`cqam-run ... | head`) ends the
+/// run as it ends cat's, by SIGPIPE (13 on Linux and macOS): no panic.
+#[cfg(unix)]
+#[test]
+fn a_closed_pipe_ends_the_run_quietly() {
+    use std::os::unix::process::ExitStatusExt;
+    let dir = std::env::temp_dir().join(format!("cqam-run-pipe-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("hello.cqam");
+    let program = ".data\nmsg:\n    .ascii \"hello\\n\"\n.code\n    ildi r0, @msg\n    \
+                   ildi r1, @msg.strlen\n    ecall print_str\n    halt\n";
+    std::fs::write(&path, program).unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_cqam-run")).arg(&path).stdout(writer).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.signal(), Some(13), "{:?}: {stderr}", out.status);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

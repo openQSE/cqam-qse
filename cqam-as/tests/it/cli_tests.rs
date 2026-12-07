@@ -86,3 +86,35 @@ fn test_arguments_are_checked() {
     assert!(version.status.success());
     assert!(String::from_utf8_lossy(&version.stdout).starts_with("cqam-as "));
 }
+
+/// A disassembly written to a pipe whose reader has gone
+/// (`cqam-as --disassemble ... | head`) ends the process by SIGPIPE (13 on
+/// Linux and macOS), as it ends cat's: no error, no panic.
+#[cfg(unix)]
+#[test]
+fn test_a_closed_pipe_ends_the_disassembly_quietly() {
+    use std::os::unix::process::ExitStatusExt;
+    let dir = std::env::temp_dir().join(format!("cqam-as-pipe-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("prog.cqam");
+    fs::write(&source, "ildi r0, 7\nhalt\n").unwrap();
+    let assembled = Command::new(env!("CARGO_BIN_EXE_cqam-as"))
+        .arg("--assemble")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(assembled.status.success(), "{}", String::from_utf8_lossy(&assembled.stderr));
+
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let shown = Command::new(env!("CARGO_BIN_EXE_cqam-as"))
+        .arg("--disassemble")
+        .arg(dir.join("prog.cqb"))
+        .stdout(writer)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&shown.stderr);
+    assert_eq!(shown.status.signal(), Some(13), "{:?}: {stderr}", shown.status);
+    assert!(!stderr.contains("Error") && !stderr.contains("panicked"), "{stderr}");
+    fs::remove_dir_all(&dir).unwrap();
+}

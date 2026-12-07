@@ -131,3 +131,20 @@ fn test_cqam2qasm_defaults_match_the_library() {
     assert_eq!(fragment.trim_end(), emit_qasm(&parsed, &EmitConfig::fragment()).qasm.trim_end());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// QASM written to a pipe whose reader has gone (`cqam2qasm ... | head`)
+/// ends the process by SIGPIPE (13 on Linux and macOS), as it ends cat's:
+/// no panic.
+#[cfg(unix)]
+#[test]
+fn test_cqam2qasm_a_closed_pipe_ends_it_quietly() {
+    use std::os::unix::process::ExitStatusExt;
+    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/sample.cqam");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out =
+        Command::new(env!("CARGO_BIN_EXE_cqam2qasm")).arg(&input).stdout(writer).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.signal(), Some(13), "{:?}: {stderr}", out.status);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+}

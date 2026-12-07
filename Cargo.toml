@@ -63,6 +63,9 @@ bytemuck = "1"
 clap = { version = "4.5", features = ["derive"] }
 crossterm = "0.28"
 env_logger = "0.11"
+# Only for SIGPIPE in the command-line tools; the features of the copy
+# the dependencies already build.
+libc = { version = "0.2", default-features = false }
 log = "0.4"
 mockito = "1"
 # The shader compiler wgpu uses: tests check the kernels for every backend.
