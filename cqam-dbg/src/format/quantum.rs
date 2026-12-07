@@ -31,7 +31,7 @@ const BLOCK_CHARS: [char; 9] = [
 pub struct TopKEntry {
     /// Basis state index (0..dim).
     pub basis_index: usize,
-    /// Probability (diagonal element rho[k][k]).
+    /// Probability (diagonal element `rho[k][k]`).
     pub probability: f64,
     /// Complex amplitude. For Pure states, the actual amplitude from the
     /// statevector. For Mixed states, (sqrt(p), 0.0) as a placeholder.
@@ -198,7 +198,7 @@ pub fn format_basis_ket(index: usize, num_qubits: u8) -> String {
 /// Coherence summary for mixed-state quantum registers.
 #[derive(Debug, Clone)]
 pub struct CoherenceSummary {
-    /// Maximum off-diagonal magnitude: max |rho[i][j]| for i != j.
+    /// Maximum off-diagonal magnitude: `max |rho[i][j]|` for i != j.
     pub max_off_diagonal: f64,
     /// Purity: Tr(rho^2).
     pub purity: f64,
