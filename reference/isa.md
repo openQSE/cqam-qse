@@ -315,7 +315,7 @@ following formats.
 | 0x2F | Environment call (`ecall`) |
 | 0x30-0x34 | Quantum operations (`qprep`..`qstore`) |
 | 0x35-0x3E | Register-indirect memory + hybrid operations |
-| 0x40 | Reserved (formerly QSAMPLE; opcode removed) |
+| 0x40 | Reserved |
 | 0x41-0x4E | Extended quantum operations (`qkernelf`..`qswap`) |
 | 0x4F-0x57 | Mixed-state, partial-trace, reset, and float math |
 | 0x58 | Qubit-count query (`iqcfg`) |
@@ -344,7 +344,7 @@ following formats.
 | `bell` | 2 | Two-qubit Bell state \|Phi+> = (\|00> + \|11>) / sqrt(2) |
 | `ghzs` | 3 | n-qubit GHZ state (\|0...0> + \|1...1>) / sqrt(2) |
 
-The long forms `uniform` (for `unif`) and `ghz` (for `ghzs`), and bare numerics `0`–`3`, are still accepted for backward compatibility; new code uses the 4-letter mnemonics above.
+`uniform` and `ghz` are synonyms of `unif` and `ghzs`, and a number 0-3 is also accepted.
 
 ### 4.2 Kernel IDs (`KernelId`, used by `qkernel`)
 
@@ -448,8 +448,7 @@ Used by `qobserve`. All modes are destructive: Q[src] is consumed.
 | `prob` | 1 | Float(f64) | Single basis-state probability at index R[ctx0] |
 | `sample` | 3 | Int(i64) | One basis-state index drawn from the Born distribution; sets ZF when it is 0 |
 
-2 is reserved (it was `amp`, a density matrix element, removed: hardware cannot
-read one out).
+Mode 2 is reserved: a mode 2 word does not decode.
 
 ### 4.7 File Selector IDs (`FileSel`, used by `qencode`)
 
