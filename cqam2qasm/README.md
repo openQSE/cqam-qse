@@ -56,7 +56,9 @@ the CQAM snippet is to be embedded in a hand-written QASM context where
 declarations and the subroutines it calls already exist.
 
 **Kernel expansion (`--expand`):** Rather than calling a subroutine such as
-`fourier(q0);`, the translator writes the kernel's circuit inline. init,
+`entangle(q0);`, the translator writes the kernel's circuit inline. A
+Fourier transform's qubits come from registers at run time, so its gates
+are written under conditions on them. init,
 entangle, fourier, fourier_inv, diffuse, rotate and phase_shift have
 circuits, for the register size of the program's `#! qubits` pragma, and
 each equals the simulator's kernel up to a global phase. grover_iter, controlled_u,

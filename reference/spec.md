@@ -277,12 +277,12 @@ leaves no state and is not checked.
 |----|-------------------|-------------|
 | 0  | init              | Re-initialize to uniform superposition H^n|0> |
 | 1  | entangle          | CNOT with control qubit 0 and target qubit 1 |
-| 2  | fourier           | Quantum Fourier Transform |
+| 2  | fourier           | Quantum Fourier Transform on R[ctx1] qubits from qubit R[ctx0], the most significant; R[ctx1] = 0 reaches the last qubit; the others are untouched. `qkernelf`/`qkernelz`: the whole register. A controlled Fourier sub-kernel transforms all its targets |
 | 3  | diffuse           | Grover diffusion (inversion about the mean) |
 | 4  | grover_iter       | Complete Grover iteration (phase flip of each target + diffusion); one target R[ctx0] when R[ctx1] = 0, else `[count, t0, t1, ...]` from CMEM[R[ctx1]..] |
 | 5  | rotate            | Diagonal rotation: U[k][k] = exp(i * theta * k); theta from F-file |
 | 6  | phase_shift       | Phase shift: U[k][k] = exp(i * |z| * k); amplitude from Z-file |
-| 7  | fourier_inv       | Inverse Quantum Fourier Transform |
+| 7  | fourier_inv       | Inverse Quantum Fourier Transform, on the same qubits as fourier |
 | 8  | controlled_u      | Controlled-U: applies any sub-kernel conditioned on a control qubit, supports C-U^{2^k} |
 | 9  | diagonal_unitary  | Arbitrary diagonal unitary from CMEM complex pairs: d_k = (re, im) at CMEM[base+2k], CMEM[base+2k+1]; the dimension (R[ctx1]) must equal the register's |
 | 10 | permutation       | Basis-state permutation from CMEM: sigma(k) at CMEM[base+k] as plain i64 |

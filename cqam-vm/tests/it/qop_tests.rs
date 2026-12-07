@@ -3531,7 +3531,8 @@ fn test_writing_back_to_the_source_updates_the_register_in_place() {
     for instr in [
         Instruction::QHadM { dst: 0, src: 0, mask_reg: 0 },
         Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 2, tgt_qubit_reg: 1 },
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
+        // R5 = R6 = 0: the whole register.
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 5, ctx1: 6 },
     ] {
         execute_qop(&mut ctx, &instr, &mut backend).unwrap();
         assert_eq!(ctx.qregs[0], handle, "{:?}", instr);
@@ -3714,4 +3715,49 @@ fn qptrace_into_another_register_consumes_its_source() {
     .unwrap();
     assert!(ctx.qregs[0].is_none());
     assert_eq!(backend.num_qubits(ctx.qregs[1].unwrap()).unwrap(), 1);
+}
+
+/// qkernel qfft and qift transform R[ctx1] qubits from qubit R[ctx0] (to
+/// the last qubit when R[ctx1] is 0), and leave the others alone.
+#[test]
+fn qft_on_a_range_of_qubits() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    ctx.config.default_qubits = 4;
+    ctx.iregs.set(1, 0b1000).unwrap(); // qubit 3, the least significant
+    ctx.iregs.set(2, 1).unwrap();
+    ctx.iregs.set(3, 2).unwrap();
+    let run = |ctx: &mut ExecutionContext, backend: &mut SimulationBackend, instr| {
+        execute_qop(ctx, &instr, backend)
+    };
+    run(&mut ctx, &mut backend, Instruction::QPrep { dst: 0, dist: DistId::Zero }).unwrap();
+    run(&mut ctx, &mut backend, Instruction::QFlip { dst: 0, src: 0, mask_reg: 1 }).unwrap();
+    // |0001>; the QFT of qubits 1 and 2 (|00>) is uniform over them.
+    let qft = |kernel, first, count| Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel,
+        ctx0: first,
+        ctx1: count,
+    };
+    run(&mut ctx, &mut backend, qft(KernelId::Fourier, 2, 3)).unwrap();
+    let probs = backend.diagonal_probabilities(ctx.qregs[0].unwrap()).unwrap();
+    for (k, p) in probs.iter().enumerate() {
+        let expected = if [0b0001, 0b0011, 0b0101, 0b0111].contains(&k) { 0.25 } else { 0.0 };
+        assert!((p - expected).abs() < 1e-12, "P({:04b}) = {}", k, p);
+    }
+    // The inverse on the same range undoes it.
+    run(&mut ctx, &mut backend, qft(KernelId::FourierInv, 2, 3)).unwrap();
+    let probs = backend.diagonal_probabilities(ctx.qregs[0].unwrap()).unwrap();
+    assert!((probs[0b0001] - 1.0).abs() < 1e-12, "{:?}", probs);
+
+    // A range outside the register is refused, and the state stays:
+    // (first, count) = (4, 0), (1, 4), (2, 3).
+    ctx.iregs.set(4, 4).unwrap();
+    ctx.iregs.set(5, 3).unwrap();
+    for (first, count) in [(4, 0), (2, 4), (3, 5)] {
+        let error = run(&mut ctx, &mut backend, qft(KernelId::Fourier, first, count)).unwrap_err();
+        assert!(error.to_string().contains("out of range"), "{}", error);
+        assert!(ctx.qregs[0].is_some());
+    }
 }

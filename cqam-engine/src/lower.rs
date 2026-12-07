@@ -33,9 +33,16 @@ pub fn lower(spec: &KernelSpec, num_qubits: u8) -> Result<Vec<Prim>, CqamError> 
             let x = vec![C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
             vec![Prim::Mat { targets: vec![1], controls: vec![0], m: x }]
         }
-        KernelSpec::Fourier | KernelSpec::FourierInv => {
-            let (targets, controls) = plain(&all);
-            vec![Prim::Fourier { targets, controls, inverse: *spec == KernelSpec::FourierInv }]
+        KernelSpec::Fourier { first, count } | KernelSpec::FourierInv { first, count } => {
+            let targets: Vec<u8> = (*first..first + count).collect();
+            if targets.last().is_none_or(|&q| q >= num_qubits) {
+                return Err(mismatch(
+                    "QKERNEL/FOURIER",
+                    format!("qubits {:?} outside a {}-qubit register", targets, num_qubits),
+                ));
+            }
+            let inverse = matches!(spec, KernelSpec::FourierInv { .. });
+            vec![Prim::Fourier { targets, controls: vec![], inverse }]
         }
         KernelSpec::Diffuse => {
             let (targets, controls) = plain(&all);
@@ -123,12 +130,21 @@ fn power_of(sub: &KernelSpec, power: u32, t: u8) -> Result<Vec<Prim>, CqamError>
             lower(sub, t)?; // the same checks as power 0
             vec![]
         }
-        // F^2 maps |k> to |-k mod N>, and F^4 = I.
-        KernelSpec::Fourier | KernelSpec::FourierInv if power == 1 => {
-            let table = (0..dim as u64).map(|k| (dim as u64 - k) % dim as u64).collect();
-            vec![Prim::Perm { targets: all, controls: vec![], table }]
+        // F^2 maps |k> to |-k mod N> on its qubits, and F^4 = I.
+        KernelSpec::Fourier { first, count } | KernelSpec::FourierInv { first, count } => {
+            lower(sub, t)?; // the same checks as power 0
+            if power == 1 {
+                let span = 1u64 << count;
+                let table = (0..span).map(|k| (span - k) % span).collect();
+                vec![Prim::Perm {
+                    targets: (*first..first + count).collect(),
+                    controls: vec![],
+                    table,
+                }]
+            } else {
+                vec![]
+            }
         }
-        KernelSpec::Fourier | KernelSpec::FourierInv => vec![],
         KernelSpec::DiagonalUnitary { diagonal } => {
             let mut d = diagonal.clone();
             for _ in 0..power {
@@ -243,12 +259,23 @@ mod tests {
     }
 
     #[test]
+    fn a_fourier_transform_acts_on_its_range() {
+        let spec = KernelSpec::FourierInv { first: 1, count: 2 };
+        assert_eq!(
+            lower(&spec, 4).unwrap(),
+            vec![Prim::Fourier { targets: vec![1, 2], controls: vec![], inverse: true }]
+        );
+        assert!(lower(&spec, 2).is_err());
+        assert!(lower(&KernelSpec::Fourier { first: 0, count: 0 }, 2).is_err());
+    }
+
+    #[test]
     fn controlled_targets_skip_the_control() {
         // Control 3 of 5, two targets: the bottom two of [0, 1, 2, 4].
         let prims = lower(&cu(KernelSpec::Diffuse, 3, 2, 0), 5).unwrap();
         assert_eq!(prims, vec![Prim::Reflect { targets: vec![2, 4], controls: vec![3] }]);
         // target_qubits 0: every other qubit.
-        let prims = lower(&cu(KernelSpec::Fourier, 0, 0, 0), 3).unwrap();
+        let prims = lower(&cu(KernelSpec::Fourier { first: 0, count: 2 }, 0, 0, 0), 3).unwrap();
         assert_eq!(
             prims,
             vec![Prim::Fourier { targets: vec![1, 2], controls: vec![0], inverse: false }]
@@ -257,9 +284,11 @@ mod tests {
 
     #[test]
     fn powers_fold_where_they_can() {
-        assert!(lower(&cu(KernelSpec::Fourier, 0, 0, 2), 3).unwrap().is_empty());
+        assert!(
+            lower(&cu(KernelSpec::Fourier { first: 0, count: 2 }, 0, 0, 2), 3).unwrap().is_empty()
+        );
         assert!(lower(&cu(KernelSpec::Diffuse, 0, 0, 5), 3).unwrap().is_empty());
-        let neg = lower(&cu(KernelSpec::FourierInv, 0, 0, 1), 3).unwrap();
+        let neg = lower(&cu(KernelSpec::FourierInv { first: 0, count: 2 }, 0, 0, 1), 3).unwrap();
         assert_eq!(
             neg,
             vec![Prim::Perm { targets: vec![1, 2], controls: vec![0], table: vec![0, 3, 2, 1] }]

@@ -145,12 +145,15 @@ fn decompose_power_of_two(
         return once(spec);
     }
     match spec {
-        KernelSpec::Fourier | KernelSpec::FourierInv => {
+        // F^2 maps |k> to |-k mod N> on its qubits, and F^4 = I.
+        &KernelSpec::Fourier { first, count } | &KernelSpec::FourierInv { first, count } => {
+            let wires = super::range(wires, spec.id(), first, count)?;
             if power >= 2 {
                 return Ok(vec![]);
             }
             let dim = 1usize << wires.len();
-            once(&KernelSpec::Permutation { table: (0..dim).map(|x| (dim - x) % dim).collect() })
+            let table = (0..dim).map(|x| (dim - x) % dim).collect();
+            decompose_spec(wires, &KernelSpec::Permutation { table }, ancilla)
         }
         KernelSpec::Diffuse | KernelSpec::Entangle => Ok(vec![]),
         KernelSpec::Permutation { table } => {

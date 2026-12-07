@@ -3,7 +3,7 @@
 //! Emits register declarations and kernel subroutine definitions for the
 //! OpenQASM 3.0 output.
 
-use super::circuits::{kernel_call, render};
+use super::circuits::{fourier_range_lines, is_fourier, kernel_call, render};
 use super::indexed::Indexed;
 use super::types::{EmitConfig, EmitMode, UsedRegisters};
 use cqam_core::instruction::Instruction;
@@ -96,9 +96,10 @@ pub fn emit_gate_definitions(program: &[Instruction], config: &EmitConfig) -> St
 // ---------------------------------------------------------------------------
 
 /// Define each kernel the program calls, if it has a circuit, as a
-/// subroutine on a register of the configured size: `def fourier(qubit[n]
+/// subroutine on a register of the configured size: `def entangle(qubit[n]
 /// q) { ... }`, with a `float[64] theta` angle parameter for `rotate` and
-/// `phase_shift`.
+/// `phase_shift`, and the range `int[64] first, int[64] count` for
+/// `fourier` and `fourier_inv`.
 ///
 /// Returns an empty string in fragment mode, when kernels are expanded
 /// inline, or when no kernel with a circuit is called.
@@ -114,6 +115,14 @@ pub fn emit_kernel_definitions(program: &[Instruction], config: &EmitConfig) -> 
             continue;
         };
         if !defined.insert(call.kernel) {
+            continue;
+        }
+        if is_fourier(call.kernel) {
+            let name = call.kernel.name();
+            lines.push(format!("def {name}(qubit[{qubits}] q, int[64] first, int[64] count) {{"));
+            let body = fourier_range_lines(call.kernel, "q", ("first", "count"), qubits);
+            lines.extend(body.into_iter().map(|line| format!("    {}", line)));
+            lines.push("}".to_string());
             continue;
         }
         let angle = if call.angle.is_some() { ", float[64] theta" } else { "" };

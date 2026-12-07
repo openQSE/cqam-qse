@@ -65,8 +65,10 @@ fn specs() -> Vec<KernelSpec> {
     let plain = || {
         vec![
             KernelSpec::Entangle,
-            KernelSpec::Fourier,
-            KernelSpec::FourierInv,
+            KernelSpec::Fourier { first: 0, count: 4 },
+            KernelSpec::FourierInv { first: 0, count: 4 },
+            KernelSpec::Fourier { first: 1, count: 2 },
+            KernelSpec::FourierInv { first: 2, count: 2 },
             KernelSpec::Diffuse,
             KernelSpec::GroverIter { targets: vec![2, 9, 2, 14] },
             KernelSpec::Rotate { theta: 0.37 },
@@ -79,7 +81,7 @@ fn specs() -> Vec<KernelSpec> {
     };
     let subs = || {
         vec![
-            KernelSpec::Fourier,
+            KernelSpec::Fourier { first: 0, count: 3 },
             KernelSpec::Diffuse,
             KernelSpec::GroverIter { targets: vec![6] },
             KernelSpec::Rotate { theta: 0.9 },

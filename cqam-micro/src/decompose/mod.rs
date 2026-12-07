@@ -219,6 +219,17 @@ impl Ancillas {
 /// `decompose_to_standard` offers one clean ancilla to every kernel of a
 /// program, and adds it to the program if any decomposition uses it, and
 /// one dirty one, a program wire the kernel does not touch.
+/// The `count` wires from `first`, the qubits a kernel with a range acts on.
+fn range(wires: &[QWire], kernel: KernelId, first: u8, count: u8) -> Result<&[QWire], MicroError> {
+    let (first, count) = (usize::from(first), usize::from(count));
+    wires.get(first..first + count).filter(|w| !w.is_empty()).ok_or_else(|| {
+        MicroError::DecompositionFailed {
+            kernel,
+            detail: format!("{} qubits from qubit {} of {}", count, first, wires.len()),
+        }
+    })
+}
+
 pub(super) fn decompose_spec(
     wires: &[QWire],
     spec: &KernelSpec,
@@ -228,8 +239,12 @@ pub(super) fn decompose_spec(
     match spec {
         KernelSpec::Init => decompose_init(wires),
         KernelSpec::Entangle => decompose_entangle(wires),
-        KernelSpec::Fourier => fourier::decompose_fourier(wires),
-        KernelSpec::FourierInv => fourier::decompose_fourier_inv(wires),
+        &KernelSpec::Fourier { first, count } => {
+            fourier::decompose_fourier(range(wires, KernelId::Fourier, first, count)?)
+        }
+        &KernelSpec::FourierInv { first, count } => {
+            fourier::decompose_fourier_inv(range(wires, KernelId::FourierInv, first, count)?)
+        }
         KernelSpec::Diffuse => grover::decompose_diffuse(wires, ancilla),
         KernelSpec::GroverIter { targets } => grover::decompose_grover(wires, targets, ancilla),
         KernelSpec::Rotate { theta } => Ok(rotation::decompose_rotate(wires, *theta)),

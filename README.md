@@ -119,12 +119,12 @@ Eleven quantum kernels are provided as ISA-level operations:
 |-----------|----------|-------------|
 | 0 | `unit` | Re-initialise to uniform superposition |
 | 1 | `entg` | CNOT-based entanglement circuit |
-| 2 | `qfft` | Quantum Fourier Transform |
+| 2 | `qfft` | Quantum Fourier Transform on the whole register or a range of its qubits (R[ctx0] first, R[ctx1] count, 0 to the end) |
 | 3 | `diff` | Grover diffusion (inversion about the mean) |
 | 4 | `grov` | Complete Grover iteration: phase flip of one target, or of a list of them in CMEM, then diffusion |
 | 5 | `drot` | Diagonal rotation: U[k][k] = exp(i * theta * k) |
 | 6 | `phsh` | Phase shift: U[k][k] = exp(i * |z| * k), z from complex register |
-| 7 | `qift` | Inverse Quantum Fourier Transform |
+| 7 | `qift` | Inverse Quantum Fourier Transform, on a range as `qfft` |
 | 8 | `ctlu` | Controlled-U: applies any sub-kernel conditioned on a control qubit |
 | 9 | `diag` | Diagonal unitary: applies arbitrary diagonal phases from CMEM |
 | 10 | `perm` | Permutation: reorders basis states according to a permutation table in CMEM |

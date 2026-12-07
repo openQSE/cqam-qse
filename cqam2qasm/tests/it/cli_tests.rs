@@ -127,7 +127,7 @@ fn test_cqam2qasm_defaults_match_the_library() {
     assert!(standalone.contains("h q0[0];"), "{standalone}");
     assert_eq!(standalone.trim_end(), emit_qasm(&parsed, &EmitConfig::default()).qasm.trim_end());
     let fragment = run(&["--fragment"]);
-    assert!(fragment.contains("fourier(q0);"), "{fragment}");
+    assert!(fragment.contains("fourier(q0, R0, R0);"), "{fragment}");
     assert_eq!(fragment.trim_end(), emit_qasm(&parsed, &EmitConfig::fragment()).qasm.trim_end());
     fs::remove_dir_all(&dir).unwrap();
 }

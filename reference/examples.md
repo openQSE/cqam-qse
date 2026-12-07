@@ -235,7 +235,7 @@ empty. Every instruction with `dst, src` operands (kernels, masked gates, `qcnot
 
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| `qkernel` | `qkernel qfft, q1, q0, r0, r1` | `q1` = QFT of `q0`, context from `r0`/`r1`; `q0` is consumed |
+| `qkernel` | `qkernel qfft, q1, q0, r0, r1` | `q1` = QFT of `r1` qubits of `q0` from qubit `r0` (`r0 = r1 = 0`: all of them); `q0` is consumed |
 | `qkernelf` | `qkernelf drot, q1, q0, f0, f1` | Apply diagonal rotation with float params `f0`, `f1` |
 | `qkernelz` | `qkernelz phsh, q1, q0, z0, z1` | Apply phase-shift with complex params `z0`, `z1` |
 
@@ -268,6 +268,17 @@ Four-letter kernel mnemonics: `unit` (init), `entg` (entangle), `qfft` (fourier)
     ildi r0, 100             # CMEM base of permutation table
     ildi r1, 0               # unused (dimension inferred from register size)
     qkernel perm, q1, q0, r0, r1
+
+### `qfft` on a range of qubits
+
+`qfft` and `qift` transform `R[ctx1]` qubits from qubit `R[ctx0]`, the first the most
+significant; a count of 0 reaches the last qubit, so `r0 = r1 = 0` transforms the whole
+register. Phase estimation applies the inverse QFT to its counting qubits alone:
+
+    #! qubits 4
+    ildi r0, 0               # first qubit
+    ildi r1, 3               # three counting qubits; qubit 3 holds the eigenstate
+    qkernel qift, q0, q0, r0, r1
 
 ## Qubit-Level Gate Operations
 
@@ -371,7 +382,7 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 ### `qstore` / `qload` move example
 
     qprep q0, unif           # prepare 2-qubit uniform superposition in q0
-    qkernel qfft, q1, q0, r0, r1  # apply QFT; result in q1
+    qkernel qfft, q1, q0, r0, r1  # QFT (r0 = r1 = 0: every qubit); result in q1
     qstore q1, 5             # teleport q1 to QMEM[5]; q1 is now None
     # ... intervening classical computation ...
     qload q2, 5              # teleport QMEM[5] back into q2; QMEM[5] is now empty

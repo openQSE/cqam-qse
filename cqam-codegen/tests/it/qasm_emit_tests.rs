@@ -860,7 +860,7 @@ fn test_emit_qkernel_no_expand() {
     assert_eq!(lines.len(), 2);
     assert!(lines[0].contains("QKernel:"));
     assert!(lines[0].contains("fourier"));
-    assert_eq!(lines[1], "fourier(q0);");
+    assert_eq!(lines[1], "fourier(q0, R2, R3);");
 }
 
 /// An expanded kernel is its circuit on the destination register, sized by
@@ -868,8 +868,9 @@ fn test_emit_qkernel_no_expand() {
 #[test]
 fn test_emit_qkernel_expanded() {
     let config = EmitConfig { expand_kernels: true, qubits: Some(3), ..EmitConfig::fragment() };
+    // qkernelf qfft transforms the whole register.
     let fourier =
-        Instruction::QKernel { dst: 1, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 };
+        Instruction::QKernelF { dst: 1, src: 1, kernel: KernelId::Fourier, fctx0: 0, fctx1: 0 };
     assert_eq!(
         fourier.to_qasm(&config)[1..],
         [
@@ -1126,6 +1127,51 @@ fn test_kernel_stubs_deduplicated() {
     let output = emit_qasm_program(&program, &config);
     let gate_count = output.matches("def entangle").count();
     assert_eq!(gate_count, 1);
+}
+
+/// qkernel qfft transforms the qubits R[ctx0].. (R[ctx1] of them, or to the
+/// last if 0): each gate of the transform on any range, under the condition
+/// that it belongs to the range the registers give.
+#[test]
+fn test_emit_qkernel_fourier_on_a_range() {
+    let two = EmitConfig { expand_kernels: true, qubits: Some(2), ..EmitConfig::fragment() };
+    let fourier =
+        Instruction::QKernel { dst: 1, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+    assert_eq!(
+        fourier.to_qasm(&two)[1..],
+        [
+            "if (R2 < 0 || R2 >= 2 || R3 < 0 || R3 > 2 - R2) { end; }",
+            "if (R2 <= 0 && (R3 == 0 || 0 < R2 + R3)) { h q1[0]; }",
+            "if (R2 <= 0 && (R3 == 0 || 1 < R2 + R3)) { cp(pi / 2.0) q1[1], q1[0]; }",
+            "if (R2 <= 1 && (R3 == 0 || 1 < R2 + R3)) { h q1[1]; }",
+            "if (R2 <= 0 && ((R3 == 0 && R2 + 2 == 2) || (R3 != 0 && R2 + R3 == 2))) { swap q1[0], q1[1]; }",
+        ]
+    );
+    // The inverse runs the gates backwards, the phases negated.
+    let inverse =
+        Instruction::QKernel { dst: 1, src: 1, kernel: KernelId::FourierInv, ctx0: 2, ctx1: 3 };
+    let lines = inverse.to_qasm(&two);
+    assert!(lines[2].ends_with("{ swap q1[0], q1[1]; }"), "{:?}", lines);
+    assert!(lines[4].ends_with("{ cp(-pi / 2.0) q1[1], q1[0]; }"), "{:?}", lines);
+
+    // As a subroutine, the range is its argument; qkernelf passes 0, 0.
+    let program = vec![
+        Instruction::QPrep { dst: 0, dist: DistId::Zero },
+        fourier,
+        Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::Fourier, fctx0: 0, fctx1: 0 },
+    ];
+    let config = EmitConfig { expand_kernels: false, qubits: Some(2), ..EmitConfig::standalone() };
+    let output = emit_qasm_program(&program, &config);
+    assert_eq!(output.matches("def fourier(").count(), 1, "{}", output);
+    for line in [
+        "def fourier(qubit[2] q, int[64] first, int[64] count) {",
+        "    if (first < 0 || first >= 2 || count < 0 || count > 2 - first) { end; }",
+        "    if (first <= 1 && (count == 0 || 1 < first + count)) { h q[1]; }",
+        "fourier(q1, R2, R3);",
+        "fourier(q0, 0, 0);",
+    ] {
+        assert!(output.lines().any(|l| l == line), "{}\n{}", line, output);
+    }
 }
 
 #[test]

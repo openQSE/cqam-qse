@@ -174,12 +174,12 @@ the mnemonic to the 5-bit numeric ID in the `kern` field.
 |----|------------------|----------|-------------|
 | 0  | init             | `unit` | Re-initialize to uniform superposition |
 | 1  | entangle         | `entg` | CNOT with control qubit 0 and target qubit 1 |
-| 2  | fourier          | `qfft` | Quantum Fourier Transform |
+| 2  | fourier          | `qfft` | Quantum Fourier Transform on R[ctx1] qubits from R[ctx0] (0: to the end) |
 | 3  | diffuse          | `diff` | Grover diffusion operator (inversion about the mean) |
 | 4  | grover_iter      | `grov` | Oracle phase-flip + diffusion step |
 | 5  | rotate           | `drot` | Diagonal rotation: U[k][k] = exp(i * theta * k) |
 | 6  | phase_shift      | `phsh` | Phase shift: U[k][k] = exp(i * |z| * k) |
-| 7  | fourier_inv      | `qift` | Inverse Quantum Fourier Transform |
+| 7  | fourier_inv      | `qift` | Inverse Quantum Fourier Transform, on a range as `qfft` |
 | 8  | controlled_u     | `ctlu` | Controlled-U: apply sub-kernel conditioned on control qubit |
 | 9  | diagonal_unitary | `diag` | Arbitrary diagonal unitary from CMEM complex pairs |
 | 10 | permutation      | `perm` | Basis-state permutation from CMEM table |

@@ -4,7 +4,7 @@
 //! `to_qasm()` match) and the `emit_qasm_program()` entry point that
 //! orchestrates the scan-declare-emit pipeline.
 
-use super::circuits::{kernel_call, prep_circuit, render};
+use super::circuits::{fourier_range_lines, is_fourier, kernel_call, prep_circuit, render};
 use super::declare::{emit_declarations, emit_gate_definitions, emit_kernel_definitions};
 use super::helpers::{emit_comparison, hreduce_dst_file};
 use super::indexed::Indexed;
@@ -461,19 +461,32 @@ impl QasmFormat for Instruction {
 /// The QASM of a kernel instruction: `header`, then the kernel's circuit on
 /// `q{dst}` when expanding, or else a call of the subroutine that
 /// [`emit_kernel_definitions`] defines. A kernel without a circuit gets a
-/// comment saying why.
+/// comment saying why. A Fourier transform on a range known at run time
+/// expands to gates under conditions on that range; its subroutine takes the
+/// range, `0, 0` for the whole register.
 fn kernel_lines(header: String, instr: &Instruction, dst: u8, config: &EmitConfig) -> Vec<String> {
     let mut lines = vec![header];
     let reg = format!("q{}", dst);
-    match kernel_call(instr, config.register_qubits()).expect("a kernel instruction") {
-        Ok(call) if config.expand_kernels => {
-            let angle = call.angle.as_deref().unwrap_or_default();
-            lines.extend(call.gates.iter().map(|gate| render(gate, &reg, angle)));
-        }
-        Ok(call) => match call.angle {
-            Some(angle) => lines.push(format!("{}({}, {});", call.kernel.name(), reg, angle)),
-            None => lines.push(format!("{}({});", call.kernel.name(), reg)),
+    let qubits = config.register_qubits();
+    match kernel_call(instr, qubits).expect("a kernel instruction") {
+        Ok(call) if config.expand_kernels => match &call.range {
+            Some((first, count)) => {
+                lines.extend(fourier_range_lines(call.kernel, &reg, (first, count), qubits))
+            }
+            None => {
+                let angle = call.angle.as_deref().unwrap_or_default();
+                lines.extend(call.gates.iter().map(|gate| render(gate, &reg, angle)));
+            }
         },
+        Ok(call) => {
+            let name = call.kernel.name();
+            lines.push(match (call.angle, call.range) {
+                (Some(angle), _) => format!("{}({}, {});", name, reg, angle),
+                (None, Some((first, count))) => format!("{}({}, {}, {});", name, reg, first, count),
+                (None, None) if is_fourier(call.kernel) => format!("{}({}, 0, 0);", name, reg),
+                (None, None) => format!("{}({});", name, reg),
+            });
+        }
         Err(reason) => lines.push(format!("// no QASM circuit: {}", reason)),
     }
     lines

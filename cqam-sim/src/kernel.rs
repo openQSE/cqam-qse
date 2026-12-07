@@ -55,14 +55,18 @@ pub trait Kernel {
 pub fn from_spec(spec: &KernelSpec) -> Result<Box<dyn Kernel>, CqamError> {
     use crate::kernels::{
         controlled_u::ControlledU, diagonal::DiagonalUnitary, diffuse::Diffuse, entangle::Entangle,
-        fourier::Fourier, fourier_inv::FourierInv, grover::GroverIter, init::Init,
-        permutation::Permutation, phase::PhaseShift, rotate::Rotate,
+        fourier::PartialFourier, grover::GroverIter, init::Init, permutation::Permutation,
+        phase::PhaseShift, rotate::Rotate,
     };
     Ok(match spec {
         KernelSpec::Init => Box::new(Init),
         KernelSpec::Entangle => Box::new(Entangle),
-        KernelSpec::Fourier => Box::new(Fourier),
-        KernelSpec::FourierInv => Box::new(FourierInv),
+        &KernelSpec::Fourier { first, count } => {
+            Box::new(PartialFourier { first, count, inverse: false })
+        }
+        &KernelSpec::FourierInv { first, count } => {
+            Box::new(PartialFourier { first, count, inverse: true })
+        }
         KernelSpec::Diffuse => Box::new(Diffuse),
         KernelSpec::GroverIter { targets } => match targets.as_slice() {
             [target] => Box::new(GroverIter::single(*target)),

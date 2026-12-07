@@ -362,12 +362,12 @@ The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf
 |------|-------|----------|---------|-------------|
 | `init` | 0 | `unit` | H^n | Uniform superposition (ignores input state) |
 | `entangle` | 1 | `entg` | CNOT_{0,1} | CNOT gate between qubit 0 (control) and qubit 1 (target) |
-| `fourier` | 2 | `qfft` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N) |
+| `fourier` | 2 | `qfft` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N), on R[ctx1] qubits from qubit R[ctx0] (R[ctx1] = 0: from R[ctx0] to the last qubit), R[ctx0] the most significant; the other qubits are untouched. A range outside the register is a type error. `qkernelf`/`qkernelz`: the whole register |
 | `diffuse` | 3 | `diff` | D = 2\|s><s\| - I | Grover diffusion operator; D[j][k] = 2/N - delta(j,k) |
 | `grover_iter` | 4 | `grov` | D * O | One Grover iteration: phase flip of each target, then diffusion. R[ctx1] = 0: one target, R[ctx0]; otherwise R[ctx1] is the CMEM address of `[count, t0, t1, ...]`, the first `count` (at least 1) of which are the targets. `qkernelf`/`qkernelz`: one target, the first parameter's real part, truncated |
 | `rotate` | 5 | `drot` | exp(i*theta*k) | Diagonal rotation; theta from F-file via `qkernelf` |
 | `phase_shift` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
-| `fourier_inv` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform |
+| `fourier_inv` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform, on the qubits `qfft` would transform |
 | `controlled_u` | 8 | `ctlu` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
 | `diagonal_unitary` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs; R[ctx1] = N must equal the register's dimension |
 | `permutation` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |

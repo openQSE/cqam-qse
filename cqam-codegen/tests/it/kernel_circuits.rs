@@ -5,7 +5,7 @@
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
-use cqam_codegen::qasm::{Gate, kernel_circuit, prep_circuit, takes_angle};
+use cqam_codegen::qasm::{Gate, fourier_range_circuit, kernel_circuit, prep_circuit, takes_angle};
 use cqam_core::complex::C64;
 use cqam_core::instruction::{DistId, KernelId};
 use cqam_core::kernel_spec::KernelSpec;
@@ -142,6 +142,49 @@ fn kernel_circuits_match_the_simulator() {
         ["init", "entangle", "fourier", "diffuse", "rotate", "phase_shift", "fourier_inv"]
     );
     assert!(!with_circuit.contains(&(KernelId::Entangle, 1)));
+}
+
+/// For every range of qubits, the gates of the guarded Fourier circuit whose
+/// guard holds are the simulator's transform on that range.
+#[test]
+fn fourier_range_circuits_match_the_simulator() {
+    let mut ranges = 0;
+    for qubits in 1..=5u8 {
+        for kernel in [KernelId::Fourier, KernelId::FourierInv] {
+            let guarded = fourier_range_circuit(qubits, kernel == KernelId::FourierInv);
+            for first in 0..qubits {
+                for count in 0..=qubits - first {
+                    let last = if count == 0 { qubits } else { first + count };
+                    let params = KernelParams::Int {
+                        param0: i64::from(first),
+                        param1: i64::from(count),
+                        cmem_data: vec![],
+                    };
+                    let spec = KernelSpec::decode(kernel, &params, qubits).unwrap();
+                    let simulated = from_spec(&spec).unwrap();
+                    for seed in 1..=2 {
+                        let input = state(qubits, seed * 31 + u64::from(first));
+                        let mut circuit = input.clone();
+                        for (_, gate) in guarded.iter().filter(|(g, _)| g.holds(first, last)) {
+                            apply(gate, 0.0, &mut circuit);
+                        }
+                        let expected = simulated.apply_sv(&input).unwrap();
+                        assert!(
+                            equal_up_to_phase(circuit.amplitudes(), expected.amplitudes()),
+                            "{} on qubits {}..{} of {}",
+                            kernel.name(),
+                            first,
+                            last,
+                            qubits
+                        );
+                    }
+                    ranges += 1;
+                }
+            }
+        }
+    }
+    // (n + 1) n / 2 ranges with count > 0, and n with count 0, per kernel.
+    assert_eq!(ranges, 2 * (1..=5).map(|n| n * (n + 1) / 2 + n).sum::<usize>());
 }
 
 #[test]

@@ -14,7 +14,7 @@ mod scan;
 mod support;
 mod types;
 
-pub use circuits::{Gate, kernel_circuit, prep_circuit, takes_angle};
+pub use circuits::{Gate, Guard, fourier_range_circuit, kernel_circuit, prep_circuit, takes_angle};
 pub use declare::{emit_declarations, emit_gate_definitions, emit_kernel_definitions};
 pub use emit::{Emitted, emit_qasm, emit_qasm_program};
 pub use scan::scan_registers;

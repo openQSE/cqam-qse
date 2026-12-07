@@ -15,7 +15,7 @@ pub struct FourierInv;
 
 impl Kernel for FourierInv {
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
-        Ok(apply_mixed(input, true))
+        Ok(apply_mixed(input, 0..input.num_qubits(), true))
     }
 
     fn supports_statevector(&self) -> bool {
@@ -23,6 +23,6 @@ impl Kernel for FourierInv {
     }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
-        Ok(apply_pure(input, true))
+        Ok(apply_pure(input, 0..input.num_qubits(), true))
     }
 }

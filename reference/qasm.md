@@ -273,7 +273,7 @@ VM's qubit i, qubit 0 being the most significant bit of a basis state.
 |--------|---------|
 | init (ID 0) | `reset`, then `h` on each qubit: the uniform superposition, whatever the input |
 | entangle (ID 1) | `cx q[0], q[1];`; at least 2 qubits |
-| fourier (ID 2) | for each qubit i: `h`, then `cp(pi / 2^(j-i))` controlled by each later qubit j; then swaps that reverse the order |
+| fourier (ID 2) | for each qubit i: `h`, then `cp(pi / 2^(j-i))` controlled by each later qubit j; then swaps that reverse the order. On a range of qubits, see below |
 | fourier_inv (ID 7) | the fourier circuit backwards, each phase negated |
 | diffuse (ID 3) | `h` and `x` on each qubit, `ctrl(n-1) @ z` on all of them, `x` and `h` again |
 | rotate (ID 5) | `p(angle * 2^(n-1-i))` on qubit i: `\|k> -> e^(i angle k) \|k>` |
@@ -287,6 +287,25 @@ refuses both with integer parameters (`qkernel`):
 | `qkernelf k, qd, qs, f0, f1` | `F0` | `sqrt(F0 * F0)` |
 | `qkernelz k, qd, qs, z0, z1` | `Z0_re` | `sqrt(Z0_re * Z0_re + Z0_im * Z0_im)` |
 
+`qkernel qfft` and `qkernel qift` transform R[ctx1] qubits from qubit
+R[ctx0] (to the last qubit when R[ctx1] is 0), known only at run time. The
+circuit is the transform's gates on every range at once, each under the
+condition that it belongs to the range the registers give, after a line that
+ends the program on a range the VM refuses:
+
+```qasm
+if (R2 < 0 || R2 >= 2 || R3 < 0 || R3 > 2 - R2) { end; }
+if (R2 <= 0 && (R3 == 0 || 0 < R2 + R3)) { h q1[0]; }
+if (R2 <= 0 && (R3 == 0 || 1 < R2 + R3)) { cp(pi / 2.0) q1[1], q1[0]; }
+if (R2 <= 1 && (R3 == 0 || 1 < R2 + R3)) { h q1[1]; }
+if (R2 <= 0 && ((R3 == 0 && R2 + 2 == 2) || (R3 != 0 && R2 + R3 == 2))) { swap q1[0], q1[1]; }
+```
+
+A test checks, for every range of registers of 1 to 5 qubits, that the
+gates whose condition holds are the simulator's transform on that range.
+`qkernelf` and `qkernelz` transform the whole register, and are written as
+the plain circuit.
+
 grover_iter (ID 4), controlled_u (ID 8), diagonal_unitary (ID 9) and
 permutation (ID 10) have no circuit: they take their targets, control
 qubit or table at run time. Such a kernel is written as a comment,
@@ -297,7 +316,9 @@ When `EmitConfig.expand_kernels` is true, a kernel's circuit is written
 inline on `q{dst}`. It is by default (`EmitConfig::default()` and
 `EmitConfig::standalone()`, and `cqam2qasm` without options), and not in a
 fragment (`EmitConfig::fragment()`, `cqam2qasm --fragment`). Otherwise the kernel is called as a subroutine:
-`fourier(q0);`, or `rotate(q0, F1);` for a kernel with an angle.
+`entangle(q0);`, `rotate(q0, F1);` for a kernel with an angle, and
+`fourier(q0, R2, R3);` for a Fourier transform, with its range (`0, 0`, the
+whole register, for `qkernelf` and `qkernelz`).
 
 ## 6. Kernel Subroutines
 
@@ -313,6 +334,10 @@ def rotate(qubit[2] q, float[64] theta) {
     p(theta * 1.0) q[1];
 }
 ```
+
+`fourier` and `fourier_inv` take their range, `def fourier(qubit[2] q,
+int[64] first, int[64] count)`, and their body is the guarded circuit of §5
+on `first` and `count`.
 
 Fragment mode defines nothing: the program the fragment is embedded in
 defines the subroutines it calls.

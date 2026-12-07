@@ -17,8 +17,11 @@ fn cu(sub: KernelSpec, control: u8, target_qubits: u8, power: u32) -> KernelSpec
 fn specs() -> Vec<KernelSpec> {
     let mut specs = vec![
         KernelSpec::Entangle,
-        KernelSpec::Fourier,
-        KernelSpec::FourierInv,
+        KernelSpec::Fourier { first: 0, count: 4 },
+        KernelSpec::FourierInv { first: 0, count: 4 },
+        KernelSpec::Fourier { first: 1, count: 2 },
+        KernelSpec::FourierInv { first: 2, count: 2 },
+        KernelSpec::Fourier { first: 3, count: 1 },
         KernelSpec::Diffuse,
         KernelSpec::GroverIter { targets: vec![5] },
         KernelSpec::GroverIter { targets: vec![2, 9, 2, 14] },
@@ -33,8 +36,8 @@ fn specs() -> Vec<KernelSpec> {
     let subs3 = |power: u32| {
         vec![
             KernelSpec::Entangle,
-            KernelSpec::Fourier,
-            KernelSpec::FourierInv,
+            KernelSpec::Fourier { first: 0, count: 3 },
+            KernelSpec::FourierInv { first: 0, count: 3 },
             KernelSpec::Diffuse,
             KernelSpec::GroverIter { targets: vec![6] },
             KernelSpec::Rotate { theta: 0.9 },
@@ -48,7 +51,7 @@ fn specs() -> Vec<KernelSpec> {
             specs.push(cu(sub, (i % 4) as u8, 0, power));
         }
         specs.push(cu(KernelSpec::GroverIter { targets: vec![1, 2] }, 1, 2, power));
-        specs.push(cu(KernelSpec::Fourier, 3, 2, power));
+        specs.push(cu(KernelSpec::Fourier { first: 0, count: 2 }, 3, 2, power));
     }
     specs
 }
@@ -111,8 +114,10 @@ fn specs_for(n: u8) -> Vec<KernelSpec> {
     let sub_dim = dim / 2;
     let mut specs = vec![
         KernelSpec::Entangle,
-        KernelSpec::Fourier,
-        KernelSpec::FourierInv,
+        KernelSpec::Fourier { first: 0, count: n },
+        KernelSpec::FourierInv { first: 0, count: n },
+        KernelSpec::Fourier { first: n / 2, count: n - n / 2 },
+        KernelSpec::FourierInv { first: 0, count: n / 2 },
         KernelSpec::Diffuse,
         KernelSpec::GroverIter { targets: vec![dim - 3] },
         KernelSpec::GroverIter { targets: vec![1, dim / 2, dim - 1] },
@@ -124,7 +129,7 @@ fn specs_for(n: u8) -> Vec<KernelSpec> {
     // The reference ControlledU builds its sub-kernel's matrix column by
     // column: for Fourier that is O(dim^3), 14 s at 12 qubits.
     if n <= 8 {
-        specs.push(cu(KernelSpec::Fourier, 0, 0, 1));
+        specs.push(cu(KernelSpec::Fourier { first: 0, count: n - 1 }, 0, 0, 1));
     }
     for (control, sub) in [
         (n - 1, KernelSpec::Diffuse),

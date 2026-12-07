@@ -17,6 +17,7 @@ use crate::statevector::Statevector;
 use cqam_core::circuit_ir::{Gate1q, Gate2q};
 use cqam_core::error::CqamError;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
+use std::ops::Range;
 
 /// Quantum Fourier Transform kernel (kernel_id = 2).
 ///
@@ -26,7 +27,7 @@ pub struct Fourier;
 
 impl Kernel for Fourier {
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
-        Ok(apply_mixed(input, false))
+        Ok(apply_mixed(input, 0..input.num_qubits(), false))
     }
 
     fn supports_statevector(&self) -> bool {
@@ -34,7 +35,50 @@ impl Kernel for Fourier {
     }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
-        Ok(apply_pure(input, false))
+        Ok(apply_pure(input, 0..input.num_qubits(), false))
+    }
+}
+
+/// The QFT, or with `inverse` its inverse, on the `count` qubits from
+/// `first` alone, qubit `first` the most significant (`qkernel qfft` with a
+/// range).
+pub struct PartialFourier {
+    /// The first qubit transformed.
+    pub first: u8,
+    /// The number of qubits transformed, at least 1.
+    pub count: u8,
+    /// The inverse transform.
+    pub inverse: bool,
+}
+
+impl PartialFourier {
+    /// The qubits, if they lie in a register of `num_qubits` qubits.
+    fn qubits(&self, num_qubits: u8) -> Result<Range<u8>, CqamError> {
+        let end = u16::from(self.first) + u16::from(self.count);
+        if self.count == 0 || end > u16::from(num_qubits) {
+            return Err(CqamError::TypeMismatch {
+                instruction: "QKERNEL/FOURIER".to_string(),
+                detail: format!(
+                    "{} qubits from qubit {} do not fit in {} qubits",
+                    self.count, self.first, num_qubits
+                ),
+            });
+        }
+        Ok(self.first..end as u8)
+    }
+}
+
+impl Kernel for PartialFourier {
+    fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
+        Ok(apply_mixed(input, self.qubits(input.num_qubits())?, self.inverse))
+    }
+
+    fn supports_statevector(&self) -> bool {
+        true
+    }
+
+    fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
+        Ok(apply_pure(input, self.qubits(input.num_qubits())?, self.inverse))
     }
 }
 
@@ -50,18 +94,19 @@ enum Step {
     Swap(u8, u8),
 }
 
-/// The QFT circuit on `n` qubits, or with `inverse` its inverse.
-fn circuit(n: u8, inverse: bool) -> Vec<Step> {
+/// The QFT circuit on `qubits`, or with `inverse` its inverse.
+fn circuit(qubits: Range<u8>, inverse: bool) -> Vec<Step> {
     let mut steps = Vec::new();
-    for j in 0..n {
+    for j in qubits.clone() {
         steps.push(Step::H(j));
-        for k in (j + 1)..n {
+        for k in (j + 1)..qubits.end {
             // Qubits m apart are coupled by R_(m+1) = P(2*pi / 2^(m+1)).
             let angle = 2.0 * PI / (1u64 << (k - j + 1)) as f64;
             steps.push(Step::Cp { control: k, target: j, angle });
         }
     }
-    steps.extend((0..n / 2).map(|i| Step::Swap(i, n - 1 - i)));
+    let (first, end) = (qubits.start, qubits.end);
+    steps.extend((0..qubits.len() as u8 / 2).map(|i| Step::Swap(first + i, end - 1 - i)));
     if inverse {
         steps.reverse();
         for step in &mut steps {
@@ -85,11 +130,15 @@ fn controlled_phase(angle: f64) -> [C64; 16] {
     ]
 }
 
-/// The QFT, or its inverse, of a density matrix.
-pub(crate) fn apply_mixed(input: &DensityMatrix, inverse: bool) -> DensityMatrix {
+/// The QFT, or its inverse, on `qubits` of a density matrix.
+pub(crate) fn apply_mixed(
+    input: &DensityMatrix,
+    qubits: Range<u8>,
+    inverse: bool,
+) -> DensityMatrix {
     let h = Gate1q::H.matrix().expect("H has no parameter");
     let mut result = input.clone();
-    for step in circuit(input.num_qubits(), inverse) {
+    for step in circuit(qubits, inverse) {
         match step {
             Step::H(q) => result.apply_single_qubit_gate(q, &h),
             Step::Cp { control, target, angle } => {
@@ -101,12 +150,12 @@ pub(crate) fn apply_mixed(input: &DensityMatrix, inverse: bool) -> DensityMatrix
     result
 }
 
-/// The QFT, or its inverse, of a statevector.
-pub(crate) fn apply_pure(input: &Statevector, inverse: bool) -> Statevector {
+/// The QFT, or its inverse, on `qubits` of a statevector.
+pub(crate) fn apply_pure(input: &Statevector, qubits: Range<u8>, inverse: bool) -> Statevector {
     let n = input.num_qubits();
     let bit = |q: u8| 1usize << (n - 1 - q);
     let mut amps = input.amplitudes().to_vec();
-    for step in circuit(n, inverse) {
+    for step in circuit(qubits, inverse) {
         match step {
             Step::H(q) => {
                 // Blocks of 2 * half amplitudes: the first half has qubit q

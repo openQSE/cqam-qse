@@ -246,8 +246,8 @@ fn test_qasm_quantum_flow() {
 
     // Body sequence
     assert!(output.contains("reset q0;"));
-    assert!(output.contains("def fourier(qubit[2] q) {"));
-    assert!(output.contains("fourier(q0);"));
+    assert!(output.contains("def fourier(qubit[2] q, int[64] first, int[64] count) {"));
+    assert!(output.contains("fourier(q0, R0, R0);"));
     assert!(output.contains("H0 = measure q0;"));
 }
 
@@ -431,12 +431,18 @@ fn test_qasm_type_conversion() {
 fn test_qasm_kernel_expansion() {
     // Expanded, a kernel is its circuit on the destination register.
     let instr =
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+        Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::Fourier, fctx0: 2, fctx1: 3 };
     let lines = instr.to_qasm(&EmitConfig::standalone());
     assert_eq!(
         lines[1..],
         ["h q0[0];", "cp(pi / 2.0) q0[1], q0[0];", "h q0[1];", "swap q0[0], q0[1];"]
     );
+    // qkernel's Fourier transform acts on the range R2, R3 give at run time.
+    let instr =
+        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+    let lines = instr.to_qasm(&EmitConfig::standalone());
+    assert_eq!(lines[1], "if (R2 < 0 || R2 >= 2 || R3 < 0 || R3 > 2 - R2) { end; }");
+    assert_eq!(lines[2], "if (R2 <= 0 && (R3 == 0 || 0 < R2 + R3)) { h q0[0]; }");
 }
 
 #[test]

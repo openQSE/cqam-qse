@@ -32,10 +32,12 @@ pub enum KernelSpec {
     Init,
     /// Entangle the register.
     Entangle,
-    /// Quantum Fourier transform.
-    Fourier,
-    /// Inverse quantum Fourier transform.
-    FourierInv,
+    /// Quantum Fourier transform on the `count` qubits from `first`, qubit
+    /// `first` the most significant; the other qubits are untouched. At
+    /// least one qubit, all within the register.
+    Fourier { first: u8, count: u8 },
+    /// Inverse quantum Fourier transform on the `count` qubits from `first`.
+    FourierInv { first: u8, count: u8 },
     /// Grover diffusion operator.
     Diffuse,
     /// One Grover iteration: flip the sign of each target, then diffuse.
@@ -90,8 +92,8 @@ impl KernelSpec {
         match self {
             KernelSpec::Init => KernelId::Init,
             KernelSpec::Entangle => KernelId::Entangle,
-            KernelSpec::Fourier => KernelId::Fourier,
-            KernelSpec::FourierInv => KernelId::FourierInv,
+            KernelSpec::Fourier { .. } => KernelId::Fourier,
+            KernelSpec::FourierInv { .. } => KernelId::FourierInv,
             KernelSpec::Diffuse => KernelId::Diffuse,
             KernelSpec::GroverIter { .. } => KernelId::GroverIter,
             KernelSpec::Rotate { .. } => KernelId::Rotate,
@@ -107,6 +109,8 @@ impl KernelSpec {
     /// The encodings, by parameter file:
     ///
     /// - Integer (`QKERNEL`, `param0`, `param1`, CMEM data):
+    ///   - Fourier, FourierInv: `param0` is the first qubit and `param1` the
+    ///     number of qubits, 0 for every qubit from the first on.
     ///   - GroverIter: `param1 == 0` marks one target, `param0`; otherwise
     ///     the data is `[count, t0, t1, ...]` and the first `count` (at least
     ///     one) are the targets.
@@ -120,11 +124,13 @@ impl KernelSpec {
     ///     Grover target (truncated), the Rotate angle, the PhaseShift
     ///     amplitude.
     ///   - Rotate and PhaseShift take float or complex parameters only.
-    /// - Float (`QKERNELF`, `param0`, `param1`): GroverIter target `param0`
+    /// - Float (`QKERNELF`, `param0`, `param1`): Fourier and FourierInv on
+    ///   the whole register; GroverIter target `param0`
     ///   (truncated); Rotate angle `param0`; PhaseShift amplitude
     ///   `(param0, 0)`; ControlledU of Rotate(`param1`) on all other qubits,
     ///   control `param0`.
-    /// - Complex (`QKERNELZ`, `z0`, `z1`): GroverIter target `z0.re`; Rotate
+    /// - Complex (`QKERNELZ`, `z0`, `z1`): Fourier and FourierInv on the
+    ///   whole register; GroverIter target `z0.re`; Rotate
     ///   angle `z0.re`; PhaseShift amplitude `z0`; ControlledU with control
     ///   `z0.re`, sub-kernel `z0.im` and sub-kernel parameter `z1`, on all
     ///   other qubits.
@@ -137,6 +143,15 @@ impl KernelSpec {
     ) -> Result<KernelSpec, CqamError> {
         if let Some(spec) = Self::parameterless(kernel) {
             return Ok(spec);
+        }
+        if let KernelId::Fourier | KernelId::FourierInv = kernel {
+            let (first, count) = match params {
+                KernelParams::Int { param0, param1, .. } => {
+                    fourier_range(kernel, *param0, *param1, num_qubits)?
+                }
+                _ => (0, num_qubits),
+            };
+            return Ok(fourier(kernel, first, count));
         }
         match params {
             KernelParams::Int { param0, param1, cmem_data } => {
@@ -155,12 +170,48 @@ impl KernelSpec {
         match kernel {
             KernelId::Init => Some(KernelSpec::Init),
             KernelId::Entangle => Some(KernelSpec::Entangle),
-            KernelId::Fourier => Some(KernelSpec::Fourier),
-            KernelId::FourierInv => Some(KernelSpec::FourierInv),
             KernelId::Diffuse => Some(KernelSpec::Diffuse),
             _ => None,
         }
     }
+}
+
+/// The Fourier transform `kernel` (Fourier or FourierInv) on `count` qubits
+/// from `first`.
+fn fourier(kernel: KernelId, first: u8, count: u8) -> KernelSpec {
+    if kernel == KernelId::FourierInv {
+        KernelSpec::FourierInv { first, count }
+    } else {
+        KernelSpec::Fourier { first, count }
+    }
+}
+
+/// The qubits a Fourier transform acts on in a register of `num_qubits`
+/// qubits, as `(first, count)`: `count` qubits from `first`, or every qubit
+/// from `first` on when `count` is 0.
+fn fourier_range(
+    kernel: KernelId,
+    first: i64,
+    count: i64,
+    num_qubits: u8,
+) -> Result<(u8, u8), CqamError> {
+    let instruction = format!("QKERNEL/{}", kernel.name().to_uppercase());
+    let n = i64::from(num_qubits);
+    if !(0..n).contains(&first) {
+        return Err(mismatch(&instruction, format!("first qubit {} out of range 0..{}", first, n)));
+    }
+    let available = n - first;
+    let resolved = if count == 0 { available } else { count };
+    if !(1..=available).contains(&resolved) {
+        return Err(mismatch(
+            &instruction,
+            format!(
+                "qubit count {} out of range 0..={} from qubit {} of {}",
+                count, available, first, n
+            ),
+        ));
+    }
+    Ok((first as u8, resolved as u8))
 }
 
 fn decode_int(
@@ -352,8 +403,7 @@ fn decode_controlled_sub(
             Err(mismatch(instruction, "a controlled kernel cannot control another".to_string()))
         }
         KernelId::Entangle => Ok(KernelSpec::Entangle),
-        KernelId::Fourier => Ok(KernelSpec::Fourier),
-        KernelId::FourierInv => Ok(KernelSpec::FourierInv),
+        KernelId::Fourier | KernelId::FourierInv => Ok(fourier(sub, 0, targets)),
         KernelId::Diffuse => Ok(KernelSpec::Diffuse),
         KernelId::GroverIter => Ok(KernelSpec::GroverIter {
             targets: vec![index_f64(instruction, "Grover target", param.0, dim)?],
@@ -514,14 +564,37 @@ mod tests {
         for (id, spec) in [
             (KernelId::Init, KernelSpec::Init),
             (KernelId::Entangle, KernelSpec::Entangle),
-            (KernelId::Fourier, KernelSpec::Fourier),
-            (KernelId::FourierInv, KernelSpec::FourierInv),
             (KernelId::Diffuse, KernelSpec::Diffuse),
         ] {
             let params = KernelParams::Float { param0: f64::NAN, param1: -1.0 };
             assert_eq!(KernelSpec::decode(id, &params, 3).unwrap(), spec);
             assert_eq!(spec.id(), id);
         }
+    }
+
+    #[test]
+    fn fourier_ranges() {
+        let decode = |id, p| KernelSpec::decode(id, &p, 4);
+        let fourier = |first, count| KernelSpec::Fourier { first, count };
+        // A count of 0 reaches the last qubit.
+        assert_eq!(decode(KernelId::Fourier, int(0, 0, vec![])).unwrap(), fourier(0, 4));
+        assert_eq!(decode(KernelId::Fourier, int(1, 0, vec![])).unwrap(), fourier(1, 3));
+        assert_eq!(decode(KernelId::Fourier, int(1, 2, vec![])).unwrap(), fourier(1, 2));
+        assert_eq!(decode(KernelId::Fourier, int(3, 1, vec![])).unwrap(), fourier(3, 1));
+        assert_eq!(
+            decode(KernelId::FourierInv, int(2, 2, vec![])).unwrap(),
+            KernelSpec::FourierInv { first: 2, count: 2 }
+        );
+        for (first, count) in [(4, 0), (-1, 0), (0, 5), (2, 3), (1, -1), (0, i64::MAX), (256, 0)] {
+            assert!(
+                decode(KernelId::Fourier, int(first, count, vec![])).is_err(),
+                "{first}, {count}"
+            );
+        }
+        // QKERNELF and QKERNELZ transform the whole register.
+        let float = KernelParams::Float { param0: 2.0, param1: 1.0 };
+        assert_eq!(decode(KernelId::Fourier, float).unwrap(), fourier(0, 4));
+        assert_eq!(KernelSpec::Fourier { first: 1, count: 2 }.id(), KernelId::Fourier);
     }
 
     #[test]

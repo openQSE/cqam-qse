@@ -9,6 +9,12 @@
 //! emitter writes it as QASM. The other kernels read CMEM or choose their
 //! targets at run time; they have no circuit.
 //!
+//! `qkernel qfft` and `qkernel qift` transform the qubits `R[ctx0]` to
+//! `R[ctx0]` + `R[ctx1]` - 1 (to the last qubit if `R[ctx1]` is 0), known at run
+//! time. [`fourier_range_circuit`] gives the gates of the transform on every
+//! such range at once, each with the [`Guard`] that says on which ranges it
+//! applies; the emitter writes each gate under an `if` on the registers.
+//!
 //! Qubit i of the circuit is qubit i of the VM's register: bit n-1-i of a
 //! basis state's index, so qubit 0 is the most significant.
 
@@ -120,15 +126,8 @@ pub fn kernel_circuit(kernel: KernelId, qubits: u8) -> Result<Vec<Gate>, String>
         KernelId::Entangle => Ok(vec![Gate::Cx { control: 0, target: 1 }]),
         KernelId::Fourier => Ok(fourier(qubits)),
         KernelId::FourierInv => {
-            // The inverse: the gates of the QFT in reverse order, each
-            // phase negated.
             let mut gates = fourier(qubits);
-            gates.reverse();
-            for gate in &mut gates {
-                if let Gate::Cp { inverse, .. } = gate {
-                    *inverse = true;
-                }
-            }
+            invert(&mut gates, |gate| gate);
             Ok(gates)
         }
         KernelId::Diffuse => {
@@ -157,11 +156,20 @@ pub fn kernel_circuit(kernel: KernelId, qubits: u8) -> Result<Vec<Gate>, String>
 pub(super) struct KernelCall {
     /// The kernel.
     pub kernel: KernelId,
-    /// Its circuit.
+    /// Its circuit on the whole register.
     pub gates: Vec<Gate>,
     /// The QASM expression of its angle, for a kernel that
     /// [`takes_angle`].
     pub angle: Option<String>,
+    /// For `qkernel qfft` and `qkernel qift`, the QASM expressions of the
+    /// first qubit and the qubit count (`R{ctx0}`, `R{ctx1}`). `qkernelf`
+    /// and `qkernelz` transform the whole register.
+    pub range: Option<(String, String)>,
+}
+
+/// Whether `kernel` is a Fourier transform, whose subroutine takes a range.
+pub(super) fn is_fourier(kernel: KernelId) -> bool {
+    matches!(kernel, KernelId::Fourier | KernelId::FourierInv)
 }
 
 /// For a kernel instruction (`qkernel`, `qkernelf`, `qkernelz`), its kernel
@@ -177,6 +185,14 @@ pub(super) fn kernel_call(instr: &Instruction, qubits: u8) -> Option<Result<Kern
                 "{} takes a float or complex angle (qkernelf, qkernelz)",
                 kernel.name()
             )));
+        }
+        Instruction::QKernel { kernel, ctx0, ctx1, .. } if is_fourier(kernel) => {
+            return Some(kernel_circuit(kernel, qubits).map(|gates| KernelCall {
+                kernel,
+                gates,
+                angle: None,
+                range: Some((format!("R{ctx0}"), format!("R{ctx1}"))),
+            }));
         }
         Instruction::QKernel { kernel, .. } => (kernel, None),
         Instruction::QKernelF { kernel, fctx0: f, .. } => (
@@ -196,7 +212,121 @@ pub(super) fn kernel_call(instr: &Instruction, qubits: u8) -> Option<Result<Kern
         _ => return None,
     };
     let angle = angle.filter(|_| takes_angle(kernel));
-    Some(kernel_circuit(kernel, qubits).map(|gates| KernelCall { kernel, gates, angle }))
+    Some(kernel_circuit(kernel, qubits).map(|gates| KernelCall {
+        kernel,
+        gates,
+        angle,
+        range: None,
+    }))
+}
+
+/// When a gate of [`fourier_range_circuit`] applies, for the range of qubits
+/// `first..last`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Guard {
+    /// The qubit is in the range.
+    In(u8),
+    /// Both qubits are in the range: `first <= a` and `b < last`, `a < b`.
+    Both(u8, u8),
+    /// Both qubits are in the range, at mirror places in it:
+    /// `a + b == first + last - 1`, `first <= a < b`.
+    Mirror(u8, u8),
+}
+
+impl Guard {
+    /// Whether the gate applies to the range `first..last`.
+    pub fn holds(self, first: u8, last: u8) -> bool {
+        match self {
+            Guard::In(q) => first <= q && q < last,
+            Guard::Both(a, b) => first <= a && b < last,
+            Guard::Mirror(a, b) => {
+                first <= a && u16::from(a) + u16::from(b) + 1 == u16::from(first) + u16::from(last)
+            }
+        }
+    }
+
+    /// The guard as a QASM condition on `first` and `count`, the QASM
+    /// expressions of the range's first qubit and size in a register of
+    /// `qubits` qubits; a count of 0 reaches the last qubit.
+    pub(super) fn condition(self, first: &str, count: &str, qubits: u8) -> String {
+        // q < last, with last = qubits when count is 0.
+        let below_last = |q: u8| format!("({count} == 0 || {q} < {first} + {count})");
+        match self {
+            Guard::In(q) => format!("{first} <= {q} && {}", below_last(q)),
+            Guard::Both(a, b) => format!("{first} <= {a} && {}", below_last(b)),
+            Guard::Mirror(a, b) => {
+                let sum = u16::from(a) + u16::from(b) + 1;
+                format!(
+                    "{first} <= {a} && (({count} == 0 && {first} + {qubits} == {sum}) || ({count} != 0 && {first} + {count} == {sum}))"
+                )
+            }
+        }
+    }
+}
+
+/// The QASM condition under which the VM refuses a Fourier transform of
+/// `count` qubits from `first` (QASM expressions) in a register of `qubits`
+/// qubits.
+pub(super) fn fourier_range_refused(first: &str, count: &str, qubits: u8) -> String {
+    format!("{first} < 0 || {first} >= {qubits} || {count} < 0 || {count} > {qubits} - {first}")
+}
+
+/// The QFT, or with `inverse` its inverse, on a range of qubits of a
+/// register of `qubits` qubits that is known only at run time: the gates of
+/// the transform on every range, in order, each with the guard on which
+/// ranges it belongs to. The gates whose guard holds for a range are the
+/// transform on that range, as [`kernel_circuit`] gives it on a register of
+/// that size.
+pub fn fourier_range_circuit(qubits: u8, inverse: bool) -> Vec<(Guard, Gate)> {
+    let mut gates = Vec::new();
+    for target in 0..qubits {
+        gates.push((Guard::In(target), Gate::H(target)));
+        for control in target + 1..qubits {
+            let cp = Gate::Cp { power: control - target, inverse: false, control, target };
+            gates.push((Guard::Both(target, control), cp));
+        }
+    }
+    for low in 0..qubits {
+        for high in low + 1..qubits {
+            gates.push((Guard::Mirror(low, high), Gate::Swap(low, high)));
+        }
+    }
+    if inverse {
+        invert(&mut gates, |(_, gate)| gate);
+    }
+    gates
+}
+
+/// The QASM lines of the Fourier transform `kernel` on register `reg`, on
+/// the `count` qubits from `first` (QASM expressions) of its `qubits`: end
+/// the program on a range the VM refuses, then each gate of
+/// [`fourier_range_circuit`] under its guard.
+pub(super) fn fourier_range_lines(
+    kernel: KernelId,
+    reg: &str,
+    (first, count): (&str, &str),
+    qubits: u8,
+) -> Vec<String> {
+    let refused = fourier_range_refused(first, count, qubits);
+    std::iter::once(format!("if ({refused}) {{ end; }}"))
+        .chain(fourier_range_circuit(qubits, kernel == KernelId::FourierInv).into_iter().map(
+            |(guard, gate)| {
+                let condition = guard.condition(first, count, qubits);
+                format!("if ({}) {{ {} }}", condition, render(&gate, reg, ""))
+            },
+        ))
+        .collect()
+}
+
+/// Invert a circuit of H, controlled phases and swaps, whose `gate`s are
+/// their own inverses but for the phases: reverse it and negate the phases.
+fn invert<T>(circuit: &mut [T], gate: impl Fn(&mut T) -> &mut Gate) {
+    circuit.reverse();
+    for item in circuit {
+        if let Gate::Cp { inverse, .. } = gate(item) {
+            *inverse = !*inverse;
+        }
+    }
 }
 
 /// The QFT with qubit 0 most significant: H on each qubit, then phases
