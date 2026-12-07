@@ -303,9 +303,9 @@ Keys left out of the file keep their defaults (no shots, no noise, a random
 seed, and the command-line options' defaults); in particular, omitting
 `fidelity_threshold` keeps the check at 0.95 rather than turning it off.
 
-Programs may also embed a qubit hint via the `#! qubits N` pragma on the first
-line, which sets the default qubit count for that program and overrides the
-config file (but not the `--qubits` CLI flag). The thread count obeys the same
+Programs may also embed a qubit hint via the `#! qubits N` pragma, which sets
+the default qubit count for that program and overrides the config file (but
+not the `--qubits` CLI flag). The thread count obeys the same
 precedence: CLI flag > `#! threads N` pragma > config file default.
 
 Quick start examples:
@@ -822,8 +822,9 @@ targets that way).
 
 ### Pragmas
 
-Pragmas appear on the first line of a `.cqam` file and set program-level
-metadata consumed by the runner before execution:
+Pragmas are lines that start with `#!`, usually at the top of a `.cqam` file
+(any line will do), and set program-level metadata consumed by the runner
+before execution. An unknown pragma is ignored:
 
 | Pragma | Effect |
 |--------|--------|
