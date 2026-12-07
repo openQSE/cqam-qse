@@ -645,6 +645,17 @@ fn prep_qreg<B: QuantumBackend + ?Sized>(
     dist: DistId,
     num_qubits: u8,
 ) -> Result<(), CqamError> {
+    // Checked here, for every backend alike.
+    if matches!(dist, DistId::Bell | DistId::Ghz) && num_qubits < 2 {
+        return Err(CqamError::TypeMismatch {
+            instruction: "QPREP".to_string(),
+            detail: format!(
+                "{} needs at least 2 qubits; the register has {}",
+                dist.name(),
+                num_qubits
+            ),
+        });
+    }
     let (handle, _result) = backend.prep(dist, num_qubits, ctx.config.force_density_matrix)?;
     let (sf, ef) = dist_intent(dist);
     ctx.set_qreg(dst, handle, backend);

@@ -3622,3 +3622,19 @@ fn test_qencode_clears_a_stale_collapse_flag() {
     assert!(!ctx.psw.cf);
     assert!(!ctx.psw.df, "the new register is pure");
 }
+
+#[test]
+fn bell_and_ghz_need_two_qubits() {
+    for dist in [DistId::Bell, DistId::Ghz] {
+        for mixed in [false, true] {
+            let mut ctx = ExecutionContext::new(vec![]);
+            let mut backend = test_backend();
+            ctx.config.default_qubits = 1;
+            ctx.config.force_density_matrix = mixed;
+            let result = execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist }, &mut backend);
+            let message = result.expect_err("a 1-qubit register").to_string();
+            assert!(message.contains("needs at least 2 qubits"), "{:?}: {}", dist, message);
+            assert!(ctx.qregs[0].is_none());
+        }
+    }
+}

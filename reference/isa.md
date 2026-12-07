@@ -342,9 +342,10 @@ following formats.
 | `zero` | 0 | Delta distribution at \|0...0> (computational zero state) |
 | `unif` | 1 | Equal probability over all 2^n basis states (H^n\|0>) |
 | `bell` | 2 | Two-qubit Bell state \|Phi+> = (\|00> + \|11>) / sqrt(2) |
-| `ghzs` | 3 | n-qubit GHZ state (\|0...0> + \|1...1>) / sqrt(2) |
+| `ghzs` | 3 | n-qubit GHZ state (\|0...0> + \|1...1>) / sqrt(2); n must be at least 2 |
 
 `uniform` and `ghz` are synonyms of `unif` and `ghzs`, and a number 0-3 is also accepted.
+`bell` and `ghzs` on a register of fewer than 2 qubits are a type error.
 
 ### 4.2 Kernel IDs (`KernelId`, used by `qkernel`)
 
