@@ -1,0 +1,95 @@
+# examples/qpu/ghz.cqam
+# A GHZ state on hardware: the first program to run on a new QPU.
+#
+# qprep ghzs makes (|0...0> + |1...1>)/sqrt(2) on all n qubits; on a QPU it
+# compiles to one H and n - 1 CNOTs. Ideally only 0...0 and 1...1 appear,
+# each half the time. The program prints the most frequent outcomes and
+# the GHZ population P = P(0...0) + P(1...1), by expct on a table that is
+# 1 at those two outcomes and 0 elsewhere: gate and readout errors put
+# weight on other outcomes and lower P. On all-to-all hardware (trapped
+# ions) the CNOTs need no SWAPs; on a ring or a grid the router adds them,
+# and P falls further.
+#
+# A QPU backend samples until each probability is within --qpu-error
+# (0.02 by default) at --qpu-confidence (95%), so P carries that error.
+# Run it on IonQ's simulator, then on hardware (the key from IONQ_API_KEY):
+#   cargo run --features ionq --bin cqam-run -- examples/qpu/ghz.cqam \
+#       --backend ionq --qpu-device simulator
+#   cargo run --features ionq --bin cqam-run -- examples/qpu/ghz.cqam \
+#       --backend ionq --qpu-device qpu.forte-1
+# The check asks for P > 0.8, which noisy hardware may miss at large n.
+#
+# qubits: 2..15 (iqcfg; the table has 2^n cells); runs on: simulator, qpu
+# expect: 5-qubit ghz state; the most frequent outcomes:
+# expect: |11111>
+# expect: P(0...0) + P(1...1) = 1.0000
+# expect: check: ok
+# also: --qubits 2
+# also: --qubits 12
+# also: --shots 1000
+# also: --noise superconducting
+# also: --backend mock
+#! qubits 5
+
+.equ population, 8192           # 1 at 0...0 and 1...1, 0 elsewhere
+
+.data
+title_fmt:
+    .ascii "%d-qubit ghz state; the most frequent outcomes:\n"
+population_fmt:
+    .ascii "P(0...0) + P(1...1) = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, decayed   # noise lowers the purity; P measures it
+    iqcfg r12                      # r12 = n
+    ildi r13, 1
+    imov r4, r12
+size:
+    iadd r13, r13, r13
+    idec r4
+    jnz size
+    idec r13, r13                  # r13 = 2^n - 1, the outcome 1...1
+    fldi f2, 1
+    fstr f2, @population
+    ildi r9, @population
+    iadd r9, r9, r13
+    fstrx f2, r9
+
+    qprep q0, ghzs
+    qobserve h0, q0
+    imov r2, r12
+    ildi r0, @title_fmt
+    ildi r1, @title_fmt.strlen
+    ecall print_str
+    ildi r0, 0
+    ildi r1, 3                     # print_hist mode 3: the top k
+    ildi r2, 4
+    ecall print_hist
+
+    ildi r1, @population
+    hreduce expct, h0, f1          # the table at CMEM[r1]
+    ildi r0, @population_fmt
+    ildi r1, @population_fmt.strlen
+    ecall print_str
+
+    ildi r9, 8
+    cvtif f3, r9
+    fldi f4, 10
+    fdiv f3, f3, f4
+    fgt r9, f1, f3
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# decayed: noise lowered the purity, which P measures
+decayed:
+    reti

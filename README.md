@@ -554,8 +554,8 @@ vendor client is compiled into `cqam-run` only with its feature, and
 `--features ibm` also builds the Qiskit C library (see Build and Test):
 
 ```bash
-cargo run --bin cqam-run -- examples/basic/bell_ionq.cqam --backend mock --seed 1
-cargo run --features ionq --bin cqam-run -- examples/basic/bell_ionq.cqam --backend ionq
+cargo run --bin cqam-run -- examples/qpu/ghz.cqam --backend mock --seed 1
+cargo run --features ionq --bin cqam-run -- examples/qpu/ghz.cqam --backend ionq
 cargo run --features iqm --bin cqam-run -- program.cqam --backend iqm --qpu-device <alias>
 cargo run --features ibm --bin cqam-run -- program.cqam --backend ibm
 ```
@@ -946,7 +946,7 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (14 programs)
+### `examples/basic/` (12 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
@@ -964,8 +964,6 @@ Foundational algorithms and ISA feature demonstrations:
 | `reversible_adder.cqam` | Reversible classical adder |
 | `test_diagonal.cqam` | Diagonal unitary kernel test |
 | `test_print_hist.cqam` | `ecall print_hist` in each display mode |
-| `bell_ionq.cqam` | Bell state for IonQ's all-to-all connectivity (no SWAPs); runs on `--backend ionq` or `mock` |
-| `ghz_ionq.cqam` | 5-qubit GHZ state for IonQ's all-to-all connectivity; runs on `--backend ionq` or `mock` |
 
 ### `examples/intermediate/` (29 programs)
 
