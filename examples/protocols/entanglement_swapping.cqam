@@ -1,0 +1,114 @@
+# examples/protocols/entanglement_swapping.cqam
+# Entanglement swapping: two qubits that never met become a bell pair.
+#
+# Two pairs (|00> + |11>)/sqrt(2) are made separately, on qubits 0-1 and
+# 2-3, and placed side by side with qtensor. A bell measurement of
+# qubits 1 and 2 (CNOT 1 -> 2, H on 1, measure both), and corrections on
+# qubit 3 (X if qubit 2 read 1, Z if qubit 1 read 1), leave qubits 0 and
+# 3 in (|00> + |11>)/sqrt(2): it is teleportation of qubit 1's half of
+# the first pair. A quantum repeater chains this step to carry
+# entanglement further than one pair reaches.
+#
+# The check, for each run: <Z0 Z3> = 1 and <X0 X3> = 1 (H on qubits 0 and
+# 3 first), which together hold only for that bell state. Each needs its
+# own run, with its own measurement outcomes.
+#
+# qubits: 4 (fixed); runs on: simulator (a QPU cannot feed measurements back)
+# expect: run 1: qubits 1, 2 read
+# expect: <Z0 Z3> = 1.0000, <X0 X3> = 1.0000
+# expect: check: ok
+#! qubits 4
+
+.equ runs, 6
+
+.data
+zz03:                           # (-1)^(qubit 0 + qubit 3): bits of value 8 and 1
+    .f64 1, -1, 1, -1, 1, -1, 1, -1, -1, 1, -1, 1, -1, 1, -1, 1
+tolerance:
+    .f64 1e-12
+run_fmt:
+    .ascii "run %d: qubits 1, 2 read %d %d, then %d %d; <Z0 Z3> = %.4f, <X0 X3> = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 1
+    ildi r11, 2
+    ildi r12, 0                # r12 = runs that ended in the bell state
+    ildi r13, 0                # r13 = run
+run:
+    ildi r15, 0                # basis: Z
+    call swap
+    fmov f1, f9
+    imov r2, r4
+    imov r3, r5
+    ildi r15, 1                # basis: X
+    call swap
+    fmov f2, f9
+    imov r14, r4               # the second run's outcomes
+    imov r6, r5
+    iinc r13
+    imov r9, r13               # %d: run, outcomes, outcomes
+    imov r5, r14
+    imov r4, r3
+    imov r3, r2
+    imov r2, r9
+    ildi r0, @run_fmt
+    ildi r1, @run_fmt.strlen
+    ecall print_str
+    fldi f3, 1
+    fsub f4, f1, f3
+    fsub f5, f2, f3
+    fmul f4, f4, f4
+    fmul f5, f5, f5
+    fadd f4, f4, f5
+    fldm f5, @tolerance
+    flt r7, f4, f5             # both within 1e-6 of 1
+    iadd r12, r12, r7
+    icmpi r13, @runs
+    jlt run
+
+    ildi r9, @runs
+    ieq r9, r12, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# swap: two pairs, a bell measurement of qubits 1 and 2 (r4, r5), the
+# corrections on qubit 3; then f9 = <Z0 Z3>, or <X0 X3> if r15 = 1
+swap:
+    qprepn q1, bell, r11
+    qprepn q2, bell, r11
+    qtensor q0, q1, q2         # qubits 0-1 and 2-3
+    qcnot q0, q0, r10, r11     # CNOT 1 -> 2
+    qhadm q0, q0, r11          # H on qubit 1 (mask 0b0010: qubit i is bit i)
+    qmeas r4, q0, r10          # qubit 1
+    qmeas r5, q0, r11          # qubit 2
+    ildi r9, 8                 # qubit 3
+    jif r5, swap_x
+    jmp swap_z
+swap_x:
+    qflip q0, q0, r9
+swap_z:
+    jif r4, swap_z_apply
+    jmp swap_basis
+swap_z_apply:
+    qphase q0, q0, r9
+swap_basis:
+    jif r15, swap_x_basis
+    jmp swap_measure
+swap_x_basis:
+    ildi r9, 9                 # qubits 0 and 3
+    qhadm q0, q0, r9
+swap_measure:
+    qobserve h0, q0
+    ildi r9, @zz03
+    hreduce expct, h0, f9
+    ret
