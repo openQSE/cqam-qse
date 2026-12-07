@@ -55,9 +55,9 @@ terminates execution.
 
 | Specifier | Source register  | Output                                           |
 |-----------|------------------|--------------------------------------------------|
-| `%d`      | Next Rn (n≥2)    | Signed decimal integer from the R-file           |
-| `%f`      | Next Fn (n≥1)    | Floating-point number from the F-file            |
-| `%c`      | Next Zn (n≥0)    | Complex number from the Z-file in `a + ib` / `a - ib` form |
+| `%d`      | Next `r` register, from `r2` | Signed decimal integer from the R-file |
+| `%f`      | Next `f` register, from `f1` | Floating-point number from the F-file  |
+| `%c`      | Next `z` register, from `z0` | Complex number from the Z-file in `a + ib` / `a - ib` form |
 | `%%`      | _(none)_         | Literal `%` character                            |
 | Any other `%x` | _(none)_   | Passes through verbatim as the two-character sequence `%x` |
 
@@ -73,8 +73,8 @@ use a third independent cursor that starts at register index 0 and advances by 1
 with each `%c` encountered.  All three cursors advance independently; mixing
 specifiers in the same format string interleaves each register file correctly.
 
-If a cursor advances beyond its register file boundary (index ≥ 16 for R and F
-files, index ≥ 8 for the Z file), the corresponding `get()` call will return
+If a cursor advances beyond its register file boundary (index ≥ 16; each file has
+16 registers), the corresponding `get()` call will return
 `Err(RegisterOutOfBounds)` and that specifier will produce no output for that slot
 (the error is swallowed silently by the `if let Ok(v)` guard in the executor).
 
@@ -212,10 +212,10 @@ silently omits the substitution for any specifier whose cursor has overflowed th
 register file.  The format string continues to be scanned; subsequent specifiers that
 do not overflow will still be substituted.
 
-**CMEM address out of range.** `r0` is cast to u16 before indexing.  If the value in `r0`
-exceeds 65535 due to sign, the wrapping cast produces a wrapped address; the resulting
-output will be garbage characters.  Always use `.org` in the `.data` section together
-with the `@label` mechanism to ensure a valid address.
+**String outside CMEM.** A negative `r0` or `r1`, or a string running past cell
+65535, returns `CqamError::TypeMismatch` and terminates execution; addresses are not
+wrapped.  Loading `r0` and `r1` from `@label` and `@label.strlen` keeps the string
+in range.
 
 **Register pressure.** `ecall print_str` does not save or restore any registers.
 Because `r0` and `r1` are clobbered by the address/length arguments, callers that need to
@@ -467,10 +467,10 @@ is appended; callers that need a line break must follow the call with
 
 | Register | Role                                      |
 |----------|-------------------------------------------|
-| `r0`       | Z-register index to display (0–7)         |
+| `r0`       | Z-register index to display (0–15)        |
 
-No other registers are read.  `r0` must be in [0, 7]; the Z-register file has eight
-slots indexed from 0.
+No other registers are read.  `r0` must be in [0, 15]; the Z-register file has
+sixteen slots indexed from 0.
 
 ### Output Format Specification
 
@@ -565,7 +565,7 @@ newline will not appear unless explicitly printed afterward.
 names.  No registers are written.  `r0` is consumed as an argument and remains
 unchanged after the call.
 
-**Z-register index out of range.** If `r0` >= 8, the `zregs.get()` call returns
+**Z-register index out of range.** If `r0` is negative or >= 16, the `zregs.get()` call returns
 `CqamError::RegisterOutOfBounds` and execution terminates.
 
 ---
