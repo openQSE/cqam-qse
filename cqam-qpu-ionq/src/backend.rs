@@ -2139,12 +2139,10 @@ mod tests {
 
     #[test]
     fn test_submit_converges_early_stops_at_one_batch() {
-        // A deterministic distribution (single outcome, probability 1.0) converges
-        // after exactly min_batch_size shots via the single-outcome fast path in
-        // BayesianEstimator::is_converged(). With budget=300 (3 possible batches),
-        // the loop must break after the first batch due to the `||` in:
-        //   if estimator.is_converged() || remaining_budget == 0
-        // Catches the `||` → `&&` mutation on line 294.
+        // A deterministic distribution (single outcome, probability 1.0)
+        // converges in its first job: 100 shots of one outcome leave the
+        // others within 0.02 of 0 (70 would do). With budget=300 (3 possible
+        // jobs) the loop must stop after the first.
         let mut server = mockito::Server::new();
 
         let _submit = server

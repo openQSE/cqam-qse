@@ -170,6 +170,21 @@ fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
     h
 }
 
+/// The posterior Beta(c + 1/2, n - c + 1/2) of the probability of an
+/// outcome seen `c` times in `n` shots, from Jeffreys's prior
+/// Beta(1/2, 1/2): it depends on that outcome's count alone.
+fn jeffreys_posterior(c: u64, n: u64) -> (f64, f64) {
+    (c as f64 + 0.5, (n - c) as f64 + 0.5)
+}
+
+/// The posterior probability that the probability of an outcome seen `c`
+/// times in `n` shots lies within `e` of its estimate, the posterior mean.
+fn mass_within(c: u64, n: u64, e: f64) -> f64 {
+    let (a, b) = jeffreys_posterior(c, n);
+    let p = a / (a + b);
+    beta_cdf(p + e, a, b) - beta_cdf(p - e, a, b)
+}
+
 // =============================================================================
 // BayesianEstimator
 // =============================================================================
@@ -202,23 +217,6 @@ impl BayesianEstimator {
         }
     }
 
-    /// The posterior of the probability of an outcome seen `c` times in
-    /// the `total` shots: Beta(c + 1/2, total - c + 1/2), from Jeffreys's
-    /// prior Beta(1/2, 1/2). It depends on that outcome's count alone.
-    fn posterior(&self, c: u64) -> (f64, f64) {
-        (c as f64 + 0.5, (self.total - c) as f64 + 0.5)
-    }
-
-    /// Whether the probability of an outcome seen `c` times lies within
-    /// max_error of its estimate, the posterior mean, with posterior
-    /// probability at least the confidence.
-    fn outcome_converged(&self, c: u64) -> bool {
-        let (a, b) = self.posterior(c);
-        let p = a / (a + b);
-        let e = self.criterion.max_error;
-        beta_cdf(p + e, a, b) - beta_cdf(p - e, a, b) >= self.criterion.confidence
-    }
-
     /// The shots, N + 2, for which an outcome with posterior mean `p`
     /// reaches max_error by the normal approximation: its posterior's
     /// standard deviation sqrt(p (1 - p) / (N + 2)) times z is max_error.
@@ -237,20 +235,19 @@ impl BayesianEstimator {
     /// outcomes; convergence requires each to lie within max_error of its
     /// posterior mean with probability at least the confidence, computed
     /// exactly. A confidence of 1 is never reached.
+    ///
+    /// Outcomes not seen yet (c = 0) need no check of their own: among the
+    /// counts, 0 is the first to converge. One outcome seen N times, whose
+    /// posterior mirrors theirs, converges when they do.
     pub fn is_converged(&self) -> bool {
-        if self.total == 0 {
-            return false;
-        }
-        // Special case: single outcome -> uncertainty is trivially low
-        if self.counts.len() == 1 {
-            return self.total >= u64::from(self.criterion.min_batch_size);
-        }
-        if self.criterion.confidence >= 1.0 {
+        if self.total == 0 || self.criterion.confidence >= 1.0 {
             return false;
         }
         // Outcomes seen equally often have the same posterior.
         let counts: BTreeSet<u64> = self.counts.values().copied().collect();
-        counts.into_iter().all(|c| self.outcome_converged(c))
+        counts.into_iter().all(|c| {
+            mass_within(c, self.total, self.criterion.max_error) >= self.criterion.confidence
+        })
     }
 
     /// Suggest the next batch size based on current convergence status.
@@ -269,7 +266,7 @@ impl BayesianEstimator {
             .counts
             .values()
             .map(|&c| {
-                let (a, b) = self.posterior(c);
+                let (a, b) = jeffreys_posterior(c, self.total);
                 (self.shots_needed(a / (a + b)) - have).ceil()
             })
             .fold(0.0, f64::max);
@@ -504,7 +501,7 @@ mod tests {
     #[test]
     fn test_posterior_mass_against_integration() {
         for (c, n, mass) in [
-            (1150, 2300, 0.945055),
+            (1150u64, 2300u64, 0.945055),
             (1200, 2400, 0.950072),
             (900, 2200, 0.943735),
             (300, 400, 0.644766),
@@ -512,12 +509,32 @@ mod tests {
             (3, 10, 0.110309),
             (2, 200, 0.977903),
         ] {
-            let mut est = BayesianEstimator::new(default_criterion());
-            est.update(&[(0, c), (1, n - c)].into());
-            let (a, b) = est.posterior(u64::from(c));
-            let p = a / (a + b);
-            let got = beta_cdf(p + 0.02, a, b) - beta_cdf(p - 0.02, a, b);
+            let got = mass_within(c, n, 0.02);
             assert!((got - mass).abs() < 2e-6, "{c} of {n}: {got}, want {mass}");
+        }
+        // c = 0 and its mirror c = n, integrated with x = t^2 (Beta(1/2, .)
+        // has a 1/sqrt(x) singularity at 0). At +-0.001 the interval is
+        // [0.00395, 0.00595]: it does not reach 0.
+        for (n, e, mass) in [(69, 0.02, 0.949092), (70, 0.02, 0.950308), (100, 0.001, 0.099006)] {
+            for c in [0, n] {
+                let got = mass_within(c, n, e);
+                assert!((got - mass).abs() < 2e-6, "{c} of {n}, +-{e}: {got}, want {mass}");
+            }
+        }
+    }
+
+    /// An outcome not seen yet is the first to converge: is_converged need
+    /// not check it.
+    #[test]
+    fn test_an_unseen_outcome_is_never_the_last_to_converge() {
+        for n in [1, 2, 5, 10, 40, 100, 400, 2000, 10_000] {
+            for e in [0.001, 0.02, 0.1] {
+                let unseen = mass_within(0, n, e);
+                for c in 1..=n / 2 {
+                    let seen = mass_within(c, n, e);
+                    assert!(unseen >= seen - 1e-12, "n {n}, +-{e}: c = 0 {unseen}, c = {c} {seen}");
+                }
+            }
         }
     }
 
@@ -578,6 +595,27 @@ mod tests {
         let mut est = BayesianEstimator::new(default_criterion());
         est.update(&[(0, 9_990), (1, 10)].into());
         assert!(est.is_converged());
+    }
+
+    /// One outcome seen N times converges as any other does: when the
+    /// probability left for the outcomes not seen is within max_error of
+    /// 0 (posterior mass 0.94909 at 69 shots, 0.95031 at 70). It converged
+    /// at min_batch_size shots, whatever the criterion asked.
+    #[test]
+    fn test_a_single_outcome_converges_by_its_posterior() {
+        let converged = |criterion: ConvergenceCriterion, shots: u32| {
+            let mut est = BayesianEstimator::new(criterion);
+            est.update(&[(5, shots)].into());
+            est.is_converged()
+        };
+        assert!(!converged(default_criterion(), 69));
+        assert!(converged(default_criterion(), 70));
+        let strict = ConvergenceCriterion { max_error: 0.001, ..default_criterion() };
+        assert!(!converged(strict, 100));
+        let big_batches = ConvergenceCriterion { min_batch_size: 1000, ..default_criterion() };
+        assert!(converged(big_batches, 100));
+        let certain = ConvergenceCriterion { confidence: 1.0, ..default_criterion() };
+        assert!(!converged(certain, 1_000_000));
     }
 
     /// Outcomes seen once add nothing to what is known of the others. The
