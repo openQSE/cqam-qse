@@ -66,8 +66,10 @@ The full lifecycle of a hybrid computation in CQAM:
    in an integer, float, or complex register.
 7. **Hybrid control flow.** `hfork` and `hmerge` delimit parallel execution
    regions, in which each thread has its own quantum registers (see Parallel
-   regions). `jmpf flag, label` provides conditional branching on named PSW flags
-   (ZF, NF, PF, QF, SF, EF, HF, IF) set by quantum and classical operations.
+   regions). `jmpf flag, label` (and `jmpfn`, its negation) branches on any of
+   the 15 named PSW flags (`zf`, `nf`, `of`, `pf`, `qf`, `sf`, `ef`, `hf`,
+   `df`, `cf`, `fk`, `mg`, `if`, `af`, `nw`) set by quantum and classical
+   operations.
 8. **Interrupt-driven error handling.** A two-level interrupt model supports
    handler registration via `setiv` and return via `reti`, enabling the
    classical control layer to respond to arithmetic faults, quantum fidelity
