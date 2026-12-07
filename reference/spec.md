@@ -89,8 +89,8 @@ state sets or clears all three by what it does, not by dynamic state
 inspection, and `qobserve`, `qload` and `qstore` clear them:
 
 - SF: kernels `unit`, `entg`, `qfft`, `qift`, `diff`, `grov`, `drot`, `ctlu`;
-  `qhadm`, `qrot`, `qencode`, `qmixed`, `qpreps`/`qprepsm`, `qcustom`; `qprep`
-  of `unif`, `bell` or `ghzs`.
+  `qhadm`, `qrot`, `qencode`, `qmixed`, `qcustom`; `qpreps`/`qprepsm` when
+  some qubit has a |1> part; `qprep` of `unif`, `bell` or `ghzs`.
 - EF: kernels `entg`, `ctlu`; `qcnot`, `qcz`, `qcustom`; `qprep` of `bell` or
   `ghzs`.
 - IF: kernels `qfft`, `qift`, `diff`, `grov`, `phsh`, `diag`.
