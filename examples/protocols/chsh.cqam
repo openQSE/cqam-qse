@@ -1,0 +1,165 @@
+# examples/protocols/chsh.cqam
+# The CHSH inequality: a bell pair's correlations that no classical
+# strategy can produce.
+#
+# Alice and Bob each receive a setting (a or a', b or b') and answer +1
+# or -1. They score S = E(a,b) + E(a,b') + E(a',b) - E(a',b'), where E is
+# the average product of their answers. Any classical strategy, even
+# one agreed in advance, scores at most 2: the program tries all 16
+# deterministic ones (each answers by a fixed table; mixed strategies
+# average them). With a shared pair (|00> + |11>)/sqrt(2), measured
+# along angles a = 0, a' = pi/2, b = pi/4, b' = -pi/4 (Ry(-angle), then
+# Z), E(x, y) = cos(x - y) and S = 2 sqrt(2) = 2.83: the inequality is
+# violated. Each correlator is <Z Z> of one observation, by expct on the
+# table of products (+1, -1, -1, +1).
+#
+# qubits: 2 (fixed); runs on: simulator, qpu
+# expect: best of 16 classical strategies: S = 2
+# expect: E(a, b)   = 0.7071
+# expect: E(a', b') = -0.7071
+# expect: S = 2.8284 (2 sqrt(2) = 2.8284), above the classical bound 2
+# expect: check: ok
+# also: --shots 4000
+# also: --backend mock
+#! qubits 2
+
+.data
+settings:                       # a, a', b, b' as fractions of pi
+    .f64 0, 0.5, 0.25, -0.25
+products:                       # the product of the two answers per outcome
+    .f64 1, -1, -1, 1
+classical_fmt:
+    .ascii "best of 16 classical strategies: S = %d\n"
+e_ab_fmt:
+    .ascii "E(a, b)   = %.4f\n"
+e_abp_fmt:
+    .ascii "E(a, b')  = %.4f\n"
+e_apb_fmt:
+    .ascii "E(a', b)  = %.4f\n"
+e_apbp_fmt:
+    .ascii "E(a', b') = %.4f\n"
+s_fmt:
+    .ascii "S = %.4f (2 sqrt(2) = %.4f), above the classical bound 2\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+# --- Classical: answers A0, A1, B0, B1 = +-1 from the bits of s = 0..15 ---
+    ildi r2, -9                # r2 = the best S
+    ildi r8, 0                 # r8 = s
+strategy:
+    imov r9, r8
+    call answer
+    imov r4, r7                # A0
+    call answer
+    imov r5, r7                # A1
+    call answer
+    imov r6, r7                # B0
+    call answer                # r7 = B1
+    imul r3, r4, r6
+    imul r12, r4, r7
+    iadd r3, r3, r12
+    imul r12, r5, r6
+    iadd r3, r3, r12
+    imul r12, r5, r7
+    isub r3, r3, r12           # S = A0 B0 + A0 B1 + A1 B0 - A1 B1
+    icmp r3, r2
+    jle not_better
+    imov r2, r3
+not_better:
+    iinc r8
+    icmpi r8, 16
+    jlt strategy
+    ildi r0, @classical_fmt
+    ildi r1, @classical_fmt.strlen
+    ecall print_str
+
+# --- Quantum: S from four correlators ---
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f11, 4
+    fmul f10, f10, f11         # f10 = pi
+    ildi r10, 0
+    ildi r11, 1
+    ildi r4, 0                 # a
+    ildi r5, 2                 # b
+    call correlator
+    fmov f12, f1
+    ildi r0, @e_ab_fmt
+    ildi r1, @e_ab_fmt.strlen
+    ecall print_str
+    ildi r5, 3                 # b'
+    call correlator
+    fadd f12, f12, f1
+    ildi r0, @e_abp_fmt
+    ildi r1, @e_abp_fmt.strlen
+    ecall print_str
+    ildi r4, 1                 # a'
+    ildi r5, 2
+    call correlator
+    fadd f12, f12, f1
+    ildi r0, @e_apb_fmt
+    ildi r1, @e_apb_fmt.strlen
+    ecall print_str
+    ildi r5, 3
+    call correlator
+    fsub f12, f12, f1
+    ildi r0, @e_apbp_fmt
+    ildi r1, @e_apbp_fmt.strlen
+    ecall print_str
+    fmov f1, f12
+    fldi f2, 8
+    fsqrt f2, f2               # 2 sqrt(2)
+    ildi r0, @s_fmt
+    ildi r1, @s_fmt.strlen
+    ecall print_str
+
+# check: S above 2.6, well clear of the bound 2 and within 0.25 of 2 sqrt 2
+    ildi r9, 26
+    cvtif f3, r9
+    fldi f4, 10
+    fdiv f3, f3, f4
+    fgt r9, f12, f3
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# answer: r7 = +1 or -1 from the low bit of r9, which is shifted out
+answer:
+    ildi r7, 1
+    iand r12, r9, r7           # zf: the bit is 0
+    jz answer_done
+    ildi r7, -1
+answer_done:
+    ishr r9, r9, 1
+    ret
+
+# correlator: f1 = E for the settings r4 (Alice, qubit 0) and r5 (Bob,
+# qubit 1): rotate each qubit by -angle about y, then <Z Z>
+correlator:
+    qprep q0, bell
+    ildi r9, @settings
+    iadd r9, r9, r4
+    fldx f2, r9
+    fmul f2, f2, f10
+    fldi f3, 0
+    fsub f2, f3, f2
+    qrot q0, q0, r10, y, f2
+    ildi r9, @settings
+    iadd r9, r9, r5
+    fldx f2, r9
+    fmul f2, f2, f10
+    fsub f2, f3, f2
+    qrot q0, q0, r11, y, f2
+    qobserve h0, q0
+    ildi r9, @products
+    hreduce expct, h0, f9
+    fmov f1, f9
+    ret
