@@ -316,7 +316,7 @@ precedence: CLI flag > `#! threads N` pragma > config file default.
 Quick start examples:
 
 ```bash
-cargo run --bin cqam-run -- examples/basic/qrng.cqam --print-final-state --resources
+cargo run --bin cqam-run -- examples/tour/qrng.cqam --print-final-state --resources
 # vqe_loop declares 16 qubits (a 64 GiB density matrix); run it with 8
 cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --density-matrix --qubits 8 --verbose
 cargo run --bin cqam-run -- examples/basic/ghz_verify.cqam --shots 2000 --noise superconducting
@@ -366,7 +366,7 @@ cargo run --bin cqam-run -- examples/basic/error_detection.cqam \
     --shots 1000 --noise superconducting --noise-method trajectory
 
 # 500-shot run using the density-matrix noise method (deterministic per shot)
-cargo run --bin cqam-run -- examples/basic/qrng.cqam \
+cargo run --bin cqam-run -- examples/qpu/ghz.cqam \
     --shots 500 --noise trapped-ion --noise-method density-matrix
 ```
 
@@ -754,7 +754,7 @@ code, and a stripped binary runs like its source.
 Example:
 
 ```bash
-cargo run --bin cqam-as -- --assemble examples/basic/qrng.cqam -o out.cqb --debug
+cargo run --bin cqam-as -- --assemble examples/tour/qrng.cqam -o out.cqb --debug
 cargo run --bin cqam-as -- --disassemble out.cqb
 ```
 
@@ -776,7 +776,7 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 Example:
 
 ```bash
-cargo run --bin cqam2qasm -- examples/basic/qrng.cqam -o qrng.qasm --expand
+cargo run --bin cqam2qasm -- examples/qpu/ghz.cqam -o ghz.qasm --expand
 cargo run --bin cqam2qasm -- examples/basic/swap_test.cqam --fragment
 ```
 
@@ -946,13 +946,12 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (12 programs)
+### `examples/basic/` (11 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
-| `qrng.cqam` | Quantum random number generator |
 | `ghz_verify.cqam` | GHZ state preparation and verification |
 | `quantum_teleport.cqam` | Quantum teleportation protocol |
 | `superdense_coding.cqam` | Superdense coding |
@@ -998,7 +997,7 @@ classical accumulation:
 Run any example:
 
 ```bash
-cargo run --bin cqam-run -- examples/basic/qrng.cqam --print-final-state
+cargo run --bin cqam-run -- examples/tour/qrng.cqam --print-final-state
 cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --resources --verbose
 cargo run --bin cqam-run -- examples/advanced_nothreads/adaptive_grover.cqam --density-matrix
 cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threads 4

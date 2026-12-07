@@ -226,8 +226,7 @@ in range.
 **Register pressure.** `ecall print_str` does not save or restore any registers.
 Because `r0` and `r1` are clobbered by the address/length arguments, callers that need to
 preserve their loop counters or results should spill them to CMEM with `istr` or `fstr`
-before the call and reload them with `ildm` or `fldm` afterward (as done in
-`qrng.cqam`).
+before the call and reload them with `ildm` or `fldm` afterward.
 
 ---
 
@@ -429,7 +428,7 @@ H3 (exact, top 2 of 2):
 
 ### Complete Example — Single Sample
 
-From `qrng.cqam`: `qobserve` with mode `sample` stores an `Int` in `h0`, so
+As in `examples/tour/qrng.cqam`: `qobserve` with mode `sample` stores an `Int` in `h0`, so
 `print_hist` displays it as a single-sample state label:
 
 ```
@@ -627,8 +626,6 @@ those registers hold live loop state, spill them to CMEM first:
     ildm r0, 90
     ildm r1, 91
 ```
-
-This pattern appears verbatim in `examples/basic/qrng.cqam`.
 
 ### The `@label` / `@label.strlen` Mechanism
 

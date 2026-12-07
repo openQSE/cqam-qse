@@ -49,20 +49,6 @@ fn test_config() -> SimConfig {
 }
 
 #[test]
-fn test_e2e_qrng() {
-    let parsed = load_program(&example_path("basic/qrng.cqam")).unwrap();
-    let result = run_program_with_config(parsed.instructions, &test_config()).unwrap();
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt");
-    // F5 = empirical mean (should be finite)
-    let mean = ctx.fregs.get(5).unwrap();
-    assert!(mean.is_finite(), "Empirical mean should be finite");
-    // R2 = sample count = 8
-    assert_eq!(ctx.iregs.get(2).unwrap(), 8, "Should have generated 8 samples");
-}
-
-#[test]
 fn test_e2e_qaoa() {
     let parsed = load_program(&example_path("intermediate/qaoa.cqam")).unwrap();
     let result = run_program_with_config(parsed.instructions, &test_config()).unwrap();

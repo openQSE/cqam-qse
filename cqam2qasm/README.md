@@ -28,7 +28,7 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 Translate a program to a complete standalone QASM file with kernel expansion:
 
 ```bash
-cargo run --bin cqam2qasm -- examples/basic/qrng.cqam -o qrng.qasm --expand
+cargo run --bin cqam2qasm -- examples/qpu/ghz.cqam -o ghz.qasm --expand
 ```
 
 Emit only the circuit body for embedding in a larger QASM program:

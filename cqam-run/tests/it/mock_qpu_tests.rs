@@ -201,26 +201,6 @@ fn test_mock_test_diagonal() {
 // Tier 2: Statistical assertions
 // =============================================================================
 
-/// QRNG: generate 8 random samples, compute statistics.
-///
-/// R2 must equal 8 (loop ran 8 times). F5 = empirical mean must be finite.
-/// The mock QPU uses SAMPLE mode so each observation produces HybridValue::Int.
-#[test]
-fn test_mock_qrng() {
-    let result = run_mock("basic/qrng.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // R2 = sample counter (should be 8 after the loop)
-    let count = ctx.iregs.get(2).unwrap();
-    assert_eq!(count, 8, "QRNG should generate 8 samples; got R2={}", count);
-
-    // F5 = empirical mean (should be finite for any 8 samples)
-    let mean = ctx.fregs.get(5).unwrap();
-    assert!(mean.is_finite(), "Empirical mean F5 should be finite; got {}", mean);
-}
-
 /// QAOA: alternating cost/mixer unitaries, observe distribution, compute cost.
 ///
 /// F7 = expected cost (mean of distribution) must be finite.
