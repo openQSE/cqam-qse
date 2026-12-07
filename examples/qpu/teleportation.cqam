@@ -1,0 +1,97 @@
+# examples/qpu/teleportation.cqam
+# Teleportation without mid-circuit measurement, so that a QPU can run it.
+#
+# protocols/teleportation.cqam measures Alice's two qubits and lets the
+# outcomes choose Bob's corrections. A QPU runs the whole circuit before
+# the program sees any outcome (a mid-circuit qmeas gives 0 there), so
+# this version defers the measurement: each correction becomes a gate
+# controlled by the qubit whose outcome would have chosen it, CNOT 0 -> 1
+# for X and CZ 2 -> 1 for Z. Measuring the controls afterwards (or never)
+# changes nothing on Bob's side: that is the principle of deferred
+# measurement. The check is the same as there: Ry(-theta) on Bob's qubit
+# gives |0> with probability 1, read by expct as <1 - qubit 1>.
+#
+# Qubits: 0 is Alice's half of the bell pair, 1 is Bob's, 2 holds the
+# message Ry(theta)|0>.
+#
+# qubits: 3 (fixed); runs on: simulator, qpu
+# expect: theta = 0.30 pi: P(Bob's qubit is |psi>) = 1.0000
+# expect: theta = 1.70 pi: P(Bob's qubit is |psi>) = 1.0000
+# expect: check: ok
+# also: --shots 1000
+# also: --backend mock
+#! qubits 3
+
+.data
+angles:                         # theta / pi for each message
+    .f64 0.3, 0.6, 1, 1.7
+bob_zero:                       # 1 on the outcomes where qubit 1 (value 2) is 0
+    .f64 1, 1, 0, 0, 1, 1, 0, 0
+tolerance:                      # (P - 1)^2: exact, or estimated from shots
+    .f64 1e-4
+run_fmt:
+    .ascii "theta = %.2f pi: P(Bob's qubit is |psi>) = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r14, 0                # r14 = messages teleported
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f11, 4
+    fmul f10, f10, f11         # f10 = pi
+    ildi r13, 0                # r13 = message
+message:
+    ildi r9, @angles
+    iadd r9, r9, r13
+    fldx f12, r9               # f12 = theta / pi
+    fmul f13, f12, f10         # f13 = theta
+
+# The bell pair on qubits 0 and 1, the message on qubit 2
+    qprep q0, bell
+    ildi r6, 2
+    qrot q0, q0, r6, y, f13
+# Alice's change of basis: CNOT 2 -> 0, H on qubit 2 (mask 0b100)
+    qcnot q0, q0, r6, r10
+    ildi r7, 4
+    qhadm q0, q0, r7
+# Bob's corrections, controlled by the qubits that would have been measured
+    qcnot q0, q0, r10, r11     # X on 1 if qubit 0 is 1
+    qcz q0, q0, r6, r11        # Z on 1 if qubit 2 is 1
+
+# The check: undo Ry(theta) on Bob's qubit, which must give |0>
+    fldi f4, 0
+    fsub f4, f4, f13
+    qrot q0, q0, r11, y, f4
+    qobserve h0, q0
+    ildi r1, @bob_zero
+    hreduce expct, h0, f1      # the table at CMEM[r1]
+    fmov f2, f1
+    fmov f1, f12
+    ildi r0, @run_fmt
+    ildi r1, @run_fmt.strlen
+    ecall print_str
+    fldi f4, 1
+    fsub f4, f2, f4
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    flt r9, f4, f5
+    iadd r14, r14, r9
+    iinc r13
+    icmpi r13, @angles.len
+    jlt message
+
+    ildi r9, @angles.len
+    ieq r9, r14, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
