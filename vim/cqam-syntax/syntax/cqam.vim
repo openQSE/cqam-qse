@@ -14,6 +14,7 @@ syn case ignore
 " Comments and pragmas
 " =============================================================================
 syn match   cqamComment   "#.*$" contains=cqamTodo
+syn match   cqamComment   "//.*$" contains=cqamTodo
 syn keyword cqamTodo      TODO FIXME XXX NOTE contained
 syn match   cqamPragma    "^#!.*$"
 
@@ -21,7 +22,7 @@ syn match   cqamPragma    "^#!.*$"
 " Sections and directives
 " =============================================================================
 syn match   cqamSection   "^\.\(data\|code\|shared\|private\)\>"
-syn match   cqamDirective "\.\(ascii\|i64\|f64\|c64\|qstate\|org\)\>"
+syn match   cqamDirective "\.\(asciiz\|ascii\|i64\|f64\|c64\|qstate\|org\|equ\|size\)\>"
 
 " =============================================================================
 " Labels
@@ -46,7 +47,7 @@ syn keyword cqamMemOp     ILDM ISTR ILDX ISTRX
 " =============================================================================
 " Float arithmetic and memory (F-file)
 " =============================================================================
-syn keyword cqamFloatOp   FLDI FADD FSUB FMUL FDIV FABS
+syn keyword cqamFloatOp   FLDI FADD FSUB FMUL FDIV
 syn keyword cqamFloatOp   FEQ FLT FGT
 syn keyword cqamFloatOp   FSIN FCOS FATAN2 FSQRT
 syn keyword cqamFloatOp   FLDM FSTR FLDX FSTRX
@@ -127,7 +128,7 @@ syn keyword cqamEcallProc PRINT_STR PRINT_HIST PRINT_CMPX
 syn keyword cqamEcallProc PRINT_INT PRINT_FLOAT PRINT_CHAR DUMP_REGS
 
 " =============================================================================
-" Distribution IDs (4-letter standard + backward compat)
+" Distribution IDs (and their synonyms uniform, ghz)
 " =============================================================================
 syn keyword cqamDistId    ZERO UNIF BELL GHZS
 syn keyword cqamDistId    UNIFORM GHZ
@@ -154,20 +155,21 @@ syn keyword cqamReduceFn  EXPCT
 " =============================================================================
 " Rotation axes
 " =============================================================================
-syn match   cqamAxis      "\<[XYZ]\>" contained
+" The fourth operand of qrot
+syn match   cqamAxis      "\%(\<qrot\s\+\%(\w\+\s*,\s*\)\{3}\)\@<=[xyz]\>"
 
 " =============================================================================
 " PSW flag IDs (for JMPF/JMPFN)
 " =============================================================================
-syn keyword cqamFlag      ZF SF CF DF EF QF INF OF NF
-syn keyword cqamFlag      FK MG IF AF NW
+syn keyword cqamFlag      ZF NF OF PF QF SF EF HF
+syn keyword cqamFlag      DF CF FK MG IF AF NW
 
 " =============================================================================
 " Registers
 " =============================================================================
 syn match   cqamIReg      "\<R\(1[0-5]\|[0-9]\)\>"
 syn match   cqamFReg      "\<F\(1[0-5]\|[0-9]\)\>"
-syn match   cqamZReg      "\<Z[0-7]\>"
+syn match   cqamZReg      "\<Z\(1[0-5]\|[0-9]\)\>"
 syn match   cqamQReg      "\<Q[0-7]\>"
 syn match   cqamHReg      "\<H[0-7]\>"
 
@@ -177,7 +179,7 @@ syn match   cqamHReg      "\<H[0-7]\>"
 syn match   cqamNumber    "\<-\?\d\+\>"
 syn match   cqamFloat     "\<-\?\d\+\.\d*\>"
 syn region  cqamString    start='"' end='"' contains=cqamEscape
-syn match   cqamEscape    "\\[nrt\\\"0]" contained
+syn match   cqamEscape    "\\[nt\\\"0]" contained
 syn match   cqamComplex   "\<-\?\d\+\(\.\d*\)\?J-\?\d\+\(\.\d*\)\?\>"
 
 " =============================================================================
