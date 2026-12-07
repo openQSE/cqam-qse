@@ -19,9 +19,10 @@ snippets. Nothing activates beyond the language contribution itself.
 - Label definitions, `.equ` constants and `@label`, `@label.len`,
   `@label.strlen` and `@name` references.
 - Keywords and registers in any letter case.
-- Integer, hex, binary, float, and complex (`aJb`) numeric literals.
-- String literals with `\n \t \\ \" \0` escapes and `%d %f %s %c`
-  placeholders.
+- Integer, hex (`0x`, in instruction operands), float and complex (`ajb`)
+  numeric literals.
+- String literals with `\n \t \\ \" \0` escapes and the `print_str`
+  placeholders `%d %f %c %%`.
 - `#` and `//` line comments (with `#!` pragma lines preserved).
 - Starter snippets: program skeleton, quantum pipeline, observe-|0⟩,
   `hfork`/`hmerge` block, `print_str` boilerplate, `jmpf`.

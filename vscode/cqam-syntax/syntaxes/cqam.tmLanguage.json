@@ -19,7 +19,6 @@
     { "include": "#mode-constants" },
     { "include": "#dist-constants" },
     { "include": "#rot-axis" },
-    { "include": "#file-constants" },
     { "include": "#trap-constants" },
     { "include": "#registers" },
     { "include": "#numbers" },
@@ -45,7 +44,7 @@
         },
         {
           "name": "constant.other.placeholder.cqam",
-          "match": "%[dfsc]"
+          "match": "%[dfc%]"
         }
       ]
     },
@@ -71,11 +70,7 @@
       "patterns": [
         {
           "name": "storage.type.directive.cqam",
-          "match": "(?i)\\.(?:org|i64|f64|c64|ascii|asciiz|qstate|equ)\\b"
-        },
-        {
-          "name": "storage.modifier.cqam",
-          "match": "(?i)^\\s*(?:size|base)\\b"
+          "match": "(?i)\\.(?:org|i64|f64|c64|ascii|asciiz|qstate|equ|size)\\b"
         }
       ]
     },
@@ -169,10 +164,6 @@
       "name": "support.constant.axis.cqam",
       "match": "(?i)\\b(?:X|Y|Z)\\b"
     },
-    "file-constants": {
-      "name": "support.constant.file.cqam",
-      "match": "(?i)\\b(?:R_FILE|F_FILE|Z_FILE)\\b"
-    },
     "trap-constants": {
       "name": "support.constant.trap.cqam",
       "match": "(?i)\\b(?:ARITHMETIC|QUANTUM_ERROR|SYNC_FAILURE)\\b"
@@ -194,10 +185,6 @@
         {
           "name": "constant.numeric.hex.cqam",
           "match": "\\b0[xX][0-9A-Fa-f]+\\b"
-        },
-        {
-          "name": "constant.numeric.binary.cqam",
-          "match": "\\b0[bB][01]+\\b"
         },
         {
           "name": "constant.numeric.complex.cqam",
