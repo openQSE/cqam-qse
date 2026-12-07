@@ -946,7 +946,7 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (11 programs)
+### `examples/basic/` (10 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
@@ -962,7 +962,6 @@ Foundational algorithms and ISA feature demonstrations:
 | `qft_16q.cqam` | 16-qubit Quantum Fourier Transform |
 | `reversible_adder.cqam` | Reversible classical adder |
 | `test_diagonal.cqam` | Diagonal unitary kernel test |
-| `test_print_hist.cqam` | `ecall print_hist` in each display mode |
 
 ### `examples/intermediate/` (29 programs)
 

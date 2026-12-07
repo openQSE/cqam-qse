@@ -1,0 +1,153 @@
+# examples/tour/printing.cqam
+# What an observation gives, and how print_hist shows it.
+#
+# Three qubits are put in a product state, qubit i measuring 1 with
+# probability p_i = 0.4, 0.2, 0.1, so the eight outcomes have different
+# probabilities. Then:
+#   qobserve dist    h0 = the distribution: print_hist by probability,
+#                    as bars, by state, and its top 3;
+#   qobserve prob    h1 = P(|000>), a float;
+#   qobserve sample  h2 = one outcome, an integer;
+#   hreduce          the mode, mean and variance of h0, against their
+#                    exact values: mode 0, mean 4(0.4) + 2(0.2) + 0.1 = 2.1,
+#                    variance 16(0.24) + 4(0.16) + 0.09 = 4.57.
+# With --shots 1000 each dist and sample observation becomes a histogram
+# of 1000 shots (prob stays exact); the check allows for shot noise.
+#
+# qubits: 3; runs on: simulator, qpu
+# expect: H0 (exact, 8 outcomes):
+# expect: |000> : 0.432000
+# expect: |100> : 0.288000
+# expect: H0 (exact, top 3 of 8):
+# expect: P(|000>) = 0.4320
+# expect: H2: |
+# expect: mode 0
+# expect: mean 2.1000
+# expect: variance 4.5700
+# expect: check: ok
+# also: --shots 1000
+# also: --backend mock
+#! qubits 3
+
+.data
+p_one:                          # P(qubit i = 1)
+    .f64 0.4, 0.2, 0.1
+amplitudes:                     # per qubit: re, im of the |0> and |1> amplitudes
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+title_fmt:
+    .ascii "-- print_hist mode %d --\n"
+prob_fmt:
+    .ascii "P(|000>) = %.4f\n"
+stats_fmt:
+    .ascii "mode %d\nmean %.4f\nvariance %.4f\n"
+exact_p000:
+    .f64 0.432
+tolerance_p:
+    .f64 0.05
+exact_mean:
+    .f64 2.1
+tolerance_mean:
+    .f64 0.3
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+# --- Qubit i gets amplitudes (sqrt(1 - p_i), sqrt(p_i)) ---
+    ildi r4, 0                 # r4 = i
+    ildi r5, @p_one
+    ildi r6, @amplitudes
+amp_loop:
+    fldx f2, r5                # f2 = p_i
+    fldi f3, 1
+    fsub f3, f3, f2
+    fsqrt f3, f3               # f3 = sqrt(1 - p_i)
+    fsqrt f2, f2               # f2 = sqrt(p_i)
+    fstrx f3, r6               # re of the |0> amplitude; im stays 0
+    iinc r6
+    iinc r6
+    fstrx f2, r6               # re of the |1> amplitude
+    iinc r6
+    iinc r6
+    iinc r5
+    iinc r4
+    icmpi r4, 3
+    jlt amp_loop
+
+# --- The distribution: print_hist mode r1 of H[r0]; r2 = K for top-K ---
+    ildi r7, @amplitudes
+    ildi r8, 3
+    qprep q0, zero
+    qprepsm q0, r7, r8         # qubits 0..2 from the amplitude table
+    qobserve h0, q0, dist
+    ildi r9, 0                 # r9 = mode
+show:
+    imov r2, r9
+    ildi r0, @title_fmt
+    ildi r1, @title_fmt.strlen
+    ecall print_str
+    ildi r0, 0
+    imov r1, r9
+    ildi r2, 3
+    ecall print_hist
+    iinc r9
+    icmpi r9, 4
+    jlt show
+
+# --- One probability, and one sample ---
+    ildi r10, 0                # basis state |000>
+    qprep q0, zero
+    qprepsm q0, r7, r8
+    qobserve h1, q0, prob, r10
+    hreduce realp, h1, f1
+    ildi r0, @prob_fmt
+    ildi r1, @prob_fmt.strlen
+    ecall print_str
+    fmov f12, f1               # f12 = P(|000>), for the check
+
+    qprep q0, zero
+    qprepsm q0, r7, r8
+    qobserve h2, q0, sample
+    ildi r0, 2
+    ildi r1, 0
+    ecall print_hist
+
+# --- Reductions of the distribution ---
+    hreduce modev, h0, r2
+    hreduce meant, h0, f1
+    hreduce varnc, h0, f2
+    ildi r0, @stats_fmt
+    ildi r1, @stats_fmt.strlen
+    ecall print_str
+
+# --- check: P(|000>) within 0.05 of 0.432 (exact on the simulator; on a
+# QPU, an estimate from shots) and the mean within 0.3 of 2.1 (four
+# standard errors of 1000 shots: 4 sqrt(4.57/1000) = 0.27) ---
+    ildi r10, 1
+    fmov f13, f12
+    fldm f14, @exact_p000
+    fldm f15, @tolerance_p
+    call within
+    iand r10, r10, r11
+    fmov f13, f1
+    fldm f14, @exact_mean
+    fldm f15, @tolerance_mean
+    call within
+    iand r10, r10, r11
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r10, report
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+report:
+    ecall print_str
+    halt
+
+# within: r11 = 1 if |f13 - f14| < f15, else 0
+within:
+    fsub f13, f13, f14
+    fmul f13, f13, f13
+    fmul f15, f15, f15
+    flt r11, f13, f15
+    ret
