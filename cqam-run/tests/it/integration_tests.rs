@@ -27,6 +27,8 @@ fn test_config() -> SimConfig {
         default_qubits: Some(2),
         force_density_matrix: false,
         default_threads: None,
+        file_qubits: None,
+        file_threads: None,
         rng_seed: None,
         shots: None,
         noise_model: None,

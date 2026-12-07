@@ -33,6 +33,8 @@ fn mock_config() -> SimConfig {
         default_qubits: None, // let pragma decide
         force_density_matrix: false,
         default_threads: None,
+        file_qubits: None,
+        file_threads: None,
         rng_seed: Some(42),
         shots: None,
         noise_model: None,

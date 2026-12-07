@@ -147,12 +147,16 @@ pub struct SimConfig {
     /// Default: `true`.
     pub enable_interrupts: Option<bool>,
 
-    /// Default number of qubits per quantum register (1-16).
-    ///
-    /// Controls the dimension of the density matrix allocated by `QPREP`.
-    /// A register with `n` qubits has a 2^n x 2^n density matrix.
-    /// Default: `2` (4-state).
+    /// Qubits per quantum register (1-16) from the command line
+    /// (`--qubits`): overrides the program's `#! qubits` pragma.
+    /// Default: None (the pragma, else [`Self::file_qubits`], else 2).
+    #[serde(skip)]
     pub default_qubits: Option<u8>,
+
+    /// Qubits per quantum register (1-16) from the config file's
+    /// `default_qubits` key, for programs without a `#! qubits` pragma.
+    #[serde(rename = "default_qubits")]
+    pub file_qubits: Option<u8>,
 
     /// Force use of the density-matrix backend for all quantum registers.
     ///
@@ -164,10 +168,16 @@ pub struct SimConfig {
     #[serde(default)]
     pub force_density_matrix: bool,
 
-    /// Default thread count for HFORK parallelism (1-256).
-    /// Overrides the `#! threads N` pragma when set.
-    /// Default: None (use pragma or 1).
+    /// Thread count for HFORK parallelism (1-256) from the command line
+    /// (`--threads`): overrides the program's `#! threads` pragma.
+    /// Default: None (the pragma, else [`Self::file_threads`], else 1).
+    #[serde(skip)]
     pub default_threads: Option<u16>,
+
+    /// Thread count for HFORK (1-256) from the config file's
+    /// `default_threads` key, for programs without a `#! threads` pragma.
+    #[serde(rename = "default_threads")]
+    pub file_threads: Option<u16>,
 
     /// RNG seed for reproducible quantum measurements.
     /// Default: None (a random seed for each run, see
@@ -259,8 +269,10 @@ impl Default for SimConfig {
             max_cycles: Some(1000),
             enable_interrupts: Some(true),
             default_qubits: None, // use VM default (2 qubits)
+            file_qubits: None,
             force_density_matrix: false,
             default_threads: None,
+            file_threads: None,
             rng_seed: None,
             shots: None,
             noise_model: None,
@@ -366,8 +378,9 @@ impl SimConfig {
         Ok(Some(requested.unwrap_or_else(|| self.auto_noise_method(num_qubits))))
     }
 
-    /// Convert this runner config into a [`VmConfig`], applying metadata
-    /// overrides with the standard precedence: CLI > pragma > default.
+    /// Convert this runner config into a [`VmConfig`]. Qubit and thread
+    /// counts take the precedence command line > pragma > config file >
+    /// VM default.
     pub fn to_vm_config(&self, metadata: &ProgramMetadata) -> VmConfig {
         let mut vm = VmConfig::default();
 
@@ -375,11 +388,8 @@ impl SimConfig {
             vm.min_purity = threshold;
         }
 
-        // Qubit count precedence: CLI (SimConfig) > pragma > VmConfig default
-        if let Some(qubits) = self.default_qubits {
+        if let Some(qubits) = self.default_qubits.or(metadata.qubits).or(self.file_qubits) {
             vm.default_qubits = qubits;
-        } else if let Some(pragma_qubits) = metadata.qubits {
-            vm.default_qubits = pragma_qubits;
         }
 
         vm.force_density_matrix = self.force_density_matrix;
@@ -392,11 +402,8 @@ impl SimConfig {
         // Worker threads stop at the same per-thread limit.
         vm.max_cycles = Some(self.max_cycles_or_default());
 
-        // Thread count precedence: CLI (SimConfig) > pragma > VmConfig default
-        if let Some(threads) = self.default_threads {
+        if let Some(threads) = self.default_threads.or(metadata.threads).or(self.file_threads) {
             vm.default_threads = threads;
-        } else if let Some(pragma_threads) = metadata.threads {
-            vm.default_threads = pragma_threads;
         }
 
         vm

@@ -1,6 +1,7 @@
 //! cqam-run's command line and configuration.
 
 use std::process::Command;
+use std::sync::atomic::Ordering;
 
 use clap::Parser;
 use cqam_run::cli::SimArgs;
@@ -18,7 +19,7 @@ static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 fn cli(args: &[&str]) -> (Option<i32>, String, String) {
     let dir = std::env::temp_dir().join(format!("cqam-run-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
     let path = dir.join(format!("uniform-{call}.cqam"));
     std::fs::write(&path, PROGRAM).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_cqam-run")).arg(&path).args(args).output().unwrap();
@@ -181,7 +182,7 @@ fn the_shared_options_override_the_config_file() {
     let path = path.to_str().unwrap();
 
     let file_only = Sim::try_parse_from(["t", "--config", path]).unwrap().sim.config().unwrap();
-    assert_eq!((file_only.max_cycles, file_only.default_qubits), (Some(500), Some(3)));
+    assert_eq!((file_only.max_cycles, file_only.file_qubits), (Some(500), Some(3)));
 
     let args = [
         "t",
@@ -259,4 +260,36 @@ fn the_old_report_flags_still_work() {
     assert_eq!(status, Some(0), "{}", stderr);
     let (_, expected, _) = cli(&["--psw", "--resources"]);
     assert_eq!(stdout, expected);
+}
+
+/// A program's pragmas override the config file's defaults; the command
+/// line overrides both.
+#[test]
+fn a_pragma_overrides_the_config_file() {
+    let dir = std::env::temp_dir().join(format!("cqam-run-pragma-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("defaults.toml");
+    std::fs::write(&config, "default_qubits = 3\ndefault_threads = 3\n").unwrap();
+    let run = |source: &str, args: &[&str]| {
+        let path = dir.join(format!("p{}.cqam", CALLS.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&path, source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_cqam-run"))
+            .arg(&path)
+            .args(["--print-final-state", "--config", config.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        let reg = |r: &str| {
+            stdout.lines().find(|l| l.trim_start().starts_with(r)).map(str::trim).map(String::from)
+        };
+        (reg("R 1 ="), reg("R 2 ="))
+    };
+    let both = "#! qubits 4\n#! threads 2\niqcfg r1\niccfg r2\nhalt\n";
+    let neither = "iqcfg r1\niccfg r2\nhalt\n";
+    let some = |r: &str, n: u32| Some(format!("{r} = {n}"));
+    assert_eq!(run(both, &[]), (some("R 1", 4), some("R 2", 2)));
+    assert_eq!(run(neither, &[]), (some("R 1", 3), some("R 2", 3)));
+    assert_eq!(run(both, &["--qubits", "5", "--threads", "6"]), (some("R 1", 5), some("R 2", 6)));
 }

@@ -73,7 +73,8 @@ pub fn run_program_with_data(
 /// Precedence for qubit count:
 ///   1. CLI --qubits flag (stored in SimConfig::default_qubits if set)
 ///   2. `#! qubits N` pragma (from ProgramMetadata)
-///   3. Default (2 qubits)
+///   3. The config file's `default_qubits` (SimConfig::file_qubits)
+///   4. Default (2 qubits)
 pub fn run_program_with_config_and_metadata(
     program: Vec<Instruction>,
     config: &SimConfig,
