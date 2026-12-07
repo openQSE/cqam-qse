@@ -9,11 +9,17 @@ use cqam_sim::noise::BUILTIN_PROFILES;
 
 const PROGRAM: &str = "qprep q0, uniform\nqobserve h0, q0\nhalt\n";
 
+/// Each call writes its own file: tests run in parallel, and rewriting a
+/// shared one truncates it under a cqam-run another test started, which
+/// then runs an empty program.
+static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Run the binary on `PROGRAM` with `args`: (exit status, stdout, stderr).
 fn cli(args: &[&str]) -> (Option<i32>, String, String) {
     let dir = std::env::temp_dir().join(format!("cqam-run-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("uniform.cqam");
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("uniform-{call}.cqam"));
     std::fs::write(&path, PROGRAM).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_cqam-run")).arg(&path).args(args).output().unwrap();
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).to_string();

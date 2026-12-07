@@ -151,11 +151,17 @@ fn examples_run_alike_on_both_engines() {
     }
 }
 
+/// Each call writes its own file: tests run in parallel, and rewriting a
+/// shared one truncates it under a cqam-run another test started, which
+/// then runs an empty program.
+static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Run the binary on `PROGRAM` with `args`: (exit status, stderr).
 fn cli(args: &[&str]) -> (Option<i32>, String) {
     let dir = std::env::temp_dir().join(format!("cqam-run-engine-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("measure.cqam");
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("measure-{call}.cqam"));
     std::fs::write(&path, PROGRAM).unwrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_cqam-run"))
         .arg(&path)
