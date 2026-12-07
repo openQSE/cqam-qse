@@ -243,34 +243,45 @@ mod tests {
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
 
-    #[test]
-    fn discovers_submits_and_decodes_counts() {
+    /// The two-qubit device the tests discover: QB1 and QB7, one CZ.
+    fn discovery_routes() -> Vec<(String, String)> {
+        let architecture = r#"{"qubits":["QB1","QB7"],"gates":{"prx":{},"measure":{},"cz":{"implementations":{"default":{"loci":[["QB1","QB7"]]}}}}}"#;
+        vec![
+            (
+                "GET /api/v1/quantum-computers".to_string(),
+                r#"{"quantum_computers":[{"alias":"radiance"}]}"#.to_string(),
+            ),
+            (
+                "GET /api/v1/calibration-sets/radiance/default/dynamic-quantum-architecture"
+                    .to_string(),
+                architecture.to_string(),
+            ),
+        ]
+    }
+
+    /// The three requests of one job: submit, status, counts.
+    fn job_routes(id: &str, counts: &str) -> Vec<(String, String)> {
+        vec![
+            (
+                "POST /api/v1/jobs/radiance/circuit".to_string(),
+                format!(r#"{{"id":"{id}","status":"waiting"}}"#),
+            ),
+            (format!("GET /api/v1/jobs/{id} "), format!(r#"{{"id":"{id}","status":"completed"}}"#)),
+            (format!("GET /api/v1/jobs/{id}/artifacts/measurement_counts"), counts.to_string()),
+        ]
+    }
+
+    /// Serve `routes` in order, one connection each, checking each
+    /// request's line and bearer token. Joined, the server gives each
+    /// request's JSON body (Null for none).
+    fn serve(
+        routes: Vec<(String, String)>,
+    ) -> (std::net::SocketAddr, std::thread::JoinHandle<Vec<Value>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
-            let routes = [
-                (
-                    "GET /api/v1/quantum-computers",
-                    r#"{"quantum_computers":[{"alias":"radiance"}]}"#,
-                ),
-                (
-                    "GET /api/v1/calibration-sets/radiance/default/dynamic-quantum-architecture",
-                    r#"{"qubits":["QB1","QB7"],"gates":{"prx":{},"measure":{},"cz":{"implementations":{"default":{"loci":[["QB1","QB7"]]}}}}}"#,
-                ),
-                (
-                    "POST /api/v1/jobs/radiance/circuit",
-                    r#"{"id":"11111111-1111-1111-1111-111111111111","status":"waiting"}"#,
-                ),
-                (
-                    "GET /api/v1/jobs/11111111-1111-1111-1111-111111111111",
-                    r#"{"id":"11111111-1111-1111-1111-111111111111","status":"completed"}"#,
-                ),
-                (
-                    "GET /api/v1/jobs/11111111-1111-1111-1111-111111111111/artifacts/measurement_counts",
-                    r#"[{"measurement_keys":["cqam_m0_c1","cqam_m1_c0"],"counts":{"00":1,"11":2}}]"#,
-                ),
-            ];
+            let mut payloads = Vec::new();
             for (route, body) in routes {
                 // Building the HTTP client can take seconds (3.5 s on one
                 // machine, 8 s with eight test processes at once), so the
@@ -297,7 +308,7 @@ mod tests {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                assert!(line.starts_with(route), "expected {route}, got {line}");
+                assert!(line.starts_with(&route), "expected {route}, got {line}");
                 let mut length = 0;
                 let mut authorized = false;
                 loop {
@@ -315,16 +326,28 @@ mod tests {
                     }
                 }
                 assert!(authorized, "bearer token missing");
+                let mut payload = Value::Null;
                 if length > 0 {
-                    let mut payload = vec![0; length];
-                    reader.read_exact(&mut payload).unwrap();
-                    let value: Value = serde_json::from_slice(&payload).unwrap();
-                    assert_eq!(value["shots"], 3);
-                    assert_eq!(value["circuits"][0]["instructions"][2]["name"], "cz");
+                    let mut bytes = vec![0; length];
+                    reader.read_exact(&mut bytes).unwrap();
+                    payload = serde_json::from_slice(&bytes).unwrap();
                 }
+                payloads.push(payload);
                 write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
             }
+            payloads
         });
+        (address, server)
+    }
+
+    #[test]
+    fn discovers_submits_and_decodes_counts() {
+        let mut routes = discovery_routes();
+        routes.extend(job_routes(
+            "11111111-1111-1111-1111-111111111111",
+            r#"[{"measurement_keys":["cqam_m0_c1","cqam_m1_c0"],"counts":{"00":1,"11":2}}]"#,
+        ));
+        let (address, server) = serve(routes);
 
         let mut backend =
             IqmQpuBackend::connect(&format!("http://{address}"), None, Some("test-token")).unwrap();
@@ -351,6 +374,8 @@ mod tests {
             .unwrap();
         assert_eq!(raw.counts, BTreeMap::from([(0, 1), (3, 2)]));
         assert_eq!(raw.total_shots, 3);
-        server.join().unwrap();
+        let payloads = server.join().unwrap();
+        assert_eq!(payloads[2]["shots"], 3);
+        assert_eq!(payloads[2]["circuits"][0]["instructions"][2]["name"], "cz");
     }
 }
