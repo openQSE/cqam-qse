@@ -73,6 +73,16 @@ error.
 | `icmp` | ra, rb | PSW ← flags(R[ra] - R[rb]); no dst written | RRR (dst field 0) |
 | `icmpi` | ra, imm16 | PSW ← flags(R[ra] - sign_extend(imm16)); no dst written | RI |
 
+**Which instructions set the flags.** Arithmetic sets ZF, NF and OF from its
+result; `ieq`, `ilt`, `igt` (and `feq`, `flt`, `fgt`) set PF to the result, ZF to
+whether the operands are equal and NF to whether the first is the smaller. A load (`ildi`, `ildm`, `ildx`, `fldi`, `fldm`, `fldx`,
+`zldi`, `zldm`, `zldx`) and a conversion (`cvtif`, `cvtfi`, `cvtfz`, `cvtzf`)
+set ZF to whether the value is 0, both parts for a complex value, and leave NF
+and OF (`cvtfi` sets OF when it truncates); `iccfg`, `itid` and `iqcfg` also
+clear NF. Stores, `fmov`, `zmov`, jumps, `call`, `ret` and `ecall` leave every
+flag. So `ildi r0, 0` between an `icmp` and its `jeq` changes the outcome:
+branch right after the comparison.
+
 ### 1.5 Float arithmetic and memory (F-file: 16 x f64)
 
 | Mnemonic | Operands | Operation | Encoding |
@@ -381,7 +391,7 @@ inspecting the state, and `qobserve`, `qload` and `qstore` clear them.
 
 | Name | ID | PSW field | Set by | Description |
 |------|----|-----------|--------|-------------|
-| `ZF` | 0 | `psw.zf` | arithmetic ops | Zero: last arithmetic result was zero |
+| `ZF` | 0 | `psw.zf` | arithmetic ops, comparisons, loads, conversions | Zero: the last such result or loaded value was zero (see §1.4) |
 | `NF` | 1 | `psw.nf` | arithmetic ops | Negative: last arithmetic result was negative |
 | `OF` | 2 | `psw.of` | arithmetic ops | Overflow: signed overflow of the last `iadd`, `isub`, `imul`, `iinc`, `idec`, `icmp` or `icmpi`; an infinite float result; a lossy `cvtif`, `cvtfi` or `cvtzf`. Bitwise ops, `imov`, `idiv` and `imod` clear it |
 | `PF` | 3 | `psw.pf` | comparison ops | Predicate: set by comparison instructions |

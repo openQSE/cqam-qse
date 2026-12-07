@@ -77,7 +77,7 @@ before and after each operation.
 
 | Flag | Description |
 |------|-------------|
-| ZF | Zero flag: set when result == 0 |
+| ZF | Zero flag: set when result == 0; loads and conversions set it to whether the value is 0 (see isa.md §1.4) |
 | NF | Negative flag: set when result < 0 |
 | OF | Overflow flag: signed overflow of the last `iadd`, `isub`, `imul`, `iinc`, `idec`, `icmp` or `icmpi`; an infinite float result; a lossy conversion |
 | PF | Predicate flag: set from comparison results |
