@@ -946,7 +946,7 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (18 programs)
+### `examples/basic/` (15 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
@@ -964,9 +964,6 @@ Foundational algorithms and ISA feature demonstrations:
 | `reversible_adder.cqam` | Reversible classical adder |
 | `ecall_hello.cqam` | Hello-world `ecall` demonstration |
 | `test_diagonal.cqam` | Diagonal unitary kernel test |
-| `test_permutation.cqam` | Permutation kernel test |
-| `test_controlled_sub.cqam` | Controlled-U subkernel test |
-| `test_c64_directive.cqam` | Complex data section test |
 | `test_print_hist.cqam` | `ecall print_hist` in each display mode |
 | `bell_ionq.cqam` | Bell state for IonQ's all-to-all connectivity (no SWAPs); runs on `--backend ionq` or `mock` |
 | `ghz_ionq.cqam` | 5-qubit GHZ state for IonQ's all-to-all connectivity; runs on `--backend ionq` or `mock` |
@@ -985,7 +982,7 @@ bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (18 programs)
+### `examples/advanced_nothreads/` (17 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.

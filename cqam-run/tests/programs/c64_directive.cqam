@@ -1,4 +1,9 @@
-# examples/test_c64_directive.cqam
+# cqam-run/tests/programs/c64_directive.cqam
+# expect: LEN CHECK: PASS
+# expect: DIAGONAL TEST: PASS
+# expect: SCI NOTATION: PASS
+# expect: EDGE CASES: PASS
+# expect: RESULT: ALL TESTS PASSED
 # Test the .c64 directive for storing complex number literals in .data
 #
 # This test verifies:

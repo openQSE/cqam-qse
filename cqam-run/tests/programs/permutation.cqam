@@ -1,4 +1,8 @@
-# examples/test_permutation.cqam
+# cqam-run/tests/programs/permutation.cqam
+# expect: Test 1 PASS
+# expect: Test 2 PASS
+# expect: Test 3 PASS
+# expect: Test 4 PASS
 # Test the perm kernel (kernel_id = 10)
 #
 # Four tests:

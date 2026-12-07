@@ -1,6 +1,13 @@
-# multi_kernel_pipeline.cqam — All 11 quantum kernels, all distributions,
-#                              qprepr, qkernelf, qkernelz,
-#                              masked gates, quantum flags, hreduce dist fns
+# cqam-run/tests/programs/multi_kernel_pipeline.cqam
+# expect: UNIT: SF=1
+# expect: ENTG: EF=1
+# expect: GROV argmax=5
+# expect: DROT mean=0
+# expect: Masked ops mode=15
+# expect: Expectation=7.5
+# expect: Pipeline complete
+# All 11 quantum kernels, all distributions, qprepr, qkernelf, qkernelz,
+# masked gates, quantum flags, hreduce dist fns
 #
 # Chains every kernel across q0-q7, checks flags after each stage,
 # and demonstrates all quantum preparation and kernel dispatch modes.

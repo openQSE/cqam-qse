@@ -1,4 +1,8 @@
-# examples/test_controlled_sub.cqam
+# cqam-run/tests/programs/controlled_sub.cqam
+# expect: A1 PASS
+# expect: A2 PASS
+# expect: B1 PASS
+# expect: B2 PASS
 # Test ctlu with sub-kernel overrides: perm (10) and diag (9)
 #
 # Test A: Controlled-perm (C-perm)

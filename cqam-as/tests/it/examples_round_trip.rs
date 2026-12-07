@@ -1,4 +1,5 @@
-//! Every program under examples/ survives the binary and the disassembler:
+//! Every program under examples/ and cqam-run/tests/programs survives the
+//! binary and the disassembler:
 //! assembled, written, read and disassembled, its text assembles to the
 //! same bytes; stripped, to the same code.
 
@@ -33,13 +34,14 @@ fn bytes(program: &cqam_as::Program, debug: bool) -> Vec<u8> {
 
 #[test]
 fn every_example_reassembles_from_its_disassembly() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
-    let examples = programs(&root);
-    assert!(examples.len() >= 68, "found {} examples", examples.len());
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let examples = programs(&workspace.join("examples"));
+    let tests = programs(&workspace.join("cqam-run/tests/programs"));
+    assert!(examples.len() >= 40 && !tests.is_empty(), "{} and {}", examples.len(), tests.len());
     let strip = AssemblyOptions { strip_labels: true };
 
-    for path in examples {
-        let name = path.strip_prefix(&root).unwrap().display().to_string();
+    for path in examples.into_iter().chain(tests) {
+        let name = path.strip_prefix(&workspace).unwrap().display().to_string();
         let source = std::fs::read_to_string(&path).unwrap();
 
         let assembled = assemble_source(&source).unwrap_or_else(|e| panic!("{name}: {e}"));

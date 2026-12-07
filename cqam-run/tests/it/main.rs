@@ -10,6 +10,7 @@ mod examples_run;
 mod integration_tests;
 mod mock_qpu_tests;
 mod parse_warnings;
+mod program_checks;
 mod qpreps_integration_tests;
 mod qpu_integration;
 mod run_tests;
