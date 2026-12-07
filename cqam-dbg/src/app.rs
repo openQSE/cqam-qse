@@ -1067,6 +1067,124 @@ mod tests {
         assert_eq!(app.focus, PaneFocus::Cmd);
     }
 
+    fn ctrl(app: &mut AppState, c: char) {
+        app.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    }
+
+    fn type_line(app: &mut AppState, text: &str) {
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+        press(app, KeyCode::Enter);
+    }
+
+    /// An app on `src`, written to a file (restarts read it again).
+    fn app_from_file(name: &str, src: &str) -> AppState {
+        let dir = std::env::temp_dir().join(format!("cqam-dbg-app-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, src).unwrap();
+        let parsed = cqam_as::loader::load_program(path.to_str().unwrap()).unwrap();
+        AppState::new(DebuggerEngine::from_parsed(parsed, path, SimConfig::default()).unwrap())
+    }
+
+    const THREE_LOADS: &str = "ildi r0, 1\nildi r1, 2\nildi r2, 3\nhalt\n";
+
+    #[test]
+    fn enter_runs_the_command_line_and_up_down_walk_the_history() {
+        let mut app = app_from_file("history.cqam", THREE_LOADS);
+        type_line(&mut app, "step");
+        assert_eq!(app.engine.ctx().pc, 1);
+        assert!(app.command_line.is_empty());
+        type_line(&mut app, "info psw");
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(app.command_history, ["step", "info psw"]);
+
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.command_line, "info psw");
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.command_line, "step");
+        press(&mut app, KeyCode::Up);
+        assert_eq!(app.command_line, "step", "the oldest stays");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.command_line, "info psw");
+        press(&mut app, KeyCode::Down);
+        assert!(app.command_line.is_empty(), "past the newest: an empty line");
+
+        type_line(&mut app, "stpe");
+        assert!(matches!(app.output_buffer.last(), Some(l) if l.source == OutputSource::Error));
+    }
+
+    #[test]
+    fn f9_and_f4_act_on_the_code_cursor() {
+        let mut app = app_from_file("cursor.cqam", THREE_LOADS);
+        press(&mut app, KeyCode::F(4));
+        assert!(app.output_buffer.last().unwrap().text.starts_with("F4 runs to the CODE cursor"));
+        press(&mut app, KeyCode::F(9));
+        assert!(app.engine.breakpoints.has_breakpoint_at(0).is_some(), "at the PC");
+        press(&mut app, KeyCode::F(9));
+        assert!(app.engine.breakpoints.is_empty(), "F9 again removes it");
+
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.focus, PaneFocus::Code);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        assert_eq!(app.code_cursor, Some(2));
+        press(&mut app, KeyCode::F(9));
+        assert!(app.engine.breakpoints.has_breakpoint_at(2).is_some(), "at the cursor");
+        press(&mut app, KeyCode::F(9));
+        press(&mut app, KeyCode::F(4));
+        app.finish_run();
+        assert_eq!(app.engine.ctx().pc, 2, "F4 ran to the cursor");
+
+        // Esc first returns the cursor to the PC, then focus to CMD.
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Esc);
+        assert_eq!((app.code_cursor, app.focus), (None, PaneFocus::Code));
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(app.focus, PaneFocus::Cmd);
+    }
+
+    #[test]
+    fn tab_cycles_the_panes() {
+        let mut app = app(vec![Instruction::Halt]);
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            press(&mut app, KeyCode::Tab);
+            seen.push(app.focus);
+        }
+        use PaneFocus::*;
+        assert_eq!(seen, [Code, State, Quantum, Output, Code]);
+        press(&mut app, KeyCode::BackTab);
+        assert_eq!(app.focus, Output);
+    }
+
+    #[test]
+    fn ctrl_r_restarts_and_ctrl_q_quits() {
+        let mut app = app_from_file("restart.cqam", THREE_LOADS);
+        type_line(&mut app, "step 2");
+        assert_eq!(app.engine.ctx().pc, 2);
+        ctrl(&mut app, 'r');
+        assert_eq!(app.engine.ctx().pc, 0);
+        assert!(app.output_buffer.iter().any(|l| l.text == "** Program restarted **"));
+        assert!(!app.should_quit);
+        ctrl(&mut app, 'q');
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn a_command_waits_while_a_run_goes_on() {
+        let mut app = app_from_file("spin.cqam", "spin:\njmp spin\n");
+        app.start_run(RunGoal::Unbounded);
+        type_line(&mut app, "info psw");
+        assert_eq!(app.command_line, "info psw", "kept for after the run");
+        assert!(app.output_buffer.last().unwrap().text.starts_with("Running: press Ctrl+C"));
+        app.interrupt();
+        assert!(matches!(app.execution_state, ExecState::Stopped));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.command_line.is_empty(), "run once stopped");
+    }
+
     #[test]
     fn output_scrolls_back_and_follows() {
         let mut app = app(vec![Instruction::Halt]);
