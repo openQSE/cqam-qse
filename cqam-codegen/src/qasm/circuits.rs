@@ -61,8 +61,8 @@ pub enum Gate {
 ///
 /// - `zero`: the reset alone.
 /// - `uniform`: H on each qubit.
-/// - `bell`: (|00> + |11>)/sqrt(2), H then CNOT. The VM's bell register
-///   always has 2 qubits, so registers of another size have no circuit.
+/// - `bell`: (|00> + |11>)/sqrt(2) on qubits 0 and 1, the others |0>: H on
+///   qubit 0, then a CNOT from it to qubit 1; at least 2 qubits.
 /// - `ghz`: (|0...0> + |1...1>)/sqrt(2), H on qubit 0 then a CNOT from it
 ///   to every other qubit; at least 2 qubits.
 pub fn prep_circuit(dist: DistId, qubits: u8) -> Result<Vec<Gate>, String> {
