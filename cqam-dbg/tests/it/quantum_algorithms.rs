@@ -139,34 +139,6 @@ fn bernstein_vazirani() {
 }
 
 // ===================================================================
-// Deutsch-Jozsa: constant vs balanced oracle
-// ===================================================================
-#[test]
-fn deutsch_jozsa() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/deutsch_jozsa.cqam"));
-    run_to_completion(&mut engine);
-
-    // CMEM layout:
-    // ISTR R4, 0  =>  CMEM[0] = constant test verdict (expect 1 = constant)
-    // ISTR R5, 1  =>  CMEM[1] = balanced test verdict (expect 0 = balanced)
-    // FSTR F0, 2  =>  CMEM[2] = P(|0>) for constant (expect ~1.0)
-    // FSTR F1, 3  =>  CMEM[3] = P(|0>) for balanced (expect ~0.0)
-    let constant_verdict = engine.ctx().cmem.load(0);
-    let balanced_verdict = engine.ctx().cmem.load(1);
-    let p0_constant = f64::from_bits(engine.ctx().cmem.load(2) as u64);
-    let p0_balanced = f64::from_bits(engine.ctx().cmem.load(3) as u64);
-
-    println!(
-        "DJ: constant_verdict={}, balanced_verdict={}, P0_const={:.6}, P0_bal={:.6}",
-        constant_verdict, balanced_verdict, p0_constant, p0_balanced
-    );
-
-    assert_eq!(constant_verdict, 1, "constant function should be detected as constant");
-    assert!(p0_constant > 0.99, "P(|0>) for constant oracle should be ~1.0, got {}", p0_constant);
-    assert!(p0_balanced < 0.01, "P(|0>) for balanced oracle should be ~0.0, got {}", p0_balanced);
-}
-
-// ===================================================================
 // EF flag: intent-based semantics
 // ===================================================================
 #[test]

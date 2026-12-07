@@ -953,13 +953,14 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
+| `examples/algorithms/` | 1 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
 The four folders below predate those conventions and are being rewritten
 into topic folders.
 
-### `examples/basic/` (7 programs)
+### `examples/basic/` (6 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
@@ -967,7 +968,6 @@ Foundational algorithms and ISA feature demonstrations:
 |---------|-------------|
 | `swap_test.cqam` | SWAP test for state comparison |
 | `bernstein_vazirani.cqam` | Bernstein-Vazirani algorithm |
-| `deutsch_jozsa.cqam` | Deutsch-Jozsa algorithm |
 | `error_detection.cqam` | Quantum error detection circuit |
 | `qft_16q.cqam` | 16-qubit Quantum Fourier Transform |
 | `reversible_adder.cqam` | Reversible classical adder |
@@ -987,7 +987,7 @@ bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (11 programs)
+### `examples/advanced_nothreads/` (10 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.

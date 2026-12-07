@@ -3,7 +3,8 @@
 Each program here does one thing a reader can name, prints what it found
 next to the exact value, and ends with `check: ok` or `check: failed`.
 The folders are in reading order: the tour introduces the machine, the
-protocols put a few qubits to work, and the qpu folder runs on hardware.
+protocols put a few qubits to work, the algorithms solve problems, and the
+qpu folder runs on hardware.
 
 Run a program with cqam-run:
 
@@ -69,6 +70,15 @@ point, as in the protocols.
 | `chsh.cqam` | the CHSH inequality: S = 2 sqrt(2) against the classical bound 2 |
 | `bb84.cqam` | quantum key distribution, and the error rate an eavesdropper causes |
 | `entanglement_swapping.cqam` | two qubits that never met left as a bell pair |
+
+## algorithms/: the textbook algorithms
+
+Each algorithm runs on a problem whose answer the program also computes
+classically, and checks that the two agree.
+
+| Program | What it shows |
+|---------|---------------|
+| `deutsch_jozsa.cqam` | constant or balanced with one query; the oracle as one diagonal kernel |
 
 ## qpu/: programs for hardware
 

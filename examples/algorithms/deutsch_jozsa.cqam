@@ -1,0 +1,174 @@
+# examples/algorithms/deutsch_jozsa.cqam
+# Deutsch-Jozsa: constant or balanced, with one query.
+#
+# A function f on n bits is promised to be constant (the same value on
+# every input) or balanced (1 on exactly half of the 2^n inputs). A
+# deterministic classical algorithm must evaluate f on 2^(n-1) + 1 inputs
+# in the worst case; Deutsch-Jozsa queries it once, as the phase oracle
+# |x> -> (-1)^f(x) |x>:
+#   H on every qubit of |0...0>, the oracle, H on every qubit again.
+# The amplitude of |0...0> is then the average of (-1)^f(x): +-1 if f is
+# constant, 0 if it is balanced. So P(|0...0>) is 1 or 0, and decides.
+#
+# The oracle is one diagonal kernel, its entries (-1)^f(x) computed from f
+# in a loop. The program tries two constant and three balanced functions:
+#   constant 0, constant 1;  x < 2^(n-1) (the first qubit is 0);
+#   the parity of x;  (5x + 3) mod 2^n < 2^(n-1) (x -> 5x + 3 mod 2^n
+#   is a permutation, so this half is scattered).
+#
+# qubits: 1..12 (iqcfg; the oracle has 2^(n+1) cells); runs on: simulator, qpu
+# expect: 4 qubits: one query, against 9 classically
+# expect: constant 0      P(|0...0>) = 1.0000: constant
+# expect: constant 1      P(|0...0>) = 1.0000: constant
+# expect: first qubit 0   P(|0...0>) = 0.0000: balanced
+# expect: parity          P(|0...0>) = 0.0000: balanced
+# expect: scattered half  P(|0...0>) = 0.0000: balanced
+# expect: check: ok
+# also: --qubits 1
+# also: --qubits 10
+# also: --backend mock
+#! qubits 4
+
+.equ phases, 16384              # the oracle: 2^n (re, im) pairs
+.equ functions, 5
+
+.data
+constant:                       # 1 if function k is constant
+    .i64 1, 1, 0, 0, 0
+names:                          # 16 characters per name
+    .ascii "constant 0      constant 1      first qubit 0   parity          scattered half  "
+size_fmt:
+    .ascii "%d qubits: one query, against %d classically\n"
+row_fmt:
+    .ascii "P(|0...0>) = %.4f: "
+constant_msg:
+    .ascii "constant\n"
+balanced_msg:
+    .ascii "balanced\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    iqcfg r12                  # r12 = n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # r14 = N = 2^n
+    idec r15, r14              # r15 = N - 1: every qubit, as a mask
+    ishr r8, r14, 1            # r8 = N/2
+    iinc r3, r8                # worst-case classical queries: N/2 + 1
+    imov r2, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+    ildi r6, 0                 # r6 = functions classified correctly
+    ildi r13, 0                # r13 = function
+function:
+# The oracle's entries: phases[x] = (-1)^f(x) + 0i
+    ildi r4, 0                 # r4 = x
+    ildi r7, @phases
+entry:
+    call f
+    ildi r9, 1
+    jif r5, minus
+    jmp store
+minus:
+    ildi r9, -1
+store:
+    cvtif f4, r9
+    fstrx f4, r7               # re
+    iinc r7
+    fldi f4, 0
+    fstrx f4, r7               # im
+    iinc r7
+    iinc r4
+    icmp r4, r14
+    jlt entry
+
+# One query: H, the oracle, H; then P(|0...0>)
+    qprep q0, zero
+    qhadm q0, q0, r15
+    ildi r7, @phases
+    qkernel diag, q0, q0, r7, r14
+    qhadm q0, q0, r15
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+
+    ildi r0, @names            # the name: 16 characters from names + 16k
+    ishl r9, r13, 4
+    iadd r0, r0, r9
+    ildi r1, 16
+    ecall print_str
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    fldi f2, 1
+    fldi f3, 2
+    fdiv f2, f2, f3
+    fgt r9, f1, f2             # r9 = 1: constant
+    ildi r0, @constant_msg
+    ildi r1, @constant_msg.strlen
+    jif r9, verdict
+    ildi r0, @balanced_msg
+    ildi r1, @balanced_msg.strlen
+verdict:
+    ecall print_str
+    ildi r7, @constant
+    iadd r7, r7, r13
+    ildx r7, r7
+    ieq r9, r9, r7
+    iadd r6, r6, r9
+    iinc r13
+    icmpi r13, @functions
+    jlt function
+
+    ildi r9, @functions
+    ieq r9, r6, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# f: r5 = f_k(x) for k = r13, x = r4 (N = r14, N/2 = r8, N - 1 = r15)
+f:
+    ildi r5, 0
+    ieq r9, r13, r10
+    jif r9, f_done             # 0: constant 0
+    ildi r5, 1
+    ieq r9, r13, r11
+    jif r9, f_done             # 1: constant 1
+    ilt r5, r4, r8
+    ildi r9, 2
+    ieq r9, r13, r9
+    jif r9, f_done             # 2: x < N/2
+    ildi r9, 3
+    ieq r9, r13, r9
+    jif r9, f_parity           # 3: parity
+    ildi r9, 5                 # 4: (5x + 3) mod N < N/2
+    imul r5, r4, r9
+    ildi r9, 3
+    iadd r5, r5, r9
+    iand r5, r5, r15
+    ilt r5, r5, r8
+    jmp f_done
+f_parity:
+    ildi r5, 0
+    imov r9, r4
+f_bit:
+    iand r1, r9, r11
+    ixor r5, r5, r1
+    ishr r9, r9, 1
+    jnz f_bit
+f_done:
+    ret
