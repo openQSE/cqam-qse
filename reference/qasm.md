@@ -52,6 +52,7 @@ A program with `zmul` or `zdiv` also declares their temporaries once:
 | `imod r5, r1, r0` | `R5 = R1 % R0;` |
 | `iinc r0` | `R0 = R0 + 1;` |
 | `idec r0` | `R0 = R0 - 1;` |
+| `imov r1, r0` | `R1 = R0;` |
 
 ### 4.2 Integer Bitwise
 
@@ -71,8 +72,8 @@ A program with `zmul` or `zdiv` also declares their temporaries once:
 | `ildi r0, 42` | `R0 = 42;` |
 | `ildm r0, 100` | `// @cqam.ldm R0, CMEM[100]` (no QASM equivalent; likewise `fldm`, `zldm`) |
 | `istr r0, 100` | `// @cqam.str CMEM[100], R0` (no QASM equivalent; likewise `fstr`, `zstr`) |
-| `ildx r1, r0` | `// @cqam.ldx R1, CMEM[R0]` (no QASM equivalent) |
-| `istrx r0, r1` | `// @cqam.strx CMEM[R1], R0` (no QASM equivalent) |
+| `ildx r1, r0` | `// @cqam.ldx R1, CMEM[R0]` (no QASM equivalent; likewise `fldx`, and `zldx` for each part) |
+| `istrx r0, r1` | `// @cqam.strx CMEM[R1], R0` (no QASM equivalent; likewise `fstrx`, and `zstrx` for each part) |
 
 ### 4.4 Integer Comparison
 
@@ -81,11 +82,20 @@ A program with `zmul` or `zdiv` also declares their temporaries once:
 | `ieq r3, r0, r1` | `if (R0 == R1) { R3 = 1; } else { R3 = 0; }` |
 | `ilt r3, r0, r1` | `if (R0 < R1) { R3 = 1; } else { R3 = 0; }` |
 | `igt r3, r0, r1` | `if (R0 > R1) { R3 = 1; } else { R3 = 0; }` |
+| `icmp r0, r1` | `// @cqam.cmp R0, R1` (sets the PSW flags: no QASM equivalent) |
+| `icmpi r0, 5` | `// @cqam.cmpi R0, 5` (no QASM equivalent) |
 
 ### 4.5 Float Arithmetic
 
 Same pattern as integer, using F-prefixed registers. Float comparison results
 are written to integer registers (since the result is boolean 0 or 1).
+
+| CQAM | QASM |
+|------|------|
+| `fldi f0, 3` | `F0 = 3.0;` |
+| `fadd f2, f0, f1` | `F2 = F0 + F1;` (likewise `fsub`, `fmul`, `fdiv`) |
+| `fmov f1, f0` | `F1 = F0;` |
+| `feq r3, f0, f1` | `if (F0 == F1) { R3 = 1; } else { R3 = 0; }` (likewise `flt`, `fgt`) |
 
 ### 4.6 Float Math
 
@@ -103,6 +113,8 @@ Complex operations are lowered to paired float operations:
 | CQAM | QASM |
 |------|------|
 | `zadd z2, z0, z1` | `Z2_re = Z0_re + Z1_re;` and `Z2_im = Z0_im + Z1_im;` |
+| `zsub z2, z0, z1` | `Z2_re = Z0_re - Z1_re;` and `Z2_im = Z0_im - Z1_im;` |
+| `zmov z1, z0` | `Z1_re = Z0_re;` and `Z1_im = Z0_im;` |
 | `zmul z2, z0, z1` | Standard (a+bi)(c+di) expansion, through `_tmp_re` and `_tmp_im` |
 | `zdiv z2, z0, z1` | Division by the conjugate, through `_denom`, `_tmp_re` and `_tmp_im` |
 | `zldi z0, 3, -2` | `Z0_re = 3.0;` and `Z0_im = -2.0;` |
@@ -122,9 +134,11 @@ Complex operations are lowered to paired float operations:
 |------|------|
 | `jmp target` | `// @cqam.jmp target` |
 | `jif r0, target` | `// @cqam.jif R0, target` |
+| `jgt target` | `// @cqam.jgt target` (likewise `jle`) |
 | `call target` | `// CALL target [no QASM equivalent]` |
 | `ret` | `// RET [no QASM equivalent]` |
 | `halt` | `// HALT` |
+| `nop` | nothing |
 | `target:` | `// @cqam.label target` |
 
 OpenQASM 3 has no jumps or labels: jumps are comments, and the QASM does
@@ -142,6 +156,8 @@ not branch where the program does.
 | `qprepn q0, 0, r1` | `// @cqam.qprepn Q0 = prep(dist=zero, qubits=R1)` (register size chosen at run time: no QASM equivalent) |
 | `qencode q0, f0, 4, 1` | `// @cqam.qencode Q0 = encode(F, base=0, count=4);` (no QASM equivalent) |
 | `qmixed q0, r5, r6` | `// @cqam.qmixed Q0 = mixed_state(CMEM[R5], count=R6) [no QASM equivalent]` |
+| `qpreps q0, z0, 2` | `// @cqam.qpreps Q0 from Z0 count 2` (no QASM equivalent) |
+| `qprepsm q0, r0, r1` | `// @cqam.qprepsm Q0 base R0 count R1` (no QASM equivalent) |
 
 ### 4.11 Quantum Kernel Operations
 
@@ -213,6 +229,7 @@ observation does not exist in the ISA.
 | `qptrace q1, q0, r0` | `// @cqam.qptrace Q1 = Tr_B(Q0, qubits_a=R0) [no QASM equivalent]` |
 | `qload q0, 10` | `// QLOAD q0 from QMEM[10] [no QASM equivalent]` |
 | `qstore q0, 10` | `// QSTORE q0 to QMEM[10] [no QASM equivalent]` |
+| `qxch q0, q1` | `// @cqam.qxch Q0 <-> Q1 [handle swap, no gates]` (no QASM equivalent) |
 
 ### 4.15 Hybrid Operations
 
@@ -222,7 +239,10 @@ All hybrid operations emit CQAM-specific annotation comments:
 |------|------|
 | `hfork` | `// @cqam.hfork: begin parallel execution region` |
 | `hmerge` | `// @cqam.hmerge: end parallel execution region, merge results` |
+| `hatms` | `// @cqam.hatms` |
+| `hatme` | `// @cqam.hatme` |
 | `jmpf ef, target` | `// @cqam.jmpf: if PSW.EF goto target` |
+| `jmpfn ef, target` | `// @cqam.jmpfn EF, target` |
 | `hreduce modev, h0, r2` | `// @cqam.hreduce: R2 = mode(H0)` |
 
 ### 4.16 Interrupt Operations
@@ -231,6 +251,15 @@ All hybrid operations emit CQAM-specific annotation comments:
 |------|------|
 | `setiv 0, handler` | `// @cqam.setiv trap=arithmetic, target=handler` (no QASM equivalent) |
 | `reti` | `// @cqam.reti` (no QASM equivalent) |
+
+### 4.17 Host Calls and Machine Configuration
+
+| CQAM | QASM |
+|------|------|
+| `ecall print_int` | `// ECALL PRINT_INT (host I/O)` (no QASM equivalent) |
+| `iqcfg r0` | `// R0 = IQCFG (qubit count from pragma)` (no QASM equivalent) |
+| `iccfg r0` | `// @cqam.iccfg R0` (no QASM equivalent) |
+| `itid r0` | `// @cqam.itid R0` (no QASM equivalent) |
 
 ## 5. Kernel Circuits
 
@@ -292,10 +321,12 @@ defines the subroutines it calls.
 
 An instruction with no OpenQASM 3.0 equivalent is written as a comment, so
 the output still reads in program order, but the QASM then does not do
-what the program does: classical memory, jumps and labels, threads,
-hybrid reductions, interrupts, host calls, `prob` and `sample`
-observations, quantum memory, and the quantum instructions marked "no QASM
-equivalent" above. So are a kernel or a distribution without a circuit
+what the program does: classical memory, jumps, calls and returns,
+comparisons that set the PSW flags (`icmp`, `icmpi`), the machine
+configuration (`iqcfg`, `iccfg`, `itid`), threads, hybrid reductions,
+interrupts, host calls, `prob` and `sample` observations, quantum memory,
+and the quantum instructions marked "no QASM equivalent" above. Labels and
+`halt` are written as comments and change nothing. So are a kernel or a distribution without a circuit
 (§5, §4.10), and a gate whose destination register differs from its source.
 
 `emit_qasm()` returns these with the QASM: each `Unsupported` holds the
