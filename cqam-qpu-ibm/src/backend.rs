@@ -255,6 +255,8 @@ impl QpuBackend for IbmQpuBackend {
             total_shots,
             metrics: QpuMetrics {
                 shots_used: total_shots,
+                batches: run.batches,
+                converged: run.converged,
                 circuit_depth: circuit.depth,
                 swap_count: circuit.swap_count,
                 physical_qubits_used: circuit.num_physical_qubits,
