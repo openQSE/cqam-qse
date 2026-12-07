@@ -17,8 +17,8 @@ use rand::{Rng as _, RngCore};
 use rand_chacha::ChaCha8Rng;
 
 use cqam_core::circuit_ir::{
-    ApplyGate1q, ApplyGate2q, ApplyKernel, Gate1q, Gate2q, MicroProgram, Observe, Op, PrepProduct,
-    Prepare, QWire, Reset,
+    ApplyGate1q, ApplyGate2q, ApplyKernel, Barrier, Gate1q, Gate2q, MicroProgram, Observe, Op,
+    PrepProduct, Prepare, QWire, Reset,
 };
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
@@ -358,11 +358,57 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
-    /// Flush: finalize the buffer and return it (also resets wire allocator).
-    fn take_buffer(&mut self) -> Option<MicroProgram> {
-        let buf = self.buffer.take();
-        self.wire_allocator.reset();
-        buf
+    /// Take the ops on `wires` (the observed register's) out of the buffer,
+    /// as a circuit of their own in which the register's qubit i is wire i.
+    ///
+    /// Each live register has wires of its own and no op spans two, so the
+    /// other live registers' ops stay buffered for their own observations.
+    /// Ops on wires no live register holds (a register released before it
+    /// was observed) are dropped. Wires are numbered afresh once nothing is
+    /// left buffered.
+    fn take_register_circuit(&mut self, wires: &[QWire]) -> MicroProgram {
+        let mut index: HashMap<QWire, u32> =
+            wires.iter().enumerate().map(|(i, &w)| (w, i as u32)).collect();
+        let observed: HashSet<QWire> = wires.iter().copied().collect();
+        let live: HashSet<QWire> = self
+            .handle_wires
+            .values()
+            .filter(|ws| !ws.iter().any(|w| observed.contains(w)))
+            .flatten()
+            .copied()
+            .collect();
+
+        let ops = self.buffer.take().map(|b| b.ops).unwrap_or_default();
+        let mut circuit = MicroProgram::new(0);
+        let mut kept = Vec::new();
+        for mut op in ops {
+            let (mut on_observed, mut on_live, mut any) = (false, false, false);
+            visit_wires(&mut op, |w| {
+                on_observed |= observed.contains(w);
+                on_live |= live.contains(w);
+                any = true;
+            });
+            // An op on no wire (a global phase) goes with the circuit.
+            if on_observed || !any {
+                visit_wires(&mut op, |w| {
+                    let next = index.len() as u32;
+                    *w = QWire(*index.entry(*w).or_insert(next));
+                });
+                circuit.push(op);
+            } else if on_live {
+                kept.push(op);
+            }
+        }
+        circuit.num_wires = index.len() as u32;
+
+        if kept.is_empty() {
+            self.wire_allocator.reset();
+        } else {
+            let mut rest = MicroProgram::new(self.wire_allocator.next_wire);
+            rest.ops = kept;
+            self.buffer = Some(rest);
+        }
+        circuit
     }
 }
 
@@ -546,27 +592,8 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
 
         let wires = self.validate_handle(handle)?.clone();
-
-        // Push the observe op
-        {
-            // num_wires must cover both the wire_allocator high-water mark (for
-            // any PREP/gate ops already in the buffer) AND the maximum wire index
-            // used by this observe.  The two can differ when a handle was prepped
-            // in a previous buffer section and its handle survived the flush
-            // (i.e. it was never observed in that section).  In that case
-            // wire_allocator has been reset to 0 but the handle's wires still
-            // carry their original indices.
-            let allocator_hwm = self.wire_allocator.next_wire;
-            let observe_hwm = wires.last().map(|w| w.0 + 1).unwrap_or(0);
-            let nw = allocator_hwm.max(observe_hwm);
-            let buf = self.ensure_buffer();
-            buf.push(Op::Measure(Observe { wires, mode, ctx0, ctx1 }));
-            // Finalize num_wires
-            buf.num_wires = buf.num_wires.max(nw);
-        }
-
-        // Flush: compile and submit
-        let buffer = self.take_buffer().unwrap();
+        self.ensure_buffer().push(Op::Measure(Observe { wires: wires.clone(), mode, ctx0, ctx1 }));
+        let buffer = self.take_register_circuit(&wires);
 
         // Obtain calibration (best-effort)
         let calib_box = self.qpu.calibration().ok();
@@ -949,6 +976,30 @@ impl<Q: QpuBackend> CircuitQuantumBackend for CircuitBackend<Q> {
         self.buffer = None;
         self.wire_allocator.reset();
         Ok(())
+    }
+}
+
+// =============================================================================
+// Helper: the wires an op acts on
+// =============================================================================
+
+/// Call `f` on each wire `op` acts on.
+fn visit_wires(op: &mut Op, mut f: impl FnMut(&mut QWire)) {
+    match op {
+        Op::Prep(Prepare { wires, .. })
+        | Op::Kernel(ApplyKernel { wires, .. })
+        | Op::CustomUnitary { wires, .. }
+        | Op::Measure(Observe { wires, .. })
+        | Op::Barrier(Barrier { wires })
+        | Op::PrepProduct(PrepProduct { wires, .. }) => wires.iter_mut().for_each(f),
+        Op::Gate1q(ApplyGate1q { wire, .. })
+        | Op::MeasQubit { wire }
+        | Op::Reset(Reset { wire }) => f(wire),
+        Op::Gate2q(ApplyGate2q { wire_a, wire_b, .. }) => {
+            f(wire_a);
+            f(wire_b);
+        }
+        Op::GlobalPhase(_) => {}
     }
 }
 
@@ -1831,5 +1882,33 @@ mod tests {
         let result = worker.observe(h, ObserveMode::Dist, 0, 0);
         assert!(matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(0, 1.0)]), "{:?}", result);
         assert_eq!(parent.num_qubits(stored).unwrap(), 2);
+    }
+
+    #[test]
+    fn test_a_register_keeps_its_gates_when_another_is_observed() {
+        let mut cb = make_backend();
+        let (a, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let (b, _) = cb.prep(DistId::Zero, 2, false).unwrap();
+        let (b, _) = cb.apply_single_gate(b, 0, &X_MAT).unwrap();
+        let (b, _) = cb.apply_single_gate(b, 1, &X_MAT).unwrap();
+
+        let result = cb.observe(a, ObserveMode::Dist, 0, 0);
+        assert!(matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(0, 1.0)]), "{:?}", result);
+        let result = cb.observe(b, ObserveMode::Dist, 0, 0);
+        assert!(matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(3, 1.0)]), "{:?}", result);
+    }
+
+    #[test]
+    fn test_an_observation_runs_its_register_alone() {
+        // Two 5-qubit registers on an 8-qubit device: each job needs 5.
+        let mut cb = make_backend();
+        let (a, _) = cb.prep(DistId::Zero, 5, false).unwrap();
+        let (b, _) = cb.prep(DistId::Zero, 5, false).unwrap();
+        let (b, _) = cb.apply_single_gate(b, 4, &X_MAT).unwrap();
+
+        let result = cb.observe(b, ObserveMode::Dist, 0, 0);
+        assert!(matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(1, 1.0)]), "{:?}", result);
+        let result = cb.observe(a, ObserveMode::Dist, 0, 0);
+        assert!(matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(0, 1.0)]), "{:?}", result);
     }
 }
