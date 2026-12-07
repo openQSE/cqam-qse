@@ -249,7 +249,8 @@ impl QpuBackend for IbmQpuBackend {
             let result = self.rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
 
             let (batch_counts, batch_shots) = result_to_counts(&result);
-            total_shots += batch_shots;
+            // As IonQ's: the total stops at u32::MAX rather than overflow.
+            total_shots = total_shots.saturating_add(batch_shots);
             remaining_budget = remaining_budget.saturating_sub(batch_shots);
             estimator.update(&batch_counts);
 
