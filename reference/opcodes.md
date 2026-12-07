@@ -14,14 +14,14 @@ decode error at that word's address.
 | Format | Layout | Used By |
 |--------|--------|---------|
 | N | `[opcode:8][_:24]` | `nop`, `ret`, `halt`, `hfork`, `hmerge`, `hatms`, `hatme`, `reti` |
-| RRR | `[opcode:8][dst:4][lhs:4][rhs:4][_:12]` | Arithmetic, comparison, `fatan2` |
-| RR | `[opcode:8][dst:4][src:4][_:16]` | `inot`, CVTxx, `fsin`, `fcos`, `fsqrt` |
+| RRR | `[opcode:8][dst:4][lhs:4][rhs:4][_:12]` | Arithmetic, comparison, `fatan2`; `icmp` (dst field 0) |
+| RR | `[opcode:8][dst:4][src:4][_:16]` | `inot`, CVTxx, `fsin`, `fcos`, `fsqrt`, `iinc`, `idec`, `imov`, `fmov`, `zmov`, the indexed memory ops (`ildx` ... `zstrx`), `iqcfg`, `iccfg`, `itid` (src field 0), `ecall` (proc in the dst field) |
 | RRS | `[opcode:8][dst:4][src:4][amt:6][_:10]` | `ishl`, `ishr` |
-| RI | `[opcode:8][dst:4][_:4][imm16:16]` | `ildi`, `fldi` |
+| RI | `[opcode:8][dst:4][_:4][imm16:16]` | `ildi`, `fldi`, `icmpi` (the register compared in dst) |
 | ZI | `[opcode:8][dst:4][_:4][re:8][im:8]` | `zldi` |
 | RA | `[opcode:8][reg:4][_:4][addr16:16]` | Memory load/store |
-| J | `[opcode:8][addr24:24]` | `jmp`, `call` |
-| JR | `[opcode:8][pred:4][_:4][addr16:16]` | `jif`, `jmpf`, `setiv` |
+| J | `[opcode:8][addr24:24]` | `jmp`, `call`, `jgt`, `jle` |
+| JR | `[opcode:8][pred:4][_:4][addr16:16]` | `jif`, `jmpf`, `jmpfn`, `setiv` |
 | QP | `[opcode:8][dst_q:3][dist:3][_:18]` | `qprep` |
 | Q | `[opcode:8][dst:3][src:3][kern:5][c0:4][c1:4][_:5]` | `qkernel`, `qkernelf`, `qkernelz` |
 | QO_EXT | `[opcode:8][dst_h:3][src_q:3][mode:2][ctx0:4][ctx1:4][_:8]` | `qobserve` |
@@ -35,10 +35,10 @@ decode error at that word's address.
 | QMEAS_FMT | `[opcode:8][dst_r:4][src_q:3][qubit_reg:4][_:13]` | `qmeas` |
 | QTT | `[opcode:8][dst_q:3][src0_q:3][src1_q:3][_:15]` | `qtensor` |
 | QCU | `[opcode:8][dst_q:3][src_q:3][base_addr_reg:4][dim_reg:4][_:10]` | `qcustom` |
-| QMX | `[opcode:8][dst_q:3][_:1][base_addr_reg:4][count_reg:4][_:12]` | `qmixed` |
+| QMX | `[opcode:8][dst_q:3][base_addr_reg:4][count_reg:4][_:13]` | `qmixed` |
 | QPN | `[opcode:8][dst_q:3][dist:3][qubit_count_reg:4][_:14]` | `qprepn` |
-| QPT | `[opcode:8][dst_q:3][src_q:3][num_qubits_a_reg:4][_:14]` | `qptrace` |
-| QRS | `[opcode:8][dst_q:3][src_q:3][qubit_reg:4][_:14]` | `qreset` |
+| QPT | `[opcode:8][dst_q:3][src_q:3][_:4][num_qubits_a_reg:4][_:10]` | `qptrace` (the QMK layout) |
+| QRS | `[opcode:8][dst_q:3][src_q:3][_:4][qubit_reg:4][_:10]` | `qreset` (the QMK layout) |
 | QPS | `[opcode:8][dst_q:3][z_start:3][count:3][_:15]` | `qpreps` (z_start + 2*count <= 8) |
 | QPSM | `[opcode:8][dst_q:3][r_base:4][r_count:4][_:13]` | `qprepsm` |
 | `q2` | `[opcode:8][qa:3][qb:3][_:18]` | `qxch` |
@@ -147,7 +147,7 @@ decode error at that word's address.
 | 0x63 | `fmov`     | RR     | F[dst] = F[src]; no PSW update |
 | 0x64 | `zmov`     | RR     | Z[dst] = Z[src]; no PSW update |
 | 0x65 | `qxch`     | `q2`     | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap (qa==qb) encodes as `nop` |
-| 0x66 | `icmp`     | RR     | PSW ← flags(R[ra] - R[rb]); ZF/NF/OF updated; no destination written |
+| 0x66 | `icmp`     | RRR    | PSW ← flags(R[ra] - R[rb]); ZF/NF/OF updated; no destination written |
 | 0x67 | `icmpi`    | RI     | PSW ← flags(R[ra] - sign_extend(imm16)); ZF/NF/OF updated; no destination written |
 | 0x68 | `jmpfn`    | JR     | if !PSW.flag[pred]: PC = addr16 |
 | 0x69 | `jgt`      | J      | if ZF=0 AND NF==OF: PC = addr24 (signed greater-than) |
