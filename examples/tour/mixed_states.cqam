@@ -1,0 +1,186 @@
+# examples/tour/mixed_states.cqam
+# Mixed states: a coin flip is not a superposition.
+#
+# qmixed prepares rho = sum_i w_i |psi_i><psi_i|, the state of a register
+# prepared as |psi_i> with probability w_i (an ensemble). Each row below
+# measures one qubit twice, from fresh preparations: in the Z basis, and
+# in the X basis (H first). DF says whether the state is mixed.
+#   |+>                    Z: 1/2   X: 1     pure
+#   1/2 |0>, 1/2 |1>       Z: 1/2   X: 1/2   mixed: no basis shows interference
+#   1/2 |+>, 1/2 |->       Z: 1/2   X: 1/2   the same rho = I/2 as the row above,
+#                                            so no measurement tells them apart
+#   qubit 0 of a bell pair Z: 1/2   X: 1/2   qptrace discards qubit 1: I/2 again
+#   3/4 |0>, 1/4 |+>       Z: 7/8   X: 5/8
+# The probabilities given are of outcome 0. A mixed state's purity is
+# below the quantum_error trap's threshold, so the program installs a
+# handler that accepts it (see quantum_traps.cqam).
+#
+# qubits: 1 (and 2 for the bell pair); runs on: simulator
+# expect: |+>                     Z 0.5000  X 1.0000  pure
+# expect: 1/2 |0>, 1/2 |1>        Z 0.5000  X 0.5000  mixed
+# expect: 1/2 |+>, 1/2 |->        Z 0.5000  X 0.5000  mixed
+# expect: qubit 0 of a bell pair  Z 0.5000  X 0.5000  mixed
+# expect: 3/4 |0>, 1/4 |+>        Z 0.8750  X 0.6250  mixed
+# expect: check: ok
+#! qubits 1
+
+.data
+plus:                           # weight, dimension, amplitudes
+    .f64 1
+    .i64 2
+    .c64 0.7071067811865476j0.0, 0.7071067811865476j0.0
+coin:
+    .f64 0.5
+    .i64 2
+    .c64 1.0j0.0, 0.0j0.0
+    .f64 0.5
+    .i64 2
+    .c64 0.0j0.0, 1.0j0.0
+coin_x:
+    .f64 0.5
+    .i64 2
+    .c64 0.7071067811865476j0.0, 0.7071067811865476j0.0
+    .f64 0.5
+    .i64 2
+    .c64 0.7071067811865476j0.0, -0.7071067811865476j0.0
+partial:
+    .f64 0.75
+    .i64 2
+    .c64 1.0j0.0, 0.0j0.0
+    .f64 0.25
+    .i64 2
+    .c64 0.7071067811865476j0.0, 0.7071067811865476j0.0
+expected:                       # Z, X per row
+    .f64 0.5, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.875, 0.625
+tolerance:
+    .f64 1e-9
+plus_name:
+    .ascii "|+>                     "
+coin_name:
+    .ascii "1/2 |0>, 1/2 |1>        "
+coin_x_name:
+    .ascii "1/2 |+>, 1/2 |->        "
+bell_name:
+    .ascii "qubit 0 of a bell pair  "
+partial_name:
+    .ascii "3/4 |0>, 1/4 |+>        "
+pure_fmt:
+    .ascii "Z %.4f  X %.4f  pure\n"
+mixed_fmt:
+    .ascii "Z %.4f  X %.4f  mixed\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, accept_mixed
+    ildi r10, 0
+    ildi r11, 1
+    ildi r12, 0                # r12 = values as expected
+    ildi r13, @expected        # r13 = the next expected value
+
+    ildi r6, @plus
+    ildi r7, 1
+    ildi r0, @plus_name
+    ildi r1, @plus_name.strlen
+    call ensemble_row
+    ildi r6, @coin
+    ildi r7, 2
+    ildi r0, @coin_name
+    ildi r1, @coin_name.strlen
+    call ensemble_row
+    ildi r6, @coin_x
+    ildi r7, 2
+    ildi r0, @coin_x_name
+    ildi r1, @coin_x_name.strlen
+    call ensemble_row
+
+# qubit 0 of a bell pair: qptrace keeps the first r_count qubits
+    ildi r0, @bell_name
+    ildi r1, @bell_name.strlen
+    ecall print_str
+    ildi r6, 2
+    qprepn q0, bell, r6
+    qptrace q0, q0, r11
+    call capture_df
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    qprepn q0, bell, r6
+    qptrace q0, q0, r11
+    qhadm q0, q0, r11
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f2
+    call print_row
+
+    ildi r6, @partial
+    ildi r7, 2
+    ildi r0, @partial_name
+    ildi r1, @partial_name.strlen
+    call ensemble_row
+
+    ildi r9, 10
+    ieq r9, r12, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# accept_mixed: these states are mixed on purpose
+accept_mixed:
+    reti
+
+# ensemble_row: print the name at r0 (length r1); prepare the ensemble of
+# r7 states at r6 twice, and measure P(0) in the Z and the X basis
+ensemble_row:
+    ecall print_str
+    qmixed q0, r6, r7
+    call capture_df
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    qmixed q0, r6, r7
+    qhadm q0, q0, r11
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f2
+    call print_row
+    ret
+
+# capture_df: r5 = 1 if the last operation left a mixed state
+capture_df:
+    ildi r5, 0
+    jmpfn df, df_done
+    ildi r5, 1
+df_done:
+    ret
+
+# print_row: Z probability f1, X probability f2, mixed or pure by r5;
+# count each probability that matches the next expected value
+print_row:
+    ildi r0, @pure_fmt
+    ildi r1, @pure_fmt.strlen
+    jif r5, row_mixed
+    jmp row_print
+row_mixed:
+    ildi r0, @mixed_fmt
+    ildi r1, @mixed_fmt.strlen
+row_print:
+    ecall print_str
+    fmov f3, f1
+    call match
+    fmov f3, f2
+    call match
+    ret
+
+match:
+    fldx f4, r13
+    iinc r13
+    fsub f4, f3, f4
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    flt r9, f4, f5
+    iadd r12, r12, r9
+    ret
