@@ -275,9 +275,8 @@ fn main() {
         }
         if config.shots.is_some() {
             eprintln!(
-                "warning: --shots with QPU backend causes redundant shot sampling. \
-                       QPU backends already produce shot-based histograms internally. \
-                       Consider using --qpu-shots instead."
+                "warning: --shots has no effect with QPU backends (shot mode samples the \
+                 simulator); --qpu-shots sets each observation's shot budget."
             );
         }
     }

@@ -293,3 +293,14 @@ fn a_pragma_overrides_the_config_file() {
     assert_eq!(run(neither, &[]), (some("R 1", 3), some("R 2", 3)));
     assert_eq!(run(both, &["--qubits", "5", "--threads", "6"]), (some("R 1", 5), some("R 2", 6)));
 }
+
+/// Shot mode is the simulator's: on a QPU `--shots` does nothing, and the
+/// warning says so.
+#[test]
+fn shots_have_no_effect_on_a_qpu() {
+    let (status, stdout, stderr) =
+        cli(&["--backend", "mock", "--shots", "50", "--seed", "1", "--print-final-state"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("warning: --shots has no effect with QPU backends"), "{stderr}");
+    assert!(stdout.contains("H0 = Dist"), "{stdout}");
+}
