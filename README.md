@@ -174,7 +174,7 @@ The CQAM toolchain is implemented as a Rust workspace of these crates:
 | `cqam-sim` | Quantum backend | Statevector and density matrix backends, `QuantumRegister` dispatch enum, complex arithmetic, the `Kernel` trait, eleven concrete kernel implementations, noise model framework |
 | `cqam-engine` | State engines | The primitive operations kernels, gates and noise channels lower to (a k-qubit matrix, a diagonal, sparse phases, a permutation, the Grover reflection, the Fourier transform, a Kraus channel); the CPU engine (f64) and the wgpu engine (feature `gpu`) that apply them |
 | `cqam-micro` | Microcode compiler | Five-stage pipeline from circuit IR to a device's native gates: kernel decomposition, routing, native mapping, optimization, caching |
-| `cqam-qpu` | QPU infrastructure | `QpuBackend` trait, connectivity and calibration types, Bayesian shot estimator, `MockQpuBackend` (feature `mock`) |
+| `cqam-qpu` | QPU infrastructure | `QpuBackend` trait, connectivity and calibration types, `ConvergenceCriterion` and the adaptive shot loop every provider shares, Bayesian shot estimator, `MockQpuBackend` (feature `mock`) |
 | `cqam-circuit` | QPU backend | `CircuitBackend`: buffers quantum operations into a circuit, compiles it with `cqam-micro`, and runs it on a `QpuBackend` (mock or hardware) |
 | `cqam-vm` | Execution engine | Instruction dispatch, program status word, fork/merge parallelism, ISR table, resource accounting, purity-based fidelity monitoring |
 | `cqam-run` | CLI runner | Program loader, execution driver, shot-mode sampling, state and resource reporting |
@@ -352,7 +352,9 @@ resampled N independent times to produce an empirical histogram stored as a
 `HybridValue::Hist` in the H register file.
 
 Shot mode mirrors the behavior of a real QPU, where a circuit is executed
-repeatedly to accumulate outcome statistics. This mode is particularly
+repeatedly to accumulate outcome statistics. It is the simulator's: on a QPU,
+`--qpu-shots` and the convergence options set the shots instead (see Running
+on a QPU). This mode is particularly
 meaningful when combined with a noise model, since each shot experiences
 independent noise realizations under the trajectory method.
 
@@ -961,8 +963,8 @@ Foundational algorithms and ISA feature demonstrations:
 | `test_controlled_sub.cqam` | Controlled-U subkernel test |
 | `test_c64_directive.cqam` | Complex data section test |
 | `test_print_hist.cqam` | `ecall print_hist` in each display mode |
-| `bell_ionq.cqam` | Bell state, written for IonQ's all-to-all connectivity (no SWAPs) |
-| `ghz_ionq.cqam` | 5-qubit GHZ state, written for IonQ's all-to-all connectivity |
+| `bell_ionq.cqam` | Bell state for IonQ's all-to-all connectivity (no SWAPs); runs on `--backend ionq` or `mock` |
+| `ghz_ionq.cqam` | 5-qubit GHZ state for IonQ's all-to-all connectivity; runs on `--backend ionq` or `mock` |
 
 ### `examples/intermediate/` (29 programs)
 
@@ -1026,6 +1028,9 @@ cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threa
 - `Int(i64)` — one sampled outcome (`qobserve ... sample`)
 - `Hist(ShotHistogram)` — shot-sampled outcome histogram (from `--shots N`)
 
+On a QPU, `Dist` and `Float` hold measured frequencies, and there is no
+`Hist`.
+
 `hreduce` reads an H register and writes its result to an R, F or Z register.
 
 ## Quantum Backend Interface
@@ -1038,9 +1043,10 @@ representation.
 
 The `SimulationBackend` in `cqam-sim/src/backend.rs` is the reference
 implementation, backed by `QuantumRegister` (Pure/Mixed dispatch). The
-`cqam-qpu-ibm`, `cqam-qpu-ionq`, and `cqam-qpu-iqm` crates provide hardware
-backends through the circuit pipeline. See [IQM backend setup](cqam-qpu-iqm/README.md)
-for Radiance machines.
+`CircuitBackend` in `cqam-circuit` is the QPU implementation: it buffers the
+operations into a circuit, compiles it with `cqam-micro`, and runs it on a
+`QpuBackend` (`cqam-qpu`), which `MockQpuBackend` and the `cqam-qpu-ibm`,
+`cqam-qpu-ionq` and `cqam-qpu-iqm` crates implement (see Running on a QPU).
 
 The trait groups methods into seven categories:
 
