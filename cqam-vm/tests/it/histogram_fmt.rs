@@ -19,7 +19,7 @@ fn a_table_labels_every_state_with_as_many_digits() {
     }
     for value in [dist, HybridValue::Hist(hist)] {
         for mode in 0..3 {
-            let text = format_histogram(0, &value, mode, 0, 3);
+            let text = format_histogram(0, &value, mode, 0, 3, true);
             let labels = labels(&text);
             assert_eq!(labels.len(), 4, "mode {}: {}", mode, text);
             assert!(labels.iter().all(|l| l.len() == "|0000>".len()), "mode {}: {}", mode, text);
@@ -30,6 +30,6 @@ fn a_table_labels_every_state_with_as_many_digits() {
 #[test]
 fn a_narrow_table_keeps_the_programs_width() {
     let value = HybridValue::Dist(vec![(0, 0.5), (1, 0.5)]);
-    let text = format_histogram(0, &value, 0, 0, 3);
+    let text = format_histogram(0, &value, 0, 0, 3, true);
     assert_eq!(labels(&text), ["|000>", "|001>"], "{}", text);
 }

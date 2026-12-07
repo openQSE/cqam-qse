@@ -332,7 +332,7 @@ The display is determined by the concrete variant held in the register:
 | `Empty`             | `H{n}: (empty)`                                                           |
 | `Int(k)`            | `H{n}: \|{binary}> (single sample)` — binary width = `num_qubits`        |
 | `Float(f)`          | `H{n}: {:.6}` — six decimal places                                        |
-| `Dist(entries)`     | Full distribution table/bar/top-K per mode (from `qobserve dist`)         |
+| `Dist(entries)`     | Full distribution table/bar/top-K per mode (from `qobserve dist`); the header says `exact`, or `measured` on a QPU backend, where the probabilities are frequencies of its shots |
 | `Hist(histogram)`   | Shot-count table/bar/top-K per mode (`dist` or `sample` with `--shots N`) |
 | `DeviceDist`        | A distribution held on the GPU (`--engine wgpu`): read back, then shown as `Dist` |
 

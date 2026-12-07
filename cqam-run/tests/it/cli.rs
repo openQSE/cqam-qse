@@ -17,11 +17,16 @@ static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 
 /// Run the binary on `PROGRAM` with `args`: (exit status, stdout, stderr).
 fn cli(args: &[&str]) -> (Option<i32>, String, String) {
+    cli_on(PROGRAM, args)
+}
+
+/// Run the binary on `program` with `args`: (exit status, stdout, stderr).
+fn cli_on(program: &str, args: &[&str]) -> (Option<i32>, String, String) {
     let dir = std::env::temp_dir().join(format!("cqam-run-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    let path = dir.join(format!("uniform-{call}.cqam"));
-    std::fs::write(&path, PROGRAM).unwrap();
+    let path = dir.join(format!("program-{call}.cqam"));
+    std::fs::write(&path, program).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_cqam-run")).arg(&path).args(args).output().unwrap();
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).to_string();
     (out.status.code(), text(&out.stdout), text(&out.stderr))
@@ -303,4 +308,17 @@ fn shots_have_no_effect_on_a_qpu() {
     assert_eq!(status, Some(0), "{stderr}");
     assert!(stderr.contains("warning: --shots has no effect with QPU backends"), "{stderr}");
     assert!(stdout.contains("H0 = Dist"), "{stdout}");
+}
+
+/// A QPU's distribution is measured frequencies, which print_hist does not
+/// call exact.
+#[test]
+fn print_hist_calls_a_qpus_distribution_measured() {
+    let program = "qprep q0, uniform\nqobserve h0, q0\necall print_hist\nhalt\n";
+    let (status, stdout, stderr) = cli_on(program, &["--seed", "1"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stdout.contains("H0 (exact, 4 outcomes):"), "{stdout}");
+    let (status, stdout, stderr) = cli_on(program, &["--backend", "mock", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stdout.contains("H0 (measured, 4 outcomes):"), "{stdout}");
 }

@@ -50,6 +50,11 @@ pub struct VmConfig {
     /// that reach it stop with `CqamError::CycleLimitExceeded`; thread 0's
     /// limit is enforced by the front end's run loop. `None` = no limit.
     pub max_cycles: Option<usize>,
+
+    /// Whether observations are measured frequencies, as on a QPU, rather
+    /// than exact probabilities. `print_hist` labels a distribution
+    /// `measured` instead of `exact`. Default: `false`.
+    pub measured: bool,
 }
 
 impl Default for VmConfig {
@@ -62,6 +67,7 @@ impl Default for VmConfig {
             bell_pair_budget: 256,
             enable_interrupts: true,
             max_cycles: None,
+            measured: false,
         }
     }
 }

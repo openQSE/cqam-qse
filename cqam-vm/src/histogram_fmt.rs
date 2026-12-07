@@ -11,12 +11,15 @@ use cqam_core::shot::ShotHistogram;
 /// * `mode` - Visualization mode (0=table, 1=bar, 2=sorted-by-state, 3=top-k)
 /// * `top_k` - Number of top outcomes to show (mode 3 only)
 /// * `num_qubits` - Qubit count: the fewest digits of a state label
+/// * `exact` - Whether a distribution holds exact probabilities, or
+///   frequencies measured on a QPU
 pub fn format_histogram(
     h_index: u8,
     value: &HybridValue,
     mode: u32,
     top_k: u32,
     num_qubits: u8,
+    exact: bool,
 ) -> String {
     match value {
         HybridValue::Empty => format!("H{}: (empty)", h_index),
@@ -25,10 +28,10 @@ pub fn format_histogram(
             format!("H{}: |{:0width$b}> (single sample)", h_index, *k as u64, width = width,)
         }
         HybridValue::Float(f) => format!("H{}: {:.6}", h_index, f),
-        HybridValue::Dist(entries) => format_dist(h_index, entries, mode, top_k, num_qubits),
+        HybridValue::Dist(entries) => format_dist(h_index, entries, mode, top_k, num_qubits, exact),
         HybridValue::Hist(hist) => format_hist(h_index, hist, mode, top_k, num_qubits),
         HybridValue::DeviceDist(dist) => match dist.0.read() {
-            Ok(entries) => format_dist(h_index, &entries, mode, top_k, num_qubits),
+            Ok(entries) => format_dist(h_index, &entries, mode, top_k, num_qubits, exact),
             Err(e) => format!("H{}: (the device could not read it back: {})", h_index, e),
         },
     }
@@ -48,8 +51,10 @@ fn format_dist(
     mode: u32,
     top_k: u32,
     num_qubits: u8,
+    exact: bool,
 ) -> String {
     let width = label_width(num_qubits, entries.iter().map(|&(state, _)| state));
+    let kind = if exact { "exact" } else { "measured" };
     let mut lines = Vec::new();
 
     // Sort entries
@@ -62,7 +67,7 @@ fn format_dist(
     let total_outcomes = sorted.len();
 
     // Header
-    lines.push(format!("H{} (exact, {} outcomes):", h_index, total_outcomes));
+    lines.push(format!("H{} ({}, {} outcomes):", h_index, kind, total_outcomes));
 
     match mode {
         0 | 2 => {
@@ -93,7 +98,7 @@ fn format_dist(
         }
         3 => {
             let k = (top_k as usize).min(sorted.len());
-            lines[0] = format!("H{} (exact, top {} of {}):", h_index, k, total_outcomes);
+            lines[0] = format!("H{} ({}, top {} of {}):", h_index, kind, k, total_outcomes);
             for &(state, prob) in sorted.iter().take(k) {
                 lines.push(format!("  |{:0width$b}> : {:.6}", state, prob, width = width,));
             }

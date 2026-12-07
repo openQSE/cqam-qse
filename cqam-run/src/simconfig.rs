@@ -393,6 +393,7 @@ impl SimConfig {
         }
 
         vm.force_density_matrix = self.force_density_matrix;
+        vm.measured = matches!(self.backend_choice(), BackendChoice::Qpu { .. });
 
         if let Some(budget) = self.bell_pair_budget {
             vm.bell_pair_budget = budget;

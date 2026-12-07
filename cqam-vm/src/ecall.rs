@@ -97,6 +97,7 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
                 mode,
                 top_k,
                 ctx.config.default_qubits,
+                !ctx.config.measured,
             );
             stdout(format!("{}\n", output))
         }
