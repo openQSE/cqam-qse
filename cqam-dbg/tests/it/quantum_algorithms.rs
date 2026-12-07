@@ -206,33 +206,6 @@ fn deutsch_jozsa() {
 }
 
 // ===================================================================
-// Quantum Teleportation: protocol runs without error
-// ===================================================================
-#[test]
-fn quantum_teleportation() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/quantum_teleport.cqam"));
-    run_to_completion(&mut engine);
-
-    // The teleportation protocol involves randomness (Alice's measurement),
-    // so we can't predict the exact outcome. But we verify:
-    // 1. The program halted successfully (no runtime errors)
-    // 2. Alice's bits are valid (0, 1, 2, or 3 for 2 qubits)
-    // 3. No quantum error was stored
-    let alice_bits = engine.ctx().cmem.load(2);
-    let error_flag = engine.ctx().cmem.load(999);
-
-    println!("Teleport: alice_bits={}, error_flag={}", alice_bits, error_flag);
-
-    assert!(
-        (0..=3).contains(&alice_bits),
-        "Alice's measurement should be 0..3, got {}",
-        alice_bits
-    );
-    assert_eq!(error_flag, 0, "no quantum error should have occurred");
-    assert!(engine.ctx().psw.trap_halt, "program should have halted normally");
-}
-
-// ===================================================================
 // EF flag: intent-based semantics
 // ===================================================================
 #[test]

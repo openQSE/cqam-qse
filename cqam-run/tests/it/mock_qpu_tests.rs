@@ -274,17 +274,6 @@ fn test_mock_phase_estimation() {
 // Tier 3: Smoke tests (just verify no crash)
 // =============================================================================
 
-/// Quantum teleportation: Bell pair + SAMPLE mode measurements + corrections.
-///
-/// The program uses QOBSERVE(SAMPLE) to get Alice's classical bits, then
-/// applies conditional corrections. The mock QPU returns Int for SAMPLE mode.
-#[test]
-fn test_mock_quantum_teleport() {
-    let result = run_mock("basic/quantum_teleport.cqam");
-    let ctx = result.ctx();
-    assert!(ctx.psw.trap_halt, "quantum_teleport should halt cleanly");
-}
-
 /// Shor period-finding: QFT + phase oracle + classical post-processing.
 #[test]
 fn test_mock_shor_period() {

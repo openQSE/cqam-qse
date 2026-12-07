@@ -1,0 +1,124 @@
+# examples/protocols/teleportation.cqam
+# Quantum teleportation: a qubit's state sent with one shared bell pair
+# and two classical bits.
+#
+# Qubits: 0 is Alice's half of the pair, 1 is Bob's, 2 holds the message
+# |psi> = Ry(theta)|0> = cos(theta/2)|0> + sin(theta/2)|1>, which Alice
+# does not know. Alice measures qubits 2 and 0 in the bell basis (CNOT
+# 2 -> 0, then H on 2) and sends Bob the two bits m_z (qubit 2) and m_x
+# (qubit 0). Bob applies X if m_x = 1, then Z if m_z = 1, and qubit 1
+# holds |psi>. The check: Ry(-theta) on Bob's qubit gives |0> with
+# probability 1, whatever the outcomes.
+#
+# Each message is teleported anew, so the outcomes differ from run to
+# run, and so do Bob's corrections; the fidelity does not.
+#
+# A QPU cannot feed a measurement back into the circuit while it runs (a
+# mid-circuit qmeas gives 0 there); qpu/teleportation.cqam defers the
+# measurement instead, and runs there.
+#
+# qubits: 3 (fixed); runs on: simulator
+# expect: P(Bob's qubit is |psi>) = 1.0000
+# expect: P(Bob's qubit is |psi>) = 1.0000
+# expect: P(Bob's qubit is |psi>) = 1.0000
+# expect: P(Bob's qubit is |psi>) = 1.0000
+# expect: check: ok
+#! qubits 3
+
+.data
+angles:                         # theta / pi for each message
+    .f64 0.3, 0.6, 1, 1.7
+bob_zero:                       # 1 on the outcomes where qubit 1 (value 2) is 0
+    .f64 1, 1, 0, 0, 1, 1, 0, 0
+tolerance:
+    .f64 1e-9
+run_fmt:
+    .ascii "theta = %.2f pi: Alice reads m_z = %d, m_x = %d; P(Bob's qubit is |psi>) = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r12, 2
+    ildi r14, 0                # r14 = runs that teleported
+    fldi f11, 1
+    fatan2 f10, f11, f11
+    fldi f11, 4
+    fmul f10, f10, f11         # f10 = pi
+    ildi r13, 0                # r13 = message
+
+send:
+    call prepare
+    ildi r6, 2
+    qmeas r2, q0, r6           # m_z: qubit 2
+    qmeas r3, q0, r10          # m_x: qubit 0
+    jif r3, bob_x
+    jmp bob_z
+bob_x:
+    qflip q0, q0, r12          # X on qubit 1 (mask 0b010)
+bob_z:
+    jif r2, bob_z_apply
+    jmp verify
+bob_z_apply:
+    qphase q0, q0, r12         # Z on qubit 1
+verify:
+    call fidelity
+    fmov f2, f1
+    fmov f1, f12
+    ildi r0, @run_fmt
+    ildi r1, @run_fmt.strlen
+    ecall print_str
+    call count
+    iinc r13
+    icmpi r13, @angles.len
+    jlt send
+
+    ildi r9, @angles.len
+    ieq r9, r14, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# prepare: the pair on qubits 0 and 1, the message r13 on qubit 2, and
+# Alice's change of basis. f12 = theta / pi, f13 = theta.
+prepare:
+    ildi r9, @angles
+    iadd r9, r9, r13
+    fldx f12, r9
+    fmul f13, f12, f10
+    qprep q0, bell             # (|00> + |11>)/sqrt(2) on qubits 0 and 1
+    ildi r6, 2
+    qrot q0, q0, r6, y, f13    # qubit 2 = |psi>
+    qcnot q0, q0, r6, r10      # CNOT 2 -> 0
+    ildi r6, 4
+    qhadm q0, q0, r6           # H on qubit 2 (mask 0b100)
+    ret
+
+# fidelity: f1 = P(Ry(-theta) on Bob's qubit gives 0) = |<psi|bob>|^2
+fidelity:
+    fldi f4, 0
+    fsub f4, f4, f13
+    qrot q0, q0, r11, y, f4
+    qobserve h0, q0
+    ildi r9, @bob_zero
+    hreduce expct, h0, f9      # the table at CMEM[r9]
+    fmov f1, f9
+    ret
+
+# count: r14 += 1 if f2 (the fidelity) is 1 within the tolerance
+count:
+    fldi f4, 1
+    fsub f4, f2, f4
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    flt r9, f4, f5
+    iadd r14, r14, r9
+    ret

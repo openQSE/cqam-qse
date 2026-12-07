@@ -946,13 +946,12 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (9 programs)
+### `examples/basic/` (8 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
-| `quantum_teleport.cqam` | Quantum teleportation protocol |
 | `superdense_coding.cqam` | Superdense coding |
 | `swap_test.cqam` | SWAP test for state comparison |
 | `bernstein_vazirani.cqam` | Bernstein-Vazirani algorithm |
@@ -976,7 +975,7 @@ bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (12 programs)
+### `examples/advanced_nothreads/` (11 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
