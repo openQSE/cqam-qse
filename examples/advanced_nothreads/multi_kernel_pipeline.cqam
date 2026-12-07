@@ -135,7 +135,8 @@ ef_print:
     # Block: [sub_kernel_id, power, param_re_bits, param_im_bits, target_qubits]
     ildi r3, 500
     ildi r4, 0
-    istrx r4, r3                 # CMEM[500] = sub_kernel_id = 0 (unit)
+    ildi r5, 2
+    istrx r5, r3                 # CMEM[500] = sub_kernel_id = 2 (qfft)
     iinc r3
     istrx r15, r3               # CMEM[501] = power = 1
     iinc r3

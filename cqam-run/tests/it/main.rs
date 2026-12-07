@@ -6,6 +6,7 @@
 mod cli;
 mod engine_choice;
 mod error_cases;
+mod examples_run;
 mod integration_tests;
 mod mock_qpu_tests;
 mod parse_warnings;
