@@ -347,9 +347,10 @@ with status 4; the program's state is left as it was, without the halt flag.
 
 By default, CQAM computes exact probability distributions from the quantum
 state. The `--shots N` flag enables QPU-realistic sampling: rather than
-returning the full Born-rule distribution, each `qobserve` instruction is
-resampled N independent times to produce an empirical histogram stored as a
-`HybridValue::Hist` in the H register file.
+returning the full Born-rule distribution, each `qobserve` in `dist` or
+`sample` mode is resampled N independent times to produce an empirical
+histogram stored as a `HybridValue::Hist` in the H register file. A `prob`
+observation stays exact.
 
 Shot mode mirrors the behavior of a real QPU, where a circuit is executed
 repeatedly to accumulate outcome statistics. It is the simulator's: on a QPU,
