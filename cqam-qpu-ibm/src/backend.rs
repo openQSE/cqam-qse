@@ -240,7 +240,9 @@ impl QpuBackend for IbmQpuBackend {
         let mut batches = 0u32;
 
         loop {
-            let batch_size = convergence.min_batch_size.min(remaining_budget);
+            // The first batch is min_batch_size; then as many shots as the
+            // estimator expects convergence to need, within its bounds.
+            let batch_size = estimator.suggest_batch_size().min(remaining_budget);
             if batch_size == 0 {
                 break;
             }
