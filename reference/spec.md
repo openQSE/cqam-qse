@@ -27,7 +27,8 @@ Design philosophy:
 - Type: `usize` (index into instruction memory)
 - The executor is the sole authority on PC advancement.
 - Non-jump instructions advance PC by 1 after execution.
-- Jump instructions (`jmp`, `jif`, `call`, `jmpf`) set PC directly.
+- Jump instructions (`jmp`, `jif`, `jmpf`, `jmpfn`, `jgt`, `jle`, `call`, `ret`,
+  `reti`) set PC directly.
 
 ### 2.2 Register Files
 
@@ -185,7 +186,9 @@ override.
 | `qubits` | `#! qubits N` | Default qubit count for `qprep` and related instructions. Overridden by `--qubits`. |
 | `threads` | `#! threads N` | Default thread count for `hfork` (1-256). Overridden by `--threads`. |
 
-Thread count precedence: CLI `--threads` > `#! threads N` pragma > default (1).
+Precedence, for both: command line > pragma > config file (`default_qubits`,
+`default_threads`) > default (2 qubits, 1 thread). A pragma may be on any line;
+an unknown one is ignored.
 
 ## 6. Quantum Model
 
@@ -250,15 +253,18 @@ registers report purity = 1.0 by definition.
 - `concentration_metric()`: Inverse Herfindahl index on a QDist; measures
   how concentrated the measurement outcome distribution is.
 
-Purity-based fidelity monitoring: after each `qkernel` or `qobserve`, if purity
-falls below `SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`.
+Purity-based fidelity monitoring: after each quantum operation that leaves a
+state (kernels, gates, `qencode`, `qmixed`, `qtensor`, `qptrace`, `qreset`,
+`qmeas`, `qpreps`/`qprepsm`), if purity falls below
+`SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`. `qobserve`
+leaves no state and is not checked.
 
 ### 6.4 Kernels (11 implemented)
 
 | ID | Name              | Description |
 |----|-------------------|-------------|
 | 0  | init              | Re-initialize to uniform superposition H^n|0> |
-| 1  | entangle          | CNOT cascade for GHZ-like entanglement |
+| 1  | entangle          | CNOT with control qubit 0 and target qubit 1 |
 | 2  | fourier           | Quantum Fourier Transform |
 | 3  | diffuse           | Grover diffusion (inversion about the mean) |
 | 4  | grover_iter       | Complete Grover iteration (oracle phase-flip + diffusion) |
@@ -276,7 +282,7 @@ modes are destructive: Q[src] is consumed (set to None) and PSW.DF is marked.
 
 | Mode | ID | Output Type | Semantics |
 |------|----|-------------|-----------|
-| `dist` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution (default mode). |
+| `dist` | 0 | Dist(Vec<(u64, f64)>) | Full diagonal probability distribution (default mode); DeviceDist on the wgpu engine. |
 | `prob` | 1 | Float(f64) | Probability of a single basis state at index R[ctx0]. Returns p_k = |alpha_k|^2 or rho_kk. |
 | `sample` | 3 | Int(i64) | One basis-state index k drawn with probability p_k, as a projective measurement gives. Sets PSW.ZF when k = 0. |
 
@@ -305,7 +311,7 @@ are silently ignored.
 
 | Instruction | Description |
 |-------------|-------------|
-| `qcnot` | CNOT gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. Traps if ctrl==tgt or either index >= num_qubits. |
+| `qcnot` | CNOT gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. Fails with an error if ctrl==tgt or either index >= num_qubits (as do `qcz` and `qswap`). |
 | `qcz` | Controlled-Z gate: ctrl=R[ctrl_qubit_reg], tgt=R[tgt_qubit_reg]. |
 | `qswap` | SWAP gate: swaps qubits at R[qubit_a_reg] and R[qubit_b_reg]. |
 | `qrot` | Parameterized single-qubit rotation R_axis(theta): axis in {X=0,Y=1,Z=2}, theta from F[angle_freg], qubit from R[qubit_reg]. |
@@ -318,7 +324,7 @@ are silently ignored.
 | `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed, and updates the PSW from it as `qkernel` does (`update_qmeta`: DF if the state is not pure, the `min_purity` interrupt). The count must be 1..=16384, each dim at least 1, and the entries must fit in CMEM (65536 cells); otherwise an error. |
 | `qprepn` | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
 | `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive; always Mixed. |
-| `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[src] updated, not consumed. |
+| `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[dst] receives the result; Q[src] is consumed unless dst = src. |
 | `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
 | `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 7 qubits); otherwise an error. |
 
@@ -402,8 +408,9 @@ inside an `hfork`/`hmerge` block.
 
 `hatms` (Hybrid Atomic Section Start):
 1. Raises `ForkError` if called outside a forked region.
-2. All N threads arrive at a full `ThreadBarrier`. The first thread to arrive
-   is elected leader. All threads block until the last one arrives.
+2. All N threads arrive at a full `ThreadBarrier`. Thread 0 (the lowest ID)
+   is elected leader, whatever the order of arrival. All threads block until
+   the last one arrives.
 3. The elected leader proceeds with `psw.af = true` and `in_atomic_section = true`.
 4. Non-leaders set `skip_to_hatme = true` and skip all instructions until
    reaching `hatme`, where they resume normal execution.
@@ -420,7 +427,7 @@ of the atomic section. It can be tested with `jmpf af, label`.
 
 Constraints enforced at runtime:
 - Writes to `.shared` CMEM cells outside an atomic section raise
-  `SharedMemoryViolation`.
+  `SharedMemoryViolation` (in a region running more than one thread).
 - Quantum instructions (`qprep`, `qkernel`, etc.) inside an atomic section raise
   `QuantumInAtomicSection`.
 
@@ -463,7 +470,7 @@ operand.
 
 Syntax: `hreduce mnem, h_src, r/f/z_dst` (e.g., `hreduce argmx, h0, r2`).
 
-17 reduction functions in five-letter mnemonics, organized into four categories:
+17 reduction functions in five-letter mnemonics, organized into five categories:
 
 | IDs | Category | Output | Mnemonics |
 |-----|----------|--------|-----------|
@@ -477,9 +484,11 @@ The complex functions (6-9, 14 and 15) take a Float H value x as the
 complex number x + 0i: no instruction puts a complex value in an H
 register. Any other H value is a type error.
 
-The `expct` function (ID 16) reads `n` eigenvalues as f64 from CMEM starting
-at R[ctx], where n is the distribution length, and computes the weighted sum
-against the distribution probabilities.
+The `expct` function (ID 16) reads the eigenvalue of outcome k as the f64 bits
+in CMEM[R[dst] + k], R[dst] being the R register numbered like the F
+destination, and computes the weighted sum against the distribution's
+probabilities. The eigenvalues are indexed by outcome value, not by position
+in the distribution.
 
 ## 9. Resource Tracking
 
@@ -567,7 +576,8 @@ Notation: `sigma' = sigma[field := value]` denotes a state identical to
   -------------------------------------------------------
   sigma --imov(dst, src)--> sigma[R[dst] := v,
                                    PSW.ZF := (v == 0),
-                                   PSW.SF := (v < 0),
+                                   PSW.NF := (v < 0),
+                                   PSW.OF := false,
                                    PC := PC + 1]
 ```
 
@@ -780,7 +790,7 @@ All threads (leader and non-leaders) synchronize at the second barrier inside
                                            PSW.DF := true,
                                            PC := PC + 1]
 
-  obs(dist)   = Dist([(k, p_k) for p_k > 0])
+  obs(dist)   = Dist([(k, p_k) for p_k >= 1e-15])   (DIST_FLOOR)
   obs(prob)   = Float(p_{R[ctx0]})
   obs(sample) = Int(v), v drawn with probability p_v   (and PSW.ZF := (v == 0))
 ```
