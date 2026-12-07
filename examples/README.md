@@ -1,0 +1,92 @@
+# CQAM example programs
+
+Each program here does one thing a reader can name, prints what it found
+next to the exact value, and ends with `check: ok` or `check: failed`.
+The folders are in reading order: the tour introduces the machine, the
+protocols put a few qubits to work, and the qpu folder runs on hardware.
+
+Run a program with cqam-run:
+
+```bash
+cargo run --bin cqam-run -- examples/tour/hello.cqam
+cargo run --bin cqam-run -- examples/protocols/ghz_witness.cqam --qubits 9
+cargo run --bin cqam-run -- examples/qpu/ghz.cqam --backend mock
+```
+
+and step through one with cqam-dbg:
+
+```bash
+cargo run --bin cqam-dbg -- examples/protocols/teleportation.cqam
+```
+
+## Reading a program
+
+The comment at the top of each program explains the idea, then gives:
+
+- `# qubits:` how many qubits it uses. Programs that read the count with
+  `iqcfg` run at any width the range allows: try `--qubits N`.
+- `runs on:` the simulator only, or a QPU too (`--backend mock`, `ionq`,
+  `iqm`, `ibm`). A program that needs a measurement outcome in the middle
+  of a circuit, or loads arbitrary amplitudes, runs on the simulator only.
+- `# expect:` lines the output contains, in order, with `--seed 1`.
+- `# args:` the arguments of the run the expectations describe, such as a
+  noise model.
+- `# also:` other runs that must print `check: ok`, such as `--shots 1000`
+  or `--backend mock`.
+
+The tests run every program as its header says (cqam-run's `examples_run`)
+and step each through the debugger to the same verdict (cqam-dbg's
+`examples_debugged`).
+
+Programs work on whole registers where they can: a diagonal phase is one
+`qkernel diag`, a permutation one `qkernel perm`, a GHZ state one
+`qprep ghzs`. The qubit-level instructions appear where the qubit is the
+point, as in the protocols.
+
+## tour/: the machine, one area at a time
+
+| Program | What it shows |
+|---------|---------------|
+| `hello.cqam` | registers, `.data`, a loop, `print_str` and `print_char`, complex numbers |
+| `qrng.cqam` | the first quantum program: random numbers whose statistics are checked |
+| `printing.cqam` | `qobserve` in dist, prob and sample mode; `print_hist` in each mode; reductions |
+| `flags.cqam` | the program state word after each instruction; branching on flags |
+| `traps.cqam` | arithmetic traps and a handler that lets the program go on |
+| `kernels.cqam` | each kernel on a state that shows what it does |
+| `gates.cqam` | the qubit-level gates, each next to the kernel it equals |
+| `complex.cqam` | a discrete Fourier transform in complex registers against `qift` |
+| `mixed_states.cqam` | ensembles from `qmixed` against superpositions; `qptrace` |
+| `quantum_traps.cqam` | the quantum error trap, fired by a partial trace and by noise |
+| `threads.cqam` | `hfork`, `itid`, `iccfg`, and an atomic section per thread |
+
+## protocols/: entanglement at work
+
+| Program | What it shows |
+|---------|---------------|
+| `ghz_witness.cqam` | a GHZ state on n qubits and a fidelity bound that shows it is entangled |
+| `teleportation.cqam` | a qubit's state sent with a bell pair and two classical bits |
+| `superdense_coding.cqam` | two classical bits sent with one qubit; a word sent this way |
+| `chsh.cqam` | the CHSH inequality: S = 2 sqrt(2) against the classical bound 2 |
+| `bb84.cqam` | quantum key distribution, and the error rate an eavesdropper causes |
+| `entanglement_swapping.cqam` | two qubits that never met left as a bell pair |
+
+## qpu/: programs for hardware
+
+| Program | What it shows |
+|---------|---------------|
+| `ghz.cqam` | a GHZ state and its population: the first program to run on a new QPU |
+| `teleportation.cqam` | teleportation with deferred measurement, which a QPU can run |
+
+## Still to be rewritten
+
+The programs in `basic/`, `intermediate/`, `advanced_nothreads/` and
+`threaded/` predate these conventions: they do not all check their
+results. They are being rewritten into topic folders (`algorithms/`,
+`hybrid/`, `variational/`, `simulation/`, `error_correction/`, `noise/`
+and `parallel/`) and deleted as their replacements land.
+
+## noise_profiles/
+
+Noise models for `--noise` (a profile name, or a path to one of these
+files): superconducting transmons, trapped ions, neutral atoms, silicon
+spins and photonic fusion. See the README's noise section for the fields.

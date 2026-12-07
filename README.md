@@ -944,7 +944,20 @@ CLI flags override pragmas; pragmas override the config file default.
 
 ## Example Programs
 
-The `examples/` directory contains programs organized into four subdirectories:
+[`examples/README.md`](examples/README.md) is the guide to the example
+programs, in reading order. Each program in its topic folders explains its
+idea in its header, prints what it found next to the exact value, and ends
+with `check: ok`; the tests run each one as its header says.
+
+| Folder | Programs | Contents |
+|--------|----------|----------|
+| `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
+| `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
+| `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
+| `examples/noise_profiles/` | 5 | noise models for `--noise` |
+
+The four folders below predate those conventions and are being rewritten
+into topic folders.
 
 ### `examples/basic/` (7 programs)
 
@@ -993,6 +1006,7 @@ Run any example:
 
 ```bash
 cargo run --bin cqam-run -- examples/tour/qrng.cqam --print-final-state
+cargo run --bin cqam-run -- examples/protocols/chsh.cqam --shots 4000
 cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --resources --verbose
 cargo run --bin cqam-run -- examples/advanced_nothreads/adaptive_grover.cqam --density-matrix
 cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threads 4
