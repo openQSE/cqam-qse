@@ -83,6 +83,7 @@ classically, and checks that the two agree.
 | `grover.cqam` | search in about sqrt(N) queries; the overshoot; a predicate oracle with many targets |
 | `qft.cqam` | the QFT reads a frequency from the phases; a frequency between two spreads |
 | `phase_estimation.cqam` | an eigenphase to m bits, the error halving per qubit; a superposition collapses to one |
+| `quantum_counting.cqam` | how many items a predicate marks, by phase estimation of Grover's iteration |
 
 ## qpu/: programs for hardware
 

@@ -1,0 +1,211 @@
+# examples/algorithms/quantum_counting.cqam
+# Quantum counting: how many items are marked, by phase estimation.
+#
+# Grover's iteration G = D O (the oracle O flips the marked items, D
+# reflects about the uniform state) rotates by 2 theta in a plane, where
+# sin^2(theta) = M/N for M marked items among N. Its eigenvalues are
+# e^(+-2 i theta), so phase estimation of G finds theta/pi, and with it
+#   M = N sin^2(pi b/2^m)
+# from the counting result b (b and 2^m - b, the other eigenvalue, give the
+# same M). The uniform state, where Grover starts, is a superposition of
+# the two eigenvectors, so it serves as the target.
+#
+# The search register is the last 4 qubits (N = 16), the counting
+# register the m = n - 4 qubits before them. A controlled G is the oracle
+# then the diffusion, each a ctlu kernel controlled by the same qubit: the
+# oracle's sub-kernel is a diag table from the predicate, the diffusion's
+# the diff kernel. Counting qubit m-1-k applies G 2^k times; qift on the
+# counting qubits alone reads b. The program counts four predicates, from
+# the most likely outcome, and compares with M counted classically, within
+# the bound that holds with probability 8/pi^2:
+#   |M_est - M| <= 2 pi sqrt(M (N - M))/2^m + pi^2 N/2^(2m)
+#
+# qubits: 7..12 (iqcfg; m = n - 4 counting qubits); runs on: simulator, qpu
+# expect: 6 counting qubits, N = 16
+# expect: x = 11:          b = 5, M = 0.9446 (M = 1, bound 0.4188)
+# expect: two bits set:    b = 13, M = 5.6777 (M = 6, bound 0.7990)
+# expect: check: ok
+# also: --qubits 7
+# also: --qubits 12
+# also: --backend mock --qubits 7
+#! qubits 10
+
+.equ search, 4                  # search qubits; N = 16
+.equ oracle, 4096               # diag(+-1): (re, im) for x = 0..15
+
+.data
+oracle_block:                   # ctlu: diag (9), power 0, the oracle's address,
+    .i64 9, 0, @oracle, 0, @search  # (unused), the search qubits
+diff_block:                     # ctlu: diff (3), power 0, no parameters,
+    .i64 3, 0, 0, 0, @search    # the search qubits
+names:                          # 16 characters per predicate
+    .ascii "x = 11:         x mod 5 = 0:    two bits set:   x > 2:          "
+predicates:
+    .i64 4
+size_fmt:
+    .ascii "%d counting qubits, N = %d\n"
+row_fmt:
+    .ascii " b = %d, M = %.4f (M = %d, bound %.4f)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    iqcfg r12
+    ildi r9, @search
+    isub r12, r12, r9          # r12 = m
+    ildi r14, 16               # r14 = N
+    imov r2, r12
+    imov r3, r14
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    ildi r4, 0
+    ildi r15, 1
+pow2:
+    iadd r15, r15, r15
+    iinc r4
+    icmp r4, r12
+    jlt pow2                   # r15 = 2^m
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f4, 4
+    fmul f10, f10, f4          # f10 = pi
+    ildi r6, 0                 # r6 = checks failed
+
+    ildi r13, 0                # r13 = predicate
+predicate:
+# The oracle, and M counted classically
+    ildi r8, 0                 # r8 = M
+    ildi r4, 0                 # r4 = x
+    ildi r7, @oracle
+mark:
+    call f
+    iadd r8, r8, r5
+    ildi r9, 1
+    jif r5, marked
+    jmp store
+marked:
+    ildi r9, -1
+store:
+    cvtif f4, r9
+    fstrx f4, r7
+    iinc r7
+    fldi f4, 0
+    fstrx f4, r7
+    iinc r7
+    iinc r4
+    icmp r4, r14
+    jlt mark
+
+# Phase estimation of G: H on every qubit (|+>^m, and the uniform state
+# of the search register), then G^(2^k) controlled by qubit m-1-k
+    imov r4, r12
+    ildi r9, @search
+    iadd r4, r4, r9
+    qprepn q0, zero, r4
+    imul r9, r15, r14
+    idec r9
+    qhadm q0, q0, r9
+    ildi r4, 0                 # r4 = k
+    ildi r5, 1                 # r5 = 2^k
+power:
+    isub r3, r12, r4
+    idec r3                    # the control, m-1-k
+    imov r7, r5
+repeat:
+    ildi r1, @oracle_block
+    qkernel ctlu, q0, q0, r3, r1
+    ildi r1, @diff_block
+    qkernel ctlu, q0, q0, r3, r1
+    idec r7
+    jnz repeat
+    iadd r5, r5, r5
+    iinc r4
+    icmp r4, r12
+    jlt power
+    qkernel qift, q0, q0, r10, r12   # the counting qubits only
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    ishr r2, r2, @search       # b: the counting bits of the outcome
+
+# M_est = N sin^2(pi b/2^m); the bound for M
+    cvtif f1, r2
+    fmul f1, f1, f10
+    cvtif f4, r15
+    fdiv f1, f1, f4
+    fsin f1, f1
+    fmul f1, f1, f1
+    cvtif f5, r14
+    fmul f1, f1, f5            # f1 = M_est
+    cvtif f6, r8               # M
+    fsub f7, f5, f6
+    fmul f7, f7, f6
+    fsqrt f7, f7
+    fmul f7, f7, f10
+    fadd f7, f7, f7
+    fdiv f7, f7, f4            # 2 pi sqrt(M (N - M))/2^m
+    fmul f2, f10, f10
+    fmul f2, f2, f5
+    fdiv f2, f2, f4
+    fdiv f2, f2, f4            # pi^2 N/2^(2m)
+    fadd f2, f2, f7            # f2 = the bound
+    fsub f3, f1, f6
+    fmul f3, f3, f3
+    fmul f4, f2, f2
+    fgt r9, f3, f4
+    iadd r6, r6, r9
+    ildi r0, @names
+    ishl r9, r13, 4
+    iadd r0, r0, r9
+    ildi r1, 16
+    ecall print_str
+    imov r3, r8
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    iinc r13
+    ildm r9, @predicates
+    icmp r13, r9
+    jlt predicate
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# f: r5 = predicate r13 of x = r4
+f:
+    ildi r5, 11
+    ieq r5, r4, r5
+    ieq r9, r13, r10
+    jif r9, f_done             # 0: x = 11
+    ildi r5, 5
+    imod r5, r4, r5
+    ieq r5, r5, r10
+    ieq r9, r13, r11
+    jif r9, f_done             # 1: x mod 5 = 0
+    ildi r5, 2
+    igt r5, r4, r5
+    ildi r9, 3
+    ieq r9, r13, r9
+    jif r9, f_done             # 3: x > 2
+    ildi r5, 0                 # 2: two bits set
+    imov r9, r4
+f_bit:
+    iand r1, r9, r11
+    iadd r5, r5, r1
+    ishr r9, r9, 1
+    jnz f_bit
+    ildi r9, 2
+    ieq r5, r5, r9
+f_done:
+    ret
