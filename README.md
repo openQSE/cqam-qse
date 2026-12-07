@@ -946,13 +946,12 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (8 programs)
+### `examples/basic/` (7 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
-| `superdense_coding.cqam` | Superdense coding |
 | `swap_test.cqam` | SWAP test for state comparison |
 | `bernstein_vazirani.cqam` | Bernstein-Vazirani algorithm |
 | `deutsch_jozsa.cqam` | Deutsch-Jozsa algorithm |

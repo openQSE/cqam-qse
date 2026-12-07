@@ -1,0 +1,114 @@
+# examples/protocols/superdense_coding.cqam
+# Superdense coding: two classical bits sent with one qubit and a
+# shared bell pair.
+#
+# Alice holds qubit 0 of the pair (|00> + |11>)/sqrt(2), Bob qubit 1. To
+# send the bits b1 b0, Alice applies X if b0 = 1, then Z if b1 = 1, and
+# sends her qubit. The pair is now one of the four bell states, which
+# are orthogonal, so Bob tells them apart with certainty: CNOT 0 -> 1, H
+# on qubit 0, and one measurement reads |b1 b0>.
+#
+# The program sends the text "qubit" this way, two bits per pair (four
+# pairs per character, low bits first), and prints what Bob reads.
+#
+# qubits: 2 (fixed); runs on: simulator, qpu
+# expect: sent "qubit" with 20 bell pairs
+# expect: Bob read "qubit"
+# expect: check: ok
+# also: --backend mock
+#! qubits 2
+
+.data
+message:
+    .ascii "qubit"
+received:
+    .i64 0, 0, 0, 0, 0
+sent_fmt:
+    .ascii "sent \"qubit\" with %d bell pairs\nBob read \""
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r12, 0                # r12 = pairs used
+    ildi r13, 0                # r13 = characters
+    ildi r14, 0                # r14 = characters received intact
+
+character:
+    ildi r9, @message
+    iadd r9, r9, r13
+    ildx r4, r9                # r4 = the bits still to send
+    ildi r5, 0                 # r5 = the character Bob assembles
+    ildi r6, 1                 # r6 = the weight of the next two bits
+    ildi r7, 4                 # r7 = pairs left for this character
+pair:
+    ildi r8, 3
+    iand r8, r4, r8            # r8 = b1 b0
+    ishr r4, r4, 2
+
+# Alice: X^b0, then Z^b1, on her qubit 0 (mask 0b01)
+    qprep q0, bell
+    iand r9, r8, r11
+    jz no_x
+    qflip q0, q0, r11
+no_x:
+    ishr r9, r8, 1
+    jz no_z
+    qphase q0, q0, r11
+no_z:
+
+# Bob: CNOT 0 -> 1, H on qubit 0, one measurement
+    qcnot q0, q0, r10, r11
+    qhadm q0, q0, r11
+    qobserve h0, q0, sample
+    hreduce round, h0, r9      # r9 = b1 b0, as Bob reads it
+    imul r9, r9, r6
+    iadd r5, r5, r9
+    ildi r9, 4
+    imul r6, r6, r9
+    iinc r12
+    idec r7
+    jnz pair
+
+    ildi r9, @received
+    iadd r9, r9, r13
+    istrx r5, r9
+    ildi r9, @message
+    iadd r9, r9, r13
+    ildx r9, r9
+    ieq r9, r9, r5
+    iadd r14, r14, r9
+    iinc r13
+    icmpi r13, @received.len
+    jlt character
+
+    imov r2, r12
+    ildi r0, @sent_fmt
+    ildi r1, @sent_fmt.strlen
+    ecall print_str
+    ildi r13, 0
+show:
+    ildi r9, @received
+    iadd r9, r9, r13
+    ildx r0, r9
+    ecall print_char
+    iinc r13
+    icmpi r13, @received.len
+    jlt show
+    ildi r0, 34                # '"'
+    ecall print_char
+    ildi r0, 10
+    ecall print_char
+
+    ieq r9, r14, r13
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt

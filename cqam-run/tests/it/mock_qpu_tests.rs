@@ -138,38 +138,6 @@ fn test_mock_reversible_adder() {
     assert_eq!(passes, 4, "All 4 reversible adder tests should pass; got R14={}", passes);
 }
 
-/// Superdense coding: encode and decode all 4 two-bit messages.
-///
-/// Each of the 4 protocol variants produces a deterministic outcome.
-/// The program stores decoded messages in CMEM[0..3] and verification
-/// flags in CMEM[4..7].
-#[test]
-fn test_mock_superdense_coding() {
-    let result = run_mock("basic/superdense_coding.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // CMEM[0..3] = decoded messages for 00, 01, 10, 11
-    // The program stores HREDUCE MODEV results (expected: 0, 1, 2, 3)
-    let msg0 = ctx.cmem.load(0);
-    let msg1 = ctx.cmem.load(1);
-    let msg2 = ctx.cmem.load(2);
-    let msg3 = ctx.cmem.load(3);
-
-    // Allow one message to be wrong due to statistical sampling noise
-    let correct = [msg0 == 0, msg1 == 1, msg2 == 2, msg3 == 3].iter().filter(|&&b| b).count();
-    assert!(
-        correct >= 3,
-        "At least 3 of 4 superdense coding messages should decode correctly; \
-         got msg0={}, msg1={}, msg2={}, msg3={}",
-        msg0,
-        msg1,
-        msg2,
-        msg3
-    );
-}
-
 /// Diagonal unitary: phase-oracle Grover search for state |5>.
 ///
 /// Two Grover iterations on 4 qubits amplify state 5. Check halt + R2 >= 0.

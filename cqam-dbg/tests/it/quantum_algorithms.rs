@@ -139,45 +139,6 @@ fn bernstein_vazirani() {
 }
 
 // ===================================================================
-// Superdense Coding: encode and decode 4 messages (00, 01, 10, 11)
-// ===================================================================
-#[test]
-fn superdense_coding() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/superdense_coding.cqam"));
-    run_to_completion(&mut engine);
-
-    // CMEM layout:
-    // ISTR R3, 0  =>  CMEM[0] = decoded message 00 (expect 0)
-    // ISTR R4, 1  =>  CMEM[1] = decoded message 01 (expect 1)
-    // ISTR R5, 2  =>  CMEM[2] = decoded message 10 (expect 2)
-    // ISTR R6, 3  =>  CMEM[3] = decoded message 11 (expect 3)
-    // ISTR R8, 4  =>  CMEM[4] = verify flag for msg 00
-    // ISTR R9, 5  =>  CMEM[5] = verify flag for msg 01
-    // ISTR R10,6  =>  CMEM[6] = verify flag for msg 10
-    // ISTR R11,7  =>  CMEM[7] = verify flag for msg 11
-    let msg0 = engine.ctx().cmem.load(0);
-    let msg1 = engine.ctx().cmem.load(1);
-    let msg2 = engine.ctx().cmem.load(2);
-    let msg3 = engine.ctx().cmem.load(3);
-    let v0 = engine.ctx().cmem.load(4);
-    let v1 = engine.ctx().cmem.load(5);
-    let v2 = engine.ctx().cmem.load(6);
-    let v3 = engine.ctx().cmem.load(7);
-
-    println!("SDC: msg0={}, msg1={}, msg2={}, msg3={}", msg0, msg1, msg2, msg3);
-    println!("     verify: v0={}, v1={}, v2={}, v3={}", v0, v1, v2, v3);
-
-    assert_eq!(msg0, 0, "message 00 should decode to 0");
-    assert_eq!(msg1, 1, "message 01 should decode to 1");
-    assert_eq!(msg2, 2, "message 10 should decode to 2");
-    assert_eq!(msg3, 3, "message 11 should decode to 3");
-    assert_eq!(v0, 1, "verification flag for msg 00");
-    assert_eq!(v1, 1, "verification flag for msg 01");
-    assert_eq!(v2, 1, "verification flag for msg 10");
-    assert_eq!(v3, 1, "verification flag for msg 11");
-}
-
-// ===================================================================
 // Deutsch-Jozsa: constant vs balanced oracle
 // ===================================================================
 #[test]
