@@ -337,8 +337,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 };
             }
 
+            // `$single` reduces a single value, a point mass (an Int or a
+            // Float).
             macro_rules! hreduce_dist_to_float {
-                ($val:expr, $name:expr, $body:expr, $device:expr, $ctx:expr, $dst:expr) => {
+                ($val:expr, $name:expr, $body:expr, $device:expr, $single:expr, $ctx:expr, $dst:expr) => {
                     match *$val {
                         HybridValue::Dist(ref entries) => {
                             $ctx.fregs.set($dst, ($body)(entries))?;
@@ -351,10 +353,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                             $ctx.fregs.set($dst, ($body)(&entries))?;
                         }
                         HybridValue::Int(v) => {
-                            $ctx.fregs.set($dst, v as f64)?;
+                            $ctx.fregs.set($dst, ($single)(v as f64))?;
                         }
                         HybridValue::Float(v) => {
-                            $ctx.fregs.set($dst, v)?;
+                            $ctx.fregs.set($dst, ($single)(v))?;
                         }
                         _ => {
                             return Err(CqamError::TypeMismatch {
@@ -439,6 +441,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     "MEAN",
                     dist_mean,
                     |d: &DeviceDist| d.0.mean(),
+                    |x: f64| x,
                     ctx,
                     *dst
                 ),
@@ -454,6 +457,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         })
                     },
                     |d: &DeviceDist| d.0.variance(d.0.mean()?),
+                    |_: f64| 0.0,
                     ctx,
                     *dst
                 ),

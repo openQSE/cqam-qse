@@ -1062,3 +1062,26 @@ fn test_hreduce_statistics_of_host_distributions() {
         assert_eq!(ctx.iregs.get(3).unwrap(), len as i64 - 1, "{len} entries: argmax");
     }
 }
+
+/// A single value (a sampled outcome, or a probability) is a point mass:
+/// its mean is itself and its variance 0.
+#[test]
+fn test_hreduce_of_a_single_value_has_no_variance() {
+    for value in [HybridValue::Int(5), HybridValue::Float(2.5)] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        ctx.hregs.set(0, value.clone()).unwrap();
+        let mut fm = ForkManager::new();
+        let mut backend = SimulationBackend::new();
+        for (func, dst) in [(ReduceFn::Mean, 0), (ReduceFn::Variance, 1)] {
+            let instr = Instruction::HReduce { src: 0, dst, func };
+            execute_hybrid(&mut ctx, &instr, &mut fm, &mut backend).unwrap();
+        }
+        let x = match value {
+            HybridValue::Int(k) => k as f64,
+            HybridValue::Float(x) => x,
+            _ => unreachable!(),
+        };
+        assert_eq!(ctx.fregs.get(0).unwrap(), x, "{value:?}: mean");
+        assert_eq!(ctx.fregs.get(1).unwrap(), 0.0, "{value:?}: variance");
+    }
+}
