@@ -1103,12 +1103,13 @@ mod tests {
     use crate::engine::DebuggerEngine;
     use crate::simconfig::SimConfig;
 
-    /// Uses `#! qubits 16` and a `.data` section (banner strings at 500/1000).
-    const EXAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/basic/ghz_verify.cqam");
+    /// A program with a qubits pragma and a `.data` section (a string at 1000).
+    const PRAGMA_AND_DATA: &str = "#! qubits 6\n.data\n    .org 1000\nmsg:\n    .ascii \"ghz\\n\"\n\
+                                   .code\n    qprep q0, ghzs\n    qobserve h0, q0\n    halt\n";
 
-    fn assert_matches_file(app: &AppState) {
-        let expected = cqam_as::loader::load_program(EXAMPLE).unwrap();
-        assert_eq!(app.engine.ctx().config.default_qubits, 16, "qubits pragma applied");
+    fn assert_matches_file(app: &AppState, path: &str) {
+        let expected = cqam_as::loader::load_program(path).unwrap();
+        assert_eq!(app.engine.ctx().config.default_qubits, 6, "qubits pragma applied");
         assert!(!expected.data_section.cells.is_empty());
         for (addr, &val) in expected.data_section.cells.iter().enumerate() {
             assert_eq!(app.engine.ctx().cmem.load(addr as u16), val, ".data at {}", addr);
@@ -1120,13 +1121,14 @@ mod tests {
         let empty = DebuggerEngine::new(Vec::new(), "none".into(), SimConfig::default()).unwrap();
         let mut app = AppState::new(empty);
 
-        execute_command(&Command::Load(EXAMPLE.to_string()), &mut app).unwrap();
-        assert_matches_file(&app);
+        let path = write_program("pragma_and_data.cqam", PRAGMA_AND_DATA);
+        execute_command(&Command::Load(path.clone()), &mut app).unwrap();
+        assert_matches_file(&app, &path);
 
         // Clobber memory, then restart: the .data section must come back.
         app.engine.ctx_mut().cmem.store(1000, 0);
         execute_command(&Command::Restart, &mut app).unwrap();
-        assert_matches_file(&app);
+        assert_matches_file(&app, &path);
     }
 
     fn write_program(name: &str, src: &str) -> String {
