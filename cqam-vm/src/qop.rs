@@ -46,20 +46,20 @@ fn dist_intent(dist: DistId) -> (bool, bool) {
     }
 }
 
-/// The state in Q[`q`].
+/// The state in `Q[q]`.
 ///
 /// # Errors
 ///
-/// `UninitializedRegister` if Q[`q`] holds none.
+/// `UninitializedRegister` if `Q[q]` holds none.
 fn require_qreg(ctx: &ExecutionContext, q: u8) -> Result<QRegHandle, CqamError> {
     ctx.qregs[q as usize].ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: q })
 }
 
-/// The state in Q[`q`], taken out of it: Q[`q`] is then empty.
+/// The state in `Q[q]`, taken out of it: `Q[q]` is then empty.
 ///
 /// # Errors
 ///
-/// `UninitializedRegister` if Q[`q`] holds none.
+/// `UninitializedRegister` if `Q[q]` holds none.
 fn take_required_qreg(ctx: &mut ExecutionContext, q: u8) -> Result<QRegHandle, CqamError> {
     ctx.take_qreg(q).ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: q })
 }
@@ -590,8 +590,8 @@ struct PairGate {
     intent: (bool, bool, bool),
 }
 
-/// Apply `gate` to the two distinct qubits of Q[`src`] numbered by
-/// `qubits`, into Q[`dst`] (QCNOT, QCZ, QSWAP).
+/// Apply `gate` to the two distinct qubits of `Q[src]` numbered by
+/// `qubits`, into `Q[dst]` (QCNOT, QCZ, QSWAP).
 fn apply_two_qubit_gate<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
@@ -617,8 +617,8 @@ fn apply_two_qubit_gate<B: QuantumBackend + ?Sized>(
     Ok(())
 }
 
-/// Apply `kernel` with `params` to Q[`src`] (holding `handle`), into
-/// Q[`dst`] (QKERNEL, QKERNELF, QKERNELZ), with the kernel's intent flags.
+/// Apply `kernel` with `params` to `Q[src]` (holding `handle`), into
+/// `Q[dst]` (QKERNEL, QKERNELF, QKERNELZ), with the kernel's intent flags.
 fn apply_kernel<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
@@ -636,7 +636,7 @@ fn apply_kernel<B: QuantumBackend + ?Sized>(
 // Preparation
 // =============================================================================
 
-/// Prepare `dist` on `num_qubits` qubits in Q[`dst`] (QPREP, QPREPR,
+/// Prepare `dist` on `num_qubits` qubits in `Q[dst]` (QPREP, QPREPR,
 /// QPREPN): a new quantum section, with the distribution's intent flags.
 fn prep_qreg<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
@@ -657,7 +657,7 @@ fn prep_qreg<B: QuantumBackend + ?Sized>(
     Ok(())
 }
 
-/// Check that Q[`dst`] holds a state of at least `count` qubits, for a
+/// Check that `Q[dst]` holds a state of at least `count` qubits, for a
 /// product-state preparation of `count` of them (QPREPS, QPREPSM).
 fn check_product_target<B: QuantumBackend + ?Sized>(
     ctx: &ExecutionContext,
@@ -677,7 +677,7 @@ fn check_product_target<B: QuantumBackend + ?Sized>(
     Ok(())
 }
 
-/// Prepare the first `count` qubits of Q[`dst`] in a product state, qubit
+/// Prepare the first `count` qubits of `Q[dst]` in a product state, qubit
 /// i in alpha|0> + beta|1> with (alpha, beta) = `amplitudes(ctx, i)`. A
 /// pair that is not normalised is normalised, and sets NW; a (0, 0) pair
 /// raises the arithmetic trap and fails. SF is set when some qubit has a
@@ -753,10 +753,10 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
 // CMEM pre-reading for integer-context kernels
 // =============================================================================
 
-/// Apply `ops` to Q[`src`] (holding `handle`) and put the result in
-/// Q[`dst`]. When they are the same register the backend updates the state
-/// in place; otherwise the first op makes the copy that Q[`dst`] receives.
-/// On error Q[`dst`] is unchanged unless it is Q[`src`] (see
+/// Apply `ops` to `Q[src]` (holding `handle`) and put the result in
+/// `Q[dst]`. When they are the same register the backend updates the state
+/// in place; otherwise the first op makes the copy that `Q[dst]` receives.
+/// On error `Q[dst]` is unchanged unless it is `Q[src]` (see
 /// [`QuantumBackend::apply_in_place`]).
 fn apply_to_qreg<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
@@ -810,7 +810,7 @@ fn qubit_arg(raw: i64, n: u8, instruction: &str) -> Result<u8, CqamError> {
 
 /// Pre-read CMEM data needed for integer-context kernels.
 ///
-/// Returns a Vec<i64> of pre-read data. For kernels that don't need CMEM data,
+/// Returns a `Vec<i64>` of pre-read data. For kernels that don't need CMEM data,
 /// returns an empty vec. Blocks that leave CMEM are `AddressOutOfRange`;
 /// the values read are validated by the backend's kernel decoder
 /// ([`cqam_core::kernel_spec::KernelSpec::decode`]).
