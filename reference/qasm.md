@@ -20,7 +20,7 @@ the QASM alone.
 | Mode | Description |
 |------|-------------|
 | Standalone | Full program: OPENQASM header, includes, declarations, gate subroutines (§4.12), kernel subroutine definitions (§6), body, footer. |
-| Fragment | Body only: no header, no includes, no declarations. Suitable for embedding in a larger QASM program. |
+| Fragment | Body only: no header, no includes, no declarations, no gate or kernel subroutine definitions. Suitable for embedding in a larger QASM program, which defines the subroutines the body calls. |
 
 ## 3. Register Declaration Mapping
 
@@ -28,11 +28,11 @@ In standalone mode, the emitter declares only registers that appear in the progr
 
 | CQAM Register | QASM Declaration |
 |---------------|-----------------|
-| R{n} | `int[64] R{n};` |
-| F{n} | `float[64] F{n};` |
-| Z{n} | `float[64] Z{n}_re;` and `float[64] Z{n}_im;` |
-| Q{n} | `qubit[N] q{n};`, N the `#! qubits` pragma, 2 without one (the VM's default) |
-| H{n} | `bit[N] H{n};` |
+| r{n} | `int[64] R{n};` |
+| f{n} | `float[64] F{n};` |
+| z{n} | `float[64] Z{n}_re;` and `float[64] Z{n}_im;` |
+| q{n} | `qubit[N] q{n};`, N the `#! qubits` pragma, 2 without one (the VM's default) |
+| h{n} | `bit[N] H{n};` |
 | CMEM (if used) | `// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent` |
 
 Complex registers are lowered to paired floats (real and imaginary parts).
