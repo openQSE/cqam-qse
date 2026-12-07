@@ -58,8 +58,8 @@ when building from a branch.
 **Knobs:**
 
 - `QISKIT_GIT_REV` — upstream revision (default `main`).
-- `CQAM_NO_QISKIT_BUILD=1` — disable the automatic clone+build and fail
-  fast when the library is missing.
+- `CQAM_NO_QISKIT_BUILD` — set to any value to disable the automatic
+  clone+build and fail fast when the library is missing.
 
 ### 1.2 IBM Quantum Account and API Token
 
@@ -90,10 +90,10 @@ cargo build --features ibm -p cqam-run
 cargo build -p cqam-qpu-ibm
 ```
 
-**Run tests (including the FFI layer):**
+**Run its tests (including the FFI layer):**
 
 ```sh
-cargo test --features ibm --workspace
+cargo test -p cqam-qpu-ibm
 ```
 
 Prepend `QISKIT_C_DIR=/path/to/qiskit/dist/c` to any of the above to
@@ -117,13 +117,19 @@ This check is enforced by a `#[cfg(not(feature = "ibm"))]` branch in
 [features]
 default = []
 ibm = ["cqam-qpu-ibm"]
+ionq = ["cqam-qpu-ionq"]
+iqm = ["cqam-qpu-iqm"]
+gpu = ["cqam-sim/gpu"]
 
 [dependencies]
-cqam-qpu-ibm = { path = "../cqam-qpu-ibm", optional = true }
+cqam-qpu-ibm = { workspace = true, optional = true }
 ```
 
-The `cqam-qpu-ibm` crate is always compiled as a workspace member but is only
-linked into `cqam-run` when the `ibm` feature is active.
+`cqam-qpu-ibm` is a workspace member but not a default member: `cargo build`
+and `cargo test` without `-p` or `--workspace` leave it out, so libqiskit is
+needed only to build it (`-p cqam-qpu-ibm`, `--workspace`, or `cqam-run` with
+`--features ibm`). It is linked into `cqam-run` only when the `ibm` feature is
+active.
 
 **Link-time note:** The `libqiskit` dynamic library must be discoverable at
 runtime via `DYLD_LIBRARY_PATH` (macOS) or `LD_LIBRARY_PATH` (Linux):
@@ -783,7 +789,7 @@ how many observations that happened to (it is not an error).
 
 The build script could not locate `libqiskit`. It searches `QISKIT_C_DIR`
 first, then `$HOME/.local/qiskit/dist/c`, and clones + builds into
-`$HOME/.local/qiskit` if neither is populated (unless `CQAM_NO_QISKIT_BUILD=1`
+`$HOME/.local/qiskit` if neither is populated (unless `CQAM_NO_QISKIT_BUILD`
 is set). Verify one of these exists:
 
 ```sh
@@ -795,18 +801,23 @@ ls $QISKIT_C_DIR/lib/
 
 If the cargo-managed build is running but failing, ensure `git`, `make`, and
 `python3` are on `PATH`, and check the build log for the upstream `make c`
-error.
+error. The build script stops with messages of its own when it cannot go on,
+such as `libqiskit not found at … and CQAM_NO_QISKIT_BUILD is set`,
+`QISKIT_C_DIR=… is set but …/lib does not exist` or `` `make c` completed but
+… is missing``.
 
 If the file exists but the binary still fails to launch, the dynamic library
 search path is not configured:
 
 ```sh
 # macOS
-export DYLD_LIBRARY_PATH=$QISKIT_C_DIR/lib:$DYLD_LIBRARY_PATH
+export DYLD_LIBRARY_PATH=$HOME/.local/qiskit/dist/c/lib:$DYLD_LIBRARY_PATH
 
 # Linux
-export LD_LIBRARY_PATH=$QISKIT_C_DIR/lib:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=$HOME/.local/qiskit/dist/c/lib:$LD_LIBRARY_PATH
 ```
+
+With `QISKIT_C_DIR` set, use `$QISKIT_C_DIR/lib` instead.
 
 ### `IBM backend not available. Rebuild with: cargo build --features ibm`
 
@@ -995,13 +1006,13 @@ without the feature.
 
 This boundary means that the `libqiskit` dynamic library is required when:
 
-1. `cqam-qpu-ibm` is compiled (always, as a workspace member), AND
+1. `cqam-qpu-ibm` is compiled: with `-p cqam-qpu-ibm`, `--workspace`, or
+   `cqam-run` built with `--features ibm` (it is not a default member, so
+   `cargo build` and `cargo test` leave it out), AND
 2. The resulting binary is launched (link-time search happens at runtime for
    dynamic libraries on macOS and Linux).
 
-Build-only verification of the workspace without a Qiskit installation is not
-currently possible because `cqam-qpu-ibm` always links against `libqiskit`,
-even when `cqam-run` is built without `--features ibm`.
+The rest of the workspace builds and tests without a Qiskit installation.
 
 ### 12.4 Key Source Files
 
