@@ -7,19 +7,29 @@ Syntax highlighting, filetype detection, and auto-indentation for `.cqam` assemb
 ### vim-plug
 
 ```vim
-Plug 'nunezco2/cqam', { 'rtp': 'vim/cqam-syntax' }
+Plug 'openQSE/cqam-qse', { 'rtp': 'vim/cqam-syntax' }
 ```
 
 ### lazy.nvim (Neovim)
 
+lazy.nvim adds only a plugin's root directory to the runtime path, so the
+plugin's `config` adds `vim/cqam-syntax` and registers the `.cqam` filetype:
+
 ```lua
-{ "nunezco2/cqam", config = false, rtp = "vim/cqam-syntax" }
+{
+  "openQSE/cqam-qse",
+  lazy = false,
+  config = function(plugin)
+    vim.opt.rtp:append(plugin.dir .. "/vim/cqam-syntax")
+    vim.filetype.add({ extension = { cqam = "cqam" } })
+  end,
+}
 ```
 
 ### packer.nvim
 
 ```lua
-use { 'nunezco2/cqam', rtp = 'vim/cqam-syntax' }
+use { 'openQSE/cqam-qse', rtp = 'vim/cqam-syntax' }
 ```
 
 ### Manual
