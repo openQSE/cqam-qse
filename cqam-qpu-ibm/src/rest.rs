@@ -521,7 +521,8 @@ impl IbmRestClient {
     /// by 1.5x per poll, capped at `MAX_POLL_INTERVAL_SECS`.
     ///
     /// Returns `Err(IbmError::Timeout)` if the job does not complete within
-    /// `timeout` (default 600 seconds).
+    /// `timeout` (default: the client's poll timeout, `DEFAULT_TIMEOUT_SECS`
+    /// = 1800 seconds unless set with `with_poll_timeout`).
     pub fn poll_until_done(
         &self,
         job_id: &str,
