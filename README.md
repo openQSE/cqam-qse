@@ -317,7 +317,8 @@ cargo run --bin cqam-run -- examples/basic/ghz_verify.cqam --shots 2000 --noise 
 | Status | Meaning |
 |--------|---------|
 | 0 | The program ran to completion |
-| 1 | Error: bad arguments, assembly or runtime error |
+| 1 | Error: a config file, assembly or runtime error |
+| 2 | A bad command line: an unknown option or a bad value (see `--help`) |
 | 3 | An unhandled trap halted the program (see Traps and the fidelity check) |
 | 4 | A thread reached the cycle limit (`--max-cycles`) |
 

@@ -26,6 +26,7 @@ cqam-qpu-ionq = { workspace = true, optional = true }
 cqam-qpu-iqm = { workspace = true, optional = true }
 serde.workspace = true
 toml.workspace = true
+clap.workspace = true
 log.workspace = true
 env_logger.workspace = true
 rand.workspace = true

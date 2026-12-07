@@ -2,7 +2,10 @@
 
 use std::process::Command;
 
+use clap::Parser;
+use cqam_run::cli::SimArgs;
 use cqam_run::simconfig::SimConfig;
+use cqam_sim::noise::BUILTIN_PROFILES;
 
 const PROGRAM: &str = "qprep q0, uniform\nqobserve h0, q0\nhalt\n";
 
@@ -69,9 +72,9 @@ fn a_misspelt_config_key_is_an_error() {
 #[test]
 fn the_help_gives_the_shot_budgets_in_use() {
     use cqam_run::simconfig::{DEFAULT_MOCK_QPU_SHOTS, DEFAULT_QPU_SHOTS};
-    let (_, _, help) = cli(&["--help"]);
+    let (_, help, _) = cli(&["--help"]);
     let shown = format!("(default: {}; mock: {})", DEFAULT_QPU_SHOTS, DEFAULT_MOCK_QPU_SHOTS);
-    assert!(help.contains(&shown), "{}", help);
+    assert!(words(&help).contains(&shown), "{}", help);
     // `--verbose` prints the configuration before the run starts (or fails,
     // for a provider this build does not include).
     for (backend, budget) in [("mock", DEFAULT_MOCK_QPU_SHOTS), ("ionq", DEFAULT_QPU_SHOTS)] {
@@ -100,6 +103,92 @@ fn a_seeded_run_repeats() {
     assert_eq!(h0("7"), h0("7"));
     assert_ne!(h0("7"), h0("8"));
     let (status, _, stderr) = cli(&["--seed", "x"]);
-    assert_eq!(status, Some(1));
+    assert_eq!(status, Some(2));
     assert!(stderr.contains("--seed"), "{}", stderr);
+}
+
+/// `text` with its whitespace runs as single spaces, as help text wraps.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The shared options alone, as a tool flattens them.
+#[derive(Parser)]
+struct Sim {
+    #[command(flatten)]
+    sim: SimArgs,
+}
+
+#[test]
+fn the_shared_options_override_the_config_file() {
+    let dir = std::env::temp_dir().join(format!("cqam-run-simargs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("base.toml");
+    std::fs::write(&path, "max_cycles = 500\ndefault_qubits = 3\nrng_seed = 1\n").unwrap();
+    let path = path.to_str().unwrap();
+
+    let file_only = Sim::try_parse_from(["t", "--config", path]).unwrap().sim.config().unwrap();
+    assert_eq!((file_only.max_cycles, file_only.default_qubits), (Some(500), Some(3)));
+
+    let args = [
+        "t",
+        "--config",
+        path,
+        "--qubits",
+        "4",
+        "--max-cycles",
+        "9",
+        "--density-matrix",
+        "--max-dm-gib",
+        "0.5",
+        "--noise",
+        "spin",
+        "--noise-method",
+        "trajectory",
+        "--seed",
+        "7",
+    ];
+    let config = Sim::try_parse_from(args).unwrap().sim.config().unwrap();
+    assert_eq!(config.default_qubits, Some(4));
+    assert_eq!(config.max_cycles, Some(9));
+    assert!(config.force_density_matrix);
+    assert_eq!(config.max_density_matrix_gib, Some(0.5));
+    assert_eq!(config.noise_profile(), Some("spin"));
+    assert_eq!(config.noise_method.as_deref(), Some("trajectory"));
+    assert_eq!(config.rng_seed, Some(7));
+
+    let missing = Sim::try_parse_from(["t", "--config", "/nonexistent.toml"]).unwrap();
+    assert!(missing.sim.config().unwrap_err().contains("/nonexistent.toml"));
+}
+
+#[test]
+fn the_shared_options_reject_bad_values() {
+    for bad in [
+        &["--qubits", "0"][..],
+        &["--qubits", "17"],
+        &["--max-dm-gib", "-1"],
+        &["--max-dm-gib", "inf"],
+        &["--noise-method", "trajectry"],
+        &["--seed", "-1"],
+    ] {
+        let args = std::iter::once("t").chain(bad.iter().copied());
+        assert!(Sim::try_parse_from(args).is_err(), "{:?}", bad);
+    }
+    assert!(Sim::try_parse_from(["t", "--noise-method", "auto"]).is_ok());
+}
+
+#[test]
+fn the_help_names_every_noise_profile() {
+    let (_, help, _) = cli(&["--help"]);
+    for name in BUILTIN_PROFILES {
+        assert!(help.contains(name), "{} is not in the help:\n{}", name, help);
+    }
+}
+
+#[test]
+fn the_old_report_flags_still_work() {
+    let (status, stdout, stderr) = cli(&["--psw-report", "--resource-usage"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    let (_, expected, _) = cli(&["--psw", "--resources"]);
+    assert_eq!(stdout, expected);
 }

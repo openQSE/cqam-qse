@@ -1,35 +1,13 @@
 //! `cqam-run` -- command-line runner for CQAM programs.
 //!
-//! Loads a `.cqam` source file, optionally loads a TOML simulator
-//! configuration, executes the program on the [`cqam_vm`] execution engine,
-//! and optionally prints a final-state report.
-//!
-//! # Usage
-//!
-//! ```text
-//! cqam-run <file.cqam|file.cqb> [OPTIONS]
-//!
-//! Options:
-//!   --config <path>         Path to TOML simulator config
-//!   --qubits <n>            Default qubits per quantum register (overrides config)
-//!   --max-cycles <n>        Maximum instruction cycles (overrides config)
-//!   --density-matrix        Force density-matrix backend (no statevector)
-//!   --threads <n>           Default thread count for HFORK (1-256)
-//!   --shots <n>             Number of shots for QPU-realistic sampling
-//!   --seed <n>              RNG seed for measurements and noise (random if omitted)
-//!   --noise <model|path>    Noise model name or .toml file with custom parameters
-//!   --noise-method <m>      Noise method: density-matrix, trajectory (auto if omitted)
-//!   --idle-noise            Qubits a gate does not act on decay for its duration
-//!   --engine <e>            Simulation engine: cpu (default, f64), wgpu (GPU)
-//!   --precision <p>         wgpu arithmetic: f32 (default), df64, f64
-//!   --print-final-state     Dump all non-zero registers and memory after execution
-//!   --psw                   Print the Program State Word
-//!   --resources             Print cumulative resource usage counters
-//!   --verbose               Print config and execution summary
-//!   --version               Show version
-//!   --help                  Show this help message
-//! ```
+//! Loads a `.cqam` source file or `.cqb` binary, optionally a TOML
+//! simulator configuration, executes the program on the [`cqam_vm`]
+//! execution engine, and optionally prints a final-state report.
+//! `cqam-run --help` lists the options; the simulation ones are
+//! [`SimArgs`], shared with `cqam-dbg`.
 
+use clap::Parser;
+use cqam_run::cli::SimArgs;
 use cqam_run::loader::load_program;
 use cqam_run::report::{
     EXIT_CYCLE_LIMIT, EXIT_UNHANDLED_TRAP, describe_early_stop, describe_unhandled_trap,
@@ -37,432 +15,145 @@ use cqam_run::report::{
 };
 use cqam_run::runner::run_program_with_data;
 use cqam_run::shot::EarlyStop;
-use cqam_run::simconfig::{BackendChoice, DEFAULT_MOCK_QPU_SHOTS, DEFAULT_QPU_SHOTS, SimConfig};
+use cqam_run::simconfig::{BackendChoice, DEFAULT_MOCK_QPU_SHOTS, DEFAULT_QPU_SHOTS};
 use std::process;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-fn print_help() {
-    eprintln!("cqam-run {}", VERSION);
-    eprintln!("Execute a CQAM program.\n");
-    eprintln!("Usage: cqam-run <file.cqam|file.cqb> [OPTIONS]\n");
-    eprintln!("Options:");
-    eprintln!("  --config <path>       TOML simulator config file");
-    eprintln!("  --qubits <n>          Default qubits per quantum register (1-16)");
-    eprintln!("  --max-cycles <n>      Maximum instruction cycles before forced halt");
-    eprintln!("  --print-final-state   Dump all non-zero registers and memory");
-    eprintln!("  --psw                 Print the Program State Word");
-    eprintln!("  --resources           Print cumulative resource usage counters");
-    eprintln!("  --density-matrix      Force density-matrix backend (no statevector)");
-    eprintln!(
-        "  --max-dm-gib <n>      Largest density matrix to allocate, in GiB (default 8; 0 = unlimited)"
-    );
-    eprintln!("  --threads <n>         Default thread count for HFORK (1-256)");
-    eprintln!("  --shots <n>           Number of shots for QPU-realistic sampling");
-    eprintln!("  --seed <n>            RNG seed for measurements and noise (random if omitted)");
-    eprintln!(
-        "  --noise <model|path>  Noise model name (superconducting, trapped-ion, neutral-atom,"
-    );
-    eprintln!(
-        "                        photonic, spin) or path to .toml file with custom parameters"
-    );
-    eprintln!("  --noise-method <m>    Noise method: density-matrix, trajectory (auto if omitted)");
-    eprintln!("  --idle-noise          Qubits a gate does not act on decay for its duration");
-    eprintln!("  --engine <e>          Simulation engine: cpu (default, f64), wgpu (GPU)");
-    eprintln!(
-        "  --precision <p>       wgpu arithmetic: f32 (default), df64 (emulated double), f64"
-    );
-    eprintln!("  --backend <choice>    Backend: simulation (default), mock, ibm, ionq, iqm");
-    eprintln!(
-        "  --qpu-shots <n>       Shot budget for QPU backends (default: {}; mock: {})",
-        DEFAULT_QPU_SHOTS, DEFAULT_MOCK_QPU_SHOTS
-    );
-    eprintln!("  --qpu-confidence <f>  Bayesian confidence level 0.0-1.0 (default: 0.95)");
-    eprintln!("  --qpu-device <name>   QPU device name (provider-specific)");
-    eprintln!("  --ibm-token <TOKEN>               IBM Quantum API token");
-    eprintln!(
-        "  --ibm-optimization-level <N>      Qiskit transpiler optimization level (0-3) [default: 1]"
-    );
-    eprintln!(
-        "  --ionq-api-key <KEY>              IonQ Cloud API key (or set IONQ_API_KEY env var)"
-    );
-    eprintln!("  --iqm-server-url <URL>            IQM Server URL (or set IQM_SERVER_URL)");
-    eprintln!("  --iqm-token <TOKEN>               IQM bearer token (or set IQM_TOKEN)");
-    eprintln!(
-        "  --qpu-timeout <secs>  Job polling timeout in seconds (default: ibm 1800, ionq and iqm 14400)"
-    );
-    eprintln!("  --verbose             Print config and execution summary");
-    eprintln!("  --version             Show version");
-    eprintln!("  --help                Show this help message");
-    eprintln!();
-    eprintln!(
-        "Exit status: 0 on success, 1 on errors, {} when a trap with no handler",
-        EXIT_UNHANDLED_TRAP
-    );
-    eprintln!(
-        "(QuantumError, Arithmetic, SyncFailure) halted the program, {} when the",
-        EXIT_CYCLE_LIMIT
-    );
-    eprintln!("cycle limit (--max-cycles) stopped it.");
-}
-
-struct CliArgs {
+/// Execute a CQAM program.
+#[derive(Parser)]
+#[command(version, about, after_help = exit_status_help())]
+struct RunArgs {
+    /// The program: CQAM source (.cqam) or binary (.cqb)
+    #[arg(value_name = "FILE")]
     input: String,
-    config_path: Option<String>,
-    qubits: Option<u8>,
-    max_cycles: Option<usize>,
+
+    #[command(flatten)]
+    sim: SimArgs,
+
+    /// Default thread count for HFORK, 1-256 (overrides `#! threads`)
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=256))]
     threads: Option<u16>,
+
+    /// Number of shots for QPU-realistic sampling
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     shots: Option<u32>,
-    seed: Option<u64>,
-    density_matrix: bool,
+
+    /// Qubits a gate does not act on decay for its duration
+    #[arg(long)]
     idle_noise: bool,
-    print_state: bool,
-    print_psw: bool,
-    print_resources: bool,
-    verbose: bool,
-    noise: Option<String>,
-    noise_method: Option<String>,
+
+    /// Simulation engine: cpu (f64), wgpu (GPU) [default: cpu]
+    #[arg(long, value_name = "ENGINE")]
     engine: Option<String>,
+
+    /// wgpu arithmetic: f32, df64 (emulated double), f64 [default: f32]
+    #[arg(long, value_name = "P")]
     precision: Option<String>,
+
+    /// Dump all non-zero registers and memory after execution
+    #[arg(long = "print-final-state")]
+    print_state: bool,
+
+    /// Print the Program State Word
+    #[arg(long, alias = "psw-report")]
+    psw: bool,
+
+    /// Print cumulative resource usage counters
+    #[arg(long, alias = "resource-usage")]
+    resources: bool,
+
+    /// Print config and execution summary
+    #[arg(long)]
+    verbose: bool,
+
+    /// Backend [default: simulation]
+    #[arg(long, value_name = "BACKEND", value_parser = ["simulation", "mock", "ibm", "ionq", "iqm"])]
     backend: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u32).range(1..),
+        help = format!(
+            "Shot budget for QPU backends (default: {}; mock: {})",
+            DEFAULT_QPU_SHOTS, DEFAULT_MOCK_QPU_SHOTS
+        )
+    )]
     qpu_shots: Option<u32>,
+
+    /// Bayesian confidence level, 0.0-1.0 [default: 0.95]
+    #[arg(long, value_name = "F", value_parser = parse_confidence)]
     qpu_confidence: Option<f64>,
+
+    /// QPU device name (provider-specific)
+    #[arg(long, value_name = "NAME")]
     qpu_device: Option<String>,
+
+    /// IBM Quantum API token
+    #[arg(long, value_name = "TOKEN")]
     ibm_token: Option<String>,
+
+    /// Qiskit transpiler optimization level, 0-3 [default: 1]
+    #[arg(long, value_name = "N")]
     ibm_optimization_level: Option<u8>,
+
+    /// IonQ Cloud API key (or set IONQ_API_KEY)
+    #[arg(long, value_name = "KEY")]
     ionq_api_key: Option<String>,
+
+    /// IQM Server URL (or set IQM_SERVER_URL)
+    #[arg(long, value_name = "URL")]
     iqm_server_url: Option<String>,
+
+    /// IQM bearer token (or set IQM_TOKEN)
+    #[arg(long, value_name = "TOKEN")]
     iqm_token: Option<String>,
+
+    /// Job polling timeout in seconds (default: ibm 1800, ionq and iqm 14400)
+    #[arg(long, value_name = "SECS")]
     qpu_timeout: Option<u64>,
-    max_dm_gib: Option<f64>,
 }
 
-fn parse_args() -> Result<CliArgs, String> {
-    let args: Vec<String> = std::env::args().collect();
+/// The exit statuses, after the options in `--help`.
+fn exit_status_help() -> String {
+    format!(
+        "Exit status: 0 on success, 1 on errors, 2 for a bad command line, {} when a\n\
+         trap with no handler (QuantumError, Arithmetic, SyncFailure) halted the\n\
+         program, {} when the cycle limit (--max-cycles) stopped it.",
+        EXIT_UNHANDLED_TRAP, EXIT_CYCLE_LIMIT
+    )
+}
 
-    if args.len() < 2 || args.contains(&"--help".to_string()) {
-        print_help();
-        process::exit(0);
+/// A `--qpu-confidence` value, in [0, 1].
+fn parse_confidence(text: &str) -> Result<f64, String> {
+    match text.parse::<f64>() {
+        Ok(f) if (0.0..=1.0).contains(&f) => Ok(f),
+        _ => Err("expected a number between 0.0 and 1.0".to_string()),
     }
-
-    if args.contains(&"--version".to_string()) {
-        eprintln!("cqam-run {}", VERSION);
-        process::exit(0);
-    }
-
-    let mut input: Option<String> = None;
-    let mut config_path: Option<String> = None;
-    let mut qubits: Option<u8> = None;
-    let mut max_cycles: Option<usize> = None;
-    let mut threads: Option<u16> = None;
-    let mut shots: Option<u32> = None;
-    let mut seed: Option<u64> = None;
-    let mut density_matrix = false;
-    let mut idle_noise = false;
-    let mut print_state = false;
-    let mut print_psw = false;
-    let mut print_resources = false;
-    let mut verbose = false;
-    let mut noise: Option<String> = None;
-    let mut noise_method: Option<String> = None;
-    let mut engine: Option<String> = None;
-    let mut precision: Option<String> = None;
-    let mut backend: Option<String> = None;
-    let mut qpu_shots: Option<u32> = None;
-    let mut qpu_confidence: Option<f64> = None;
-    let mut qpu_device: Option<String> = None;
-    let mut ibm_token: Option<String> = None;
-    let mut ibm_optimization_level: Option<u8> = None;
-    let mut ionq_api_key: Option<String> = None;
-    let mut iqm_server_url: Option<String> = None;
-    let mut iqm_token: Option<String> = None;
-    let mut qpu_timeout: Option<u64> = None;
-    let mut max_dm_gib: Option<f64> = None;
-
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--config" => {
-                i += 1;
-                config_path = Some(args.get(i).ok_or("--config requires a path")?.clone());
-            }
-            "--qubits" => {
-                i += 1;
-                let n: u8 = args
-                    .get(i)
-                    .ok_or("--qubits requires a number")?
-                    .parse()
-                    .map_err(|_| "--qubits must be a number 1-16")?;
-                if n == 0 || n > 16 {
-                    return Err("--qubits must be 1-16".to_string());
-                }
-                qubits = Some(n);
-            }
-            "--max-cycles" => {
-                i += 1;
-                let n: usize = args
-                    .get(i)
-                    .ok_or("--max-cycles requires a number")?
-                    .parse()
-                    .map_err(|_| "--max-cycles must be a positive integer")?;
-                max_cycles = Some(n);
-            }
-            "--threads" => {
-                i += 1;
-                let n: u16 = args
-                    .get(i)
-                    .ok_or("--threads requires a number")?
-                    .parse()
-                    .map_err(|_| "--threads must be a number 1-256")?;
-                if n == 0 || n > 256 {
-                    return Err("--threads must be 1-256".to_string());
-                }
-                threads = Some(n);
-            }
-            "--shots" => {
-                i += 1;
-                let n: u32 = args
-                    .get(i)
-                    .ok_or("--shots requires a number")?
-                    .parse()
-                    .map_err(|_| "--shots must be a positive integer")?;
-                if n == 0 {
-                    return Err("--shots must be >= 1".to_string());
-                }
-                shots = Some(n);
-            }
-            "--seed" => {
-                i += 1;
-                let n: u64 = args
-                    .get(i)
-                    .ok_or("--seed requires a number")?
-                    .parse()
-                    .map_err(|_| "--seed must be a non-negative integer")?;
-                seed = Some(n);
-            }
-            "--noise" => {
-                i += 1;
-                noise = Some(args.get(i).ok_or("--noise requires a model name")?.clone());
-            }
-            "--noise-method" => {
-                i += 1;
-                noise_method = Some(
-                    args.get(i)
-                        .ok_or("--noise-method requires 'density-matrix' or 'trajectory'")?
-                        .clone(),
-                );
-            }
-            "--density-matrix" => density_matrix = true,
-            "--idle-noise" => idle_noise = true,
-            "--engine" => {
-                i += 1;
-                engine = Some(args.get(i).ok_or("--engine requires 'cpu' or 'wgpu'")?.clone());
-            }
-            "--precision" => {
-                i += 1;
-                precision =
-                    Some(args.get(i).ok_or("--precision requires 'f32', 'df64' or 'f64'")?.clone());
-            }
-            "--max-dm-gib" => {
-                i += 1;
-                let gib: f64 = args
-                    .get(i)
-                    .ok_or("--max-dm-gib requires a size in GiB")?
-                    .parse()
-                    .map_err(|_| "--max-dm-gib must be a number of GiB (0 = unlimited)")?;
-                if !gib.is_finite() || gib < 0.0 {
-                    return Err("--max-dm-gib must be a number of GiB (0 = unlimited)".to_string());
-                }
-                max_dm_gib = Some(gib);
-            }
-            "--print-final-state" => print_state = true,
-            "--psw" => print_psw = true,
-            "--resources" => print_resources = true,
-            "--verbose" => verbose = true,
-            "--backend" => {
-                i += 1;
-                let val = args.get(i).ok_or("--backend requires a value")?;
-                match val.as_str() {
-                    "simulation" | "mock" | "ibm" | "ionq" | "iqm" => backend = Some(val.clone()),
-                    other => {
-                        return Err(format!(
-                            "unknown backend: '{}'. Valid: simulation, mock, ibm, ionq, iqm",
-                            other
-                        ));
-                    }
-                }
-            }
-            "--qpu-shots" => {
-                i += 1;
-                let n: u32 = args
-                    .get(i)
-                    .ok_or("--qpu-shots requires a number")?
-                    .parse()
-                    .map_err(|_| "--qpu-shots must be a positive integer")?;
-                if n == 0 {
-                    return Err("--qpu-shots must be >= 1".to_string());
-                }
-                qpu_shots = Some(n);
-            }
-            "--qpu-confidence" => {
-                i += 1;
-                let f: f64 = args
-                    .get(i)
-                    .ok_or("--qpu-confidence requires a number")?
-                    .parse()
-                    .map_err(|_| "--qpu-confidence must be a float 0.0-1.0")?;
-                if !(0.0..=1.0).contains(&f) {
-                    return Err("--qpu-confidence must be between 0.0 and 1.0".to_string());
-                }
-                qpu_confidence = Some(f);
-            }
-            "--qpu-device" => {
-                i += 1;
-                qpu_device = Some(args.get(i).ok_or("--qpu-device requires a name")?.clone());
-            }
-            "--ibm-token" => {
-                i += 1;
-                ibm_token = Some(args.get(i).ok_or("--ibm-token requires a value")?.clone());
-            }
-            "--ibm-optimization-level" => {
-                i += 1;
-                let n: u8 = args
-                    .get(i)
-                    .ok_or("--ibm-optimization-level requires a number 0-3")?
-                    .parse()
-                    .map_err(|_| "--ibm-optimization-level must be 0-3")?;
-                if n > 3 {
-                    eprintln!("warning: --ibm-optimization-level {} clamped to 3", n);
-                }
-                ibm_optimization_level = Some(n.min(3));
-            }
-            "--ionq-api-key" => {
-                i += 1;
-                ionq_api_key = Some(args.get(i).ok_or("--ionq-api-key requires a value")?.clone());
-            }
-            "--iqm-server-url" => {
-                i += 1;
-                iqm_server_url =
-                    Some(args.get(i).ok_or("--iqm-server-url requires a URL")?.clone());
-            }
-            "--iqm-token" => {
-                i += 1;
-                iqm_token = Some(args.get(i).ok_or("--iqm-token requires a value")?.clone());
-            }
-            "--qpu-timeout" => {
-                i += 1;
-                let secs: u64 = args
-                    .get(i)
-                    .ok_or("--qpu-timeout requires seconds")?
-                    .parse()
-                    .map_err(|_| "--qpu-timeout must be a positive integer")?;
-                qpu_timeout = Some(secs);
-            }
-            // Backward compatibility
-            "--psw-report" => print_psw = true,
-            "--resource-usage" => print_resources = true,
-            arg if arg.starts_with('-') => {
-                return Err(format!("Unknown option: {}", arg));
-            }
-            _ => {
-                if input.is_some() {
-                    return Err(format!("Unexpected argument: {}", args[i]));
-                }
-                input = Some(args[i].clone());
-            }
-        }
-        i += 1;
-    }
-
-    let input =
-        input.ok_or("Missing input file. Usage: cqam-run <file.cqam|file.cqb> [OPTIONS]")?;
-
-    Ok(CliArgs {
-        input,
-        config_path,
-        qubits,
-        max_cycles,
-        threads,
-        shots,
-        seed,
-        density_matrix,
-        idle_noise,
-        print_state,
-        print_psw,
-        print_resources,
-        verbose,
-        noise,
-        noise_method,
-        engine,
-        precision,
-        backend,
-        qpu_shots,
-        qpu_confidence,
-        qpu_device,
-        ibm_token,
-        ibm_optimization_level,
-        ionq_api_key,
-        iqm_server_url,
-        iqm_token,
-        qpu_timeout,
-        max_dm_gib,
-    })
 }
 
 fn main() {
     env_logger::init();
 
-    let cli = match parse_args() {
-        Ok(a) => a,
-        Err(msg) => {
-            eprintln!("Error: {}", msg);
+    let cli = RunArgs::parse();
+
+    // The config file, overridden by the simulation options.
+    let mut config = match cli.sim.config() {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("Error: {}", e);
             process::exit(1);
         }
     };
 
-    // Load config: explicit path, or try default, or use built-in defaults
-    let mut config = if let Some(ref path) = cli.config_path {
-        match SimConfig::load(path) {
-            Ok(cfg) => cfg,
-            Err(e) => {
-                eprintln!("Error: Could not load config '{}': {}", path, e);
-                process::exit(1);
-            }
-        }
-    } else {
-        SimConfig::default()
-    };
-
-    // CLI overrides
-    if let Some(n) = cli.qubits {
-        config.default_qubits = Some(n);
-    }
-    if let Some(n) = cli.max_cycles {
-        config.max_cycles = Some(n);
-    }
-    if cli.density_matrix {
-        config.force_density_matrix = true;
-    }
+    // Overrides only cqam-run takes.
     if cli.idle_noise {
         config.idle_noise = true;
-    }
-    if let Some(gib) = cli.max_dm_gib {
-        config.max_density_matrix_gib = Some(gib);
     }
     if let Some(n) = cli.threads {
         config.default_threads = Some(n);
     }
     if let Some(n) = cli.shots {
         config.shots = Some(n);
-    }
-    if let Some(seed) = cli.seed {
-        config.rng_seed = Some(seed);
-    }
-    if let Some(ref noise_name) = cli.noise {
-        config.noise_model = Some(noise_name.clone());
-    }
-    if let Some(ref method) = cli.noise_method {
-        config.noise_method = Some(method.clone());
     }
     if let Some(ref engine) = cli.engine {
         config.engine = Some(engine.clone());
@@ -471,46 +162,30 @@ fn main() {
         config.precision = Some(precision.clone());
     }
 
-    // Construct BackendChoice from CLI args and store in config
-    let backend_choice = match cli.backend.as_deref() {
+    // The backend: the simulator, or a QPU provider.
+    config.backend = Some(match cli.backend.as_deref() {
         None | Some("simulation") => BackendChoice::Simulation,
-        Some("mock") => BackendChoice::Qpu {
-            provider: "mock".to_string(),
+        Some(provider) => BackendChoice::Qpu {
+            provider: provider.to_string(),
             device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_MOCK_QPU_SHOTS),
+            shot_budget: cli.qpu_shots.unwrap_or(if provider == "mock" {
+                DEFAULT_MOCK_QPU_SHOTS
+            } else {
+                DEFAULT_QPU_SHOTS
+            }),
             confidence: cli.qpu_confidence.unwrap_or(0.95),
         },
-        Some("ibm") => BackendChoice::Qpu {
-            provider: "ibm".to_string(),
-            device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_QPU_SHOTS),
-            confidence: cli.qpu_confidence.unwrap_or(0.95),
-        },
-        Some("ionq") => BackendChoice::Qpu {
-            provider: "ionq".to_string(),
-            device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_QPU_SHOTS),
-            confidence: cli.qpu_confidence.unwrap_or(0.95),
-        },
-        Some("iqm") => BackendChoice::Qpu {
-            provider: "iqm".to_string(),
-            device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_QPU_SHOTS),
-            confidence: cli.qpu_confidence.unwrap_or(0.95),
-        },
-        Some(other) => {
-            eprintln!("Error: unknown backend '{}'", other);
-            process::exit(1);
-        }
-    };
-    config.backend = Some(backend_choice);
+    });
 
     // Wire backend-specific CLI args into SimConfig
     if let Some(ref token) = cli.ibm_token {
         config.ibm_token = Some(token.as_str().into());
     }
     if let Some(level) = cli.ibm_optimization_level {
-        config.ibm_optimization_level = Some(level);
+        if level > 3 {
+            eprintln!("warning: --ibm-optimization-level {} clamped to 3", level);
+        }
+        config.ibm_optimization_level = Some(level.min(3));
     }
     if let Some(ref key) = cli.ionq_api_key {
         config.ionq_api_key = Some(key.as_str().into());
@@ -621,7 +296,7 @@ fn main() {
         eprintln!("Execution complete (PC={}, halted={})", ctx.pc, ctx.psw.trap_halt);
     }
 
-    print_report(&result, cli.print_state, cli.print_psw, cli.print_resources);
+    print_report(&result, cli.print_state, cli.psw, cli.resources);
 
     // A trap with no handler halts the program (CQAM semantics); say so,
     // and exit with a distinct status so scripts notice.

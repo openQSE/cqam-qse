@@ -57,6 +57,21 @@ impl From<&str> for Secret {
     }
 }
 
+/// A noise method's name: `auto` (`None`: chosen from the register size),
+/// `density-matrix` or `trajectory`.
+///
+/// # Errors
+///
+/// Any other name.
+pub fn parse_noise_method(name: &str) -> Result<Option<cqam_sim::noise::NoiseMethod>, String> {
+    if name == "auto" {
+        return Ok(None);
+    }
+    cqam_sim::noise::NoiseMethod::parse(name).map(Some).ok_or_else(|| {
+        format!("Unknown noise method '{}'. Valid: auto, density-matrix, trajectory", name)
+    })
+}
+
 // =============================================================================
 // BackendChoice
 // =============================================================================
@@ -288,12 +303,7 @@ impl SimConfig {
 
     /// The explicitly requested noise method; `None` for automatic selection.
     pub fn requested_noise_method(&self) -> Result<Option<cqam_sim::noise::NoiseMethod>, String> {
-        match self.noise_method.as_deref() {
-            None | Some("auto") => Ok(None),
-            Some(name) => cqam_sim::noise::NoiseMethod::parse(name).map(Some).ok_or_else(|| {
-                format!("Unknown noise method '{}'. Valid: auto, density-matrix, trajectory", name)
-            }),
-        }
+        self.noise_method.as_deref().map_or(Ok(None), parse_noise_method)
     }
 
     /// The explicitly requested precision; `None` for the engine's default.

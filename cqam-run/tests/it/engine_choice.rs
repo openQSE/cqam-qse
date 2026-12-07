@@ -172,8 +172,9 @@ fn the_engine_flag_reaches_the_configuration() {
     assert!(stderr.contains("unknown engine: 'tpu'"), "{}", stderr);
     let (status, stderr) = cli(&["--engine", "cpu"]);
     assert_eq!(status, Some(0), "{}", stderr);
-    let (_, stderr) = cli(&["--engine"]);
-    assert!(stderr.contains("--engine requires"), "{}", stderr);
+    let (status, stderr) = cli(&["--engine"]);
+    assert_eq!(status, Some(2));
+    assert!(stderr.contains("a value is required for '--engine"), "{}", stderr);
 }
 
 #[test]
@@ -184,8 +185,9 @@ fn the_precision_flag_reaches_the_configuration() {
     let (status, stderr) = cli(&["--precision", "df64"]);
     assert_eq!(status, Some(1));
     assert!(stderr.contains("needs --engine wgpu"), "{}", stderr);
-    let (_, stderr) = cli(&["--precision"]);
-    assert!(stderr.contains("--precision requires"), "{}", stderr);
+    let (status, stderr) = cli(&["--precision"]);
+    assert_eq!(status, Some(2));
+    assert!(stderr.contains("a value is required for '--precision"), "{}", stderr);
     let (status, stderr) = cli(&["--precision", "df64", "--backend", "mock"]);
     assert_eq!(status, Some(0), "{}", stderr);
     assert!(stderr.contains("--precision has no effect with QPU backends"), "{}", stderr);

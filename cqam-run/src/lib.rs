@@ -14,6 +14,7 @@
 //! | [`runner`] | [`run_program_with_config`](runner::run_program_with_config) | Execute with custom [`SimConfig`](simconfig::SimConfig) |
 //! | [`report`] | [`print_report`](report::print_report) | Print final state, PSW, resources |
 //! | [`simconfig`] | [`SimConfig`](simconfig::SimConfig) | TOML-based simulator config |
+//! | [`cli`] | [`SimArgs`](cli::SimArgs) | The options `cqam-run` and `cqam-dbg` share |
 //!
 //! # Typical workflow
 //!
@@ -27,6 +28,7 @@
 //! print_report(&ctx, true, false, false);
 //! ```
 
+pub mod cli;
 pub mod loader;
 pub mod report;
 pub mod runner;
