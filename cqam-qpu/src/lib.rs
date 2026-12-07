@@ -7,6 +7,7 @@
 //! Provider-specific backends (e.g., `cqam-qpu-ibm`) implement `QpuBackend`
 //! and live in separate crates.
 
+pub mod adaptive;
 pub mod estimator;
 pub mod traits;
 

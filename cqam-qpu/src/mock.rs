@@ -17,7 +17,7 @@ use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
 use cqam_core::native_ir::{self, NativeGateSet, Op};
 use cqam_core::sampling::Cdf;
 
-use crate::estimator::BayesianEstimator;
+use crate::adaptive::{self, Batch};
 use crate::traits::{
     CalibrationData, ConnectivityGraph, ConvergenceCriterion, QpuBackend, QpuMetrics, RawResults,
 };
@@ -203,36 +203,20 @@ impl QpuBackend for MockQpuBackend {
         shot_budget: u32,
     ) -> Result<RawResults, CqamError> {
         // 1. Validate
-        convergence.validate()?;
         self.compile(circuit)?;
 
         // 2-4. Evolve |0...0> and get the distribution of classical outcomes.
         let probs = outcome_distribution(circuit)?;
         let cdf = Cdf::new(probs.iter().copied());
 
-        // 5. Adaptive shot sampling with BayesianEstimator
-        let mut estimator = BayesianEstimator::new(convergence.clone());
-        let mut shots_used: u32 = 0;
-
-        loop {
-            let suggested = estimator.suggest_batch_size().max(convergence.min_batch_size);
-            let remaining = shot_budget.saturating_sub(shots_used);
-            if remaining == 0 {
-                break;
-            }
-            let batch_size = suggested.min(remaining);
-
-            let batch_counts = sample_bitstrings(&cdf, batch_size, &mut self.rng);
-            estimator.update(&batch_counts);
-            shots_used += batch_size;
-
-            if estimator.is_converged() {
-                break;
-            }
-        }
+        // 5. Adaptive shot sampling: each job is a draw of its shots.
+        let rng = &mut self.rng;
+        let run = adaptive::run(convergence, shot_budget, |shots| {
+            Ok(Batch { counts: sample_bitstrings(&cdf, shots, rng), shots })
+        })?;
+        let (counts, shots_used) = (run.counts, run.shots);
 
         // 6. Construct RawResults
-        let counts = estimator.finalize();
         let estimated_fidelity = self.calibration.estimate_circuit_fidelity(circuit);
 
         Ok(RawResults {
