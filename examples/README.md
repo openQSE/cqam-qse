@@ -81,6 +81,7 @@ classically, and checks that the two agree.
 | `deutsch_jozsa.cqam` | constant or balanced with one query; the oracle as one diagonal kernel |
 | `bernstein_vazirani.cqam` | an n-bit secret from one query, against n classically |
 | `grover.cqam` | search in about sqrt(N) queries; the overshoot; a predicate oracle with many targets |
+| `qft.cqam` | the QFT reads a frequency from the phases; a frequency between two spreads |
 
 ## qpu/: programs for hardware
 

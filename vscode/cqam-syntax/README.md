@@ -62,7 +62,7 @@ Suggested smoke-test files:
 |---|---|
 | `../algorithms/deutsch_jozsa.cqam` | comments, pragmas, `.equ`, sections, `.ascii`, labels, `@label.strlen`, `ecall print_str`, quantum+classical opcodes, `qkernel diag`, `hreduce realp` |
 | `../algorithms/bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg`, `ecall print_char`, subroutines |
-| `qft_16q.cqam` | 16-qubit `qkernel entg/qfft` pipeline |
+| `../algorithms/qft.cqam` | `qkernelf drot`, `qkernel qift`, `.f64`/`.i64` tables, `%.1f` |
 | `../tour/hello.cqam` | `.equ`, `.ascii`, a loop, `ecall print_str`/`print_char`, `%.3c` |
 | `../algorithms/grover.cqam` | `grov`, `diag` and `diff` kernels, `hreduce expct/modev/realp`, `.equ`, subroutines |
 
