@@ -89,7 +89,7 @@ pub enum BackendChoice {
         provider: String,
         /// Device name (provider-specific, optional).
         device: Option<String>,
-        /// Total shot budget ceiling for the entire program.
+        /// Shot budget of each observation (`qobserve`).
         shot_budget: u32,
         /// When an observation's shots stop: its confidence, error and
         /// batch sizes (`--qpu-confidence`, `--qpu-error`,

@@ -75,7 +75,7 @@ struct RunArgs {
         value_name = "N",
         value_parser = clap::value_parser!(u32).range(1..),
         help = format!(
-            "Shot budget for QPU backends (default: {}; mock: {})",
+            "Shot budget of each QPU observation (default: {}; mock: {})",
             DEFAULT_QPU_SHOTS, DEFAULT_MOCK_QPU_SHOTS
         )
     )]
