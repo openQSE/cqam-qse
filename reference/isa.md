@@ -229,8 +229,8 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 |----------|----------|-----------|----------|
 | `hfork` | — | Spawn N-1 worker threads (SPMD model); requires no live Q register; workers start with empty Q registers and QMEM (quantum state is thread-local); creates SharedMemory, ThreadBarrier; sets PSW.forked | N |
 | `hmerge` | — | Requires no live Q register in the thread (nor QMEM state, in workers); breaks the barrier; join all worker threads; write back shared memory; sets PSW.merged | N |
-| `hatms` | — | Hybrid Atomic Section Start: full barrier across all threads; elect the lowest thread ID (thread 0) leader; set PSW.AF on leader | N |
-| `hatme` | — | Hybrid Atomic Section End: leader commits shared memory snapshot; full barrier resumes all threads; clear PSW.AF | N |
+| `hatms` | — | Hybrid Atomic Section Start: full barrier across all threads; then each thread runs the section in its turn, in thread-ID order from thread 0, with PSW.AF set | N |
+| `hatme` | — | Hybrid Atomic Section End: clear PSW.AF and end this thread's turn; the last turn commits the shared memory snapshot; full barrier resumes all threads | N |
 | `hreduce` | func_mnem, src, dst | Reduce H[src] to classical value; write to R, F, or Z register | HR |
 
 ### 1.11 Configuration and thread-identity queries (R-file)
@@ -394,7 +394,7 @@ inspecting the state, and `qobserve`, `qload` and `qstore` clear them.
 | `FK` | 10 | `psw.forked` | `hfork` | Forked: set by `hfork`, cleared by `hmerge` |
 | `MG` | 11 | `psw.merged` | `hmerge` | Merged: set by `hmerge`, cleared by `hfork` |
 | `IF` | 12 | `psw.inf` | quantum op intent | Interference: kernels `qfft`, `qift`, `diff`, `grov`, `phsh`, `diag` |
-| `AF` | 13 | `psw.af` | `hatms`/`hatme` | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
+| `AF` | 13 | `psw.af` | `hatms`/`hatme` | Atomic section: set on a thread during its turn between `hatms` and `hatme` |
 | `NW` | 14 | `psw.norm_warn` | `qpreps`/`qprepsm` | Normalization warning: set when auto-correction was applied; cleared at the start of each `qpreps`/`qprepsm` call |
 
 ### 4.4 Trap IDs (`TrapId`, used by `setiv`)
@@ -533,10 +533,12 @@ exactly as in `.data`.
 Access rules enforced at runtime, when the region runs more than one thread
 (with one, the cells are ordinary CMEM):
 - Reads outside `hatms`/`hatme`: return the last-committed snapshot value.
-- Reads inside `hatms`/`hatme` (leader only): return live data.
+- Reads inside `hatms`/`hatme`: return live data, with the writes of the
+  threads whose turns came before.
 - Writes outside `hatms`/`hatme`: raise `SharedMemoryViolation`.
-- Writes inside `hatms`/`hatme` (leader only): update live data; committed to
-  snapshot when `hatme` executes.
+- Writes inside `hatms`/`hatme`: update live data; committed to the snapshot
+  at the last thread's `hatme`. Each thread runs the section in turn, in
+  thread-ID order.
 
 At `hmerge`, the final committed state is written back into thread 0's CMEM.
 

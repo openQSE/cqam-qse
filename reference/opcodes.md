@@ -137,8 +137,8 @@ decode error at that word's address.
 | 0x58 | `iqcfg`    | RR     | R[dst] = configured qubit count (0, and the arithmetic trap, if it is 0 or above the backend's maximum) |
 | 0x59 | `iccfg`    | RR     | R[dst] = configured thread count |
 | 0x5A | `itid`     | RR     | R[dst] = current thread index (0-based) |
-| 0x5B | `hatms`    | N      | Atomic section start: full barrier + leader election |
-| 0x5C | `hatme`    | N      | Atomic section end: snapshot commit + barrier resume |
+| 0x5B | `hatms`    | N      | Atomic section start: full barrier, then each thread in turn (ID order) |
+| 0x5C | `hatme`    | N      | Atomic section end: next thread's turn; the last commits the snapshot; barrier resume |
 | 0x5D | `qpreps`   | QPS    | Product state on qubits 0..count of Q[dst] from amplitude pairs Z[z_start + 2i], Z[z_start + 2i + 1] (z0-z7) |
 | 0x5E | `qprepsm`  | QPSM   | Product state on R[count_reg] qubits of Q[dst] from four CMEM cells per qubit at R[base_reg] + 4i |
 | 0x60 | `iinc`     | RR     | R[dst] = R[src] + 1; ZF/NF/OF updated |
@@ -206,7 +206,7 @@ what it does (see [isa.md](isa.md) §4.3), not by inspecting the state.
 | 10 | FK   | Forked: set by `hfork`, cleared by `hmerge` |
 | 11 | MG   | Merged: set by `hmerge`, cleared by `hfork` |
 | 12 | IF   | Interference intended by the last quantum operation |
-| 13 | AF   | Atomic section active (set on elected leader between `hatms` and `hatme`) |
+| 13 | AF   | Atomic section active (set on a thread during its turn between `hatms` and `hatme`) |
 | 14 | NW   | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction was applied |
 
 ## 7. Reduction Function IDs (`hreduce` func field)

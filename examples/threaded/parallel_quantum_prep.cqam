@@ -4,8 +4,8 @@
 # Demonstrates hybrid quantum-classical parallelism. Quantum
 # registers are prepared and measured sequentially (QF must be 0
 # at hfork). Then two threads fork, each reads the measurement
-# results from shared memory, and a single atomic section
-# computes derived values from both measurements.
+# results from shared memory, and in an atomic section each thread,
+# in its turn, computes the derived value of one measurement.
 #
 # Algorithm:
 #   1. Prepare q0 in Hadamard superposition (2 qubits, H on qubit 0)
@@ -13,9 +13,8 @@
 #   3. Observe both registers, store results in shared memory
 #   4. hfork spawns 2 threads
 #   5. Each thread uses itid to identify itself
-#   6. One atomic section lets the leader compute derived values:
-#        result_0 = Q0_meas * 100 + 1
-#        result_1 = Q1_meas * 100 + 2
+#   6. In one atomic section thread k, in its turn, computes
+#        result_k = Qk_meas * 100 + k + 1
 #   7. After hmerge, thread 0 prints all results
 #
 # Quantum results are nondeterministic:
@@ -93,25 +92,17 @@ done_msg:
     iccfg r8                   # r8 = thread_count (2)
 
 # ===================================================================
-# Atomic section: leader computes derived values from measurements
+# Atomic section: thread k derives a value from measurement k
 # ===================================================================
     hatms
-
-    # Read q0 measurement and compute derived value
-    ildm r9, 0                 # r9 = q0 measurement
+    ildx r9, r7                # r9 = shared[k], measurement k
     ildi r10, 100
-    imul r9, r9, r10           # r9 = Q0_meas * 100
-    iinc r9, r9                # r9 = Q0_meas * 100 + 1
-    istr r9, 2                 # shared[2] = derived from q0
-
-    # Read q1 measurement and compute derived value
-    ildm r9, 1                 # r9 = q1 measurement
-    ildi r10, 100
-    imul r9, r9, r10           # r9 = Q1_meas * 100
+    imul r9, r9, r10           # r9 = Qk_meas * 100
+    iadd r9, r9, r7
+    iinc r9, r9                # r9 = Qk_meas * 100 + k + 1
     ildi r10, 2
-    iadd r9, r9, r10           # r9 = Q1_meas * 100 + 2
-    istr r9, 3                 # shared[3] = derived from q1
-
+    iadd r10, r10, r7          # r10 = 2 + k
+    istrx r9, r10              # shared[2 + k] = derived from qk
     hatme
 
 # ===================================================================

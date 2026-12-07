@@ -465,11 +465,13 @@ pub enum Instruction {
     HMerge,
 
     /// Hybrid Atomic Section Start. Full barrier: all threads must arrive.
-    /// One thread is elected to execute the atomic section.
+    /// Then each thread executes the atomic section in its turn, one at a
+    /// time, in thread-ID order.
     /// No quantum operations are allowed until HATME.
     HAtmS,
 
-    /// Hybrid Atomic Section End. Commits shared memory, resumes all threads.
+    /// Hybrid Atomic Section End. Ends this thread's turn; the last thread
+    /// commits shared memory; a full barrier resumes all threads.
     HAtmE,
 
     /// Conditional execution based on PSW flag.

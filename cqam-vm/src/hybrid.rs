@@ -91,7 +91,6 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 worker_ctx.psw.hf = true;
                 worker_ctx.psw.forked = true;
                 worker_ctx.psw.merged = false;
-                worker_ctx.skip_to_hatme = false;
                 // Quantum state is thread-local: a worker starts with no Q
                 // registers (none are live at HFORK) and an empty QMEM.
                 // Copying thread 0's QMEM would clone its stored states.
@@ -158,7 +157,6 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             ctx.psw.hf = true;
             ctx.psw.forked = true;
             ctx.psw.merged = false;
-            ctx.skip_to_hatme = false;
             ctx.shared_memory = Some(Arc::clone(&shared_mem));
 
             fork_mgr.set_shared_resources(Arc::clone(&shared_mem), Arc::clone(&barrier));
@@ -195,7 +193,6 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             ctx.psw.forked = false;
             ctx.in_atomic_section = false;
             ctx.psw.af = false;
-            ctx.skip_to_hatme = false;
 
             if ctx.thread_count <= 1 {
                 return Ok(false);
@@ -579,22 +576,15 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 return Ok(false);
             }
 
-            // Full barrier: wait for all threads
+            // Full barrier: every thread has done what comes before the
+            // section. Then each runs it in turn, in thread-ID order, and
+            // sees the shared memory the threads before it wrote.
             let barrier = fork_mgr.get_barrier().expect("barrier must exist in forked region");
-            let result = barrier
-                .wait(ctx.thread_id)
-                .map_err(|reason| CqamError::ForkError(format!("HATMS: {}", reason)))?;
-
-            if result.is_leader {
-                ctx.in_atomic_section = true;
-                ctx.psw.af = true;
-                // Leader proceeds to execute the atomic section
-            } else {
-                ctx.in_atomic_section = false;
-                ctx.psw.af = false;
-                ctx.skip_to_hatme = true;
-                // Non-leaders will skip instructions until HATME
-            }
+            let in_turn =
+                barrier.wait(ctx.thread_id).and_then(|_| barrier.wait_turn(ctx.thread_id));
+            in_turn.map_err(|reason| CqamError::ForkError(format!("HATMS: {}", reason)))?;
+            ctx.in_atomic_section = true;
+            ctx.psw.af = true;
             Ok(false)
         }
 
@@ -605,16 +595,9 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 return Ok(false);
             }
 
-            // Leader: commit shared memory snapshot
-            if ctx.in_atomic_section {
-                if let Some(sm) = fork_mgr.get_shared_mem() {
-                    sm.commit_snapshot();
-                }
-                ctx.in_atomic_section = false;
-                ctx.psw.af = false;
-            }
+            end_atomic_turn(ctx, fork_mgr);
 
-            // Full barrier: all threads synchronize here
+            // Full barrier: all threads synchronize here, after every turn
             let barrier = fork_mgr.get_barrier().expect("barrier must exist in forked region");
             barrier
                 .wait(ctx.thread_id)
@@ -680,15 +663,35 @@ pub fn run_spmd_thread<B: QuantumBackend + Clone + Send + 'static>(
     Ok(())
 }
 
+/// End this thread's turn in the atomic section, if it is in one, as HATME
+/// does before it waits at the barrier: the next thread's turn begins, and
+/// after the last thread's the shared memory they wrote becomes the snapshot
+/// every thread reads. A debugger that must not block calls this before
+/// deciding whether thread 0's HATME would wait; HATME then only waits.
+pub fn end_atomic_turn(ctx: &mut ExecutionContext, fork_mgr: &ForkManager) {
+    if !ctx.in_atomic_section {
+        return;
+    }
+    ctx.in_atomic_section = false;
+    ctx.psw.af = false;
+    if ctx.thread_count > 1
+        && let Some(barrier) = fork_mgr.get_barrier()
+        && barrier.end_turn(ctx.thread_id)
+        && let Some(sm) = fork_mgr.get_shared_mem()
+    {
+        sm.commit_snapshot();
+    }
+}
+
 /// If executing `instr` makes this thread wait at the HATMS/HATME barrier,
-/// that instruction's name.
+/// that instruction's name. Thread 0 has the first turn of an atomic
+/// section, so it only ever waits for the barrier.
 pub fn barrier_wait(ctx: &ExecutionContext, instr: &Instruction) -> Option<&'static str> {
     if ctx.thread_count <= 1 || !ctx.psw.forked {
         return None;
     }
     match instr {
-        // Non-leaders skip ahead to HATME without stopping at anything else.
-        Instruction::HAtmS if !ctx.skip_to_hatme => Some("HATMS"),
+        Instruction::HAtmS => Some("HATMS"),
         Instruction::HAtmE => Some("HATME"),
         _ => None,
     }

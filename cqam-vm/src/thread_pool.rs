@@ -106,9 +106,12 @@ pub struct BarrierWaitResult {
     pub is_leader: bool,
 }
 
-/// Reusable barrier for HATMS/HATME synchronization.
+/// Reusable barrier for HATMS/HATME synchronization, and the turns of the
+/// atomic section between them.
 ///
-/// All N threads must arrive before any can proceed. If a thread leaves the
+/// All N threads must arrive before any can proceed. Between the barriers
+/// of HATMS and HATME, the threads take turns in thread-ID order
+/// ([`ThreadBarrier::wait_turn`], [`ThreadBarrier::end_turn`]). If a thread leaves the
 /// parallel region early (error, halt, cancellation) the barrier is
 /// *broken*: every current and future wait fails with the reason instead of
 /// blocking forever.
@@ -131,6 +134,8 @@ struct BarrierState {
     resolved_leader: u16,
     /// Why the barrier can no longer complete, once a thread has left.
     broken: Option<String>,
+    /// The thread whose turn it is in the atomic section.
+    turn: u16,
 }
 
 impl ThreadBarrier {
@@ -142,6 +147,7 @@ impl ThreadBarrier {
                 elected: None,
                 resolved_leader: 0,
                 broken: None,
+                turn: 0,
             }),
             cvar: Condvar::new(),
             thread_count,
@@ -184,6 +190,37 @@ impl ThreadBarrier {
     /// Number of threads that take part.
     pub fn thread_count(&self) -> u16 {
         self.thread_count
+    }
+
+    /// Wait for `thread_id`'s turn in the atomic section: the threads take
+    /// turns in thread-ID order, from thread 0. Fails with the reason if the
+    /// barrier is broken.
+    pub fn wait_turn(&self, thread_id: u16) -> Result<(), String> {
+        let mut state = sync::lock(&self.inner);
+        loop {
+            if let Some(reason) = &state.broken {
+                return Err(reason.clone());
+            }
+            if state.turn == thread_id {
+                return Ok(());
+            }
+            state = sync::wait(&self.cvar, state);
+        }
+    }
+
+    /// End `thread_id`'s turn: the next thread's begins. Returns whether it
+    /// was the last thread's; the turns then start again from thread 0, for
+    /// the next atomic section.
+    pub fn end_turn(&self, thread_id: u16) -> bool {
+        let mut state = sync::lock(&self.inner);
+        debug_assert_eq!(state.turn, thread_id, "a thread ended another's turn");
+        state.turn += 1;
+        let last = state.turn >= self.thread_count;
+        if last {
+            state.turn = 0;
+        }
+        self.cvar.notify_all();
+        last
     }
 
     /// Wait at the barrier. Returns whether this thread is the elected leader.
@@ -232,6 +269,32 @@ mod tests {
     /// Poison `lock`'s data: a thread panics holding it.
     fn poison(lock: impl FnOnce() + Send) {
         std::thread::scope(|scope| assert!(scope.spawn(lock).join().is_err()));
+    }
+
+    #[test]
+    fn threads_take_turns_in_id_order() {
+        let barrier = ThreadBarrier::new(3);
+        let order = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for tid in [2, 0, 1] {
+                let (barrier, order) = (&barrier, &order);
+                scope.spawn(move || {
+                    barrier.wait_turn(tid).unwrap();
+                    sync::lock(order).push(tid);
+                    let last = barrier.end_turn(tid);
+                    assert_eq!(last, tid == 2);
+                });
+            }
+        });
+        assert_eq!(*sync::lock(&order), [0, 1, 2]);
+        // The next section starts again from thread 0.
+        barrier.wait_turn(0).unwrap();
+        // A broken barrier wakes a thread waiting for its turn.
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| barrier.wait_turn(1));
+            barrier.break_with("thread 0 failed".into());
+            assert_eq!(waiting.join().unwrap(), Err("thread 0 failed".to_string()));
+        });
     }
 
     #[test]

@@ -974,6 +974,13 @@ impl DebuggerEngine {
             return stop(StopReason::Breakpoint(bp_id));
         }
 
+        // HATME ends thread 0's turn in the atomic section before it waits
+        // at the barrier: the other threads take theirs meanwhile, which
+        // they could not if the debugger held thread 0 back at HATME.
+        if matches!(instr, Instruction::HAtmE) {
+            cqam_vm::hybrid::end_atomic_turn(&mut self.ctx, &self.fork_mgr);
+        }
+
         // Do not block in a barrier or join: the UI would freeze, and
         // Ctrl+C could not interrupt. Retrying does not stop at this PC's
         // breakpoints again.
@@ -1736,6 +1743,35 @@ HALT
         assert_eq!(engine.ctx.cmem.load(0), 0);
         engine.restart(cqam_core::parser::parse_program(SETUP_SRC).unwrap());
         assert_program_setup(&engine);
+    }
+
+    /// Stepping thread 0 through an atomic section: its HATME ends its turn
+    /// before waiting, so the worker takes its turn and the step completes.
+    #[test]
+    fn stepping_through_an_atomic_section_lets_the_other_threads_take_turns() {
+        let src = "#! threads 2\n.shared\nsum:\n.i64 0\n.code\nhfork\nitid r2\nhatms\n\
+                   ildm r5, @sum\niadd r5, r5, r2\niinc r5, r5\nistr r5, @sum\nhatme\n\
+                   ildm r6, @sum\nhmerge\nhalt\n";
+        let prog = cqam_core::parser::parse_program(src).unwrap();
+        let mut engine =
+            DebuggerEngine::from_parsed(prog, PathBuf::from("t.cqam"), SimConfig::default())
+                .unwrap();
+        engine.set_workers_running(true);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            let result = engine.step_one();
+            match result.stopped_reason {
+                Some(StopReason::Halted) => break,
+                None => {}
+                Some(other) => panic!("stopped: {:?}", other),
+            }
+            if let Some(waiting) = result.waiting {
+                assert!(std::time::Instant::now() < deadline, "still {}", waiting);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        // Threads 0 and 1 added 1 and 2; after HATME both read the sum.
+        assert_eq!(engine.ctx.iregs.get(6).unwrap(), 3);
     }
 
     #[test]

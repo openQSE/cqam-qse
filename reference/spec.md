@@ -103,7 +103,7 @@ inspection, and `qobserve`, `qload` and `qstore` clear them:
 | DF | 8 | Decohered: set by `qobserve`, `qmeas` or an operation leaving a mixed state; cleared by a preparation |
 | CF | 9 | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
 | IF | 12 | Interference intended by the last quantum operation |
-| AF | 13 | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
+| AF | 13 | Atomic section: set on a thread during its turn between `hatms` and `hatme` |
 | NW | 14 | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction applied |
 
 ### 3.3 Hybrid Flags
@@ -113,7 +113,7 @@ inspection, and `qobserve`, `qload` and `qstore` clear them:
 | HF (ID 7) | Hybrid mode: set by `hfork` and `hmerge`, never cleared |
 | forked (FK, ID 10) | Set by `hfork`, cleared by `hmerge` |
 | merged (MG, ID 11) | Set by `hmerge`, cleared by `hfork` |
-| AF (ID 13) | Atomic section active: set on the elected leader thread between `hatms` and `hatme`; cleared at `hatme` and `hmerge` |
+| AF (ID 13) | Atomic section active: set on a thread during its turn between `hatms` and `hatme`; cleared at `hatme` and `hmerge` |
 
 ### 3.4 Trap/Interrupt Flags
 
@@ -415,26 +415,30 @@ workers never wait for a thread that will not arrive.
 ### 8.3 `hatms` / `hatme` — Atomic Sections
 
 Atomic sections provide a safe, serialized region for shared-memory updates
-inside an `hfork`/`hmerge` block.
+inside an `hfork`/`hmerge` block. Every thread runs the section once, one
+thread at a time, in thread-ID order, so each can fold its own result into
+shared memory.
 
 `hatms` (Hybrid Atomic Section Start):
 1. Raises `ForkError` if called outside a forked region.
-2. All N threads arrive at a full `ThreadBarrier`. Thread 0 (the lowest ID)
-   is elected leader, whatever the order of arrival. All threads block until
-   the last one arrives.
-3. The elected leader proceeds with `psw.af = true` and `in_atomic_section = true`.
-4. Non-leaders set `skip_to_hatme = true` and skip all instructions until
-   reaching `hatme`, where they resume normal execution.
+2. All N threads arrive at a full `ThreadBarrier`: all threads block until
+   the last one arrives, so every thread has done what comes before the
+   section.
+3. Each thread then waits for its turn: thread 0 first, then 1, and so on.
+   In its turn it runs the section with `psw.af = true` and
+   `in_atomic_section = true`, and reads the live shared memory, which holds
+   what the threads before it wrote.
 
 `hatme` (Hybrid Atomic Section End):
-1. The leader commits the current `SharedMemory` live data as the new snapshot
-   (visible to all threads on their next snapshot read).
-2. The leader clears `in_atomic_section` and `psw.af`.
-3. A second full barrier synchronizes all threads: non-leaders that were
-   skipping resume here, and all threads proceed past `hatme` together.
+1. The thread clears `in_atomic_section` and `psw.af`, and ends its turn: the
+   next thread's begins.
+2. The last thread to take its turn commits the `SharedMemory` live data as the
+   new snapshot (visible to all threads on their next snapshot read).
+3. A second full barrier synchronizes all threads: all proceed past `hatme`
+   together, after every thread's turn, and read the committed snapshot.
 
-The PSW flag `AF` (ID 13) is set only on the elected leader for the duration
-of the atomic section. It can be tested with `jmpf af, label`.
+The PSW flag `AF` (ID 13) is set on a thread for the duration of its turn in
+the atomic section. It can be tested with `jmpf af, label`.
 
 Constraints enforced at runtime:
 - Writes to `.shared` CMEM cells outside an atomic section raise
@@ -446,17 +450,17 @@ Constraints enforced at runtime:
 
 `SharedMemory` implements a snapshot-commit model over a declared CMEM region.
 Two independent copies are maintained internally:
-- **live data** (`RwLock<Vec<i64>>`): written exclusively by the leader inside
-  an atomic section.
+- **live data** (`RwLock<Vec<i64>>`): written only inside an atomic section,
+  by the one thread whose turn it is.
 - **snapshot** (`RwLock<Vec<i64>>`): a frozen copy promoted from live data at
   each `hatme`.
 
 Read semantics:
 - Outside atomic section: returns the snapshot value (last committed state).
-- Inside atomic section (leader only): returns the live value.
+- Inside atomic section (the thread whose turn it is): returns the live value.
 
-This ensures non-leader threads see a consistent view of shared data between
-atomic sections and do not observe partial writes from a concurrent leader.
+This ensures threads see a consistent view of shared data between atomic
+sections and do not observe partial writes from the thread in its turn.
 
 At `hmerge`, the final live data is written back to thread 0's CMEM via
 `write_back()`.
@@ -738,33 +742,33 @@ The condition `NF == OF` ensures that signed overflow does not invert the branch
 **Atomic Section Start (`hatms`):**
 ```
     PSW.forked = true
-    barrier.wait(TID) => BarrierWaitResult { is_leader }
+    barrier.wait(TID)        // full barrier
+    barrier.wait_turn(TID)   // turns in thread-ID order, from thread 0
   -------------------------------------------------------
   sigma --hatms-->
-    sigma[PSW.af := is_leader,
-          in_atomic_section := is_leader,
-          skip_to_hatme := !is_leader,
+    sigma[PSW.af := true,
+          in_atomic_section := true,
           PC := PC + 1]
 ```
 
-Non-leader threads set `skip_to_hatme` and skip forward to `hatme`. The full
-barrier ensures all N threads have arrived before any proceeds.
+The full barrier ensures all N threads have arrived before any proceeds;
+then each thread runs the section in its turn.
 
 **Atomic Section End (`hatme`):**
 ```
-    in_atomic_section = true (leader)
-    SharedMemory.commit_snapshot()
-    barrier.wait(TID)   // second full barrier
+    in_atomic_section = true
+    last = barrier.end_turn(TID)                 // the next thread's turn
+    last => SharedMemory.commit_snapshot()
+    barrier.wait(TID)                            // second full barrier
   -------------------------------------------------------
   sigma --hatme-->
     sigma[PSW.af := false,
           in_atomic_section := false,
-          skip_to_hatme := false,
           PC := PC + 1]
 ```
 
-All threads (leader and non-leaders) synchronize at the second barrier inside
-`hatme` before any proceeds past it.
+All threads synchronize at the second barrier inside `hatme`, after the last
+turn, before any proceeds past it.
 
 **Quantum Preparation (`qprep`):**
 ```
@@ -1144,24 +1148,19 @@ Use `hatms`/`hatme` to perform serialized reductions into shared memory:
     itid  r0
     # ... compute per-thread result in r2 ...
 
-    hatms                 # all threads rendezvous; leader elected
-    jmpf af, do_update    # only leader takes this branch
-    jmp after_update
-
-label: do_update
+    hatms                       # all threads rendezvous; then one at a time
     ildm r3, @shared_counter    # r3 = current shared value (live data)
-    iadd r3, r3, r2             # accumulate
+    iadd r3, r3, r2             # accumulate this thread's result
     istr r3, @shared_counter
-label: after_update
+    hatme                       # the last turn commits; all threads resume
 
-    hatme                 # leader commits; all threads resume
-
+    ildm r4, @shared_counter    # every thread reads the total
     hmerge
     halt
 ```
 
-After `hmerge`, `@shared_counter` in thread 0's CMEM holds the accumulated
-result from the leader's last committed atomic section.
+After `hatme`, every thread reads the sum of all threads' results, and after
+`hmerge` it is in thread 0's CMEM.
 
 ### 13.3 Quantum State in Parallel Regions
 

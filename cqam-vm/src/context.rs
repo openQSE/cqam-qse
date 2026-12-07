@@ -95,9 +95,6 @@ pub struct ExecutionContext {
     /// Shared memory region bounds (base, size). None if no .shared section.
     pub shared_region: Option<(u16, u16)>,
 
-    /// Whether this thread should skip instructions until HATME (non-leader in SPMD).
-    pub(crate) skip_to_hatme: bool,
-
     /// Reference to shared memory (set during HFORK, None otherwise).
     /// All threads in a parallel region share the same SharedMemory instance.
     pub shared_memory: Option<Arc<SharedMemory>>,
@@ -148,7 +145,6 @@ impl ExecutionContext {
             thread_count: 1,
             in_atomic_section: false,
             shared_region: None,
-            skip_to_hatme: false,
             shared_memory: None,
             bell_pair_budget: VmConfig::default().bell_pair_budget,
             output_capture: None,

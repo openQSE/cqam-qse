@@ -35,18 +35,6 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
 ) -> Result<(), CqamError> {
     ctx.cycle_count += 1;
 
-    // SPMD skip: non-leader threads skip instructions until HATME
-    if ctx.skip_to_hatme {
-        if matches!(instr, Instruction::HAtmE) {
-            ctx.skip_to_hatme = false;
-            // Fall through to execute HAtmE normally (barrier + resume)
-        } else {
-            // Skip this instruction, just advance PC
-            ctx.advance_pc();
-            return Ok(());
-        }
-    }
-
     // spec.md 8.3: no quantum instruction inside an atomic section.
     if ctx.in_atomic_section && instr.class() == InstrClass::Quantum {
         return Err(quantum_in_atomic_section(instr));

@@ -4,16 +4,16 @@
 # Demonstrates SPMD parallelism with shared memory.
 # Four threads each compute a partial sum in parallel by reading
 # their assigned value from shared memory (indexed by thread ID).
-# A single atomic section lets the elected leader accumulate all
+# In an atomic section each thread, in its turn, adds its input to
 # partial sums into a result slot.
 #
 # Algorithm:
 #   1. Pre-store input values [0, 10, 20, 30] in shared memory
 #   2. hfork spawns 4 threads
 #   3. Each thread reads shared[thread_id] to get its input value
-#   4. In one hatms/hatme, the leader reads all four inputs and
-#      computes the total sum (leader has read access to all of
-#      shared memory in atomic mode)
+#   4. In one hatms/hatme, each thread in its turn reads the
+#      running total (which holds the inputs of the threads before
+#      it) and adds its own input
 #   5. After hmerge, thread 0 prints the result
 #
 # Expected result: 0 + 10 + 20 + 30 = 60
@@ -50,18 +50,13 @@ res_fmt:
 # Read this thread's input from shared[thread_id]
     ildx r4, r2                # r4 = shared[thread_id]
 
-# --- Atomic section: leader sums all inputs ---
-# The leader has read access to live shared memory. It reads
-# all four slots and writes the sum to shared[4].
+# --- Atomic section: each thread, in its turn, adds its input ---
+# Threads take turns in thread-ID order; in its turn a thread reads
+# the live total, which holds the inputs of the threads before it.
     hatms
-    ildm r5, 0                 # r5 = shared[0]
-    ildm r6, 1                 # r6 = shared[1]
-    iadd r5, r5, r6            # r5 += shared[1]
-    ildm r6, 2                 # r6 = shared[2]
-    iadd r5, r5, r6            # r5 += shared[2]
-    ildm r6, 3                 # r6 = shared[3]
-    iadd r5, r5, r6            # r5 += shared[3]
-    istr r5, 4                 # shared[4] = total sum
+    ildm r5, 4                 # r5 = total so far
+    iadd r5, r5, r4            # add this thread's input
+    istr r5, 4                 # shared[4] = new total
     hatme
 
 # --- Merge all threads ---

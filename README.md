@@ -398,13 +398,14 @@ reproducible.
 runs the code after it with its own copy of the classical registers and CMEM,
 its own quantum registers and its own random-number stream, until `hmerge`,
 after which thread 0 goes on alone. `hatms`/`hatme` delimit an atomic section:
-all threads wait for each other there, and thread 0, the lowest thread ID,
-executes it.
+all threads wait for each other there, then each executes it in turn, one at
+a time, in thread-ID order.
 
 A `.shared` section (laid out like `.data`) declares the CMEM cells all
 threads share. Outside an atomic section they read the values last committed
-and may not write them (a `SharedMemoryViolation`); inside it thread 0 writes
-them, and `hatme` commits the writes. At `hmerge` the shared cells are copied
+and may not write them (a `SharedMemoryViolation`); inside it each thread, in
+its turn, reads what the threads before it wrote and writes them, and the last
+thread's `hatme` commits the writes. At `hmerge` the shared cells are copied
 into thread 0's CMEM. See the [ISA reference](reference/isa.md), §5.3.
 
 Quantum registers are thread-local, so no state may cross the region's
