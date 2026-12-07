@@ -583,9 +583,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
                 ObserveResult::Prob(count / total.max(1.0))
             }
             ObserveMode::Sample => {
-                // Pick one bitstring proportional to counts using an RNG
-                let total = raw.total_shots;
-                let r: u32 = self.rng.r#gen::<u32>() % total;
+                // One shot, uniformly, so a bitstring in proportion to its
+                // count (total_shots is not 0: checked above).
+                let r: u32 = self.rng.gen_range(0..raw.total_shots);
                 let chosen = pick_weighted(&counts, r);
                 ObserveResult::Sample(chosen as i64)
             }
@@ -1529,13 +1529,13 @@ mod tests {
         }
     }
 
-    /// A QPU that runs nothing and reports every shot as `outcome`.
-    struct FixedOutcomeQpu {
+    /// A QPU that runs nothing and reports `counts` for every circuit.
+    struct FixedCountsQpu {
         inner: MockQpuBackend,
-        outcome: u64,
+        counts: Vec<(u64, u32)>,
     }
 
-    impl QpuBackend for FixedOutcomeQpu {
+    impl QpuBackend for FixedCountsQpu {
         fn gate_set(&self) -> &NativeGateSet {
             self.inner.gate_set()
         }
@@ -1552,11 +1552,11 @@ mod tests {
             &mut self,
             _circuit: &cqam_core::native_ir::Circuit,
             _convergence: &ConvergenceCriterion,
-            shot_budget: u32,
+            _shot_budget: u32,
         ) -> Result<cqam_qpu::traits::RawResults, CqamError> {
             Ok(cqam_qpu::traits::RawResults {
-                counts: [(self.outcome, shot_budget)].into(),
-                total_shots: shot_budget,
+                counts: self.counts.iter().copied().collect(),
+                total_shots: self.counts.iter().map(|&(_, n)| n).sum(),
                 metrics: Default::default(),
             })
         }
@@ -1582,7 +1582,7 @@ mod tests {
             MockCalibrationData::default(),
             Some(1),
         );
-        let qpu = FixedOutcomeQpu { inner, outcome };
+        let qpu = FixedCountsQpu { inner, counts: vec![(outcome, 100)] };
         let mut cb = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 100);
         cb.set_rng_seed(3);
         let (h, _) = cb.prep(DistId::Zero, 41, false).unwrap();
@@ -1591,6 +1591,34 @@ mod tests {
         let (h, _) = cb.prep(DistId::Zero, 41, false).unwrap();
         let sample = cb.observe(h, ObserveMode::Sample, 0, 0).unwrap();
         assert!(matches!(sample, ObserveResult::Sample(v) if v == outcome as i64), "{:?}", sample);
+    }
+
+    #[test]
+    fn test_samples_follow_the_counts() {
+        // 0 is a third of the shots. A draw of `u32 % total` would land
+        // below 2^30 half the time, as the top quarter of u32 wraps there.
+        let inner = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(8),
+            NativeGateSet::Superconducting,
+            8,
+            MockCalibrationData::default(),
+            Some(1),
+        );
+        let qpu = FixedCountsQpu { inner, counts: vec![(0, 1 << 30), (1, 1 << 31)] };
+        let mut cb = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 100);
+        cb.set_rng_seed(5);
+        let draws = 600;
+        let zeros = (0..draws)
+            .filter(|_| {
+                let (h, _) = cb.prep(DistId::Zero, 1, false).unwrap();
+                matches!(
+                    cb.observe(h, ObserveMode::Sample, 0, 0).unwrap(),
+                    ObserveResult::Sample(0)
+                )
+            })
+            .count();
+        let share = zeros as f64 / draws as f64;
+        assert!((0.27..0.40).contains(&share), "0 drawn {} of {} times", zeros, draws);
     }
 
     #[test]
