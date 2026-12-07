@@ -2,7 +2,7 @@
 
 This document is the authoritative quick-reference for the CQAM instruction
 set architecture. It is derived directly from `cqam-core/src/instruction.rs`
-and `cqam-core/src/opcode.rs`. For the bit-level encoding of every format see
+and `cqam-core/src/opcode/`. For the bit-level encoding of every format see
 `reference/opcodes.md`.
 
 ---
@@ -45,7 +45,7 @@ error.
 | `imod` | dst, lhs, rhs | R[dst] = R[lhs] % R[rhs]; traps if rhs == 0 or for -2^63 % -1 (the quotient overflows), setting R[dst] = 0 | RRR |
 | `iinc` | dst [, src] | R[dst] = R[src] + 1 (src defaults to dst) | RR |
 | `idec` | dst [, src] | R[dst] = R[src] - 1 (src defaults to dst) | RR |
-| `imov` | dst, src | R[dst] = R[src]; ZF/SF updated | RR |
+| `imov` | dst, src | R[dst] = R[src]; ZF/NF updated, OF cleared | RR |
 
 ### 1.3 Integer bitwise (R-file)
 
@@ -80,7 +80,7 @@ error.
 | `fadd` | dst, lhs, rhs | F[dst] = F[lhs] + F[rhs] | RRR |
 | `fsub` | dst, lhs, rhs | F[dst] = F[lhs] - F[rhs] | RRR |
 | `fmul` | dst, lhs, rhs | F[dst] = F[lhs] * F[rhs] | RRR |
-| `fdiv` | dst, lhs, rhs | F[dst] = F[lhs] / F[rhs] | RRR |
+| `fdiv` | dst, lhs, rhs | F[dst] = F[lhs] / F[rhs]; fails with a `DivisionByZero` error if F[rhs] == 0 | RRR |
 | `fldi` | dst, imm16 | F[dst] = imm16 as f64 | RI |
 | `fldm` | dst, addr16 | F[dst] = f64::from_bits(CMEM[addr16] as u64) | RA |
 | `fstr` | src, addr16 | CMEM[addr16] = F[src].to_bits() as i64 | RA |
@@ -107,10 +107,10 @@ consecutive CMEM cells (addr and addr+1 for re and im respectively).
 | `zadd` | dst, lhs, rhs | Z[dst] = Z[lhs] + Z[rhs] | RRR |
 | `zsub` | dst, lhs, rhs | Z[dst] = Z[lhs] - Z[rhs] | RRR |
 | `zmul` | dst, lhs, rhs | Z[dst] = Z[lhs] * Z[rhs] | RRR |
-| `zdiv` | dst, lhs, rhs | Z[dst] = Z[lhs] / Z[rhs]; traps if rhs == 0 | RRR |
+| `zdiv` | dst, lhs, rhs | Z[dst] = Z[lhs] / Z[rhs]; fails with a `DivisionByZero` error if Z[rhs] == 0 | RRR |
 | `zldi` | dst, re8, im8 | Z[dst] = (re8 as f64, im8 as f64) | ZI |
-| `zldm` | dst, addr16 | Z[dst] = (CMEM[addr], CMEM[addr+1]) as f64 | RA |
-| `zstr` | src, addr16 | CMEM[addr] = Z[src].re; CMEM[addr+1] = Z[src].im | RA |
+| `zldm` | dst, addr16 | Z[dst] = (f64::from_bits(CMEM[addr]), f64::from_bits(CMEM[addr+1])) | RA |
+| `zstr` | src, addr16 | CMEM[addr] = Z[src].re.to_bits(); CMEM[addr+1] = Z[src].im.to_bits() | RA |
 | `zldx` | dst, addr_reg | Z[dst] from CMEM[R[addr_reg]] and CMEM[R[addr_reg]+1] | RR |
 | `zstrx` | src, addr_reg | CMEM[R[addr_reg]] = Z[src].re; CMEM[R[addr_reg]+1] = Z[src].im | RR |
 | `zmov` | dst, src | Z[dst] = Z[src]; no PSW update | RR |
@@ -190,7 +190,7 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qprepn` | dst, dist_id, count_reg | Q[dst] = new state with distribution dist_id on R[count_reg] qubits | QPN |
 | `qpreps` | dst, z_start, count | Put qubits 0..count of Q[dst] (prepared before) in the product state with amplitudes (Z[z_start + 2i], Z[z_start + 2i + 1]); the pairs lie in z0-z7, so count <= 4 | QPS |
 | `qprepsm` | dst, base_reg, count_reg | As `qpreps` for R[count_reg] qubits, qubit i's re α, im α, re β, im β (f64 bits) in CMEM[R[base_reg] + 4i ..] | QPSM |
-| `qencode` | dst, src_base, count, file_sel | Q[dst] = from_statevector(regs[src_base..+count]) | QE |
+| `qencode` | dst, src_base, count, file_sel | Q[dst] = from_statevector(regs[src_base..+count]); file_sel is 0 (R), 1 (F) or 2 (Z) | QE |
 | `qhadm` | dst, src, mask_reg | Apply H to qubits selected by R[mask_reg] bitmask | QMK |
 | `qflip` | dst, src, mask_reg | Apply X to qubits selected by R[mask_reg] bitmask | QMK |
 | `qphase` | dst, src, mask_reg | Apply Z to qubits selected by R[mask_reg] bitmask | QMK |
@@ -199,7 +199,7 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qswap` | dst, src, a_reg, b_reg | Q[dst] = SWAP on Q[src], qubits R[a_reg] and R[b_reg] | Q2Q |
 | `qrot` | dst, src, qubit_reg, axis, angle_freg | Q[dst] = rotation about axis (x, y or z) by F[angle_freg] on qubit R[qubit_reg] of Q[src] | QROT_FMT |
 | `qmeas` | dst_r, src_q, qubit_reg | R[dst_r] = outcome of measuring qubit R[qubit_reg]; Q[src_q] keeps the collapsed state | QMEAS_FMT |
-| `qreset` | dst, src, qubit_reg | Q[dst] = Q[src] with qubit R[qubit_reg] reset to \|0> | QRS |
+| `qreset` | dst, src, qubit_reg | Q[dst] = Q[src] with qubit R[qubit_reg] reset to \|0>; Q[src] consumed unless dst = src | QRS |
 | `qtensor` | dst, src0, src1 | Q[dst] = Q[src0] ⊗ Q[src1]; both sources consumed | QTT |
 | `qptrace` | dst, src, na_reg | Q[dst] = Q[src] with all but its first R[na_reg] qubits traced out | QPT |
 | `qcustom` | dst, src, base_reg, dim_reg | Q[dst] = U Q[src] U†, U (dimension R[dim_reg]) read from CMEM at R[base_reg] | QCU |
@@ -207,8 +207,10 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qxch` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as `nop` | `q2` |
 
 **`qstore` and `qload` implement quantum teleportation.** Each operation consumes one Bell
-pair from the VM's Bell pair budget (default 256, configurable via `VmConfig`). When the
-budget is exhausted, a `QuantumError` trap fires. A budget of 0 means unlimited. One
+pair from the VM's Bell pair budget (default 256, configurable via `VmConfig`). When a
+non-zero budget is used up, the next `qstore` or `qload` fails with a `BellPairExhausted`
+error, which stops the program (it sets the quantum error flag, but no handler runs). A
+budget of 0 means unlimited. One
 `qstore` followed by one `qload` is a move round-trip: the no-cloning theorem is respected
 at all times — the quantum state exists in exactly one location before and after each
 instruction. When a noise model is active, imperfect Bell pairs introduce a depolarizing
@@ -228,8 +230,8 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
-| `iqcfg` | dst | R[dst] = configured qubit count | RR |
-| `iccfg` | dst | R[dst] = configured thread count (from pragma or CLI) | RR |
+| `iqcfg` | dst | R[dst] = configured qubit count; if it is 0 or above the backend's maximum, R[dst] = 0 and the arithmetic trap is raised | RR |
+| `iccfg` | dst | R[dst] = configured thread count (command line, pragma or config file) | RR |
 | `itid` | dst | R[dst] = current thread index (0-based); 0 when not inside `hfork`/`hmerge` | RR |
 
 ### 1.12 Interrupt handling
@@ -237,7 +239,7 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
 | `setiv` | trap_id, target | Register target as the ISR handler for trap_id | JR |
-| `reti` | — | Return from interrupt handler; clear maskable trap flags | N |
+| `reti` | — | Return from interrupt handler; clear maskable trap flags; halts if the call stack is empty | N |
 
 ---
 
