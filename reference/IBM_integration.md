@@ -248,8 +248,8 @@ ignored.
 | `--ibm-token <TOKEN>` | string | (see Section 3) | IBM Quantum API key |
 | `--qpu-device <NAME>` | string | `ibm_torino` | Target device name |
 | `--ibm-optimization-level <N>` | u8, 0-3 | `1` | Qiskit transpiler optimization level |
-| `--qpu-shots <N>` | u32 | `4096` | Total shot budget for the execution |
-| `--qpu-confidence <F>` | f64, 0.0-1.0 | `0.95` | Probability that every outcome's estimate is within the error at once |
+| `--qpu-shots <N>` | u32, 1 or more | `4096` | Shot budget of each observation (`qobserve`) |
+| `--qpu-confidence <F>` | f64, 0.0-1.0 | `0.95` | Probability that every outcome's estimate is within the error at once (1.0 never converges: each observation spends its whole budget) |
 | `--qpu-error <E>` | f64, above 0 | `0.02` | Largest error allowed in each estimated probability |
 | `--qpu-min-batch <N>` | u32, 1 or more | `100` | Fewest shots per job, and the first job's |
 | `--qpu-max-batch <N>` | u32, 1 or more | `1000`, or the minimum if larger | Most shots per job |
@@ -315,8 +315,8 @@ cargo test -p cqam-run --features ibm -- --ignored test_ibm_backend_gate_set
 ## 5. Execution Pipeline
 
 When a CQAM program runs with `--backend ibm`, the following sequence executes
-on each `qobserve` instruction. Each quantum section (the instructions between
-one `qprep` and one `qobserve`) constitutes one IBM job submission.
+on each `qobserve` instruction. Each `qobserve` compiles the circuit buffered
+since the register's `qprep` and runs it as one or more IBM jobs (Step 11).
 
 ### 5.1 Step-by-Step Flow
 
@@ -461,12 +461,13 @@ format with PUBs (Primitive Unified Blocs):
   "params": {
     "pubs": [["OPENQASM 2.0; ..."]],
     "version": 2,
-    "options": { "default_shots": 8192 }
+    "options": { "default_shots": 100 }
   }
 }
 ```
 
-The response contains a job ID.
+`default_shots` is the job's shot count, set by the adaptive loop (Step 11):
+`--qpu-min-batch` shots for the first job. The response contains a job ID.
 
 **Step 10 — Poll for completion with exponential backoff.**
 
@@ -507,9 +508,16 @@ shot.
 The job result response contains per-shot bitstrings; `result_to_counts()`
 aggregates hex-encoded samples (`"0x0"`, `"0x3"`, ...) across all PUBs into a
 `BTreeMap<u64, u32>`. The finalized count distribution is returned as
-`RawResults` to the `CircuitBackend`, which converts it to a `HybridValue::Dist`
-(or `Hist` for multi-shot observation) and stores it in the appropriate H
-register. The CQAM program resumes execution from the instruction following
+`RawResults` to the `CircuitBackend`, which keeps the observed register's bits
+(summing over the bits of earlier measurements) and stores in the H register,
+by the observation's mode:
+
+- `dist`: a `HybridValue::Dist` of measured frequencies, without those below
+  `DIST_FLOOR` (1e-15);
+- `prob`: a `Float`, the frequency of the outcome R[ctx0] names;
+- `sample`: an `Int`, one shot's outcome (setting ZF when it is 0).
+
+A QPU never produces a `Hist`. The CQAM program resumes execution from the instruction following
 `qobserve`.
 
 ---
@@ -762,7 +770,7 @@ adaptive shot loop terminates early:
 | `confidence` | 0.95 | Probability that every outcome's estimate lies within `max_error` at once (from `--qpu-confidence`) |
 | `max_error` | 0.02 | Largest half-width of each outcome probability's credible interval (absolute: +-0.02; from `--qpu-error`) |
 | `min_batch_size` | 100 | Minimum shots per REST submission, and the first submission's (from `--qpu-min-batch`) |
-| `max_batch_size` | 1000 | Maximum shots per REST submission (from `--qpu-max-batch`) |
+| `max_batch_size` | 1000, or `min_batch_size` if larger | Maximum shots per REST submission (from `--qpu-max-batch`) |
 | `target` | none | The one outcome probability that must converge, set for `qobserve ... prob`; none means every outcome's |
 
 cqam-run refuses a criterion that cannot work (a maximum batch below the
