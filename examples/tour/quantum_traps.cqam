@@ -1,0 +1,136 @@
+# examples/tour/quantum_traps.cqam
+# The quantum error trap: a handler that runs when a state decoheres.
+#
+# After each quantum operation the simulator checks the purity tr(rho^2)
+# of the register it left: 1 for a pure state, 1/2^n for a maximally
+# mixed one. Below the threshold (fidelity_threshold, 0.95 by default)
+# the operation raises the quantum_error trap. A handler set with
+# `setiv quantum_error, label` runs after the instruction, like any trap.
+#
+# 1. qptrace keeps qubit 0 of a bell pair and discards qubit 1: the qubit
+#    left is maximally mixed (purity 1/2), and the trap fires.
+# 2. Under a noise model each gate loses a little purity. The program
+#    applies CNOT twice (the identity, without noise) to a bell pair, layer
+#    after layer, until the trap stops it, and prints how many layers the
+#    pair survived; it then reruns the circuit at that depth, and the pair
+#    still gives P(|00>) + P(|11>) close to 1. Superconducting noise trips
+#    it in the first layer, trapped-ion noise later; without --noise the
+#    trap never fires, and the loop stops at its limit of 200 layers.
+#
+# qubits: 2; runs on: simulator (purity is not observable on a QPU)
+# args: --noise trapped-ion
+# expect: qptrace: the trap fired; purity below the threshold
+# expect: noise: the trap fired in layer
+# expect: check: ok
+# also: --noise superconducting
+#! qubits 2
+
+.equ limit, 200
+
+.data
+trace_fmt:
+    .ascii "qptrace: the trap fired; purity below the threshold (traps %d)\n"
+no_trace_fmt:
+    .ascii "qptrace: no trap\n"
+noise_fmt:
+    .ascii "noise: the trap fired in layer %d (two CNOTs per layer)\n"
+no_noise_fmt:
+    .ascii "noise: no trap in %d layers (run with --noise trapped-ion)\n"
+bell_fmt:
+    .ascii "rerun with %d layers: P(|00>) + P(|11>) = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, on_decay
+    ildi r10, 0
+    ildi r11, 1
+    ildi r12, 0                # r12 = traps the handler saw
+
+# --- 1. A qubit of a bell pair, alone, is maximally mixed ---
+    ildi r15, 0                # r15 = 1 once the handler ran
+    qprep q0, bell
+    qptrace q1, q0, r11        # keep 1 qubit: q1 = I/2 (q0 is consumed)
+    qobserve h0, q1
+    imov r2, r12
+    ildi r0, @trace_fmt
+    ildi r1, @trace_fmt.strlen
+    jif r15, report_trace
+    ildi r0, @no_trace_fmt
+    ildi r1, @no_trace_fmt.strlen
+report_trace:
+    ecall print_str
+    imov r13, r15              # r13 = part 1 passed
+
+# --- 2. Layers of CNOT, CNOT until the purity falls below the threshold ---
+    ildi r15, 0
+    ildi r14, 0                # r14 = layers applied
+    qprep q0, bell
+layer:
+    qcnot q0, q0, r10, r11
+    qcnot q0, q0, r10, r11
+    iinc r14
+    jif r15, decayed
+    icmpi r14, @limit
+    jlt layer
+    qobserve h0, q0
+    ildi r2, @limit
+    ildi r0, @no_noise_fmt
+    ildi r1, @no_noise_fmt.strlen
+    ecall print_str
+    jmp finish
+decayed:
+    qobserve h0, q0
+    imov r2, r14
+    ildi r0, @noise_fmt
+    ildi r1, @noise_fmt.strlen
+    ecall print_str
+
+# Rerun the circuit to that depth: the handler may fire again on its last
+# layer; P(|00>) + P(|11>) says how much of the correlation is left.
+    idec r14                   # the layers before the one that tripped it
+    imov r9, r14
+    qprep q0, bell
+rerun:
+    icmpi r9, 0
+    jle rerun_done
+    qcnot q0, q0, r10, r11
+    qcnot q0, q0, r10, r11
+    idec r9
+    jmp rerun
+rerun_done:
+    qobserve h0, q0
+    ildi r9, @parity
+    hreduce expct, h0, f9      # sum_k parity[k] p_k, the table at CMEM[r9]
+    fmov f1, f9
+    imov r2, r14
+    ildi r0, @bell_fmt
+    ildi r1, @bell_fmt.strlen
+    ecall print_str
+    fldi f2, 9
+    fldi f3, 10
+    fdiv f2, f2, f3
+    fgt r9, f1, f2             # still above 0.9
+    iand r13, r13, r9
+
+finish:
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r13, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# on_decay: the purity of the register just left fell below the threshold
+on_decay:
+    ildi r15, 1
+    iinc r12
+    reti
+
+.data
+parity:                         # 1 on |00> and |11>
+    .f64 1, 0, 0, 1
