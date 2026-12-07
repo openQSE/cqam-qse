@@ -439,7 +439,7 @@ register. Any other H value is a type error.
 | `mean` | 10 | `meant` | distribution; Int/Float as itself | F | sum(x_k * p_k) |
 | `mode` | 11 | `modev` | distribution; Int as itself | R | most probable basis state |
 | `argmax` | 12 | `argmx` | distribution; Int as itself | R | index of most probable state |
-| `variance` | 13 | `varnc` | distribution; Int/Float | F | sum(p_k * (x_k - mean)^2) |
+| `variance` | 13 | `varnc` | distribution; Int/Float (a point mass: 0) | F | sum(p_k * (x_k - mean)^2) |
 | `conj_z` | 14 | `conjz` | Float H value (x + 0i) | Z | Z[dst] = (re, -im) |
 | `negate_z` | 15 | `negtz` | Float H value (x + 0i) | Z | Z[dst] = (-re, -im) |
 | `expect` | 16 | `expct` | distribution | F | sum_k eigenvalue_k * p_k; eigenvalue_k (f64 bits) in CMEM[R[dst] + k], R[dst] being the R register numbered like the F destination |
