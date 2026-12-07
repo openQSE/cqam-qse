@@ -165,11 +165,7 @@ fn run_program_with_config_metadata_and_data(
                 #[cfg(feature = "iqm")]
                 "iqm" => {
                     let server_url = resolve_iqm_server_url(config)?;
-                    let token = config
-                        .iqm_token
-                        .as_ref()
-                        .map(|t| t.expose().to_string())
-                        .or_else(|| std::env::var("IQM_TOKEN").ok());
+                    let token = resolve_iqm_token(config);
                     let mut qpu = cqam_qpu_iqm::IqmQpuBackend::connect(
                         &server_url,
                         device.as_deref(),
@@ -488,6 +484,17 @@ fn build_ionq_qpu(
     }
 
     Ok(backend)
+}
+
+/// The IQM bearer token: `--iqm-token`, else `IQM_TOKEN`, else none (a
+/// server without authentication).
+#[allow(dead_code)]
+fn resolve_iqm_token(config: &SimConfig) -> Option<String> {
+    config
+        .iqm_token
+        .as_ref()
+        .map(|t| t.expose().to_string())
+        .or_else(|| std::env::var("IQM_TOKEN").ok().filter(|t| !t.is_empty()))
 }
 
 #[cfg(feature = "iqm")]
@@ -1028,6 +1035,20 @@ mod tests {
     }
 
     // ---- resolve_ionq_api_key -----------------------------------------------
+
+    /// An empty `IQM_TOKEN` is no token, as an empty `IBM_QUANTUM_TOKEN`
+    /// or `IONQ_API_KEY` is no credential.
+    #[test]
+    fn test_resolve_iqm_token_empty_env_is_none() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        unsafe { std::env::set_var("IQM_TOKEN", "") };
+        assert_eq!(resolve_iqm_token(&SimConfig::default()), None);
+        unsafe { std::env::set_var("IQM_TOKEN", "env_token") };
+        assert_eq!(resolve_iqm_token(&SimConfig::default()).as_deref(), Some("env_token"));
+        let cli = SimConfig { iqm_token: Some("cli_token".into()), ..SimConfig::default() };
+        assert_eq!(resolve_iqm_token(&cli).as_deref(), Some("cli_token"));
+        unsafe { std::env::remove_var("IQM_TOKEN") };
+    }
 
     #[test]
     fn test_resolve_ionq_api_key_from_env() {
