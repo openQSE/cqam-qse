@@ -536,7 +536,7 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 
 | Option | Description |
 |--------|-------------|
-| `--config <path>` | TOML config (same keys as `cqam-run`; unused keys such as `shots` and `engine` are ignored) |
+| `--config <path>` | TOML config (same keys as `cqam-run`; the debugger runs once, so `shots` only chooses the automatic noise method, and `engine` and `precision` are ignored) |
 | `--qubits <n>` | Default qubits per quantum register (overrides `#! qubits`) |
 | `--max-cycles <n>` | Cycle limit (default 1000, as in `cqam-run`) |
 | `--density-matrix` | Represent quantum registers as density matrices |
