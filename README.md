@@ -76,7 +76,8 @@ The full lifecycle of a hybrid computation in CQAM:
    violations, and synchronisation failures.
 
 All instructions encode into a fixed-width 32-bit word with an 8-bit opcode
-prefix. The ISA comprises 80+ instructions across six functional groups.
+prefix. The ISA has 101 instructions, plus `nop` and the `label`
+pseudo-instruction, grouped in the [ISA reference card](reference/isa.md).
 
 ## Quantum Simulation Model
 
