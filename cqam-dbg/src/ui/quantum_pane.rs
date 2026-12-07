@@ -45,14 +45,15 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     if let Some(threads) = app.engine.parallel_region() {
         lines.push(note(format!(
             "Parallel region ({} threads): Q registers are thread-local; showing thread {}'s",
-            threads, app.engine.selected_thread
+            threads,
+            app.engine.selected_thread()
         )));
     }
     // None while the selected worker thread runs.
     let qreg = app.engine.view_ctx().map(|ctx| ctx.qregs[qreg_idx as usize]);
 
     match qreg {
-        None => lines.push(note(format!("Thread {} is running", app.engine.selected_thread))),
+        None => lines.push(note(format!("Thread {} is running", app.engine.selected_thread()))),
         Some(None) => {
             // No quantum register allocated.
             lines.push(note(format!("Q{}: not allocated", qreg_idx)));

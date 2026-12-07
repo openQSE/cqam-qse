@@ -7,7 +7,7 @@ pub mod snapshot;
 pub mod watchpoint;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -263,27 +263,27 @@ fn init_context(
 /// The debugger engine: wraps the VM with debugging instrumentation.
 pub struct DebuggerEngine {
     /// The VM execution context.
-    pub ctx: ExecutionContext,
+    ctx: ExecutionContext,
     /// Fork manager for HFORK/HMERGE.
-    pub fork_mgr: ForkManager,
+    fork_mgr: ForkManager,
     /// Quantum simulation backend.
-    pub backend: SimulationBackend,
+    backend: SimulationBackend,
     /// Breakpoint table.
     pub breakpoints: BreakpointTable,
     /// Watchpoint table.
     pub watchpoints: WatchpointTable,
     /// Register snapshot taken before the last executed instruction, for
     /// change detection.
-    pub prev_snapshot: RegisterSnapshot,
+    prev_snapshot: RegisterSnapshot,
     /// What to do when thread 0 raises a trap that has no handler.
     pub trap_policies: TrapPolicies,
     /// How this run departs from cqam-run (empty unless opted in).
-    pub divergence: Divergence,
+    divergence: Divergence,
     /// Increases whenever the machine state may have changed (a step,
     /// a restart): views cache derived data against it.
-    pub state_version: u64,
+    state_version: u64,
     /// Thread whose state the panes show: 0, or an HFORK worker.
-    pub selected_thread: u16,
+    selected_thread: u16,
     /// Whether HFORK workers run freely. When `false` (thread 0 stopped or
     /// single-stepping) they wait before their next instruction: all-stop.
     workers_run: bool,
@@ -291,21 +291,21 @@ pub struct DebuggerEngine {
     /// (for change highlighting).
     worker_view: Option<WorkerView>,
     /// Program output captured from ECALLs.
-    pub output: OutputCollector,
+    output: OutputCollector,
     /// Path to the loaded program file.
-    pub program_path: PathBuf,
+    program_path: PathBuf,
     /// Simulator configuration.
-    pub sim_config: SimConfig,
+    sim_config: SimConfig,
     /// Program metadata (pragmas) stored for restart.
-    pub metadata: ProgramMetadata,
+    metadata: ProgramMetadata,
     /// 1-based line of each program instruction (same length as the
     /// program). Real source lines when available, otherwise synthesized
     /// listing lines (see `synthetic_lines`).
-    pub source_lines: Vec<usize>,
+    source_lines: Vec<usize>,
     /// True when the program has no source line information (e.g. it was
     /// loaded from a `.cqb` binary) and `source_lines` holds listing lines:
     /// line N is the Nth program entry, i.e. address N-1.
-    pub synthetic_lines: bool,
+    synthetic_lines: bool,
     /// Noise model built from `sim_config.noise_model`.
     noise_model: Option<Arc<dyn NoiseModel>>,
     /// Requested noise method; `None` selects one from the register size.
@@ -320,6 +320,73 @@ pub struct DebuggerEngine {
     pending_traps: Vec<UnhandledTrap>,
     /// How many of `ctx.unhandled_traps` have been reported.
     traps_reported: usize,
+}
+
+/// Read-only views of the engine's state. The machine state changes only
+/// through the engine's methods, which keep what depends on it in step
+/// (`state_version`, the worker view, the divergence from cqam-run); the
+/// breakpoint, watchpoint and trap-policy tables are the user's settings,
+/// and commands edit them directly.
+impl DebuggerEngine {
+    /// Thread 0's execution context.
+    pub fn ctx(&self) -> &ExecutionContext {
+        &self.ctx
+    }
+
+    /// Thread 0's quantum backend.
+    pub fn backend(&self) -> &SimulationBackend {
+        &self.backend
+    }
+
+    /// How this run departs from cqam-run (empty unless opted in).
+    pub fn divergence(&self) -> &Divergence {
+        &self.divergence
+    }
+
+    /// Increases whenever the machine state may have changed (a step, a
+    /// restart): views cache derived data against it.
+    pub fn state_version(&self) -> u64 {
+        self.state_version
+    }
+
+    /// The thread whose state the panes show: 0, or an HFORK worker.
+    pub fn selected_thread(&self) -> u16 {
+        self.selected_thread
+    }
+
+    /// Program output captured from ECALLs.
+    pub fn output(&self) -> &OutputCollector {
+        &self.output
+    }
+
+    /// Path to the loaded program file.
+    pub fn program_path(&self) -> &Path {
+        &self.program_path
+    }
+
+    /// The simulator configuration.
+    pub fn sim_config(&self) -> &SimConfig {
+        &self.sim_config
+    }
+
+    /// 1-based source line of each program instruction (see
+    /// [`synthetic_lines`](Self::synthetic_lines)).
+    pub fn source_lines(&self) -> &[usize] {
+        &self.source_lines
+    }
+
+    /// Whether [`source_lines`](Self::source_lines) are listing lines, the
+    /// program having no line information (a `.cqb` binary).
+    pub fn synthetic_lines(&self) -> bool {
+        self.synthetic_lines
+    }
+
+    /// Thread 0's execution context, to change it behind the engine's
+    /// back in a test.
+    #[cfg(test)]
+    pub(crate) fn ctx_mut(&mut self) -> &mut ExecutionContext {
+        &mut self.ctx
+    }
 }
 
 impl DebuggerEngine {

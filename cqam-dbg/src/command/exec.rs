@@ -93,7 +93,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             Ok(())
         }
         Command::SetBackend(density_matrix) => {
-            if app.engine.sim_config.force_density_matrix == *density_matrix {
+            if app.engine.sim_config().force_density_matrix == *density_matrix {
                 app.add_diagnostic(format!(
                     "Registers already use the {} backend",
                     if *density_matrix { "density-matrix" } else { "statevector" }
@@ -124,7 +124,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         }
         Command::SetFidelityThreshold(threshold) => {
             let mid_run =
-                app.engine.cycle_count() > 0 && app.engine.ctx.config.min_purity != *threshold;
+                app.engine.cycle_count() > 0 && app.engine.ctx().config.min_purity != *threshold;
             app.engine.set_fidelity_threshold(*threshold);
             app.add_diagnostic(format!(
                 "fidelity_threshold set to {}{}",
@@ -230,9 +230,9 @@ fn exec_thread(app: &mut AppState, thread: Option<u16>) -> Result<(), String> {
         app.engine.select_thread(thread)?;
         app.code_cursor = None;
     }
-    let selected = app.engine.selected_thread;
+    let selected = app.engine.selected_thread();
     let line = match (selected, app.engine.worker_view()) {
-        (0, _) => format!("Thread 0 (PC 0x{:04X})", app.engine.ctx.pc),
+        (0, _) => format!("Thread 0 (PC 0x{:04X})", app.engine.ctx().pc),
         (t, Some(view)) => format!(
             "Thread {} (PC 0x{:04X}, {}): 'step' steps it alone; 'thread 0' to go back",
             t,
@@ -250,13 +250,13 @@ fn threads_report(app: &AppState) -> Vec<String> {
     let Some(threads) = app.engine.parallel_region() else {
         return vec!["One thread: no parallel region (HFORK..HMERGE) is running".to_string()];
     };
-    let marker = |t: u16| if t == app.engine.selected_thread { "*" } else { " " };
+    let marker = |t: u16| if t == app.engine.selected_thread() { "*" } else { " " };
     let mut lines = vec![format!("{} threads between HFORK and HMERGE:", threads)];
     let waiting = app.waiting.as_deref().map(|w| format!(" ({})", w)).unwrap_or_default();
     lines.push(format!(
         "{} 0  PC 0x{:04X}  cycles {}  {}{}",
         marker(0),
-        app.engine.ctx.pc,
+        app.engine.ctx().pc,
         app.engine.cycle_count(),
         match app.execution_state {
             ExecState::Running => "running",
@@ -288,7 +288,7 @@ fn view_ctx(app: &AppState) -> Result<&cqam_vm::context::ExecutionContext, Strin
     app.engine.view_ctx().ok_or_else(|| {
         format!(
             "Thread {} is running; its registers can be read when it stops",
-            app.engine.selected_thread
+            app.engine.selected_thread()
         )
     })
 }
@@ -299,9 +299,9 @@ fn exec_next(app: &mut AppState) {
         return;
     }
     let is_call =
-        matches!(app.engine.ctx.program.get(app.engine.ctx.pc), Some(Instruction::Call { .. }));
+        matches!(app.engine.ctx().program.get(app.engine.ctx().pc), Some(Instruction::Call { .. }));
     if is_call {
-        let depth = app.engine.ctx.call_stack.len();
+        let depth = app.engine.ctx().call_stack.len();
         app.start_run(RunGoal::CallDepth { depth, finish: false });
     } else {
         app.do_step();
@@ -315,17 +315,17 @@ fn exec_run_to(app: &mut AppState, target: &RunTarget) -> Result<(), String> {
 
     let target_pc = match target {
         RunTarget::Addr(addr) => *addr,
-        RunTarget::Label(label) => match app.engine.ctx.labels.get(label) {
+        RunTarget::Label(label) => match app.engine.ctx().labels.get(label) {
             Some(&addr) => addr,
             None => return Err(format!("Label '{}' not found", label)),
         },
     };
 
-    if target_pc >= app.engine.ctx.program.len() {
+    if target_pc >= app.engine.ctx().program.len() {
         return Err(format!(
             "Address 0x{:04X} is beyond program length ({})",
             target_pc,
-            app.engine.ctx.program.len()
+            app.engine.ctx().program.len()
         ));
     }
 
@@ -341,7 +341,7 @@ fn exec_finish(app: &mut AppState) -> Result<(), String> {
         return Err("Program has terminated. Use 'restart' to reset.".into());
     }
 
-    let current_depth = app.engine.ctx.call_stack.len();
+    let current_depth = app.engine.ctx().call_stack.len();
     if current_depth == 0 {
         return Err("Not inside a call frame. Use 'continue' instead.".into());
     }
@@ -351,11 +351,11 @@ fn exec_finish(app: &mut AppState) -> Result<(), String> {
 }
 
 fn exec_break_addr(app: &mut AppState, addr: usize, cond_str: Option<&str>) -> Result<(), String> {
-    if addr >= app.engine.ctx.program.len() {
+    if addr >= app.engine.ctx().program.len() {
         return Err(format!(
             "Address 0x{:04X} is beyond program length ({})",
             addr,
-            app.engine.ctx.program.len()
+            app.engine.ctx().program.len()
         ));
     }
 
@@ -371,7 +371,7 @@ fn exec_break_addr(app: &mut AppState, addr: usize, cond_str: Option<&str>) -> R
 }
 
 fn exec_break_label(app: &mut AppState, label: &str, cond_str: Option<&str>) -> Result<(), String> {
-    let addr = match app.engine.ctx.labels.get(label) {
+    let addr = match app.engine.ctx().labels.get(label) {
         Some(&a) => a,
         None => return Err(format!("Label '{}' not found", label)),
     };
@@ -386,7 +386,7 @@ fn exec_break_label(app: &mut AppState, label: &str, cond_str: Option<&str>) -> 
 }
 
 fn exec_break_line(app: &mut AppState, line: usize, cond_str: Option<&str>) -> Result<(), String> {
-    let Some(&last_line) = app.engine.source_lines.last() else {
+    let Some(&last_line) = app.engine.source_lines().last() else {
         return Err("Program has no instructions".into());
     };
     let (addr, actual_line) = app.engine.resolve_line(line).ok_or_else(|| {
@@ -636,7 +636,7 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
         }
         InfoSubcommand::Resources => {
             let res_line = {
-                let rt = &app.engine.ctx.resource_tracker;
+                let rt = &app.engine.ctx().resource_tracker;
                 format!(
                     "Resources: T={} S={} Sup={:.1} Ent={:.1} Int={:.1}",
                     rt.total_time,
@@ -672,7 +672,7 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
         }
         InfoSubcommand::Labels => {
             let label_lines: Vec<String> = {
-                let labels = &app.engine.ctx.labels;
+                let labels = &app.engine.ctx().labels;
                 if labels.is_empty() {
                     vec!["No labels in program.".to_string()]
                 } else {
@@ -691,10 +691,10 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
         }
         InfoSubcommand::Program => {
             let prog_line = {
-                let path = app.engine.program_path.display().to_string();
-                let count = app.engine.ctx.program.len();
-                let pc = app.engine.ctx.pc;
-                let nlabels = app.engine.ctx.labels.len();
+                let path = app.engine.program_path().display().to_string();
+                let count = app.engine.ctx().program.len();
+                let pc = app.engine.ctx().pc;
+                let nlabels = app.engine.ctx().labels.len();
                 let cycles = app.engine.cycle_count();
                 format!(
                     "Program: '{}', {} instructions, {} labels, PC=0x{:04X}, Cycles={}",
@@ -710,7 +710,7 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
 /// probable basis states (same filter as the QUANTUM pane).
 fn quantum_report(app: &AppState, qi: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    let thread = app.engine.selected_thread;
+    let thread = app.engine.selected_thread();
     if let Some(threads) = app.engine.parallel_region() {
         lines.push(format!(
             "({} threads between HFORK and HMERGE: Q registers are thread-local; thread {}'s)",
@@ -769,12 +769,12 @@ fn traps_report(app: &AppState) -> Vec<String> {
         ));
     }
     lines.push("Worker threads always halt on them, as in cqam-run.".into());
-    if !engine.ctx.config.enable_interrupts {
+    if !engine.ctx().config.enable_interrupts {
         lines.push(
             "Interrupts are disabled (enable_interrupts = false): traps are discarded.".into(),
         );
     }
-    let threshold = engine.ctx.config.min_purity;
+    let threshold = engine.ctx().config.min_purity;
     lines.push(format!(
         "fidelity_threshold: {}{}",
         threshold,
@@ -786,11 +786,11 @@ fn traps_report(app: &AppState) -> Vec<String> {
             pending.trap, pending.pc
         ));
     }
-    if engine.divergence.is_empty() {
+    if engine.divergence().is_empty() {
         lines.push("This run matches cqam-run with the same settings.".into());
     } else {
         lines.push("This run differs from cqam-run:".into());
-        lines.extend(engine.divergence.describe().into_iter().map(|l| format!("  - {}", l)));
+        lines.extend(engine.divergence().describe().into_iter().map(|l| format!("  - {}", l)));
     }
     lines.push(
         "Change with: trap quantum|arith|sync|all stop|halt|ignore, \
@@ -1108,10 +1108,10 @@ mod tests {
 
     fn assert_matches_file(app: &AppState) {
         let expected = cqam_as::loader::load_program(EXAMPLE).unwrap();
-        assert_eq!(app.engine.ctx.config.default_qubits, 16, "qubits pragma applied");
+        assert_eq!(app.engine.ctx().config.default_qubits, 16, "qubits pragma applied");
         assert!(!expected.data_section.cells.is_empty());
         for (addr, &val) in expected.data_section.cells.iter().enumerate() {
-            assert_eq!(app.engine.ctx.cmem.load(addr as u16), val, ".data at {}", addr);
+            assert_eq!(app.engine.ctx().cmem.load(addr as u16), val, ".data at {}", addr);
         }
     }
 
@@ -1124,7 +1124,7 @@ mod tests {
         assert_matches_file(&app);
 
         // Clobber memory, then restart: the .data section must come back.
-        app.engine.ctx.cmem.store(1000, 0);
+        app.engine.ctx_mut().cmem.store(1000, 0);
         execute_command(&Command::Restart, &mut app).unwrap();
         assert_matches_file(&app);
     }
@@ -1164,11 +1164,11 @@ mod tests {
     fn run_to_a_target_behind_the_pc() {
         let mut app = loaded_app("loop.cqam", LOOP_SRC);
         app.run_command("run to 3");
-        assert_eq!(app.engine.ctx.pc, 3, "reached JIF");
+        assert_eq!(app.engine.ctx().pc, 3, "reached JIF");
         app.run_command("run to loop");
-        assert_eq!(app.engine.ctx.pc, 1, "came back round to the loop head");
+        assert_eq!(app.engine.ctx().pc, 1, "came back round to the loop head");
         assert!(matches!(app.execution_state, ExecState::Stopped));
-        assert_eq!(app.engine.ctx.iregs.as_slice()[0], 2);
+        assert_eq!(app.engine.ctx().iregs.as_slice()[0], 2);
     }
 
     #[test]
@@ -1176,9 +1176,9 @@ mod tests {
         let mut app = loaded_app("loop2.cqam", LOOP_SRC);
         app.run_command("break 2");
         app.run_command("step 10");
-        assert_eq!(app.engine.ctx.pc, 2, "stopped at the breakpoint");
+        assert_eq!(app.engine.ctx().pc, 2, "stopped at the breakpoint");
         app.run_command("step");
-        assert_eq!(app.engine.ctx.pc, 3, "step moves past the breakpoint");
+        assert_eq!(app.engine.ctx().pc, 3, "step moves past the breakpoint");
     }
 
     #[test]
@@ -1194,9 +1194,9 @@ mod tests {
 
         app.run_command("set noise superconducting");
         app.run_command("step 3");
-        let q0 = app.engine.ctx.qregs[0].unwrap();
+        let q0 = app.engine.ctx().qregs[0].unwrap();
         use cqam_core::quantum_backend::QuantumBackend;
-        assert!(app.engine.backend.purity(q0).unwrap() < 1.0);
+        assert!(app.engine.backend().purity(q0).unwrap() < 1.0);
 
         let errors_before = app.output_buffer.len();
         app.run_command("set noise nonsense");
@@ -1204,7 +1204,7 @@ mod tests {
         assert!(
             app.output_buffer.len() > errors_before && last.text.contains("unknown noise model")
         );
-        assert_eq!(app.engine.sim_config.noise_profile(), Some("superconducting"));
+        assert_eq!(app.engine.sim_config().noise_profile(), Some("superconducting"));
 
         app.run_command("info backend");
         let report: Vec<&str> = app.output_buffer.iter().map(|l| l.text.as_str()).collect();

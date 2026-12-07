@@ -82,8 +82,8 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
     if let Some(summary) = app.engine.threads_summary() {
         status_line.push_str(&format!("  {}", summary));
     }
-    if app.engine.selected_thread != 0 {
-        status_line.push_str(&format!("  VIEW T{}", app.engine.selected_thread));
+    if app.engine.selected_thread() != 0 {
+        status_line.push_str(&format!("  VIEW T{}", app.engine.selected_thread()));
     }
     if let Some(waiting) = &app.waiting {
         status_line.push_str(&format!("  [{}]", waiting));
@@ -92,7 +92,7 @@ fn render_status_bar(frame: &mut Frame, area: Rect, app: &AppState) {
         status_line.push_str(&format!("  TRAP {}", trap.trap));
     }
     // This run no longer matches what cqam-run would do (opted in).
-    if !app.engine.divergence.is_empty() {
+    if !app.engine.divergence().is_empty() {
         status_line.push_str("  \u{2260}cqam-run");
     }
 

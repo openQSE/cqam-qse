@@ -34,10 +34,10 @@ fn source_line_breakpoint_stops_on_that_line() {
     let path = workspace_path("examples/basic/ghz_verify.cqam");
     let source = std::fs::read_to_string(&path).unwrap();
     let mut engine = load(&path);
-    assert!(!engine.synthetic_lines);
+    assert!(!engine.synthetic_lines());
 
     // Pick the 5th code line (well past PC 0) and break on it.
-    let target_line = engine.source_lines[4];
+    let target_line = engine.source_lines()[4];
     let (addr, line) = engine.resolve_line(target_line).unwrap();
     assert_eq!((addr, line), (4, target_line));
     let text = source.lines().nth(line - 1).unwrap().trim();
@@ -45,7 +45,7 @@ fn source_line_breakpoint_stops_on_that_line() {
 
     let id = engine.breakpoints.add_line(line, addr, None);
     assert!(matches!(run_until_stop(&mut engine), StopReason::Breakpoint(hit) if hit == id));
-    assert_eq!(engine.ctx.pc, addr);
+    assert_eq!(engine.ctx().pc, addr);
 }
 
 #[test]
@@ -59,16 +59,16 @@ fn comment_line_slides_to_next_code_line() {
     let (addr, line) = engine.resolve_line(37).unwrap();
     assert_eq!(addr, 0, "first code entry");
     assert!(line > 37);
-    assert_eq!(line, engine.source_lines[0]);
+    assert_eq!(line, engine.source_lines()[0]);
 }
 
 #[test]
 fn binary_program_uses_listing_lines() {
     let path = workspace_path("ghz.cqb");
     let mut engine = load(&path);
-    assert!(engine.synthetic_lines);
-    let n = engine.ctx.program.len();
-    assert_eq!(engine.source_lines, (1..=n).collect::<Vec<_>>());
+    assert!(engine.synthetic_lines());
+    let n = engine.ctx().program.len();
+    assert_eq!(engine.source_lines(), (1..=n).collect::<Vec<_>>());
 
     // Listing line 3 is the third program entry (address 2).
     let (addr, line) = engine.resolve_line(3).unwrap();
@@ -77,5 +77,5 @@ fn binary_program_uses_listing_lines() {
 
     let id = engine.breakpoints.add_line(line, addr, None);
     assert!(matches!(run_until_stop(&mut engine), StopReason::Breakpoint(hit) if hit == id));
-    assert_eq!(engine.ctx.pc, 2);
+    assert_eq!(engine.ctx().pc, 2);
 }

@@ -120,7 +120,7 @@ amps:
     app.run_command("step 3");
     assert!(screen(&app, 160, 48).contains("NW=0"));
     app.run_command("step");
-    assert!(app.engine.ctx.psw.norm_warn);
+    assert!(app.engine.ctx().psw.norm_warn);
     assert!(screen(&app, 160, 48).contains("NW=1"));
     app.run_command("info psw");
     assert!(output(&app).contains("IF=0 AF=0 NW=1"), "{}", output(&app));
@@ -145,7 +145,7 @@ fn code_cursor_breakpoint_and_run_to() {
     app.run_command("delete all");
     app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::F(4)));
-    assert_eq!(app.engine.ctx.pc, 3);
+    assert_eq!(app.engine.ctx().pc, 3);
     assert_eq!(app.code_cursor, None, "running returns the view to the PC");
 }
 
@@ -240,7 +240,7 @@ fn threads_stop_together_and_can_be_stepped_alone() {
     app.run_command("step");
     assert_eq!(app.engine.monitor().unwrap().status(1).unwrap().pc, 2);
     assert_eq!(app.engine.monitor().unwrap().status(2).unwrap().pc, 1, "thread 2 did not move");
-    assert_eq!(app.engine.ctx.pc, 1, "thread 0 did not move");
+    assert_eq!(app.engine.ctx().pc, 1, "thread 0 did not move");
     let text = screen(&app, 160, 48);
     assert!(text.contains("STATE [thread 1]"), "{}", text);
     assert!(text.contains("R0=1*"), "thread 1's R0, changed: {}", text);
@@ -255,7 +255,7 @@ fn threads_stop_together_and_can_be_stepped_alone() {
     // `next` follows thread 0: refused while thread 1 is selected.
     app.run_command("next");
     assert!(output(&app).contains("'next' follows thread 0, but thread 1 is selected"));
-    assert_eq!(app.engine.ctx.pc, 1);
+    assert_eq!(app.engine.ctx().pc, 1);
 
     // A breakpoint only thread 2 reaches stops every thread.
     app.run_command("thread 0");
@@ -265,20 +265,20 @@ fn threads_stop_together_and_can_be_stepped_alone() {
     let out = output(&app);
     assert!(out.contains("Breakpoint 1 hit by thread 2 at PC 0x0002"), "{}", out);
     assert!(matches!(app.execution_state, ExecState::Stopped));
-    assert_eq!(app.engine.selected_thread, 2, "the thread that stopped is shown");
+    assert_eq!(app.engine.selected_thread(), 2, "the thread that stopped is shown");
     assert!(screen(&app, 160, 48).contains("STATE [thread 2]"));
 
     // Thread 0 steps over a barrier: the others (stopped meanwhile) run
     // until it can go on, then stop again.
     app.run_command("thread 0");
-    while app.engine.ctx.pc < 3 {
+    while app.engine.ctx().pc < 3 {
         app.run_command("step");
         app.finish_run();
     }
     app.run_command("step");
     app.finish_run();
     assert!(matches!(app.execution_state, ExecState::Stopped), "{}", output(&app));
-    assert_eq!(app.engine.ctx.pc, 4, "thread 0 passed HATMS");
+    assert_eq!(app.engine.ctx().pc, 4, "thread 0 passed HATMS");
 
     app.run_command("continue");
     app.finish_run();

@@ -197,9 +197,9 @@ impl AppState {
         handle: QRegHandle,
         wait: Option<Duration>,
     ) -> Result<QuantumView, String> {
-        let thread = self.engine.selected_thread;
+        let thread = self.engine.selected_thread();
         let key = (
-            self.engine.state_version,
+            self.engine.state_version(),
             handle.0,
             self.display.topk,
             self.display.threshold.to_bits(),
@@ -211,7 +211,7 @@ impl AppState {
         }
         let (topk, threshold) = (self.display.topk, self.display.threshold);
         if thread == 0 {
-            let backend = &self.engine.backend;
+            let backend = self.engine.backend();
             let view = QuantumView {
                 key,
                 result: extract_top_k(backend, handle, topk, threshold),
@@ -416,7 +416,7 @@ impl AppState {
 
     /// Move the CODE cursor by `delta` lines, starting from the PC.
     fn move_code_cursor(&mut self, delta: isize) {
-        let last = self.engine.ctx.program.len().saturating_sub(1);
+        let last = self.engine.ctx().program.len().saturating_sub(1);
         let from = self.code_cursor.unwrap_or(self.engine.view_pc()).min(last);
         self.code_cursor = Some(from.saturating_add_signed(delta).min(last));
     }
@@ -441,7 +441,7 @@ impl AppState {
     fn scroll_end(&mut self) {
         match self.focus {
             PaneFocus::Code => {
-                self.code_cursor = Some(self.engine.ctx.program.len().saturating_sub(1));
+                self.code_cursor = Some(self.engine.ctx().program.len().saturating_sub(1));
             }
             PaneFocus::State => self.state_scroll = self.state_scroll_max.get(),
             PaneFocus::Quantum => self.quantum_scroll = self.quantum_scroll_max.get(),
@@ -476,7 +476,7 @@ impl AppState {
     /// breakpoint/halt/error. Thread 0 steps alone: the other threads stay
     /// paused, unless it has to wait for them at a barrier or HMERGE.
     pub fn do_step_n(&mut self, n: usize) {
-        match (n, self.engine.selected_thread) {
+        match (n, self.engine.selected_thread()) {
             (0, _) => {}
             (n, 0) => self.start_run(RunGoal::Steps(n)),
             (n, thread) => self.step_worker(thread, n),
@@ -516,7 +516,7 @@ impl AppState {
     /// `next`, `finish` and `run to` follow thread 0. With a worker
     /// selected they would be ambiguous: say so instead.
     pub fn thread0_selected(&mut self, what: &str) -> bool {
-        let thread = self.engine.selected_thread;
+        let thread = self.engine.selected_thread();
         if thread != 0 {
             self.add_error(format!(
                 "{} follows thread 0, but thread {} is selected: 'thread 0' selects it \
@@ -560,7 +560,8 @@ impl AppState {
             let waiting = self.waiting.take().map(|w| format!(": {}", w)).unwrap_or_default();
             self.add_diagnostic(format!(
                 "** Interrupted at PC 0x{:04X}{} **",
-                self.engine.ctx.pc, waiting
+                self.engine.ctx().pc,
+                waiting
             ));
             self.run_stopped();
         }
@@ -595,7 +596,7 @@ impl AppState {
     /// After one more instruction: has the run reached its goal? Reports
     /// the goals worth announcing.
     fn goal_reached(&mut self) -> bool {
-        let pc = self.engine.ctx.pc;
+        let pc = self.engine.ctx().pc;
         match &mut self.run_goal {
             RunGoal::Unbounded => false,
             RunGoal::Steps(remaining) => {
@@ -611,7 +612,7 @@ impl AppState {
             }
             RunGoal::CallDepth { depth, finish } => {
                 let finish = *finish;
-                let reached = self.engine.ctx.call_stack.len() <= *depth;
+                let reached = self.engine.ctx().call_stack.len() <= *depth;
                 if reached && finish {
                     self.add_diagnostic(format!("Returned from call, PC=0x{:04X}", pc));
                 }
@@ -634,17 +635,17 @@ impl AppState {
     }
 
     fn add_trap_hint(&mut self, trap: &UnhandledTrap) {
-        let hint = unhandled_trap_hint(&trap.trap, self.engine.ctx.config.min_purity);
+        let hint = unhandled_trap_hint(&trap.trap, self.engine.ctx().config.min_purity);
         self.add_diagnostic(format!("   {}", hint));
     }
 
     /// When the program ends, say how this run differed from cqam-run.
     fn report_divergence(&mut self) {
-        if self.engine.divergence.is_empty() {
+        if self.engine.divergence().is_empty() {
             return;
         }
         self.add_error("This run differs from cqam-run with the same settings:".to_string());
-        for line in self.engine.divergence.describe() {
+        for line in self.engine.divergence().describe() {
             self.add_error(format!("  - {}", line));
         }
     }
@@ -653,7 +654,7 @@ impl AppState {
     pub fn handle_stop_reason(&mut self, reason: StopReason) {
         match reason {
             StopReason::Breakpoint(id) => {
-                let pc = self.engine.ctx.pc;
+                let pc = self.engine.ctx().pc;
                 self.add_diagnostic(format!("** Breakpoint {} hit at PC 0x{:04X} **", id, pc));
                 self.execution_state = ExecState::Stopped;
             }
@@ -950,7 +951,7 @@ impl AppState {
     /// Restart the program, reloading it from disk. Current backend settings
     /// (representation, noise, seed) take effect.
     pub fn do_restart(&mut self) -> Result<(), String> {
-        let path = self.engine.program_path.to_string_lossy().to_string();
+        let path = self.engine.program_path().to_string_lossy().to_string();
         let parsed = cqam_as::loader::load_program(&path)
             .map_err(|e| format!("Failed to reload program: {}", e))?;
         let warnings = parsed.warnings.clone();
@@ -967,7 +968,7 @@ impl AppState {
 
     /// Explain listing line numbers when the program has no source.
     pub fn note_synthetic_lines(&mut self) {
-        if self.engine.synthetic_lines {
+        if self.engine.synthetic_lines() {
             self.add_diagnostic(
                 "No source line info: using listing lines (line N = Nth entry in CODE pane)"
                     .to_string(),
@@ -1040,7 +1041,7 @@ mod tests {
         let mut app = app(vec![Instruction::ILdi { dst: 0, imm: 5 }, Instruction::Halt]);
         assert_eq!(app.focus, PaneFocus::Cmd, "CMD has focus at startup");
         press(&mut app, KeyCode::Char(' '));
-        assert_eq!(app.engine.ctx.pc, 1, "Space steps");
+        assert_eq!(app.engine.ctx().pc, 1, "Space steps");
         assert!(app.command_line.is_empty(), "and types nothing");
         // F10 still works afterwards.
         press(&mut app, KeyCode::F(10));
@@ -1054,7 +1055,7 @@ mod tests {
             press(&mut app, KeyCode::Char(c));
         }
         assert_eq!(app.command_line, "p R0");
-        assert_eq!(app.engine.ctx.pc, 0);
+        assert_eq!(app.engine.ctx().pc, 0);
     }
 
     #[test]

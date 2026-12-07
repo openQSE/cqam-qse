@@ -47,14 +47,14 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
                 panic!(
                     "Max cycles ({}) exceeded at PC 0x{:04X}",
                     engine.max_cycles(),
-                    engine.ctx.pc
+                    engine.ctx().pc
                 )
             }
             Some(StopReason::Error(msg)) => {
-                panic!("Runtime error at PC 0x{:04X}: {}", engine.ctx.pc, msg)
+                panic!("Runtime error at PC 0x{:04X}: {}", engine.ctx().pc, msg)
             }
             Some(StopReason::Breakpoint(id)) => {
-                panic!("Unexpected breakpoint {} at PC 0x{:04X}", id, engine.ctx.pc)
+                panic!("Unexpected breakpoint {} at PC 0x{:04X}", id, engine.ctx().pc)
             }
             Some(StopReason::Watchpoint(regs)) => {
                 panic!("Unexpected watchpoint trigger: {:?}", regs)
@@ -84,9 +84,9 @@ fn ghz_verify() {
     // ISTR R6, 3  =>  CMEM[3] = mode of measurement (0 or 2^N-1)
     // ISTR R7, 4  =>  CMEM[4] = entanglement flag (expect 1)
 
-    let mean = f64::from_bits(engine.ctx.cmem.load(0) as u64);
-    let variance = f64::from_bits(engine.ctx.cmem.load(1) as u64);
-    let entangled = engine.ctx.cmem.load(4);
+    let mean = f64::from_bits(engine.ctx().cmem.load(0) as u64);
+    let variance = f64::from_bits(engine.ctx().cmem.load(1) as u64);
+    let entangled = engine.ctx().cmem.load(4);
 
     println!("GHZ: mean = {:.4}, variance = {:.4}, entangled = {}", mean, variance, entangled);
 
@@ -114,9 +114,9 @@ fn bernstein_vazirani() {
     // ISTR R1, 0  =>  CMEM[0] = secret (21)
     // ISTR R6, 1  =>  CMEM[1] = recovered string
     // ISTR R8, 2  =>  CMEM[2] = success flag (1 if recovered == secret)
-    let secret = engine.ctx.cmem.load(0);
-    let recovered = engine.ctx.cmem.load(1);
-    let success = engine.ctx.cmem.load(2);
+    let secret = engine.ctx().cmem.load(0);
+    let recovered = engine.ctx().cmem.load(1);
+    let success = engine.ctx().cmem.load(2);
 
     println!("BV: secret={}, recovered={}, success={}", secret, recovered, success);
 
@@ -142,14 +142,14 @@ fn superdense_coding() {
     // ISTR R9, 5  =>  CMEM[5] = verify flag for msg 01
     // ISTR R10,6  =>  CMEM[6] = verify flag for msg 10
     // ISTR R11,7  =>  CMEM[7] = verify flag for msg 11
-    let msg0 = engine.ctx.cmem.load(0);
-    let msg1 = engine.ctx.cmem.load(1);
-    let msg2 = engine.ctx.cmem.load(2);
-    let msg3 = engine.ctx.cmem.load(3);
-    let v0 = engine.ctx.cmem.load(4);
-    let v1 = engine.ctx.cmem.load(5);
-    let v2 = engine.ctx.cmem.load(6);
-    let v3 = engine.ctx.cmem.load(7);
+    let msg0 = engine.ctx().cmem.load(0);
+    let msg1 = engine.ctx().cmem.load(1);
+    let msg2 = engine.ctx().cmem.load(2);
+    let msg3 = engine.ctx().cmem.load(3);
+    let v0 = engine.ctx().cmem.load(4);
+    let v1 = engine.ctx().cmem.load(5);
+    let v2 = engine.ctx().cmem.load(6);
+    let v3 = engine.ctx().cmem.load(7);
 
     println!("SDC: msg0={}, msg1={}, msg2={}, msg3={}", msg0, msg1, msg2, msg3);
     println!("     verify: v0={}, v1={}, v2={}, v3={}", v0, v1, v2, v3);
@@ -177,10 +177,10 @@ fn deutsch_jozsa() {
     // ISTR R5, 1  =>  CMEM[1] = balanced test verdict (expect 0 = balanced)
     // FSTR F0, 2  =>  CMEM[2] = P(|0>) for constant (expect ~1.0)
     // FSTR F1, 3  =>  CMEM[3] = P(|0>) for balanced (expect ~0.0)
-    let constant_verdict = engine.ctx.cmem.load(0);
-    let balanced_verdict = engine.ctx.cmem.load(1);
-    let p0_constant = f64::from_bits(engine.ctx.cmem.load(2) as u64);
-    let p0_balanced = f64::from_bits(engine.ctx.cmem.load(3) as u64);
+    let constant_verdict = engine.ctx().cmem.load(0);
+    let balanced_verdict = engine.ctx().cmem.load(1);
+    let p0_constant = f64::from_bits(engine.ctx().cmem.load(2) as u64);
+    let p0_balanced = f64::from_bits(engine.ctx().cmem.load(3) as u64);
 
     println!(
         "DJ: constant_verdict={}, balanced_verdict={}, P0_const={:.6}, P0_bal={:.6}",
@@ -205,8 +205,8 @@ fn quantum_teleportation() {
     // 1. The program halted successfully (no runtime errors)
     // 2. Alice's bits are valid (0, 1, 2, or 3 for 2 qubits)
     // 3. No quantum error was stored
-    let alice_bits = engine.ctx.cmem.load(2);
-    let error_flag = engine.ctx.cmem.load(999);
+    let alice_bits = engine.ctx().cmem.load(2);
+    let error_flag = engine.ctx().cmem.load(999);
 
     println!("Teleport: alice_bits={}, error_flag={}", alice_bits, error_flag);
 
@@ -216,7 +216,7 @@ fn quantum_teleportation() {
         alice_bits
     );
     assert_eq!(error_flag, 0, "no quantum error should have occurred");
-    assert!(engine.ctx.psw.trap_halt, "program should have halted normally");
+    assert!(engine.ctx().psw.trap_halt, "program should have halted normally");
 }
 
 // ===================================================================
@@ -232,15 +232,15 @@ fn test_ef_flag_ghz() {
     // with QOBSERVE (measurement), which clears SF, EF, and IF because
     // observation is not a superposition/entanglement/interference operation.
     assert!(
-        !engine.ctx.psw.ef,
+        !engine.ctx().psw.ef,
         "EF should be false after QOBSERVE (observation clears intent flags)"
     );
-    assert!(!engine.ctx.psw.sf, "SF should be false after QOBSERVE");
-    assert!(!engine.ctx.psw.inf, "IF should be false after QOBSERVE");
+    assert!(!engine.ctx().psw.sf, "SF should be false after QOBSERVE");
+    assert!(!engine.ctx().psw.inf, "IF should be false after QOBSERVE");
 
     // The program itself verified entanglement mid-execution via JMPF on
     // the EF flag and stored the result in CMEM[4].  That should be 1.
-    let entangled = engine.ctx.cmem.load(4);
+    let entangled = engine.ctx().cmem.load(4);
     assert_eq!(
         entangled, 1,
         "Program's own entanglement verification (CMEM[4]) should confirm entanglement"
@@ -257,7 +257,7 @@ fn ghz_stepping_with_breakpoints() {
 
     // Find the QPREP Q0, GHZS instruction (GHZ preparation).
     let qprep_pc = engine
-        .ctx
+        .ctx()
         .program
         .iter()
         .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
@@ -280,14 +280,14 @@ fn ghz_stepping_with_breakpoints() {
     // Verify Q0 is allocated and is a pure state via the backend.
     use cqam_core::quantum_backend::QuantumBackend;
 
-    let handle = engine.ctx.qregs[0].expect("Q0 should be allocated after QPREP");
+    let handle = engine.ctx().qregs[0].expect("Q0 should be allocated after QPREP");
 
-    let is_pure = engine.backend.is_pure(handle).expect("should be able to query state");
+    let is_pure = engine.backend().is_pure(handle).expect("should be able to query state");
     assert!(is_pure, "GHZ state should be pure, got density matrix");
 
-    let n = engine.backend.num_qubits(handle).unwrap();
-    let dim = engine.backend.dimension(handle).unwrap();
-    let probs = engine.backend.diagonal_probabilities(handle).unwrap();
+    let n = engine.backend().num_qubits(handle).unwrap();
+    let dim = engine.backend().dimension(handle).unwrap();
+    let probs = engine.backend().diagonal_probabilities(handle).unwrap();
 
     let p_zero = probs[0];
     let p_ones = probs[dim - 1];
@@ -335,7 +335,7 @@ fn bv_with_watchpoint() {
             Some(StopReason::Watchpoint(regs)) => {
                 assert!(regs.contains(&"R6".to_string()), "R6 should be in triggered list");
                 // At this point, R6 should contain the recovered secret.
-                let r6 = engine.ctx.iregs.as_slice()[6];
+                let r6 = engine.ctx().iregs.as_slice()[6];
                 println!("BV watchpoint: R6 changed to {}", r6);
                 // The first time R6 changes, it should be set to the mode of the measurement.
                 watchpoint_triggered = true;
@@ -350,7 +350,7 @@ fn bv_with_watchpoint() {
     assert!(watchpoint_triggered, "Watchpoint on R6 should have triggered");
 
     // Final verification: the recovered value should be 21.
-    let recovered = engine.ctx.cmem.load(1);
+    let recovered = engine.ctx().cmem.load(1);
     assert_eq!(recovered, 21, "recovered secret should be 21");
 }
 
@@ -368,11 +368,14 @@ fn test_df_cf_after_observe() {
 
     // QOBSERVE sets DF (sticky). DF is only cleared by QPREP or PSW::clear(),
     // neither of which occurs after QOBSERVE in this program.
-    assert!(engine.ctx.psw.df, "DF should be true after QOBSERVE (sticky decoherence flag)");
+    assert!(engine.ctx().psw.df, "DF should be true after QOBSERVE (sticky decoherence flag)");
 
     // The program runs HREDUCE after QOBSERVE, which clears CF.
     // No subsequent QOBSERVE/QMEAS re-sets it before HALT.
-    assert!(!engine.ctx.psw.cf, "CF should be false: HREDUCE clears the transient collapsed flag");
+    assert!(
+        !engine.ctx().psw.cf,
+        "CF should be false: HREDUCE clears the transient collapsed flag"
+    );
 }
 
 /// DF is sticky across kernels but cleared by QPREP. Use GHZ with a
@@ -384,7 +387,7 @@ fn test_df_sticky_across_kernels() {
 
     // Find the first QPREP Q0, GHZS (GHZ preparation) instruction.
     let qprep_pc = engine
-        .ctx
+        .ctx()
         .program
         .iter()
         .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
@@ -405,8 +408,11 @@ fn test_df_sticky_across_kernels() {
 
     // At the breakpoint (right after QPREP), DF should be false because
     // QPREP calls clear_decoherence().
-    assert!(!engine.ctx.psw.df, "DF should be false right after QPREP (QPREP clears decoherence)");
-    assert!(!engine.ctx.psw.cf, "CF should be false right after QPREP");
+    assert!(
+        !engine.ctx().psw.df,
+        "DF should be false right after QPREP (QPREP clears decoherence)"
+    );
+    assert!(!engine.ctx().psw.cf, "CF should be false right after QPREP");
 
     // Continue to completion. The GHZ program performs QOBSERVE, which
     // sets DF=true and it should remain set through subsequent operations
@@ -426,7 +432,7 @@ fn test_df_sticky_across_kernels() {
     // (for Q1, Q3 etc.) which clear DF. However, there is a final QOBSERVE
     // on Q3 (line 135) after HMERGE, so DF should be true at the end.
     assert!(
-        engine.ctx.psw.df,
+        engine.ctx().psw.df,
         "DF should be true after program completion (final QOBSERVE sets it)"
     );
 }
@@ -446,10 +452,10 @@ fn test_fk_mg_with_hfork_hmerge() {
     //   FK (forked) = false  (HMERGE clears it)
     //   MG (merged) = true   (HMERGE sets it)
     // No subsequent HFORK occurs before HALT, so these values persist.
-    assert!(!engine.ctx.psw.forked, "FK should be false after HMERGE (HMERGE clears forked)");
-    assert!(engine.ctx.psw.merged, "MG should be true after HMERGE (HMERGE sets merged)");
+    assert!(!engine.ctx().psw.forked, "FK should be false after HMERGE (HMERGE clears forked)");
+    assert!(engine.ctx().psw.merged, "MG should be true after HMERGE (HMERGE sets merged)");
 
     // Also verify via get_flag() with numeric IDs.
-    assert!(!engine.ctx.psw.get_flag(10), "get_flag(10) = FK should be false");
-    assert!(engine.ctx.psw.get_flag(11), "get_flag(11) = MG should be true");
+    assert!(!engine.ctx().psw.get_flag(10), "get_flag(10) = FK should be false");
+    assert!(engine.ctx().psw.get_flag(11), "get_flag(11) = MG should be true");
 }

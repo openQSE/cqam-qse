@@ -25,7 +25,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
         if is_focused { theme::style_border_focus() } else { theme::style_border_normal() };
 
     // Between HFORK and HMERGE, `thread N` selects whose registers to show.
-    let title = match app.engine.selected_thread {
+    let title = match app.engine.selected_thread() {
         0 => " STATE ".to_string(),
         t => format!(" STATE [thread {}] ", t),
     };

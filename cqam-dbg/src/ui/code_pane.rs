@@ -24,9 +24,9 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
 
     // Line numbers are listing positions when the program has no source.
     let mut title =
-        if app.engine.synthetic_lines { " CODE (listing lines) " } else { " CODE " }.to_string();
-    if app.engine.selected_thread != 0 {
-        title = format!("{}[thread {}] ", title, app.engine.selected_thread);
+        if app.engine.synthetic_lines() { " CODE (listing lines) " } else { " CODE " }.to_string();
+    if app.engine.selected_thread() != 0 {
+        title = format!("{}[thread {}] ", title, app.engine.selected_thread());
     }
     if let Some(cursor) = app.code_cursor {
         title =
@@ -40,7 +40,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let program = &app.engine.ctx.program;
+    let program = &app.engine.ctx().program;
     // The selected thread's PC (thread 0's, or a worker's after `thread N`).
     let pc = app.engine.view_pc();
     let visible_height = inner.height as usize;
@@ -53,7 +53,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
     let scroll = compute_scroll(app.code_scroll, app.code_target(), visible_height, program.len());
 
     // Width of the line-number column (lines increase, so the last is widest).
-    let line_width = app.engine.source_lines.last().map_or(0, |l| l.to_string().len());
+    let line_width = app.engine.source_lines().last().map_or(0, |l| l.to_string().len());
 
     // Build visible list items.
     let end = (scroll + visible_height).min(program.len());
@@ -91,7 +91,7 @@ fn compute_scroll(current_scroll: usize, pc: usize, visible_height: usize, total
 ///
 /// Format: `[BP] LINE PPPP  MNEMONIC OPERANDS`
 fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> ListItem<'static> {
-    let instr = &app.engine.ctx.program[idx];
+    let instr = &app.engine.ctx().program[idx];
     let is_current_pc = idx == pc;
     let is_cursor = app.code_cursor == Some(idx);
     let bp = app.engine.breakpoints.has_breakpoint_at(idx);
@@ -110,7 +110,7 @@ fn build_code_line(app: &AppState, idx: usize, pc: usize, line_width: usize) -> 
         None => (NO_BP_MARKER, theme::style_dimmed()),
     };
 
-    let line_no = app.engine.source_lines.get(idx).map_or_else(String::new, |l| l.to_string());
+    let line_no = app.engine.source_lines().get(idx).map_or_else(String::new, |l| l.to_string());
     let cursor_marker = if is_cursor { "\u{25B6}" } else { " " };
     let mut spans = vec![
         Span::styled(cursor_marker, theme::style_cursor()),
