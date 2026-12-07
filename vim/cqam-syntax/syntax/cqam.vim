@@ -7,8 +7,8 @@ if exists("b:current_syntax")
   finish
 endif
 
-" Case-sensitive matching (CQAM mnemonics are uppercase)
-syn case match
+" Mnemonics, registers and keyword operands may be written in any case
+syn case ignore
 
 " =============================================================================
 " Comments and pragmas

@@ -8,7 +8,7 @@ endif
 let b:did_indent = 1
 
 setlocal indentexpr=GetCqamIndent()
-setlocal indentkeys=o,O,0=LABEL:,0=.,0=HALT
+setlocal indentkeys=o,O,0=~label:,0=.
 
 function! GetCqamIndent()
   let lnum = prevnonblank(v:lnum - 1)
@@ -23,7 +23,7 @@ function! GetCqamIndent()
   if line =~ '^\.\(data\|code\|shared\|private\)\>'
     return 0
   endif
-  if line =~ '^LABEL:' || line =~ '^\w\+:'
+  if line =~? '^label:' || line =~ '^\w\+:'
     return 0
   endif
   if line =~ '^#!'
