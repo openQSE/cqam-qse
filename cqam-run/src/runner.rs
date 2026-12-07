@@ -603,11 +603,11 @@ fn cycle_limit_or(error: CqamError, fork_mgr: &mut ForkManager) -> Result<EarlyS
 /// use cqam_core::parser::parse_program;
 /// use cqam_run::runner::run_program;
 ///
-/// let source = "ILDI R0, 7\nILDI R1, 3\nIADD R2, R0, R1\nHALT\n";
+/// let source = "ildi r0, 7\nildi r1, 3\niadd r2, r0, r1\nhalt\n";
 /// let parsed = parse_program(source).unwrap();
 /// let result = run_program(parsed.instructions).unwrap();
 ///
-/// // R2 should contain 7 + 3 = 10
+/// // r2 holds 7 + 3 = 10
 /// assert_eq!(result.ctx().iregs.get(2).unwrap(), 10);
 /// ```
 pub fn run_program(program: Vec<Instruction>) -> Result<RunResult, CqamError> {

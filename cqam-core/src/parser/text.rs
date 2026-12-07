@@ -909,7 +909,7 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
 /// use cqam_core::instruction::Instruction;
 ///
 /// // Comments (# or //) and blank lines are ignored.
-/// let source = "ILDI R0, 3\nILDI R1, 4\nIADD R2, R0, R1\nHALT\n";
+/// let source = "ildi r0, 3\nildi r1, 4\niadd r2, r0, r1\nhalt\n";
 ///
 /// let parsed = parse_program(source).unwrap();
 /// assert_eq!(parsed.instructions.len(), 4);

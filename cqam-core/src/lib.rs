@@ -32,7 +32,7 @@
 //! Parse a program from text:
 //! ```
 //! use cqam_core::parser::parse_program;
-//! let parsed = parse_program("ILDI R0, 42\nHALT\n").unwrap();
+//! let parsed = parse_program("ildi r0, 42\nhalt\n").unwrap();
 //! assert_eq!(parsed.instructions.len(), 2);
 //! ```
 //!

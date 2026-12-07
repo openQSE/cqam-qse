@@ -270,7 +270,7 @@ pub fn assemble(instructions: &[Instruction]) -> Result<Program, CqamError> {
 /// ```
 /// use cqam_as::assemble_source;
 ///
-/// let result = assemble_source("ILDI R0, 42\nHALT\n").unwrap();
+/// let result = assemble_source("ildi r0, 42\nhalt\n").unwrap();
 /// assert_eq!(result.code.len(), 2);
 /// assert_eq!(result.entry_point, 0);
 /// ```
