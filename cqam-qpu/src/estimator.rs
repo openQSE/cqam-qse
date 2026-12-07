@@ -329,26 +329,25 @@ mod tests {
         assert_eq!(suggested, 100, "initial suggestion must be min_batch_size");
     }
 
+    /// The more shots at the same frequencies, the fewer further shots
+    /// are asked for, down to the minimum near convergence: a 50/50 split
+    /// needs about 3138 (it only checked the range, and dropped the first
+    /// suggestion unread).
     #[test]
     fn test_suggest_batch_size_decreases() {
-        let criterion = criterion_with(0.95, 0.05, 100);
-        let mut est = BayesianEstimator::new(criterion);
-
-        // Suggest with no data
-        let s0 = est.suggest_batch_size();
-
-        // Update with a large batch
-        let mut batch = BTreeMap::new();
-        batch.insert(0u64, 500u32);
-        batch.insert(1u64, 500u32);
-        est.update(&batch);
-
-        let s1 = est.suggest_batch_size();
-        // After 1000 shots, should suggest less or equal than the initial (clamped)
-        // Both are clamped to [100, 1000]; s1 should be <= s0 + some slack
-        // The main invariant: s1 is within the clamp range
-        assert!((100..=1000).contains(&s1));
-        let _ = s0;
+        let suggest = |each: u32| {
+            let mut est = BayesianEstimator::new(criterion_with(0.95, 0.02, 100));
+            est.update(&[(0, each), (1, each)].into());
+            est.suggest_batch_size()
+        };
+        let suggested = [1200, 1300, 1400, 1560].map(suggest);
+        let [a, b, c, d] = suggested;
+        assert!(1000 > a && a > b && b > c && c > 100, "{suggested:?}");
+        assert_eq!(d, 100, "{suggested:?}");
+        // Each about what the 3138 needed leave.
+        for (got, shots) in [(a, 2400), (b, 2600), (c, 2800)] {
+            assert!(got.abs_diff(3138 - shots) <= 10, "{suggested:?}");
+        }
     }
 
     #[test]
