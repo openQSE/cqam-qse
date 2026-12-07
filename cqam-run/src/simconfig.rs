@@ -95,7 +95,11 @@ fn default_fidelity_threshold() -> Option<f64> {
 /// Shared by `cqam-run` and `cqam-dbg`, so one file configures both.
 /// All fields are `Option<T>` to support partial TOML files; `None` means
 /// "use the hardcoded default" and is handled by the runner at startup.
+/// A key that is not a field is an error, so a misspelt one is not
+/// silently ignored; the fields set from the command line only (`backend`
+/// and the QPU settings) cannot be read from a file.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SimConfig {
     /// Minimum acceptable purity Tr(rho^2) of a quantum register.
     ///

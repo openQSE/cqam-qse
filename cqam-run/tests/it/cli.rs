@@ -45,3 +45,23 @@ fn verbose_output_shows_no_credential() {
     assert!(stderr.contains("Config: "), "{}", stderr);
     assert!(!stderr.contains("SECRET"), "{}", stderr);
 }
+
+/// Load `content` as a config file.
+fn load_config(name: &str, content: &str) -> Result<SimConfig, String> {
+    let dir = std::env::temp_dir().join(format!("cqam-run-config-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, content).unwrap();
+    SimConfig::load(path.to_str().unwrap()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_misspelt_config_key_is_an_error() {
+    let err = load_config("typo.toml", "max_cycle = 5\n").unwrap_err();
+    assert!(err.contains("unknown field `max_cycle`"), "{}", err);
+    // Credentials are not read from files.
+    let err = load_config("token.toml", "ibm_token = \"abc\"\n").unwrap_err();
+    assert!(err.contains("unknown field `ibm_token`"), "{}", err);
+    let example = concat!(env!("CARGO_MANIFEST_DIR"), "/example_config.toml");
+    assert_eq!(SimConfig::load(example).unwrap().max_cycles, Some(500));
+}
