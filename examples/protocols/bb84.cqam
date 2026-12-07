@@ -1,0 +1,201 @@
+# examples/protocols/bb84.cqam
+# BB84 quantum key distribution, and an eavesdropper it detects.
+#
+# For each qubit Alice picks a random bit and a random basis, Z (|0>, |1>)
+# or X (H|0>, H|1>), and sends the bit encoded in that basis. Bob measures
+# in a random basis of his own. They then announce their bases, not the
+# bits, and keep the bits where the bases agree (sifting): those agree
+# exactly, so they share a random key. Eve, who intercepts each qubit,
+# measures it in a basis she guesses, and resends what she saw, guesses
+# wrong half the time; then Bob's bit is random, and a quarter of the
+# sifted bits disagree. Alice and Bob compare part of the key: a quantum
+# bit error rate (QBER) near 25% means someone was listening.
+#
+# The random choices are quantum too: one sample of four qubits in the
+# uniform state gives four random bits.
+#
+# qubits: 1 (and 4 for the random bits); runs on: simulator, qpu
+# expect: without eve:
+# expect: QBER 0.0000
+# expect: with eve:
+# expect: check: ok
+# also: --backend mock
+#! qubits 1
+
+.equ sent, 512                  # qubits per session
+.equ shown, 40                  # key bits printed
+.equ alice_key, 4096            # the first sifted bits of each key
+.equ bob_key, 4160
+
+.data
+without_msg:
+    .ascii "without eve:\n"
+with_msg:
+    .ascii "with eve:\n"
+sift_fmt:
+    .ascii "  %d qubits sent, %d with the same basis, %d of those differ: QBER %.4f\n"
+alice_msg:
+    .ascii "  alice "
+bob_msg:
+    .ascii "  bob   "
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 1                # mask and qubit 0
+    ildi r11, 4                # qubits of the random register
+
+    ildi r0, @without_msg
+    ildi r1, @without_msg.strlen
+    ecall print_str
+    ildi r15, 0                # r15 = 1 when eve listens
+    call session
+    fmov f12, f1               # f12 = QBER without eve
+
+    ildi r0, @with_msg
+    ildi r1, @with_msg.strlen
+    ecall print_str
+    ildi r15, 1
+    call session
+
+# check: no errors without eve; with eve, within 0.1 of 1/4 (about four
+# standard errors of ~256 sifted bits)
+    fldi f2, 0
+    feq r8, f12, f2
+    fldi f2, 1
+    fldi f3, 4
+    fdiv f2, f2, f3
+    fsub f2, f1, f2
+    fmul f2, f2, f2
+    fldi f3, 1
+    fldi f4, 100
+    fdiv f3, f3, f4            # 0.1^2
+    flt r9, f2, f3
+    iand r9, r8, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# session: send the qubits, eve listening if r15 = 1; print the sifted
+# counts and the first bits of both keys; f1 = QBER
+session:
+    ildi r12, 0                # r12 = qubits sent
+    ildi r13, 0                # r13 = sifted
+    ildi r14, 0                # r14 = sifted bits that differ
+send:
+# Four random bits: alice's bit (8), alice's basis (4), bob's (2), eve's (1)
+    qprepn q1, unif, r11
+    qobserve h1, q1, sample
+    hreduce round, h1, r7
+
+# Alice: |bit> in her basis
+    qprep q0, zero
+    ildi r9, 8
+    iand r9, r7, r9
+    jz alice_basis
+    qflip q0, q0, r10
+alice_basis:
+    ildi r9, 4
+    iand r9, r7, r9
+    jz eve
+    qhadm q0, q0, r10
+
+# Eve: measure in her basis and resend what she saw
+eve:
+    jif r15, eve_listens
+    jmp bob
+eve_listens:
+    iand r9, r7, r10
+    jz eve_measure
+    qhadm q0, q0, r10
+eve_measure:
+    qobserve h0, q0, sample
+    hreduce round, h0, r8
+    qprep q0, zero
+    jif r8, eve_flip
+    jmp eve_basis
+eve_flip:
+    qflip q0, q0, r10
+eve_basis:
+    iand r9, r7, r10
+    jz bob
+    qhadm q0, q0, r10
+
+# Bob: measure in his basis
+bob:
+    ildi r9, 2
+    iand r9, r7, r9
+    jz bob_measure
+    qhadm q0, q0, r10
+bob_measure:
+    qobserve h0, q0, sample
+    hreduce round, h0, r8      # r8 = bob's bit
+
+# Sift: keep the bit if the bases agree
+    ishr r4, r7, 2
+    iand r4, r4, r10           # alice's basis
+    ishr r5, r7, 1
+    iand r5, r5, r10           # bob's basis
+    icmp r4, r5
+    jne next
+    ishr r4, r7, 3             # alice's bit
+    icmpi r13, @shown
+    jge counted
+    ildi r9, @alice_key
+    iadd r9, r9, r13
+    istrx r4, r9
+    ildi r9, @bob_key
+    iadd r9, r9, r13
+    istrx r8, r9
+counted:
+    iinc r13
+    ixor r4, r4, r8
+    iadd r14, r14, r4
+next:
+    iinc r12
+    icmpi r12, @sent
+    jlt send
+
+    cvtif f1, r14
+    cvtif f2, r13
+    fdiv f1, f1, f2
+    imov r2, r12
+    imov r3, r13
+    imov r4, r14
+    ildi r0, @sift_fmt
+    ildi r1, @sift_fmt.strlen
+    ecall print_str
+    ildi r0, @alice_msg
+    ildi r1, @alice_msg.strlen
+    ecall print_str
+    ildi r6, @alice_key
+    call print_bits
+    ildi r0, @bob_msg
+    ildi r1, @bob_msg.strlen
+    ecall print_str
+    ildi r6, @bob_key
+    call print_bits
+    ret
+
+# print_bits: the first bits of the key at r6, as 0 and 1
+print_bits:
+    ildi r5, 0
+bit:
+    ildx r0, r6
+    ildi r9, 48
+    iadd r0, r0, r9            # '0' + bit
+    ecall print_char
+    iinc r6
+    iinc r5
+    icmpi r5, @shown
+    jlt bit
+    ildi r0, 10
+    ecall print_char
+    ret
