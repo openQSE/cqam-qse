@@ -166,13 +166,14 @@ proptest! {
     }
 
     /// A whole image's disassembly assembles back to the same code, cells
-    /// and metadata: zero runs written as `.org`, `.shared` at its base.
+    /// and metadata: zero runs written as `.org`, `.shared` at its base,
+    /// past the data (the two may not overlap).
     #[test]
     fn image_disassembly_reassembles(
         words in prop::collection::vec(instruction_word(), 0..32),
         data in prop::collection::vec(cell(), 0..40),
         shared in prop::collection::vec(cell(), 1..40),
-        shared_base in 0u16..=65000,
+        shared_gap in 0u16..=65000,
         private_size in any::<u16>(),
         qubits in prop::option::of(1u8..=16),
         threads in prop::option::of(1u16..=256),
@@ -187,6 +188,7 @@ proptest! {
             })
             .collect();
         let mut result = assemble(&instructions).unwrap();
+        let shared_base = data.len() as u16 + shared_gap;
         result.data_cells = data;
         result.shared_cells = shared;
         result.shared_base = shared_base;
