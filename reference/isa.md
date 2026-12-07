@@ -254,7 +254,7 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 | Hybrid | `h0-h7` | 8 | `HybridValue` | `qobserve` output, `hreduce` input |
 
 `HybridValue` is a tagged union: `Empty`, `Int(i64)`, `Float(f64)`,
-`Complex(C64)`, `Dist(Vec<(u64, f64)>)` (a distribution, from `qobserve`),
+`Dist(Vec<(u64, f64)>)` (a distribution, from `qobserve`),
 `Hist(ShotHistogram)` (the outcomes of a multi-shot run), or `DeviceDist` (a
 distribution left on the GPU that computed it).
 
@@ -352,35 +352,40 @@ The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf
 
 | Name | Value | Mnemonic | Unitary | Description |
 |------|-------|----------|---------|-------------|
-| `INIT` | 0 | `unit` | H^n | Uniform superposition (ignores input state) |
-| `ENTANGLE` | 1 | `entg` | CNOT_{0,1} | CNOT gate between qubit 0 (control) and qubit 1 (target) |
-| `FOURIER` | 2 | `qfft` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N) |
-| `diff` | 3 | `diff` | D = 2\|s><s\| - I | Grover diffusion operator; D[j][k] = 2/N - delta(j,k) |
-| `grov` | 4 | `grov` | D * O | One Grover iteration: oracle phase-flip at ctx0, then diffusion |
-| `drot` | 5 | `drot` | exp(i*theta*k) | Diagonal rotation; theta from F-file via `qkernelf` |
-| `phsh` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
-| `qift` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform |
-| `ctlu` | 8 | `ctlu` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
-| `diag` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs; R[ctx1] = N must equal the register's dimension |
-| `perm` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |
+| `init` | 0 | `unit` | H^n | Uniform superposition (ignores input state) |
+| `entangle` | 1 | `entg` | CNOT_{0,1} | CNOT gate between qubit 0 (control) and qubit 1 (target) |
+| `fourier` | 2 | `qfft` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N) |
+| `diffuse` | 3 | `diff` | D = 2\|s><s\| - I | Grover diffusion operator; D[j][k] = 2/N - delta(j,k) |
+| `grover_iter` | 4 | `grov` | D * O | One Grover iteration: oracle phase-flip at ctx0, then diffusion |
+| `rotate` | 5 | `drot` | exp(i*theta*k) | Diagonal rotation; theta from F-file via `qkernelf` |
+| `phase_shift` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
+| `fourier_inv` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform |
+| `controlled_u` | 8 | `ctlu` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
+| `diagonal_unitary` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs; R[ctx1] = N must equal the register's dimension |
+| `permutation` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |
 
 ### 4.3 PSW Flag IDs (used by `jmpf`)
 
-`jmpf` takes a flag name mnemonic as its first operand (e.g., `jmpf ef, label`).
-SF, EF, and IF are intent-based flags: they are set by the identity of the quantum
-operation applied, not by dynamic state inspection.
+`jmpf` and `jmpfn` take a flag name mnemonic as their first operand (e.g.,
+`jmpf ef, label`). SF, EF, and IF are intent-based flags: every quantum
+operation that leaves a state sets or clears all three by what it does, not by
+inspecting the state, and `qobserve`, `qload` and `qstore` clear them.
 
 | Name | ID | PSW field | Set by | Description |
 |------|----|-----------|--------|-------------|
 | `ZF` | 0 | `psw.zf` | arithmetic ops | Zero: last arithmetic result was zero |
 | `NF` | 1 | `psw.nf` | arithmetic ops | Negative: last arithmetic result was negative |
-| `OF` | 2 | `psw.of` | arithmetic ops | Overflow (reserved; not fully implemented) |
+| `OF` | 2 | `psw.of` | arithmetic ops | Overflow: signed overflow of the last `iadd`, `isub`, `imul`, `iinc`, `idec`, `icmp` or `icmpi`; an infinite float result; a lossy `cvtif`, `cvtfi` or `cvtzf`. Bitwise ops, `imov`, `idiv` and `imod` clear it |
 | `PF` | 3 | `psw.pf` | comparison ops | Predicate: set by comparison instructions |
-| `QF` | 4 | `psw.qf` | `qprep`/`qkernel` | Quantum active: at least one Q register is occupied |
-| `SF` | 5 | `psw.sf` | `qkernel` intent | Superposition created: set by kernels that create superposition (`unit`, `qfft`, `qift`, `diff`, `grov`, `drot`, `phsh`) |
-| `EF` | 6 | `psw.ef` | `qkernel` intent | Entanglement created: set by kernels that create entanglement (`entg`, `grov`, `ctlu`) and by `qprep bell`/`ghzs` |
-| `HF` | 7 | `psw.hf` | `hfork`/`hmerge` | Hybrid mode: inside an `hfork`/`hmerge` block |
-| `IF` | 12 | `psw.if_flag` | `qkernel` intent | Interference: set by kernels that exploit interference (`qfft`, `qift`, `diff`, `grov`) |
+| `QF` | 4 | `psw.qf` | quantum ops | Quantum section active: set by preparations and gates, cleared by `qobserve` |
+| `SF` | 5 | `psw.sf` | quantum op intent | Superposition: kernels `unit`, `entg`, `qfft`, `qift`, `diff`, `grov`, `drot`, `ctlu`; `qhadm`, `qrot`, `qencode`, `qmixed`, `qpreps`/`qprepsm`, `qcustom`; `qprep` of a superposed distribution |
+| `EF` | 6 | `psw.ef` | quantum op intent | Entanglement: kernels `entg`, `ctlu`; `qcnot`, `qcz`, `qcustom`; `qprep bell`/`ghzs` |
+| `HF` | 7 | `psw.hf` | `hfork`/`hmerge` | Hybrid mode: set by `hfork` and `hmerge`, never cleared |
+| `DF` | 8 | `psw.df` | measurement | Decohered: set by `qobserve`, `qmeas` or an operation leaving a mixed state; cleared by a preparation |
+| `CF` | 9 | `psw.cf` | measurement | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
+| `FK` | 10 | `psw.forked` | `hfork` | Forked: set by `hfork`, cleared by `hmerge` |
+| `MG` | 11 | `psw.merged` | `hmerge` | Merged: set by `hmerge`, cleared by `hfork` |
+| `IF` | 12 | `psw.inf` | quantum op intent | Interference: kernels `qfft`, `qift`, `diff`, `grov`, `phsh`, `diag` |
 | `AF` | 13 | `psw.af` | `hatms`/`hatme` | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
 | `NW` | 14 | `psw.norm_warn` | `qpreps`/`qprepsm` | Normalization warning: set when auto-correction was applied; cleared at the start of each `qpreps`/`qprepsm` call |
 
@@ -388,19 +393,19 @@ operation applied, not by dynamic state inspection.
 
 | Name | Value | Type | Description |
 |------|-------|------|-------------|
-| `arithmetic` | 0 | Maskable | `idiv`/`imod` by zero, or of -2^63 by -1 (the quotient overflows) |
+| `arithmetic` | 0 | Maskable | `idiv`/`imod` by zero, or of -2^63 by -1 (the quotient overflows); `fsqrt` of a negative; `iqcfg` with no valid qubit count |
 | `quantum_error` | 1 | Maskable | Quantum fidelity below threshold |
-| `sync_failure` | 2 | Maskable | Hybrid synchronisation failure |
+| `sync_failure` | 2 | Maskable | Reserved for synchronisation failures: no instruction raises it (they are `ForkError`s) |
 
-Note: `halt` and `IllegalPC` are non-maskable (NMI) traps and cannot be
-overridden with `setiv`.
+Note: `halt` is a non-maskable trap and cannot be overridden with `setiv`.
+Running past the last instruction ends the program.
 
 Runtime errors produced by the parallel execution model are reported as
 `CqamError` variants rather than ISA traps:
 
 | Error | Trigger |
 |-------|---------|
-| `SharedMemoryViolation` | Write to `.shared` memory region outside an `hatms`/`hatme` atomic section |
+| `SharedMemoryViolation` | Write to `.shared` memory region outside an `hatms`/`hatme` atomic section, in a region running more than one thread |
 | `QuantumInAtomicSection` | Quantum instruction issued between `hatms` and `hatme` |
 | `ForkError` | `hfork`, `hmerge`, `hatms` or `hatme` misused, or a thread synchronization failure (e.g., a barrier a thread cannot reach) |
 
@@ -414,7 +419,8 @@ Output register file depends on the function ID:
 - IDs 11-12: result written to integer register file (R).
 - IDs 14-15: result written to complex register file (Z).
 
-The complex functions (6-9, 14 and 15) take a Float H value x as the
+A distribution is a Dist, a Hist or a DeviceDist; functions 0-5 reduce one to
+its mean. The complex functions (6-9, 14 and 15) take a Float H value x as the
 complex number x + 0i: no instruction puts a complex value in an H
 register. Any other H value is a type error.
 
@@ -422,21 +428,21 @@ register. Any other H value is a type error.
 |------|----|----------|-------|--------|---------|
 | `round` | 0 | `round` | Float/Int H value | R | round to nearest integer |
 | `floor` | 1 | `floor` | Float/Int H value | R | floor toward -infinity |
-| `CEIL` | 2 | `ceili` | Float/Int H value | R | ceiling toward +infinity |
+| `ceil` | 2 | `ceili` | Float/Int H value | R | ceiling toward +infinity |
 | `trunc` | 3 | `trunc` | Float/Int H value | R | truncate toward zero |
-| `ABS` | 4 | `absol` | Float/Int H value | R | absolute value as integer |
-| `NEGATE` | 5 | `negat` | Float/Int H value | R | negate as integer |
-| `MAGNITUDE` | 6 | `magni` | Float H value (x + 0i) | F | sqrt(re^2 + im^2) |
+| `abs` | 4 | `absol` | Float/Int H value | R | absolute value as integer |
+| `negate` | 5 | `negat` | Float/Int H value | R | negate as integer |
+| `magnitude` | 6 | `magni` | Float H value (x + 0i) | F | sqrt(re^2 + im^2) |
 | `phase` | 7 | `phase` | Float H value (x + 0i) | F | atan2(im, re) |
-| `REAL` | 8 | `realp` | Float H value (x + 0i) | F | real part |
-| `IMAG` | 9 | `imagp` | Float H value (x + 0i) | F | imaginary part |
-| `MEAN` | 10 | `meant` | Dist H value | F | sum(x_k * p_k) |
-| `MODE` | 11 | `modev` | Dist H value | R | most probable basis state |
-| `ARGMAX` | 12 | `argmx` | Dist H value | R | index of most probable state |
-| `VARIANCE` | 13 | `varnc` | Dist H value | F | sum(p_k * (x_k - mean)^2) |
-| `CONJ_Z` | 14 | `conjz` | Float H value (x + 0i) | Z | Z[dst] = (re, -im) |
-| `NEGATE_Z` | 15 | `negtz` | Float H value (x + 0i) | Z | Z[dst] = (-re, -im) |
-| `EXPECT` | 16 | `expct` | Dist H value | F | sum_k eigenvalue_k * p_k; eigenvalues from CMEM[R[ctx]..+n] |
+| `real` | 8 | `realp` | Float H value (x + 0i) | F | real part |
+| `imag` | 9 | `imagp` | Float H value (x + 0i) | F | imaginary part |
+| `mean` | 10 | `meant` | distribution; Int/Float as itself | F | sum(x_k * p_k) |
+| `mode` | 11 | `modev` | distribution; Int as itself | R | most probable basis state |
+| `argmax` | 12 | `argmx` | distribution; Int as itself | R | index of most probable state |
+| `variance` | 13 | `varnc` | distribution; Int/Float | F | sum(p_k * (x_k - mean)^2) |
+| `conj_z` | 14 | `conjz` | Float H value (x + 0i) | Z | Z[dst] = (re, -im) |
+| `negate_z` | 15 | `negtz` | Float H value (x + 0i) | Z | Z[dst] = (-re, -im) |
+| `expect` | 16 | `expct` | distribution | F | sum_k eigenvalue_k * p_k; eigenvalue_k (f64 bits) in CMEM[R[dst] + k], R[dst] being the R register numbered like the F destination |
 
 ### 4.6 Observation Mode IDs (`ObserveMode`, used by `qobserve`)
 
@@ -444,7 +450,7 @@ Used by `qobserve`. All modes are destructive: Q[src] is consumed.
 
 | Name | Value | Output Type | Description |
 |------|-------|-------------|-------------|
-| `dist` | 0 | Dist(Vec<(u16, f64)>) | Full diagonal probability distribution |
+| `dist` | 0 | Dist(Vec<(u64, f64)>) | Full diagonal probability distribution (DeviceDist on the wgpu engine) |
 | `prob` | 1 | Float(f64) | Single basis-state probability at index R[ctx0] |
 | `sample` | 3 | Int(i64) | One basis-state index drawn from the Born distribution; sets ZF when it is 0 |
 
@@ -452,11 +458,13 @@ Mode 2 is reserved: a mode 2 word does not decode.
 
 ### 4.7 File Selector IDs (`FileSel`, used by `qencode`)
 
-| Name | Value | Register File | Element Type |
-|------|-------|---------------|-------------|
-| `r_file` | 0 | R (integer) | i64 cast to (f64, 0.0) |
-| `f_file` | 1 | F (float) | f64 as (val, 0.0) |
-| `z_file` | 2 | Z (complex) | (f64, f64) used directly |
+The source text gives the selector as its number.
+
+| Value | Register File | Element Type |
+|-------|---------------|-------------|
+| 0 | R (integer) | i64 cast to (f64, 0.0) |
+| 1 | F (float) | f64 as (val, 0.0) |
+| 2 | Z (complex) | (f64, f64) used directly |
 
 ---
 
@@ -481,7 +489,7 @@ cells (real part at addr, imaginary part at addr+1).
 | Property | Value |
 |----------|-------|
 | Size | 256 slots |
-| Slot type | `Option<DensityMatrix>` |
+| Slot type | `Option<QRegHandle>` (a state the backend holds) |
 | Address type | `u8` (0x00 to 0xFF) |
 | Initial state | All empty (None) |
 | Access instructions | `qload`, `qstore` |
