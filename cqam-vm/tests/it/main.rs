@@ -9,6 +9,7 @@ mod dataflow_e2e_tests;
 mod device_dist;
 mod executor_tests;
 mod flag_semantics;
+mod histogram_fmt;
 mod hybrid_tests;
 mod interrupt_tests;
 mod psw_tests;

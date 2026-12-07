@@ -10,7 +10,7 @@ use cqam_core::shot::ShotHistogram;
 /// * `value` - The HybridValue to format
 /// * `mode` - Visualization mode (0=table, 1=bar, 2=sorted-by-state, 3=top-k)
 /// * `top_k` - Number of top outcomes to show (mode 3 only)
-/// * `num_qubits` - Qubit count for binary state labels
+/// * `num_qubits` - Qubit count: the fewest digits of a state label
 pub fn format_histogram(
     h_index: u8,
     value: &HybridValue,
@@ -34,6 +34,14 @@ pub fn format_histogram(
     }
 }
 
+/// The digits of a table's state labels: the program's qubit count, or
+/// more when an outcome needs more (that of a register `qtensor` widened),
+/// so that every label in the table has as many.
+fn label_width(num_qubits: u8, outcomes: impl Iterator<Item = u64>) -> usize {
+    let widest = outcomes.max().map_or(0, |k| (u64::BITS - k.leading_zeros()) as usize);
+    usize::from(num_qubits).max(widest)
+}
+
 fn format_dist(
     h_index: u8,
     entries: &[(u64, f64)],
@@ -41,7 +49,7 @@ fn format_dist(
     top_k: u32,
     num_qubits: u8,
 ) -> String {
-    let width = num_qubits as usize;
+    let width = label_width(num_qubits, entries.iter().map(|&(state, _)| state));
     let mut lines = Vec::new();
 
     // Sort entries
@@ -109,7 +117,7 @@ fn format_dist(
 }
 
 fn format_hist(h_index: u8, hist: &ShotHistogram, mode: u32, top_k: u32, num_qubits: u8) -> String {
-    let width = num_qubits as usize;
+    let width = label_width(num_qubits, hist.counts.keys().copied());
     let total = hist.total_shots;
     let mut lines = Vec::new();
 

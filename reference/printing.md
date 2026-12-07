@@ -361,7 +361,10 @@ taken from `ctx.config.default_qubits`, which is set by the `--qubits N` command
 flag, the `#! qubits N` pragma or the config file's `default_qubits`, in that order
 of precedence.  A 3-qubit program labels states as `|000>`
 through `|111>`; a 16-qubit program labels them as `|0000000000000000>` through
-`|1111111111111111>`.
+`|1111111111111111>`.  When an outcome needs more digits (a register that `qtensor`
+made wider than the qubit count), every label of that table has as many as the
+largest outcome: a 4-qubit `qtensor` result in a 3-qubit program is labelled `|0000>`
+through `|1111>`.
 
 ### Complete Example — Uniform Superposition
 
