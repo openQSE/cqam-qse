@@ -761,12 +761,12 @@ cargo run --bin cqam2qasm -- <file.cqam> [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `-o <file>` | Output file path (default: stdout) |
-| `--fragment` | Emit body only — no header, no declarations, no kernel definitions |
+| `-o, --out <file>` | Output file path (default: stdout) |
+| `--fragment` | Emit body only — no header, no declarations, no kernel or gate subroutine definitions (the body still calls them) |
 | `--expand` | Write each kernel's circuit inline (the default without `--fragment`) |
 | `--no-expand` | Call kernels as subroutines instead (the default with `--fragment`) |
 | `--strict` | Refuse a program with an instruction the QASM does not implement |
-| `--doc` | Print the CQAM instruction reference |
+| `--doc` | Print the instruction mnemonics by class |
 
 Example:
 
@@ -1086,7 +1086,7 @@ default implementation uses the `apply_*` methods and `replace_state`.
 |----------|----------|
 | [ISA Reference Card](reference/isa.md) | Complete instruction table, encoding formats, all named constants, binary file format |
 | [Machine Specification](reference/spec.md) | Register files, memory banks, PSW, interrupt model, quantum simulation model (dual backends, fidelity metrics), hybrid execution model, formal operational semantics |
-| [Binary Encoding Reference](reference/opcodes.md) | 32-bit word layout, opcode table, bit-field assignments for all encoding formats |
+| [Binary Opcode Reference](reference/opcodes.md) | 32-bit word layout, opcode table, bit-field assignments for all encoding formats |
 | [QASM Generation Semantics](reference/qasm.md) | Codegen pipeline, emit modes, kernel circuits |
 | [Instruction Examples](reference/examples.md) | Text-format syntax for every instruction with annotated usage examples |
 | [Printing Reference](reference/printing.md) | `ecall print_str`, `print_hist` and `print_cmpx`: format directives, display modes, output formats |
