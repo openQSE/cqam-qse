@@ -127,24 +127,24 @@ Eleven quantum kernels are provided as ISA-level operations:
 
 ## Data Parallelism
 
-The `cqam-sim` and `cqam-vm` crates use [Rayon](https://github.com/rayon-rs/rayon) for
-data-parallel execution of computationally intensive simulation operations. Parallelism is
-applied selectively: a threshold of `PAR_THRESHOLD = 256` (corresponding to 8 or more qubits)
-gates entry to the thread pool, and all operations fall back to sequential iteration below
-that threshold to avoid scheduling overhead on small registers.
+The CPU simulation uses [Rayon](https://github.com/rayon-rs/rayon) to spread
+large loops over the machine's cores. Small registers stay sequential, where
+the threads would cost more than they save, and the results are the same, to
+the bit, on either side of the thresholds and from one run to the next.
 
-Operations parallelized in `cqam-sim`:
-
-- **Density matrix:** `apply_unitary`, `apply_two_qubit_gate`, `partial_trace_b`, `purity`,
-  `tensor_product`, `eigenvalues`, `diagonal_probabilities`, `von_neumann_entropy`
-- **Statevector:** `apply_unitary`, `apply_single_qubit_gate`, `apply_two_qubit_gate`,
-  `measure_qubit`, `tensor_product`, `diagonal_probabilities`
-- **Kernels:** the `apply_sv` methods of the `grover_iter`, `diffuse`, `rotate`, `phase_shift`,
-  `fourier`, `diagonal`, and `permutation` kernels
-
-Operations parallelized in `cqam-vm`:
-
-- **`hreduce` reductions:** MEAN, VARIANCE, MODE, ARGMAX, and EXPECT
+- **Gates, kernels and noise channels** (`cqam-engine`): each primitive is
+  applied in place, in parallel blocks from 4096 entries (`PAR_MIN_LEN`): a
+  statevector of 12 or more qubits, a density matrix of 6 or more.
+- **Other state operations** (`cqam-sim`, from `PAR_THRESHOLD = 256` items):
+  `measure_qubit`, `diagonal_probabilities`, `tensor_product`,
+  `partial_trace_b`, `purity`, `eigenvalues` and `von_neumann_entropy`, and
+  the `Kernel` implementations of `diffuse`, `rotate`, `fourier`, `diagonal`
+  and `permutation` (the library API; the VM's kernels run in the engine).
+- **`hreduce`** (`cqam-vm`): `mean`, `variance`, `mode`, `argmax` and
+  `expect`.
+- **Shot mode** (`cqam-run`): the shots of a section that must be replayed
+  (see Shot Mode) run on several threads, each shot on its own random
+  streams.
 
 Rayon's work-stealing thread pool is cross-platform and runs without modification on Linux,
 macOS, and Windows.
