@@ -465,21 +465,27 @@ with `IbmError::UnexpectedStatus`. A timeout returns `IbmError::Timeout`.
 
 **Step 11 — Adaptive shot loop and convergence.**
 
-The shot loop in `IbmQpuBackend::submit` does not necessarily submit all
-`shot_budget` shots at once. Instead, it iterates:
+`IbmQpuBackend::submit`, like every QPU backend's, runs the shared shot loop
+`cqam_qpu::adaptive::run`, which need not spend the whole `shot_budget`. It
+iterates:
 
-1. Submit a batch of `convergence.min_batch_size` shots (or the remaining
-   budget, whichever is smaller).
-2. Pass the batch counts to `BayesianEstimator::update`.
-3. If `BayesianEstimator::is_converged` returns true, stop early.
-4. Otherwise, if budget remains, submit another batch.
+1. Submit a job of `convergence.min_batch_size` shots (or the remaining
+   budget, whichever is smaller). The budget is charged the shots asked for.
+2. Pass the job's counts to `BayesianEstimator::update`.
+3. If `BayesianEstimator::is_converged` returns true, stop.
+4. Otherwise, if budget remains, submit another job of as many shots as
+   `BayesianEstimator::suggest_batch_size` expects convergence to need,
+   between `min_batch_size` and `max_batch_size`.
 
 The QASM string is generated once before the loop and the transpilation is not
-repeated across batches. Only the shot count per batch varies. In practice, the
-adaptive convergence criterion (a Bayesian estimator: each outcome's
-probability has a Jeffreys Beta posterior, and must lie within +-0.02 of its
-estimate with 95% probability) achieves convergence with 40–60% fewer
-shots than a fixed-count baseline on typical distributions.
+repeated across jobs. Only the shot count per job varies. The estimates have
+converged when, by the posterior (a Jeffreys Beta posterior for each outcome's
+probability), every outcome's probability lies within `max_error` (0.02) of
+its estimate at once with probability `confidence` (0.95). At those defaults a
+50/50 split converges at about 3140 shots, eight equal outcomes at about 2060,
+and a deterministic outcome after its first 100. A `qobserve` in `prob` mode
+waits only for its target's probability, and one in `sample` mode takes one
+shot.
 
 **Step 12 — Parse results and write to VM registers.**
 
@@ -1001,7 +1007,7 @@ even when `cqam-run` is built without `--features ibm`.
 
 | File | Lines | Role |
 |---|---|---|
-| `cqam-qpu-ibm/src/backend.rs` | 466 | `IbmQpuBackend`: QpuBackend impl, adaptive shot loop, `from_device`, `with_poll_timeout` |
+| `cqam-qpu-ibm/src/backend.rs` | 430 | `IbmQpuBackend`: QpuBackend impl, submit through the shared shot loop, `from_device`, `with_poll_timeout` |
 | `cqam-qpu-ibm/src/rest.rs` | 1250 | `IbmRestClient`: IAM auth, CRN discovery, job lifecycle, retry policy, result parsing |
 | `cqam-qpu-ibm/src/qasm.rs` | 455 | OpenQASM 2.0 emitter: `circuit_to_qasm3`, `write_f64` |
 | `cqam-qpu-ibm/src/ffi.rs` | 354 | Raw FFI bindings: `QkCircuit`, `QkTarget`, `QkGate` constants, `extern "C"` |
