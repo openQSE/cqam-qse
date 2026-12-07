@@ -575,13 +575,19 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
                 ce
             })?;
 
-        let raw = self.qpu.submit(&native_circuit, &self.convergence, self.shot_budget)?;
+        // A sample is one shot of the circuit, a draw from its outcomes'
+        // distribution: all the mode asks for. The other modes estimate
+        // probabilities and may take the whole budget.
+        let sample = matches!(mode, ObserveMode::Sample);
+        let budget = if sample { self.shot_budget.min(1) } else { self.shot_budget };
+        let raw = self.qpu.submit(&native_circuit, &self.convergence, budget)?;
         let counts = register_counts(&buffer, &raw.counts);
 
-        // Update metrics
+        // Update metrics. A sample estimates nothing that could fail to
+        // converge.
         self.metrics = raw.metrics.clone();
         self.observations.observed = self.observations.observed.saturating_add(1);
-        if !raw.metrics.converged {
+        if !sample && !raw.metrics.converged {
             self.observations.unconverged = self.observations.unconverged.saturating_add(1);
         }
 
@@ -589,10 +595,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         if raw.total_shots == 0 {
             return Err(CqamError::QpuSubmissionFailed {
                 provider: "circuit backend".to_string(),
-                detail: format!(
-                    "the job returned no shots to observe (shot budget {})",
-                    self.shot_budget
-                ),
+                detail: format!("the job returned no shots to observe (shot budget {})", budget),
             });
         }
 
@@ -1673,6 +1676,21 @@ mod tests {
             .count();
         let share = zeros as f64 / draws as f64;
         assert!((0.27..0.40).contains(&share), "0 drawn {} of {} times", zeros, draws);
+    }
+
+    /// A sample is one shot: a draw from the outcomes' distribution, which
+    /// is all the mode asks for. It ran the whole adaptive loop (up to the
+    /// shot budget) to pick one outcome from the counts. It estimates
+    /// nothing, so it is not counted as an estimate that did not converge.
+    #[test]
+    fn test_a_sample_takes_one_shot() {
+        let mut cb = make_backend();
+        cb.set_rng_seed(4);
+        let (h, _) = cb.prep(DistId::Uniform, 3, false).unwrap();
+        let sample = cb.observe(h, ObserveMode::Sample, 0, 0).unwrap();
+        assert!(matches!(sample, ObserveResult::Sample(0..=7)), "{sample:?}");
+        assert_eq!(cb.metrics().shots_used, 1);
+        assert_eq!(cb.observation_count(), ObservationCount { observed: 1, unconverged: 0 });
     }
 
     /// The distribution of a fresh 3-qubit uniform register, observed on a
