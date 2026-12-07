@@ -1215,6 +1215,162 @@ mod tests {
         assert_eq!(app.engine.backend_info().short_label(), "SV");
     }
 
+    /// The output since `from`, one line per entry.
+    fn output_since(app: &AppState, from: usize) -> String {
+        let lines: Vec<&str> = app.output_buffer[from..].iter().map(|l| l.text.as_str()).collect();
+        lines.join("\n")
+    }
+
+    /// Run `command` to its end: its output.
+    fn run(app: &mut AppState, command: &str) -> String {
+        let from = app.output_buffer.len();
+        app.run_command(command);
+        app.finish_run();
+        output_since(app, from)
+    }
+
+    /// Three times round a loop, then a quantum preparation.
+    const LABELLED_LOOP: &str =
+        "ildi r0, 3\nloop:\nidec r0, r0\njif r0, loop\nqprep q0, zero\nhalt\n";
+
+    #[test]
+    fn breakpoints_by_label_line_and_class() {
+        let mut app = loaded_app("labelled.cqam", LABELLED_LOOP);
+        assert!(run(&mut app, "break loop").contains("Breakpoint 1 set at loop (0x0001)"));
+        assert!(run(&mut app, "break line 3").contains("Breakpoint 2 set at line 3 (0x0002)"));
+        assert!(run(&mut app, "break class quantum").contains("on class 'quantum'"));
+        assert!(run(&mut app, "break class nosuch").contains("Unknown instruction class"));
+        assert!(run(&mut app, "break nosuch").contains("Label 'nosuch' not found"));
+        assert!(run(&mut app, "break 99").contains("beyond program length"));
+        let info = run(&mut app, "info breakpoints");
+        assert!(info.contains("loop") && info.contains("quantum"), "{}", info);
+
+        run(&mut app, "continue");
+        assert_eq!(app.engine.ctx().pc, 1, "stopped at the label");
+        run(&mut app, "continue");
+        assert_eq!(app.engine.ctx().pc, 2, "stopped at line 3");
+
+        // Disabled breakpoints do not stop the run; the class one does.
+        assert!(run(&mut app, "disable 1").contains("Breakpoint 1 disabled"));
+        assert!(run(&mut app, "disable 2").contains("Breakpoint 2 disabled"));
+        run(&mut app, "continue");
+        assert_eq!(app.engine.ctx().pc, 4, "stopped at QPREP, a quantum instruction");
+        assert!(run(&mut app, "enable 9").contains("No breakpoint with ID 9"));
+        assert!(run(&mut app, "enable 1").contains("Breakpoint 1 enabled"));
+
+        assert!(run(&mut app, "delete 1").contains("Breakpoint 1 deleted"));
+        assert!(run(&mut app, "delete 1").contains("No breakpoint with ID 1"));
+        assert!(run(&mut app, "delete all").contains("Deleted 2 breakpoint(s)"));
+        run(&mut app, "continue");
+        assert!(matches!(app.execution_state, ExecState::Halted));
+        assert!(run(&mut app, "step").contains("Program has terminated"));
+    }
+
+    #[test]
+    fn watchpoints_stop_when_their_register_changes() {
+        let mut app = loaded_app("watched.cqam", LABELLED_LOOP);
+        assert!(run(&mut app, "watch r0").contains("Watchpoint set on R0"));
+        assert!(run(&mut app, "watch r0").contains("already exists"));
+        assert!(run(&mut app, "watch x9").contains("Invalid register 'X9'"));
+        assert!(run(&mut app, "info watchpoints").contains("R0"));
+
+        let stop = run(&mut app, "continue");
+        assert!(stop.contains("Watchpoint triggered: R0 changed"), "{}", stop);
+        assert_eq!(app.engine.ctx().iregs.as_slice()[0], 3);
+        run(&mut app, "continue");
+        assert_eq!(app.engine.ctx().iregs.as_slice()[0], 2, "the loop's first decrement");
+
+        assert!(run(&mut app, "unwatch r0").contains("Watchpoint on R0 removed"));
+        assert!(run(&mut app, "unwatch r0").contains("No watchpoint on R0"));
+        run(&mut app, "continue");
+        assert!(matches!(app.execution_state, ExecState::Halted));
+    }
+
+    #[test]
+    fn display_settings_shape_the_state_report() {
+        let src = "#! qubits 2\nqprep q0, uniform\nhalt\n";
+        let mut app = loaded_app("display.cqam", src);
+        run(&mut app, "step");
+        let probabilities = |report: &str| report.matches("p=0.2500").count();
+        assert_eq!(probabilities(&run(&mut app, "print q0")), 4);
+
+        assert!(run(&mut app, "set topk 2").contains("TopK set to 2"));
+        assert_eq!(probabilities(&run(&mut app, "print q0")), 2);
+        assert!(run(&mut app, "set threshold 0.3").contains("Threshold set to 0.3"));
+        let report = run(&mut app, "print q0");
+        assert_eq!(probabilities(&report), 0);
+        assert!(report.contains("(4 states below threshold 0.3)"), "{}", report);
+
+        assert!(run(&mut app, "set qreg q1").contains("Selected Q register: Q1"));
+        assert_eq!(app.display.selected_qreg, 1);
+        assert!(run(&mut app, "set qreg q9").contains("out of range"));
+        assert!(run(&mut app, "set topk 0").contains("topk must be at least 1"));
+    }
+
+    #[test]
+    fn session_settings() {
+        let mut app = loaded_app("session.cqam", LABELLED_LOOP);
+        run(&mut app, "step 2");
+        let note = run(&mut app, "set noise-method trajectory");
+        assert!(note.contains("takes effect once a noise profile is set"), "{}", note);
+        assert_eq!(app.engine.cycle_count(), 2, "no restart without noise");
+
+        assert!(run(&mut app, "set seed 5").contains("** Program restarted **"));
+        assert_eq!(app.engine.cycle_count(), 0);
+
+        // Mid-run, a new fidelity threshold makes the run differ from cqam-run.
+        run(&mut app, "step");
+        let changed = run(&mut app, "set fidelity-threshold 0");
+        assert!(changed.contains("(QuantumError check off)"), "{}", changed);
+        assert!(changed.contains("Changed mid-run"), "{}", changed);
+        assert!(!app.engine.divergence().is_empty());
+
+        assert!(run(&mut app, "set dm-limit 0").contains("Density-matrix limit: none"));
+
+        assert!(run(&mut app, "set max-cycles 4").contains("max-cycles set to 4"));
+        let stop = run(&mut app, "continue");
+        assert!(stop.contains("Max cycle limit (4) reached"), "{}", stop);
+        assert_eq!(app.engine.cycle_count(), 4);
+    }
+
+    #[test]
+    fn next_and_finish_go_over_and_out_of_calls() {
+        let src = "call sub\nhalt\nsub:\nildi r0, 7\nildi r1, 8\nret\n";
+        let mut app = loaded_app("calls.cqam", src);
+        assert!(run(&mut app, "finish").contains("Not inside a call frame"));
+        run(&mut app, "next");
+        assert_eq!(app.engine.ctx().pc, 1, "next ran the whole call");
+        assert_eq!(app.engine.ctx().iregs.as_slice()[0], 7);
+
+        run(&mut app, "restart");
+        run(&mut app, "step 2");
+        assert_eq!(app.engine.ctx().call_stack.len(), 1, "inside sub");
+        let stack = run(&mut app, "info stack");
+        assert!(stack.contains("0x0001"), "the return address: {}", stack);
+        run(&mut app, "finish");
+        assert_eq!(app.engine.ctx().pc, 1, "back after the call");
+        assert_eq!(app.engine.ctx().iregs.as_slice()[1], 8);
+    }
+
+    #[test]
+    fn info_reports_and_help() {
+        let mut app = loaded_app("info.cqam", LABELLED_LOOP);
+        run(&mut app, "step 2");
+        let registers = run(&mut app, "info registers");
+        assert!(registers.contains("R0"), "{}", registers);
+        let labels = run(&mut app, "info labels");
+        assert!(labels.contains("1 label(s):") && labels.contains("0x0001  loop"), "{}", labels);
+        let program = run(&mut app, "info program");
+        assert!(program.contains("6 instructions, 1 labels, PC=0x0002, Cycles=2"), "{}", program);
+        assert!(run(&mut app, "info resources").lines().count() > 1);
+        assert!(run(&mut app, "info traps").contains("Traps with no handler"));
+        assert!(run(&mut app, "help").contains("set KEY VAL"));
+        assert!(run(&mut app, "help set").contains("set threshold FLOAT|topk N|qreg QN"));
+        assert!(!app.should_quit);
+        run(&mut app, "quit");
+        assert!(app.should_quit);
+    }
+
     #[test]
     fn print_q_reports_the_state() {
         let src = "#! qubits 1\nQPREP Q0, UNIF\nHALT\n";
