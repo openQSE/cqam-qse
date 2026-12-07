@@ -63,7 +63,7 @@ Suggested smoke-test files:
 | `deutsch_jozsa.cqam` | comments, pragmas, sections, `.org`/`.ascii`, labels, `@label.strlen`, `ecall print_str`, quantum+classical opcodes, `hreduce realp/modev` |
 | `bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg` |
 | `qft_16q.cqam` | 16-qubit `qkernel entg/qfft` pipeline |
-| `ecall_hello.cqam` | minimal `.ascii` + `ecall print_str` |
+| `../tour/hello.cqam` | `.equ`, `.ascii`, a loop, `ecall print_str`/`print_char`, `%.3c` |
 | `../intermediate/grover_16q.cqam` | `grov` kernel, `hreduce argmx/meant/modev/varnc`, `jif` |
 
 ## Out of scope

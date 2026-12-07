@@ -1,0 +1,122 @@
+# examples/tour/hello.cqam
+# The classical half of the machine: registers, data, a loop, and the
+# print calls.
+#
+# The program greets, prints the powers of two up to 2^10 from a loop,
+# spells a word one character at a time from memory, computes pi as
+# 4 atan(1), and checks that (e^(i pi/4))^8 = 1 in complex arithmetic,
+# printed exactly (%c) and rounded to three digits (%.3c).
+#
+# runs on: simulator, qpu (no quantum instructions)
+# expect: hello, cqam
+# expect: 2^10 = 1024
+# expect: c-q-a-m
+# expect: pi = 3.141592653589793
+# expect: (e^(i pi/4))^8 = 1 - i0.00000000000000088
+# expect: rounded: 1.000 + i0.000
+# expect: check: ok
+# also: --backend mock
+
+.equ last_power, 10
+
+.data
+greeting:
+    .ascii "hello, cqam\n"
+power_fmt:
+    .ascii "2^%d = %d\n"
+word:
+    .ascii "cqam"
+pi_fmt:
+    .ascii "pi = %f\n"
+z_fmt:
+    .ascii "e^(i pi/4) = %c\n(e^(i pi/4))^8 = %c\nrounded: %.3c\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+tolerance:
+    .f64 1.0e-12
+
+.code
+# print_str prints the string at CMEM[r0] of length r1; each %d takes
+# the next integer register from r2, each %f the next float from f1,
+# each %c the next complex from z0.
+    ildi r0, @greeting
+    ildi r1, @greeting.strlen
+    ecall print_str
+
+# A loop: r2 = k, r3 = 2^k, while k <= last_power.
+    ildi r2, 0
+    ildi r3, 1
+powers:
+    ildi r0, @power_fmt
+    ildi r1, @power_fmt.strlen
+    ecall print_str
+    iadd r3, r3, r3
+    iinc r2
+    icmpi r2, @last_power
+    jle powers
+
+# A string is one character per cell; ildx loads the cell at r5.
+    ildi r5, @word
+    ildi r6, @word.strlen
+    iadd r6, r6, r5            # r6 = one past the last character
+spell:
+    ildx r0, r5
+    ecall print_char
+    iinc r5
+    icmp r5, r6
+    jeq spelled
+    ildi r0, 45                # '-'
+    ecall print_char
+    jmp spell
+spelled:
+    ildi r0, 10                # '\n'
+    ecall print_char
+
+# pi = 4 atan2(1, 1), exact to the last bit of an f64.
+    fldi f2, 1
+    fatan2 f3, f2, f2          # f3 = pi/4
+    fldi f4, 4
+    fmul f1, f3, f4
+    ildi r0, @pi_fmt
+    ildi r1, @pi_fmt.strlen
+    ecall print_str
+
+# z0 = e^(i pi/4) = cos(pi/4) + i sin(pi/4), then z1 = z0^8 by three
+# squarings.
+    fcos f5, f3
+    fsin f6, f3
+    cvtfz z0, f5
+    cvtfz z2, f6
+    zldi z3, 0, 1              # i
+    zmul z2, z2, z3
+    zadd z0, z0, z2
+    zmul z1, z0, z0
+    zmul z1, z1, z1
+    zmul z1, z1, z1
+    zmov z2, z1                # %.3c: three digits after the point
+    ildi r0, @z_fmt
+    ildi r1, @z_fmt.strlen
+    ecall print_str
+
+# check: |z1 - 1|^2 below the tolerance.
+    zldi z4, 1, 0
+    zsub z4, z1, z4
+    cvtzf f7, z4               # real part
+    zldi z5, 0, -1
+    zmul z5, z4, z5
+    cvtzf f8, z5               # imaginary part
+    fmul f7, f7, f7
+    fmul f8, f8, f8
+    fadd f7, f7, f8
+    fldm f9, @tolerance
+    flt r7, f7, f9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r7, report
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+report:
+    ecall print_str
+    halt

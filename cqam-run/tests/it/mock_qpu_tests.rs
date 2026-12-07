@@ -328,14 +328,3 @@ fn test_mock_adaptive_grover() {
     let ctx = result.ctx();
     assert!(ctx.psw.trap_halt, "adaptive_grover should halt cleanly");
 }
-
-/// ECALL hello: purely classical program with ECALL PRINT_STR.
-///
-/// Validates that the mock backend does not interfere with classical-only
-/// programs. No quantum operations are exercised.
-#[test]
-fn test_mock_ecall_hello() {
-    let result = run_mock("basic/ecall_hello.cqam");
-    let ctx = result.ctx();
-    assert!(ctx.psw.trap_halt, "ecall_hello should halt cleanly");
-}
