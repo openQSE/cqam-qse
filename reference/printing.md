@@ -274,13 +274,13 @@ H0 (1024 shots, 8 outcomes):
 #### Mode 1 — Bar Chart
 
 Renders a visual horizontal bar for each outcome, scaled so the highest-probability
-outcome fills exactly 50 block characters (`█`).  The percentage is printed at the
-right.
+outcome fills exactly 50 block characters (`█`).  Each bar is padded to 50 columns
+and followed by the percentage.
 
 ```
 H1 (exact, 2 outcomes):
-  |000> ██████████████████████████████████████████████████  50.00%
-  |111> ██████████████████████████████████████████████████  50.00%
+  |000> ██████████████████████████████████████████████████ 50.00%
+  |111> ██████████████████████████████████████████████████ 50.00%
 ```
 
 For shot histograms the bar is scaled against the highest count and percentages are
@@ -307,20 +307,17 @@ H0 (exact, 8 outcomes):
 #### Mode 3 — Top-K
 
 Sorts by probability (or count) descending, then shows only the K highest outcomes,
-where K = `r2` (defaulting to 5 if `r2` ≤ 0).  A summary line reports how many outcomes
-were omitted and their aggregate probability.
+where K = `r2` (defaulting to 5 if `r2` ≤ 0).  The header counts the outcomes the
+value holds: a distribution holds only the outcomes with probability at least 1e-15,
+a histogram only those observed.  If any are left out, a summary line reports how
+many and their aggregate probability.
 
 ```
-H3 (exact, top 2 of 65536):
-  |0000000000000000> : 0.500000
-  |1111111111111111> : 0.500000
-```
-
-```
-H3 (exact, top 10 of 65536):
-  |0000000000000000> : 0.500000
-  |1111111111111111> : 0.500000
-  ... 65534 more outcomes (0.00% total)
+H0 (exact, top 3 of 8):
+  |000> : 0.125000
+  |001> : 0.125000
+  |010> : 0.125000
+  ... 5 more outcomes (62.50% total)
 ```
 
 Any mode value not in {0, 1, 2, 3} falls through to the default branch, which behaves
@@ -333,14 +330,14 @@ The display is determined by the concrete variant held in the register:
 | HybridValue variant | Display produced                                                          |
 |---------------------|---------------------------------------------------------------------------|
 | `Empty`             | `H{n}: (empty)`                                                           |
-| `Int(k)`            | `H{n}: \|{binary}\> (single sample)` — binary width = `num_qubits`       |
+| `Int(k)`            | `H{n}: \|{binary}> (single sample)` — binary width = `num_qubits`        |
 | `Float(f)`          | `H{n}: {:.6}` — six decimal places                                        |
-| `Complex(re, im)`   | `H{n}: ({:.6} + {:.6}i)` or `H{n}: ({:.6} - {:.6}i)` depending on sign   |
 | `Dist(entries)`     | Full distribution table/bar/top-K per mode (from `qobserve dist`)         |
-| `Hist(histogram)`   | Shot-count table/bar/top-K per mode (from `--shots N` runs)               |
+| `Hist(histogram)`   | Shot-count table/bar/top-K per mode (`dist` or `sample` with `--shots N`) |
+| `DeviceDist`        | A distribution held on the GPU (`--engine wgpu`): read back, then shown as `Dist` |
 
-The mode and top-K parameters are only meaningful for `Dist` and `Hist` variants.
-For scalar variants (`Empty`, `Int`, `Float`, `Complex`) the mode and top-K arguments
+The mode and top-K parameters are only meaningful for distributions and histograms.
+For scalar variants (`Empty`, `Int`, `Float`) the mode and top-K arguments
 are read from registers but have no effect on formatting.
 
 **`Int` variant.** This is the result of `qobserve` with mode `sample`, which produces
@@ -352,7 +349,8 @@ It holds the full diagonal of the density matrix as a vector of (state, probabil
 pairs.  Probabilities are `f64` values in [0.0, 1.0] that should sum to 1.0.
 
 **`Hist` variant.** This is produced when the program is run with `--shots N`.  In
-this mode `qobserve` performs N projective measurements and accumulates integer counts.
+this mode a `qobserve` in `dist` or `sample` mode performs N projective measurements
+and accumulates integer counts; a `prob` observation stays an exact `Float`.
 The `total_shots` field records N; the `counts` map records outcomes.  Percentages
 printed by the formatter are computed as `count / total_shots * 100`.
 
@@ -414,7 +412,7 @@ entries are meaningful.  Mode 3 with K = 10 makes this explicit:
 
 **Output (16 qubits):**
 ```
-H3 (exact, top 2 of 65536):
+H3 (exact, top 2 of 2):
   |0000000000000000> : 0.500000
   |1111111111111111> : 0.500000
 ```
@@ -439,14 +437,14 @@ H0: |10110011> (single sample)
 ### Edge Cases
 
 **Empty register.** Printing an unwritten H register (e.g., `h7` before any write)
-produces `h7: (empty)`.  No error is raised.
+produces `H7: (empty)`.  No error is raised.
 
 **`r2` ≤ 0 in mode 3.** The executor guards `v > 0`; any other value of `r2` (including 0
 or negative) causes the top-K default of 5 to be used.  If `r2` is never written, its
 zero-initialized value triggers the default.
 
-**K larger than the number of outcomes.** If `r2` exceeds the number of distinct
-outcomes, all outcomes are shown and the "... N more" line is omitted.
+**K larger than the number of outcomes.** If `r2` exceeds the number of outcomes
+the value holds, all of them are shown and the "... N more" line is omitted.
 
 **H register index out of range.** `r0` ≥ 8 returns `CqamError::TypeMismatch` and
 terminates execution.  Values are not wrapped.
