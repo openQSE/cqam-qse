@@ -19,6 +19,7 @@ use cqam_core::config::VmConfig;
 use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
 use cqam_core::quantum_backend::Precision;
+use cqam_qpu::traits::ConvergenceCriterion;
 use serde::Deserialize;
 use std::fmt;
 use std::fs;
@@ -90,9 +91,10 @@ pub enum BackendChoice {
         device: Option<String>,
         /// Total shot budget ceiling for the entire program.
         shot_budget: u32,
-        /// The probability that every outcome's estimated probability is
-        /// within the error at once (0.0 to 1.0).
-        confidence: f64,
+        /// When an observation's shots stop: its confidence, error and
+        /// batch sizes (`--qpu-confidence`, `--qpu-error`,
+        /// `--qpu-min-batch`, `--qpu-max-batch`).
+        convergence: ConvergenceCriterion,
     },
 }
 

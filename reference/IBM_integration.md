@@ -242,6 +242,9 @@ has no effect.
 | `--ibm-optimization-level <N>` | u8, 0-3 | `1` | Qiskit transpiler optimization level |
 | `--qpu-shots <N>` | u32 | `4096` | Total shot budget for the execution |
 | `--qpu-confidence <F>` | f64, 0.0-1.0 | `0.95` | Probability that every outcome's estimate is within the error at once |
+| `--qpu-error <E>` | f64, above 0 | `0.02` | Largest error allowed in each estimated probability |
+| `--qpu-min-batch <N>` | u32, 1 or more | `100` | Fewest shots per job, and the first job's |
+| `--qpu-max-batch <N>` | u32, 1 or more | `1000`, or the minimum if larger | Most shots per job |
 | `--qpu-timeout <secs>` | u64 | `1800` | Job polling timeout in seconds |
 
 Values passed to `--ibm-optimization-level` greater than 3 are clamped to 3
@@ -756,14 +759,15 @@ adaptive shot loop terminates early:
 | Field | Default | Description |
 |---|---|---|
 | `confidence` | 0.95 | Probability that every outcome's estimate lies within `max_error` at once (from `--qpu-confidence`) |
-| `max_error` | 0.02 | Largest half-width of each outcome probability's credible interval (absolute: +-0.02) |
-| `min_batch_size` | 100 | Minimum shots per REST submission, and the first submission's |
-| `max_batch_size` | 1000 | Maximum shots per REST submission |
+| `max_error` | 0.02 | Largest half-width of each outcome probability's credible interval (absolute: +-0.02; from `--qpu-error`) |
+| `min_batch_size` | 100 | Minimum shots per REST submission, and the first submission's (from `--qpu-min-batch`) |
+| `max_batch_size` | 1000 | Maximum shots per REST submission (from `--qpu-max-batch`) |
 | `target` | none | The one outcome probability that must converge, set for `qobserve ... prob`; none means every outcome's |
 
-The `confidence` field is set from `--qpu-confidence`. If the shot budget is
-exhausted before convergence, the accumulated results are returned with a
-warning (not an error).
+cqam-run refuses a criterion that cannot work (a maximum batch below the
+minimum, for one) before the run starts. If the shot budget is exhausted
+before convergence, the accumulated results are returned, and cqam-run notes
+how many observations that happened to (it is not an error).
 
 ---
 

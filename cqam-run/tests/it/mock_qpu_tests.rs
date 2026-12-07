@@ -8,6 +8,7 @@
 //!   - Tier 2: Statistical outcomes — structural correctness (finite, non-zero, etc.)
 //!   - Tier 3: Smoke tests — just verify no crash and halt flag is set.
 
+use cqam_qpu::traits::ConvergenceCriterion;
 use cqam_run::loader::load_program;
 use cqam_run::runner::run_program_with_data;
 use cqam_run::simconfig::{BackendChoice, SimConfig};
@@ -44,7 +45,7 @@ fn mock_config() -> SimConfig {
             provider: "mock".to_string(),
             device: None,
             shot_budget: 8192,
-            confidence: 0.95,
+            convergence: ConvergenceCriterion::default(),
         }),
         ibm_token: None,
         ibm_optimization_level: None,

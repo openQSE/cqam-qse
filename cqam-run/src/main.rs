@@ -7,6 +7,7 @@
 //! [`SimArgs`], shared with `cqam-dbg`.
 
 use clap::Parser;
+use cqam_qpu::traits::ConvergenceCriterion;
 use cqam_run::cli::SimArgs;
 use cqam_run::loader::load_program;
 use cqam_run::report::{
@@ -84,6 +85,18 @@ struct RunArgs {
     #[arg(long, value_name = "F", value_parser = parse_confidence)]
     qpu_confidence: Option<f64>,
 
+    /// Largest error allowed in each estimated probability, above 0 [default: 0.02]
+    #[arg(long, value_name = "E", value_parser = parse_error)]
+    qpu_error: Option<f64>,
+
+    /// Fewest shots per QPU job, and the first job's [default: 100]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    qpu_min_batch: Option<u32>,
+
+    /// Most shots per QPU job [default: 1000, or the minimum if larger]
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    qpu_max_batch: Option<u32>,
+
     /// QPU device name (provider-specific)
     #[arg(long, value_name = "NAME")]
     qpu_device: Option<String>,
@@ -131,6 +144,28 @@ fn parse_confidence(text: &str) -> Result<f64, String> {
     }
 }
 
+/// A `--qpu-error` value: positive and finite.
+fn parse_error(text: &str) -> Result<f64, String> {
+    match text.parse::<f64>() {
+        Ok(e) if e.is_finite() && e > 0.0 => Ok(e),
+        _ => Err("expected a number above 0".to_string()),
+    }
+}
+
+/// The QPU convergence criterion the options give, defaults filled in.
+fn convergence(cli: &RunArgs) -> ConvergenceCriterion {
+    let defaults = ConvergenceCriterion::default();
+    let min_batch_size = cli.qpu_min_batch.unwrap_or(defaults.min_batch_size);
+    ConvergenceCriterion {
+        confidence: cli.qpu_confidence.unwrap_or(defaults.confidence),
+        max_error: cli.qpu_error.unwrap_or(defaults.max_error),
+        min_batch_size,
+        // A larger minimum raises the default maximum with it.
+        max_batch_size: cli.qpu_max_batch.unwrap_or(defaults.max_batch_size.max(min_batch_size)),
+        target: None,
+    }
+}
+
 fn main() {
     env_logger::init();
 
@@ -163,6 +198,11 @@ fn main() {
     }
 
     // The backend: the simulator, or a QPU provider.
+    let convergence = convergence(&cli);
+    if let Err(e) = convergence.validate() {
+        eprintln!("Error: {}", e);
+        process::exit(1);
+    }
     config.backend = Some(match cli.backend.as_deref() {
         None | Some("simulation") => BackendChoice::Simulation,
         Some(provider) => BackendChoice::Qpu {
@@ -173,7 +213,7 @@ fn main() {
             } else {
                 DEFAULT_QPU_SHOTS
             }),
-            confidence: cli.qpu_confidence.unwrap_or(0.95),
+            convergence,
         },
     });
 

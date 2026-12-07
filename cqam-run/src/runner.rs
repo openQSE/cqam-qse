@@ -28,7 +28,7 @@ use cqam_core::quantum_backend::{Precision, QuantumBackend};
 use cqam_core::register::HybridValue;
 use cqam_core::shot::ShotHistogram;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
-use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion, QpuBackend};
+use cqam_qpu::traits::{ConnectivityGraph, QpuBackend};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::engine::StateEngine;
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
@@ -127,13 +127,11 @@ fn run_program_with_config_metadata_and_data(
                 ))),
             }
         }
-        BackendChoice::Qpu { ref provider, ref device, shot_budget, confidence } => {
+        BackendChoice::Qpu { ref provider, ref device, shot_budget, ref convergence } => {
             match provider.as_str() {
                 "mock" => {
                     let qpu = build_mock_qpu(device.as_deref());
-                    let convergence =
-                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
-                    let mut backend = CircuitBackend::new(qpu, convergence, shot_budget);
+                    let mut backend = CircuitBackend::new(qpu, convergence.clone(), shot_budget);
                     backend.set_rng_seed(config.seed_or_random());
                     run_on_qpu(program, config, metadata, data, shared, backend)
                 }
@@ -143,9 +141,7 @@ fn run_program_with_config_metadata_and_data(
                     let opt_level = config.ibm_optimization_level.unwrap_or(1);
                     let qpu =
                         build_ibm_qpu(&token, device.as_deref(), opt_level, config.qpu_timeout)?;
-                    let convergence =
-                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
-                    let backend = CircuitBackend::new(qpu, convergence, shot_budget);
+                    let backend = CircuitBackend::new(qpu, convergence.clone(), shot_budget);
                     run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "ibm"))]
@@ -157,9 +153,7 @@ fn run_program_with_config_metadata_and_data(
                 "ionq" => {
                     let api_key = resolve_ionq_api_key(config)?;
                     let qpu = build_ionq_qpu(&api_key, device.as_deref(), config.qpu_timeout)?;
-                    let convergence =
-                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
-                    let backend = CircuitBackend::new(qpu, convergence, shot_budget);
+                    let backend = CircuitBackend::new(qpu, convergence.clone(), shot_budget);
                     run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "ionq"))]
@@ -186,9 +180,7 @@ fn run_program_with_config_metadata_and_data(
                     if let Some(secs) = config.qpu_timeout {
                         qpu = qpu.with_poll_timeout(secs);
                     }
-                    let convergence =
-                        ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
-                    let backend = CircuitBackend::new(qpu, convergence, shot_budget);
+                    let backend = CircuitBackend::new(qpu, convergence.clone(), shot_budget);
                     run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "iqm"))]
@@ -936,6 +928,7 @@ fn resample_hregs(ctx: &mut ExecutionContext, section: Section) -> Result<(), Cq
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cqam_qpu::traits::ConvergenceCriterion;
     use std::sync::Mutex;
 
     // Environment variables are process-global state.  Tests that mutate
@@ -1018,7 +1011,7 @@ mod tests {
                     provider: "ibm".to_string(),
                     device: None,
                     shot_budget: 4096,
-                    confidence: 0.95,
+                    convergence: ConvergenceCriterion::default(),
                 }),
                 ..SimConfig::default()
             };
@@ -1089,7 +1082,7 @@ mod tests {
                     provider: "ionq".to_string(),
                     device: None,
                     shot_budget: 4096,
-                    confidence: 0.95,
+                    convergence: ConvergenceCriterion::default(),
                 }),
                 ..SimConfig::default()
             };

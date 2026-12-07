@@ -72,7 +72,7 @@ fn mock_qpu_config() -> SimConfig {
             provider: "mock".to_string(),
             device: None,
             shot_budget: 8192,
-            confidence: 0.95,
+            convergence: ConvergenceCriterion::default(),
         }),
         ibm_token: None,
         ibm_optimization_level: None,

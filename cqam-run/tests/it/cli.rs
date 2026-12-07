@@ -26,6 +26,42 @@ fn cli(args: &[&str]) -> (Option<i32>, String, String) {
     (out.status.code(), text(&out.stdout), text(&out.stderr))
 }
 
+/// The error and the batch sizes of the QPU's convergence criterion can
+/// be set, as the confidence could.
+#[test]
+fn the_qpu_error_and_batches_can_be_set() {
+    // At +-0.1 the 200 shots that left the default unconverged suffice.
+    let args = ["--backend", "mock", "--qpu-shots", "200", "--seed", "1", "--qpu-error", "0.1"];
+    let (status, _, stderr) = cli(&args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(!stderr.contains("note:"), "{stderr}");
+    let args = ["--backend", "mock", "--qpu-min-batch", "50", "--qpu-max-batch", "60", "--verbose"];
+    let (status, _, stderr) = cli(&args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("min_batch_size: 50, max_batch_size: 60"), "{stderr}");
+    // A larger minimum raises the default maximum with it.
+    let (status, _, stderr) = cli(&["--backend", "mock", "--qpu-min-batch", "2000", "--verbose"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("min_batch_size: 2000, max_batch_size: 2000"), "{stderr}");
+}
+
+/// A criterion that cannot work is refused before the run.
+#[test]
+fn a_qpu_criterion_that_cannot_work_is_refused() {
+    let args = ["--backend", "mock", "--qpu-min-batch", "300", "--qpu-max-batch", "200"];
+    let (status, _, stderr) = cli(&args);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("max_batch_size must be at least min_batch_size (300), got 200"),
+        "{stderr}"
+    );
+    for (flag, value) in [("--qpu-error", "0"), ("--qpu-error", "inf"), ("--qpu-min-batch", "0")] {
+        let (status, _, stderr) = cli(&["--backend", "mock", flag, value]);
+        assert_eq!(status, Some(2), "{flag} {value}: {stderr}");
+        assert!(stderr.contains(flag), "{stderr}");
+    }
+}
+
 /// A seeded run on the mock QPU prints the same state every time.
 #[test]
 fn a_seeded_mock_run_is_reproducible() {

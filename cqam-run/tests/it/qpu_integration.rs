@@ -7,6 +7,7 @@
 
 use cqam_core::instruction::{DistId, Instruction, ObserveMode};
 use cqam_core::register::HybridValue;
+use cqam_qpu::traits::ConvergenceCriterion;
 use cqam_run::runner::run_program_with_config;
 use cqam_run::simconfig::{BackendChoice, SimConfig};
 
@@ -35,7 +36,7 @@ fn mock_qpu_config() -> SimConfig {
             provider: "mock".to_string(),
             device: None,
             shot_budget: 8192,
-            confidence: 0.95,
+            convergence: ConvergenceCriterion::default(),
         }),
         ibm_token: None,
         ibm_optimization_level: None,
@@ -92,7 +93,7 @@ fn test_backend_choice_mock_constructed() {
         provider: "mock".to_string(),
         device: None,
         shot_budget: 1024,
-        confidence: 0.99,
+        convergence: ConvergenceCriterion { confidence: 0.99, ..ConvergenceCriterion::default() },
     };
     assert!(matches!(choice, BackendChoice::Qpu { .. }));
 }
@@ -110,7 +111,7 @@ fn test_unknown_provider_returns_config_error() {
         provider: "nonexistent".to_string(),
         device: None,
         shot_budget: 1000,
-        confidence: 0.95,
+        convergence: ConvergenceCriterion::default(),
     });
     let program = vec![Instruction::Halt];
     let result = run_program_with_config(program, &config);
@@ -396,11 +397,11 @@ fn test_qpu_shots_and_confidence_stored() {
         provider: "mock".to_string(),
         device: Some("test_device".to_string()),
         shot_budget: 4096,
-        confidence: 0.99,
+        convergence: ConvergenceCriterion { confidence: 0.99, ..ConvergenceCriterion::default() },
     };
-    if let BackendChoice::Qpu { shot_budget, confidence, ref device, .. } = choice {
+    if let BackendChoice::Qpu { shot_budget, ref convergence, ref device, .. } = choice {
         assert_eq!(shot_budget, 4096);
-        assert!((confidence - 0.99).abs() < 1e-10);
+        assert!((convergence.confidence - 0.99).abs() < 1e-10);
         assert_eq!(device.as_deref(), Some("test_device"));
     }
 }
