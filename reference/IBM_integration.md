@@ -167,8 +167,9 @@ Runtime error: Configuration error: IBM Quantum token not found. Provide one of:
   ~/.qiskit/ibm_quantum_token file
 ```
 
-An empty string at any level (empty environment variable, empty file) is
-treated as absent and the search continues to the next level.
+An empty environment variable or an empty token file is treated as absent and
+the search continues to the next level. A token given with `--ibm-token` is
+used as given, even if empty.
 
 ### 3.2 Two-Step Authentication Flow
 
@@ -211,6 +212,9 @@ Accept: application/json
 User-Agent: cqam-qpu-ibm/0.1
 ```
 
+A POST also sends `Content-Type: application/json`, and a job submission
+`IBM-API-Version: 2026-02-15`.
+
 The `Accept: application/json` header is required to avoid 403 responses from
 the Cloudflare-fronted API endpoints.
 
@@ -220,23 +224,21 @@ The token field in `SimConfig` is marked `#[serde(skip)]`, so it is never
 written to or read from TOML configuration files. Tokens in config files would
 be a security risk; the design intentionally disallows it.
 
-When `--verbose` is passed, the runner redacts the token before printing the
-config struct:
+Credentials (the IBM token, the IonQ API key and the IQM token) are held as a
+`Secret`, whose `Debug` form is always `"***"`, so the configuration
+`--verbose` prints cannot show them:
 
 ```
 Config: SimConfig { ..., ibm_token: Some("***"), ... }
 ```
 
-The redaction is temporary: the original token is restored to `SimConfig`
-immediately after the log line, before execution begins.
-
 ---
 
 ## 4. CLI Usage
 
-All IBM-specific flags are accepted only when `--backend ibm` is also given.
-Passing `--ibm-token` with `--backend simulation` is silently accepted but
-has no effect.
+The IBM-specific flags are always accepted, and take effect only with
+`--backend ibm`: `--ibm-token` with `--backend simulation` is silently
+ignored.
 
 ### 4.1 Flag Reference
 
@@ -251,7 +253,7 @@ has no effect.
 | `--qpu-error <E>` | f64, above 0 | `0.02` | Largest error allowed in each estimated probability |
 | `--qpu-min-batch <N>` | u32, 1 or more | `100` | Fewest shots per job, and the first job's |
 | `--qpu-max-batch <N>` | u32, 1 or more | `1000`, or the minimum if larger | Most shots per job |
-| `--qpu-timeout <secs>` | u64 | `1800` | Job polling timeout in seconds |
+| `--qpu-timeout <secs>` | u64 | `1800` | Polling timeout of each job, in seconds |
 
 Values passed to `--ibm-optimization-level` greater than 3 are clamped to 3
 with a warning; they do not cause an error.
@@ -263,9 +265,10 @@ with `--backend ibm`:
 
 - `--noise <model>` or `--noise-method <m>`: error — noise injection is
   simulation-only.
-- `--density-matrix`: warning only — has no effect on QPU backends.
-- `--shots <N>`: warning — redundant with QPU backends, which produce
-  shot-based histograms internally; use `--qpu-shots` instead.
+- `--density-matrix`, `--engine` and `--precision`: warning only — no effect
+  on QPU backends.
+- `--shots <N>`: warning, and ignored — shot mode samples the simulator;
+  `--qpu-shots` sets each observation's shot budget.
 
 ### 4.3 Example Commands
 
@@ -294,6 +297,7 @@ cqam-run program.cqam \
 **Using a token file:**
 
 ```sh
+mkdir -p ~/.qiskit
 echo "your_api_key_here" > ~/.qiskit/ibm_quantum_token
 chmod 600 ~/.qiskit/ibm_quantum_token
 cqam-run program.cqam --backend ibm
@@ -303,7 +307,7 @@ cqam-run program.cqam --backend ibm
 
 ```sh
 IBM_QUANTUM_TOKEN=your_api_key_here \
-cargo test --features ibm -- --ignored test_ibm_backend_gate_set
+cargo test -p cqam-run --features ibm -- --ignored test_ibm_backend_gate_set
 ```
 
 ---
@@ -668,8 +672,9 @@ Values greater than 3 are clamped to 3 with a warning printed to stderr.
 
 ### 8.2 HTTP Retry Policy
 
-All REST operations use exponential backoff via `request_with_retry`. The
-default `RetryPolicy` is:
+Calls to the IBM Quantum API use exponential backoff via
+`request_with_retry`. The IAM token exchange and the Service CRN discovery
+(Section 3.2) are single attempts. The default `RetryPolicy` is:
 
 | Parameter | Value |
 |---|---|
@@ -711,8 +716,8 @@ to fetch the device's coupling map and qubit count. The coupling map is a list
 of directed `[control, target]` pairs; `ConnectivityGraph::from_edges`
 normalizes these to undirected edges with deduplication.
 
-To enumerate all available devices, call `list_backends` on an initialized
-`IbmRestClient`. Each `BackendInfo` contains `name`, `num_qubits`, `status`
+To enumerate all available devices from Rust, call `list_backends` on an
+initialized `IbmRestClient` (`cqam-run` has no command for it). Each `BackendInfo` contains `name`, `num_qubits`, `status`
 (e.g. `"online"`, `"offline"`, `"maintenance"`), and `simulator` (bool).
 
 ### 8.5 Calibration
@@ -821,7 +826,7 @@ export IBM_QUANTUM_TOKEN=your_api_key_here
 # or
 cqam-run program.cqam --backend ibm --ibm-token your_api_key_here
 # or
-echo "your_api_key_here" > ~/.qiskit/ibm_quantum_token
+mkdir -p ~/.qiskit && echo "your_api_key_here" > ~/.qiskit/ibm_quantum_token
 ```
 
 ### `IBM backend initialization failed for 'ibm_torino': ...`
@@ -831,8 +836,9 @@ failed. Common causes:
 
 - Invalid or expired API key — the IAM exchange may succeed but the subsequent
   IBM Quantum API calls return HTTP 401 or 403.
-- Device name misspelled: check available devices via `list_backends`.
-- Network connectivity issue: the REST client retries 5 times before failing.
+- Device name misspelled: check the device names in the IBM Quantum dashboard.
+- Network connectivity issue: IBM Quantum API calls are retried 5 times
+  before failing.
 - IBM Quantum Platform outage: check https://quantum.cloud.ibm.com/services.
 
 ### `IAM token exchange HTTP <status>: ...`
