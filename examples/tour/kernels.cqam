@@ -1,0 +1,313 @@
+# examples/tour/kernels.cqam
+# The kernels: each acts on a state that shows what it does.
+#
+# A kernel transforms a whole register: qkernel name, dst, src, r_a, r_b
+# (qkernelf takes floats, qkernelz complex numbers). On 3 qubits, N = 8:
+#   unit         |000> -> the uniform state, P(|k>) = 1/8
+#   perm         the permutation k -> k + 5 mod 8: |0> -> |5>
+#   entg         CNOT, control qubit 0, target qubit 1: |5> = |101> -> |111>
+#   drot, qift   drot(2 pi 3/8) on the uniform state is the QFT of |3>,
+#                so qift gives |3>
+#   qfft         a state of period 2 ({0, 2, 4, 6}) -> peaks at multiples of
+#                8/2 = 4: P(|4>) = 1/2
+#   diff         2|s><s| - I on |000>: P(|000>) = (1 - 2/8)^2 = 0.5625
+#   grov         one Grover iteration toward 6: P(|6>) = sin^2(3 asin(1/sqrt 8))
+#                = 0.78125
+#   diag         phases (-1)^(s.k), s = 6, between Hadamards on every qubit:
+#                |6> (the Bernstein-Vazirani step)
+#   phsh         phase e^(i |z| k) for z = 3 + 4i, undone by drot(-5):
+#                P(|0>) = 1 after Hadamards
+#   ctlu         drot(2 pi/3) on qubits 1-2 controlled by qubit 0, which is in
+#                |+>; the target |01> gives the control a phase (phase
+#                kickback), so after H, P(|001>) = cos^2(pi/3) = 0.25
+# Each line gives the measured value and the exact one; qubit 0 is the
+# most significant bit.
+#
+# qubits: 3 (fixed); runs on: simulator, qpu
+# expect: unit: P(|5>) = 0.12500 (exact 0.12500)
+# expect: perm: |0> -> |5>
+# expect: entg: |5> -> |7>
+# expect: drot, qift: |3>
+# expect: qfft: P(|4>) = 0.50000 (exact 0.50000)
+# expect: diff: P(|0>) = 0.56250 (exact 0.56250)
+# expect: grov: P(|6>) = 0.78125 (exact 0.78125)
+# expect: diag: |6>
+# expect: phsh: P(|0>) = 1.00000 (exact 1.00000)
+# expect: ctlu: P(|1>) = 0.25000 (exact 0.25000)
+# expect: check: ok
+# also: --backend mock
+#! qubits 3
+
+.data
+shift:                          # perm table: k -> k + m mod 8
+    .i64 0, 0, 0, 0, 0, 0, 0, 0
+signs:                          # diag entries (-1)^(s.k)
+    .c64 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0
+block:                          # ctlu: drot (5), power 0, then theta (re, im) ...
+    .i64 5, 0
+theta:
+    .f64 0, 0
+    .i64 0                      # ... and the targets: 0, every qubit but the control
+tolerance:
+    .f64 0.03
+unit_fmt:
+    .ascii "unit: P(|5>) = %.5f (exact %.5f)\n"
+perm_fmt:
+    .ascii "perm: |0> -> |%d> (exact |%d>)\n"
+entg_fmt:
+    .ascii "entg: |5> -> |%d> (exact |%d>)\n"
+qift_fmt:
+    .ascii "drot, qift: |%d> (exact |%d>)\n"
+qfft_fmt:
+    .ascii "qfft: P(|4>) = %.5f (exact %.5f)\n"
+diff_fmt:
+    .ascii "diff: P(|0>) = %.5f (exact %.5f)\n"
+grov_fmt:
+    .ascii "grov: P(|6>) = %.5f (exact %.5f)\n"
+diag_fmt:
+    .ascii "diag: |%d> (exact |%d>)\n"
+phsh_fmt:
+    .ascii "phsh: P(|0>) = %.5f (exact %.5f)\n"
+ctlu_fmt:
+    .ascii "ctlu: P(|1>) = %.5f (exact %.5f)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r12, 0                # r12 = checks passed
+    ildi r13, 0                # r13 = checks made
+    fldi f10, 1
+    fatan2 f10, f10, f10       # f10 = pi/4
+    fldi f11, 8
+    fmul f11, f11, f10         # f11 = 2 pi
+
+# unit: the uniform state, whatever the input
+    qprep q0, zero
+    qkernel unit, q0, q0, r10, r10
+    ildi r9, 5
+    qobserve h0, q0, prob, r9
+    hreduce realp, h0, f1
+    fldi f2, 1
+    fldi f3, 8
+    fdiv f2, f2, f3
+    ildi r0, @unit_fmt
+    ildi r1, @unit_fmt.strlen
+    call report_float
+
+# perm: the table k -> k + 5 mod 8; entg after it
+    ildi r8, 5
+    call make_shift
+    ildi r6, @shift
+    qprep q0, zero
+    qkernel perm, q0, q0, r6, r10
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    ildi r3, 5
+    ildi r0, @perm_fmt
+    ildi r1, @perm_fmt.strlen
+    call report_int
+    qprep q0, zero
+    qkernel perm, q0, q0, r6, r10
+    qkernel entg, q0, q0, r10, r10
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    ildi r3, 7
+    ildi r0, @entg_fmt
+    ildi r1, @entg_fmt.strlen
+    call report_int
+
+# drot(2 pi m/8) on the uniform state is QFT|m>; qift recovers m = 3
+    fldi f4, 3
+    fmul f4, f4, f11
+    fldi f5, 8
+    fdiv f4, f4, f5            # f4 = 2 pi 3/8
+    fldi f5, 0
+    qprep q0, unif
+    qkernelf drot, q0, q0, f4, f5
+    qkernel qift, q0, q0, r10, r10
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    ildi r3, 3
+    ildi r0, @qift_fmt
+    ildi r1, @qift_fmt.strlen
+    call report_int
+
+# qfft of the period-2 state: H on qubits 0 and 1 (mask 0b011) of |000>
+    ildi r9, 3
+    qprep q0, zero
+    qhadm q0, q0, r9
+    qkernel qfft, q0, q0, r10, r10
+    ildi r9, 4
+    qobserve h0, q0, prob, r9
+    hreduce realp, h0, f1
+    fldi f2, 1
+    fldi f3, 2
+    fdiv f2, f2, f3
+    ildi r0, @qfft_fmt
+    ildi r1, @qfft_fmt.strlen
+    call report_float
+
+# diff on |000>
+    qprep q0, zero
+    qkernel diff, q0, q0, r10, r10
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    fldi f2, 9
+    fldi f3, 16
+    fdiv f2, f2, f3            # (3/4)^2
+    ildi r0, @diff_fmt
+    ildi r1, @diff_fmt.strlen
+    call report_float
+
+# grov: one iteration toward 6 from the uniform state
+    ildi r9, 6
+    qprep q0, unif
+    qkernel grov, q0, q0, r9, r10
+    qobserve h0, q0, prob, r9
+    hreduce realp, h0, f1
+    fldi f2, 1
+    fldi f3, 8
+    fdiv f2, f2, f3
+    fsqrt f2, f2               # sin(theta) = 1/sqrt 8
+    fldi f3, 1
+    fmul f4, f2, f2
+    fsub f3, f3, f4
+    fsqrt f3, f3               # cos(theta)
+    fatan2 f2, f2, f3          # theta
+    fldi f3, 3
+    fmul f2, f2, f3
+    fsin f2, f2
+    fmul f2, f2, f2            # sin^2(3 theta)
+    ildi r0, @grov_fmt
+    ildi r1, @grov_fmt.strlen
+    call report_float
+
+# diag: signs[k] = (-1)^(parity(s & k)) for s = 6, between Hadamards
+    ildi r8, 6
+    ildi r4, 0                 # r4 = k
+    ildi r5, @signs
+sign_loop:
+    iand r6, r8, r4            # the bits s and k share
+    ildi r7, 0                 # r7 = their parity
+parity:
+    iand r9, r6, r11
+    ixor r7, r7, r9
+    ishr r6, r6, 1
+    icmpi r6, 0
+    jne parity
+    ildi r9, 1
+    jif r7, odd
+    jmp store_sign
+odd:
+    ildi r9, -1
+store_sign:
+    cvtif f4, r9
+    fstrx f4, r5               # re = +-1; im stays 0
+    iinc r5
+    iinc r5
+    iinc r4
+    icmpi r4, 8
+    jlt sign_loop
+    ildi r6, @signs
+    ildi r7, @signs.len
+    ildi r9, 7                 # every qubit
+    qprep q0, zero
+    qhadm q0, q0, r9
+    qkernel diag, q0, q0, r6, r7
+    qhadm q0, q0, r9
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    imov r3, r8
+    ildi r0, @diag_fmt
+    ildi r1, @diag_fmt.strlen
+    call report_int
+
+# phsh(3 + 4i) applies e^(i 5 k); drot(-5) undoes it
+    zldi z0, 3, 4
+    zldi z1, 0, 0
+    fldi f4, -5
+    fldi f5, 0
+    ildi r9, 7
+    qprep q0, unif
+    qkernelz phsh, q0, q0, z0, z1
+    qkernelf drot, q0, q0, f4, f5
+    qhadm q0, q0, r9
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    fldi f2, 1
+    ildi r0, @phsh_fmt
+    ildi r1, @phsh_fmt.strlen
+    call report_float
+
+# ctlu: qubit 0 in |+>, qubits 1-2 in |01>; controlled drot(2 pi/3)
+    fldi f4, 3
+    fdiv f4, f11, f4           # theta = 2 pi/3
+    fstr f4, @theta
+    ildi r8, 1
+    call make_shift            # |000> -> |001>
+    ildi r6, @shift
+    ildi r7, @block
+    qprep q0, zero
+    qkernel perm, q0, q0, r6, r10
+    qhadm q0, q0, r11          # H on qubit 0 (mask 0b001)
+    qkernel ctlu, q0, q0, r10, r7
+    qhadm q0, q0, r11
+    qobserve h0, q0, prob, r11
+    hreduce realp, h0, f1
+    fldi f2, 2
+    fdiv f2, f4, f2
+    fcos f2, f2
+    fmul f2, f2, f2            # cos^2(theta/2)
+    ildi r0, @ctlu_fmt
+    ildi r1, @ctlu_fmt.strlen
+    call report_float
+
+    ieq r9, r12, r13
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# make_shift: shift[k] = (k + r8) mod 8
+make_shift:
+    ildi r4, 0
+    ildi r5, @shift
+    ildi r7, 7
+shift_loop:
+    iadd r6, r4, r8
+    iand r6, r6, r7
+    istrx r6, r5
+    iinc r5
+    iinc r4
+    icmpi r4, 8
+    jlt shift_loop
+    ret
+
+# report_int: print r0/r1 with r2 (measured) and r3 (exact); count a match
+report_int:
+    ecall print_str
+    ieq r9, r2, r3
+    iadd r12, r12, r9
+    iinc r13
+    ret
+
+# report_float: print r0/r1 with f1 (measured) and f2 (exact); count a
+# match within the tolerance (a QPU estimates probabilities from shots)
+report_float:
+    ecall print_str
+    fsub f3, f1, f2
+    fmul f3, f3, f3
+    fldm f4, @tolerance
+    fmul f4, f4, f4
+    flt r9, f3, f4
+    iadd r12, r12, r9
+    iinc r13
+    ret
