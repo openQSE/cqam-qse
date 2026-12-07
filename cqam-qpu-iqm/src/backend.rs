@@ -190,7 +190,9 @@ impl QpuBackend for IqmQpuBackend {
         let mut requested = 0u32;
         let mut observed = 0u32;
         while requested < shot_budget {
-            let batch = convergence.min_batch_size.min(shot_budget - requested);
+            // The first job is min_batch_size; then as many shots as the
+            // estimator expects convergence to need, within its bounds.
+            let batch = estimator.suggest_batch_size().min(shot_budget - requested);
             let job_id = self.rest.submit(&self.device, &iqm_circuit, batch)?;
             let result = self.results(self.rest.poll(&job_id)?, None)?;
             requested += batch;
@@ -338,6 +340,38 @@ mod tests {
             payloads
         });
         (address, server)
+    }
+
+    /// After the first job the jobs follow the estimator: at 75/25 it
+    /// wants thousands more shots, so the second job takes the 900 left.
+    #[test]
+    fn batches_follow_the_estimator() {
+        let key = r#""measurement_keys":["cqam_m0_c0"]"#;
+        let mut routes = discovery_routes();
+        routes.extend(job_routes(
+            "22222222-2222-2222-2222-222222222222",
+            &format!(r#"[{{{key},"counts":{{"0":75,"1":25}}}}]"#),
+        ));
+        routes.extend(job_routes(
+            "33333333-3333-3333-3333-333333333333",
+            &format!(r#"[{{{key},"counts":{{"0":675,"1":225}}}}]"#),
+        ));
+        let (address, server) = serve(routes);
+
+        let mut backend =
+            IqmQpuBackend::connect(&format!("http://{address}"), None, Some("test-token")).unwrap();
+        let mut circuit = native_ir::Circuit::new(1);
+        circuit
+            .ops
+            .push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
+        circuit.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
+        let raw = backend.submit(&circuit, &ConvergenceCriterion::default(), 1000).unwrap();
+        assert_eq!(raw.counts, BTreeMap::from([(0, 750), (1, 250)]));
+        assert_eq!(raw.total_shots, 1000);
+        let payloads = server.join().unwrap();
+        let shots: Vec<&Value> =
+            payloads.iter().map(|p| &p["shots"]).filter(|s| !s.is_null()).collect();
+        assert_eq!(shots, [100, 900]);
     }
 
     #[test]
