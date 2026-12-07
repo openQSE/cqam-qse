@@ -1,0 +1,240 @@
+# examples/tour/flags.cqam
+# The flags of the program state word, and branching on them.
+#
+# Arithmetic sets zf (zero), nf (negative) and of (signed overflow);
+# jgt/jle and the aliases jeq, jne, jlt, jge test them after icmp.
+# Quantum instructions set flags by what they do, not by inspecting
+# the state:
+#   qf  a quantum section is active (a register was prepared)
+#   sf  the operation makes a superposition
+#   ef  the operation entangles
+#   if  the operation interferes amplitudes
+#   df  decohered (measured, or left a mixed state)
+#   cf  collapsed (measured, and not yet reduced)
+# jmpf flag, target and jmpfn flag, target branch on any of them.
+#
+# Most instructions change some flag (a load sets zf: see isa.md §1.4),
+# so the program captures the flags right after each operation, with
+# jumps and stores only, which change none. It then prints them and
+# compares the quantum ones with the table it expects.
+#
+# qubits: 2; runs on: simulator, qpu
+# expect: isub 7 - 7      zf=1 nf=0 of=0
+# expect: qprep bell      qf=1 sf=1 ef=1 if=0 df=0 cf=0
+# expect: qobserve        qf=0 sf=0 ef=0 if=0 df=1 cf=1
+# expect: hreduce         qf=0 sf=0 ef=0 if=0 df=1 cf=0
+# expect: check: ok
+# also: --backend mock
+#! qubits 2
+
+.data
+largest:
+    .i64 9223372036854775807
+expected:                       # qf sf ef if df cf, as decimal digits
+    .i64 100000, 110000, 111000, 110100, 100100, 101000, 11, 10
+diagonal:                       # diag(1, i, -1, -i)
+    .c64 1.0j0.0, 0.0j1.0, -1.0j0.0, 0.0j-1.0
+arith_fmt:
+    .ascii "zf=%d nf=%d of=%d\n"
+quantum_fmt:
+    .ascii "qf=%d sf=%d ef=%d if=%d df=%d cf=%d\n"
+sub_name:
+    .ascii "isub 7 - 7      "
+cmp_name:
+    .ascii "icmp 3, 5       "
+add_name:
+    .ascii "iinc largest    "
+zero_name:
+    .ascii "qprep zero      "
+unif_name:
+    .ascii "qprep unif      "
+bell_name:
+    .ascii "qprep bell      "
+qfft_name:
+    .ascii "qkernel qfft    "
+diag_name:
+    .ascii "qkernel diag    "
+cnot_name:
+    .ascii "qcnot           "
+observe_name:
+    .ascii "qobserve        "
+reduce_name:
+    .ascii "hreduce         "
+zf_cell: .i64 0
+nf_cell: .i64 0
+of_cell: .i64 0
+qf_cell: .i64 0
+sf_cell: .i64 0
+ef_cell: .i64 0
+if_cell: .i64 0
+df_cell: .i64 0
+cf_cell: .i64 0
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+
+# --- Arithmetic flags ---
+    ildi r8, 7
+    isub r9, r8, r8            # 0: zf
+    call capture
+    ildi r0, @sub_name
+    ildi r1, @sub_name.strlen
+    call show_arith
+    ildi r8, 3
+    icmpi r8, 5                # 3 - 5 < 0: nf
+    call capture
+    ildi r0, @cmp_name
+    ildi r1, @cmp_name.strlen
+    call show_arith
+    ildm r8, @largest
+    iinc r9, r8                # 2^63 - 1 + 1 wraps to -2^63: nf and of
+    call capture
+    ildi r0, @add_name
+    ildi r1, @add_name.strlen
+    call show_arith
+
+# --- Quantum flags; r12 = row, r13 = rows as expected ---
+    ildi r12, 0
+    ildi r13, 0
+    qprep q0, zero
+    call capture
+    ildi r0, @zero_name
+    ildi r1, @zero_name.strlen
+    call show_quantum
+    qprep q0, unif
+    call capture
+    ildi r0, @unif_name
+    ildi r1, @unif_name.strlen
+    call show_quantum
+    qprep q0, bell
+    call capture
+    ildi r0, @bell_name
+    ildi r1, @bell_name.strlen
+    call show_quantum
+    qkernel qfft, q0, q0, r10, r10
+    call capture
+    ildi r0, @qfft_name
+    ildi r1, @qfft_name.strlen
+    call show_quantum
+    ildi r8, @diagonal
+    ildi r9, @diagonal.len
+    qkernel diag, q0, q0, r8, r9
+    call capture
+    ildi r0, @diag_name
+    ildi r1, @diag_name.strlen
+    call show_quantum
+    qcnot q0, q0, r10, r11     # control qubit 0, target qubit 1
+    call capture
+    ildi r0, @cnot_name
+    ildi r1, @cnot_name.strlen
+    call show_quantum
+    qobserve h0, q0
+    call capture
+    ildi r0, @observe_name
+    ildi r1, @observe_name.strlen
+    call show_quantum
+    hreduce modev, h0, r9
+    call capture
+    ildi r0, @reduce_name
+    ildi r1, @reduce_name.strlen
+    call show_quantum
+
+    ieq r14, r13, r12
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r14, report
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+report:
+    ecall print_str
+    halt
+
+# capture: each flag's cell = 1 if the flag is set, else 0 (r10 = 0,
+# r11 = 1). Jumps and stores leave the flags as they are.
+capture:
+    istr r10, @zf_cell
+    jmpfn zf, c_nf
+    istr r11, @zf_cell
+c_nf:
+    istr r10, @nf_cell
+    jmpfn nf, c_of
+    istr r11, @nf_cell
+c_of:
+    istr r10, @of_cell
+    jmpfn of, c_qf
+    istr r11, @of_cell
+c_qf:
+    istr r10, @qf_cell
+    jmpfn qf, c_sf
+    istr r11, @qf_cell
+c_sf:
+    istr r10, @sf_cell
+    jmpfn sf, c_ef
+    istr r11, @sf_cell
+c_ef:
+    istr r10, @ef_cell
+    jmpfn ef, c_if
+    istr r11, @ef_cell
+c_if:
+    istr r10, @if_cell
+    jmpfn if, c_df
+    istr r11, @if_cell
+c_df:
+    istr r10, @df_cell
+    jmpfn df, c_cf
+    istr r11, @df_cell
+c_cf:
+    istr r10, @cf_cell
+    jmpfn cf, c_done
+    istr r11, @cf_cell
+c_done:
+    ret
+
+# show_arith: print the name at r0 (length r1), then zf, nf and of.
+show_arith:
+    ecall print_str
+    ildm r2, @zf_cell
+    ildm r3, @nf_cell
+    ildm r4, @of_cell
+    ildi r0, @arith_fmt
+    ildi r1, @arith_fmt.strlen
+    ecall print_str
+    ret
+
+# show_quantum: print the name at r0 (length r1) and the quantum flags,
+# and count the row in r13 if they are expected[r12].
+show_quantum:
+    ecall print_str
+    ildm r2, @qf_cell
+    ildm r3, @sf_cell
+    ildm r4, @ef_cell
+    ildm r5, @if_cell
+    ildm r6, @df_cell
+    ildm r7, @cf_cell
+    ildi r0, @quantum_fmt
+    ildi r1, @quantum_fmt.strlen
+    ecall print_str
+# The row as decimal digits: ((((qf 10 + sf) 10 + ef) 10 + if) 10 + df) 10 + cf
+    ildi r14, 10
+    imul r15, r2, r14
+    iadd r15, r15, r3
+    imul r15, r15, r14
+    iadd r15, r15, r4
+    imul r15, r15, r14
+    iadd r15, r15, r5
+    imul r15, r15, r14
+    iadd r15, r15, r6
+    imul r15, r15, r14
+    iadd r15, r15, r7
+    ildi r14, @expected
+    iadd r14, r14, r12
+    ildx r14, r14
+    ieq r14, r14, r15
+    iadd r13, r13, r14
+    iinc r12
+    ret
