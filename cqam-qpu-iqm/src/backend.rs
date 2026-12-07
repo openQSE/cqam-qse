@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use cqam_core::error::CqamError;
 use cqam_core::native_ir::{self, NativeGateSet};
-use cqam_qpu::estimator::BayesianEstimator;
+use cqam_qpu::adaptive::{self, Batch};
 use cqam_qpu::traits::{
     CalibrationData, ConnectivityGraph, ConvergenceCriterion, QpuBackend, QpuMetrics, RawResults,
 };
@@ -179,35 +179,19 @@ impl QpuBackend for IqmQpuBackend {
         convergence: &ConvergenceCriterion,
         shot_budget: u32,
     ) -> Result<RawResults, CqamError> {
-        if shot_budget == 0 || convergence.min_batch_size == 0 {
-            return Err(IqmError::InvalidCircuit(
-                "shot budget and minimum batch size must be positive".into(),
-            )
-            .into());
+        if shot_budget == 0 {
+            return Err(IqmError::InvalidCircuit("shot budget must be positive".into()).into());
         }
         let iqm_circuit = convert(circuit, &self.qubits, &self.connectivity)?;
-        let mut estimator = BayesianEstimator::new(convergence.clone());
-        let mut requested = 0u32;
-        let mut observed = 0u32;
-        while requested < shot_budget {
-            // The first job is min_batch_size; then as many shots as the
-            // estimator expects convergence to need, within its bounds.
-            let batch = estimator.suggest_batch_size().min(shot_budget - requested);
-            let job_id = self.rest.submit(&self.device, &iqm_circuit, batch)?;
+        let run = adaptive::run(convergence, shot_budget, |shots| {
+            let job_id = self.rest.submit(&self.device, &iqm_circuit, shots)?;
             let result = self.results(self.rest.poll(&job_id)?, None)?;
-            requested += batch;
-            observed = observed
-                .checked_add(result.total_shots)
-                .ok_or_else(|| IqmError::InvalidResult("shot count overflow".into()))?;
-            estimator.update(&result.counts);
-            if estimator.is_converged() {
-                break;
-            }
-        }
-        self.results(estimator.finalize(), Some(circuit))
+            Ok(Batch { counts: result.counts, shots: result.total_shots })
+        })?;
+        self.results(run.counts, Some(circuit))
             .map(|mut result| {
-                result.total_shots = observed;
-                result.metrics.shots_used = observed;
+                result.total_shots = run.shots;
+                result.metrics.shots_used = run.shots;
                 result
             })
             .map_err(Into::into)
@@ -340,6 +324,21 @@ mod tests {
             payloads
         });
         (address, server)
+    }
+
+    /// A criterion no job could meet is refused before any job: the server
+    /// serves discovery only.
+    #[test]
+    fn a_zero_minimum_batch_sends_no_job() {
+        let (address, server) = serve(discovery_routes());
+        let mut backend =
+            IqmQpuBackend::connect(&format!("http://{address}"), None, Some("test-token")).unwrap();
+        let mut circuit = native_ir::Circuit::new(1);
+        circuit.ops.push(Op::Measure(Observe { qubit: PhysicalQubit(0), clbit: 0 }));
+        let zero = ConvergenceCriterion { min_batch_size: 0, ..ConvergenceCriterion::default() };
+        let err = backend.submit(&circuit, &zero, 100).unwrap_err().to_string();
+        assert!(err.contains("min_batch_size must be at least 1"), "{err}");
+        assert_eq!(server.join().unwrap().len(), 2);
     }
 
     /// After the first job the jobs follow the estimator: at 75/25 it
