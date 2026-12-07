@@ -522,7 +522,8 @@ directives declare: here five cells, 4096 to 4100. Labels defined inside
 `.shared` are referenced with `@label` syntax (resolves to CMEM address)
 exactly as in `.data`.
 
-Access rules enforced at runtime:
+Access rules enforced at runtime, when the region runs more than one thread
+(with one, the cells are ordinary CMEM):
 - Reads outside `hatms`/`hatme`: return the last-committed snapshot value.
 - Reads inside `hatms`/`hatme` (leader only): return live data.
 - Writes outside `hatms`/`hatme`: raise `SharedMemoryViolation`.
@@ -541,7 +542,7 @@ The `.private` section declares per-thread scratch space in CMEM:
 ```
 
 `.size` gives the number of cells of per-thread scratch space. The VM does not
-act on it yet: outside `.shared`, every thread already works on its own copy of
+use it: outside `.shared`, every thread already works on its own copy of
 CMEM, so per-thread data needs no declaration. Private memory is not shared
 across threads and does not participate in snapshot-commit consistency.
 
