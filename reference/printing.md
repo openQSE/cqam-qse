@@ -406,7 +406,7 @@ through `|1111>`.
 
 ### Complete Example — GHZ Top-K
 
-From `ghz_verify.cqam`: after observing a 16-qubit GHZ state, only the two non-zero
+After observing a 16-qubit GHZ state, only the two non-zero
 entries are meaningful.  Mode 3 with K = 10 makes this explicit:
 
 ```

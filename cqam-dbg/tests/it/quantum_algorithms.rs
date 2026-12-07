@@ -116,39 +116,6 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
 }
 
 // ===================================================================
-// GHZ Verification
-// ===================================================================
-// Expected: P(|0...0>) = 0.5, P(|1...1>) = 0.5, entanglement verified
-#[test]
-fn ghz_verify() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/ghz_verify.cqam"));
-    run_to_completion(&mut engine);
-
-    // CMEM layout from the program (post-QSAMPLE removal):
-    // FSTR F5, 0  =>  CMEM[0] = mean of GHZ measurement (f64 bits)
-    // FSTR F4, 1  =>  CMEM[1] = variance of GHZ measurement (f64 bits)
-    // ISTR R6, 3  =>  CMEM[3] = mode of measurement (0 or 2^N-1)
-    // ISTR R7, 4  =>  CMEM[4] = entanglement flag (expect 1)
-
-    let mean = f64::from_bits(engine.ctx().cmem.load(0) as u64);
-    let variance = f64::from_bits(engine.ctx().cmem.load(1) as u64);
-    let entangled = engine.ctx().cmem.load(4);
-
-    println!("GHZ: mean = {:.4}, variance = {:.4}, entangled = {}", mean, variance, entangled);
-
-    // GHZ state has two outcomes (|0...0> and |1...1>) each with P=0.5.
-    // For 16 qubits, outcomes are 0 and 65535.
-    // Mean = 0.5 * 0 + 0.5 * 65535 = 32767.5
-    let expected_mean = (((1u64 << 16) - 1) as f64) / 2.0;
-    assert!((mean - expected_mean).abs() < 1.0, "Mean should be ~{}, got {}", expected_mean, mean);
-
-    // Variance should be large (bimodal distribution)
-    assert!(variance > 1e6, "Variance should be large for bimodal GHZ, got {}", variance);
-
-    println!("  entanglement flag = {} (informational)", entangled);
-}
-
-// ===================================================================
 // Bernstein-Vazirani: recover secret string s=21
 // ===================================================================
 #[test]

@@ -40,7 +40,7 @@ cargo run --bin cqam2qasm -- examples/basic/swap_test.cqam --fragment
 Print output to stdout:
 
 ```bash
-cargo run --bin cqam2qasm -- examples/basic/ghz_verify.cqam --expand
+cargo run --bin cqam2qasm -- examples/protocols/ghz_witness.cqam --expand
 ```
 
 ## Emit Modes

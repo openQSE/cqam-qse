@@ -319,7 +319,7 @@ Quick start examples:
 cargo run --bin cqam-run -- examples/tour/qrng.cqam --print-final-state --resources
 # vqe_loop declares 16 qubits (a 64 GiB density matrix); run it with 8
 cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --density-matrix --qubits 8 --verbose
-cargo run --bin cqam-run -- examples/basic/ghz_verify.cqam --shots 2000 --noise superconducting
+cargo run --bin cqam-run -- examples/protocols/ghz_witness.cqam --shots 2000 --noise superconducting
 ```
 
 #### Exit status
@@ -625,7 +625,7 @@ The [IBM QPU Backend](reference/IBM_integration.md) guide and the
 ### cqam-dbg: Debug a CQAM program
 
 ```
-cargo run --bin cqam-dbg -- examples/basic/ghz_verify.cqam
+cargo run --bin cqam-dbg -- examples/protocols/ghz_witness.cqam
 cargo run --bin cqam-dbg -- program.cqam --density-matrix
 cargo run --bin cqam-dbg -- program.cqam --noise superconducting --seed 7
 cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_silicon.toml \
@@ -946,13 +946,12 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (10 programs)
+### `examples/basic/` (9 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
-| `ghz_verify.cqam` | GHZ state preparation and verification |
 | `quantum_teleport.cqam` | Quantum teleportation protocol |
 | `superdense_coding.cqam` | Superdense coding |
 | `swap_test.cqam` | SWAP test for state comparison |

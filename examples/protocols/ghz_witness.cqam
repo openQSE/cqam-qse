@@ -1,0 +1,123 @@
+# examples/protocols/ghz_witness.cqam
+# A GHZ state, and a witness that its n qubits are entangled together.
+#
+# qprep ghzs makes (|0...0> + |1...1>)/sqrt(2) on all n qubits. Two
+# measurements bound its fidelity F with that state from below:
+#   P = P(0...0) + P(1...1), the population, measured in the Z basis;
+#   X = <X X ... X>, the parity after H on every qubit: 1 for the state,
+#       whose coherence between |0...0> and |1...1> it measures.
+# F >= P - (1 - X)/2, and F > 1/2 shows genuine n-qubit entanglement: no
+# state that splits the qubits into two unentangled groups gets there.
+# Without noise P = X = F = 1; under a noise model each falls, and the
+# witness tells how far. A noisy state's purity falls below the
+# quantum_error trap's threshold; the program measures that decay, so its
+# handler lets it be.
+#
+# qubits: 2..15 (iqcfg; the parity table has 2^n cells); runs on: simulator, qpu
+# expect: 5 qubits: P(0...0) + P(1...1) = 1.0000, <X...X> = 1.0000
+# expect: fidelity >= 1.0000: genuinely 5-qubit entangled
+# expect: check: ok
+# also: --qubits 2
+# also: --qubits 9
+# also: --noise superconducting
+# also: --backend mock
+#! qubits 5
+
+.equ parity, 8192               # (-1)^popcount(k) for k = 0 .. 2^n - 1
+
+.data
+result_fmt:
+    .ascii "%d qubits: P(0...0) + P(1...1) = %.4f, <X...X> = %.4f\n"
+entangled_fmt:
+    .ascii "fidelity >= %.4f: genuinely %d-qubit entangled\n"
+not_fmt:
+    .ascii "fidelity >= %.4f: not shown to be %d-qubit entangled\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, decayed
+    iqcfg r12                  # r12 = n
+    ildi r13, 1
+    imov r4, r12
+size:
+    iadd r13, r13, r13
+    idec r4
+    jnz size                   # r13 = 2^n
+    idec r14, r13              # r14 = 2^n - 1: |1...1>, and the mask of every qubit
+
+# The parity table: parity[k] = parity[k >> 1], negated if k is odd
+    fldi f2, 1
+    ildi r9, @parity
+    fstrx f2, r9
+    ildi r4, 1
+    ildi r10, 1
+parity_loop:
+    ishr r5, r4, 1
+    ildi r9, @parity
+    iadd r9, r9, r5
+    fldx f2, r9
+    iand r6, r4, r10
+    jz parity_store
+    fldi f3, 0
+    fsub f2, f3, f2
+parity_store:
+    ildi r9, @parity
+    iadd r9, r9, r4
+    fstrx f2, r9
+    iinc r4
+    icmp r4, r13
+    jlt parity_loop
+
+# P: two probabilities, each from its own preparation
+    ildi r10, 0
+    qprep q0, ghzs
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    qprep q0, ghzs
+    qobserve h0, q0, prob, r14
+    hreduce realp, h0, f2
+    fadd f1, f1, f2            # f1 = P
+
+# X: H on every qubit, then the parity
+    qprep q0, ghzs
+    qhadm q0, q0, r14
+    qobserve h0, q0
+    ildi r2, @parity
+    hreduce expct, h0, f2      # the table at CMEM[r2]: f2 = X
+    imov r2, r12
+    ildi r0, @result_fmt
+    ildi r1, @result_fmt.strlen
+    ecall print_str
+
+# The bound F >= P - (1 - X)/2
+    fldi f3, 1
+    fsub f3, f3, f2
+    fldi f4, 2
+    fdiv f3, f3, f4
+    fsub f1, f1, f3
+    fldi f3, 1
+    fdiv f3, f3, f4            # 1/2
+    fgt r9, f1, f3
+    imov r2, r12
+    ildi r0, @entangled_fmt
+    ildi r1, @entangled_fmt.strlen
+    jif r9, report
+    ildi r0, @not_fmt
+    ildi r1, @not_fmt.strlen
+report:
+    ecall print_str
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# decayed: noise lowered the purity; the witness measures by how much
+decayed:
+    reti
