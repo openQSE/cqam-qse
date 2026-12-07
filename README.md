@@ -463,7 +463,7 @@ purity has fallen below `fidelity_threshold` (default 0.95) raises a
 handler or lowers the threshold:
 
 ```
-    setiv 1, on_fidelity    # 0 = Arithmetic, 1 = QuantumError, 2 = SyncFailure
+    setiv quantum_error, on_fidelity    # or arithmetic, sync_failure (0, 1, 2)
     ...
 label: on_fidelity
     ...                     # e.g. count the event, re-prepare, or give up
@@ -923,7 +923,7 @@ cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threa
 | QMEM | 256 | QRegHandle | Quantum memory (stored quantum states) |
 | PSW | 1 | flags | Program Status Word: condition codes, traps, quantum flags |
 | CS | - | usize stack | Call stack for subroutine linkage |
-| ISR | 16 | usize table | Interrupt service routine vector table |
+| ISR | 3 | usize table | Interrupt service routine vector table: a handler per maskable trap (`arithmetic`, `quantum_error`, `sync_failure`), set by `setiv` |
 
 `HybridValue` variants:
 - `Empty` — not yet written
