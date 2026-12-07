@@ -105,7 +105,7 @@ If you pass `--backend ibm` to a binary built without `--features ibm`, the
 runner returns an error at runtime with a clear instruction:
 
 ```
-Error: IBM backend not available. Rebuild with: cargo build --features ibm
+Runtime error: Configuration error: IBM backend not available. Rebuild with: cargo build --features ibm
 ```
 
 This check is enforced by a `#[cfg(not(feature = "ibm"))]` branch in
@@ -161,7 +161,7 @@ stopping at the first successful source (implemented in
 If no token is found at any level, execution halts with:
 
 ```
-Error: IBM Quantum token not found. Provide one of:
+Runtime error: Configuration error: IBM Quantum token not found. Provide one of:
   --ibm-token <TOKEN>
   IBM_QUANTUM_TOKEN environment variable
   ~/.qiskit/ibm_quantum_token file
@@ -821,7 +821,8 @@ With `QISKIT_C_DIR` set, use `$QISKIT_C_DIR/lib` instead.
 
 ### `IBM backend not available. Rebuild with: cargo build --features ibm`
 
-The `cqam-run` binary was built without the `ibm` feature flag. Rebuild:
+The full message is `Runtime error: Configuration error: IBM backend not
+available. Rebuild with: cargo build --features ibm`. The `cqam-run` binary was built without the `ibm` feature flag. Rebuild:
 
 ```sh
 cargo build --features ibm -p cqam-run
@@ -850,20 +851,22 @@ failed. Common causes:
 - Network connectivity issue: the REST client retries 5 times before failing.
 - IBM Quantum Platform outage: check https://quantum.cloud.ibm.com/services.
 
-### `IAM token exchange failed`
+### `IAM token exchange HTTP <status>: ...`
 
-The API key could not be exchanged for an IAM bearer token. This typically
+Reported as `IBM backend initialization failed for '<device>': IBM Quantum
+REST error: IAM token exchange HTTP <status>: <body>`. The API key could not be
+exchanged for an IAM bearer token. This typically
 means the API key is invalid, expired, or was copied with trailing whitespace.
 Verify the key at https://cloud.ibm.com/iam/apikeys.
 
-### `Service CRN discovery failed`
+### `CRN discovery HTTP <status>: ...` or `No IBM Quantum service instance found`
 
-No quantum service instance was found in the account's resource instances. This
+The CRN request failed, or no quantum service instance was found in the account's resource instances. This
 means either the IBM Quantum service is not provisioned in this IBM Cloud
 account, or the account's API key does not have permission to list resource
 instances. Verify at https://cloud.ibm.com/resources.
 
-### `QPU qubit allocation failed: required N, available M`
+### `QPU qubit allocation failed: need N qubits, only M available`
 
 The CQAM program requested more physical qubits than the target device has.
 Options:
@@ -873,10 +876,11 @@ Options:
   with a smaller value.
 - Use `--backend simulation` for programs that exceed real hardware limits.
 
-### `TranspileError: ...`
+### `QPU submission to IBM failed: ...`
 
-The Qiskit transpiler returned a non-zero exit code. The error message from the
-C API is forwarded verbatim. Common causes:
+The Qiskit transpiler returned a non-zero exit code (`IbmError::TranspileError`),
+or a job failed or timed out (below). The error message from the C API is
+forwarded verbatim. Common causes:
 
 - The optimization level is too aggressive for the circuit structure. Try
   `--ibm-optimization-level 0` to isolate whether the issue is in the optimizer.
@@ -892,12 +896,13 @@ by:
 - The device went offline between job submission and execution.
 - The job exceeded the device's maximum circuit depth or shot count limits.
 
-The full IBM job ID is included in `IbmError::UnexpectedStatus` for manual
-inspection via the IBM Quantum dashboard at https://quantum.cloud.ibm.com/jobs.
+The message reads `QPU submission to IBM failed: Job <id> has unexpected
+status: …`; the full IBM job ID is there for manual inspection via the IBM Quantum dashboard at https://quantum.cloud.ibm.com/jobs.
 
 ### Job timeout
 
-`poll_until_done` timed out waiting for the job to complete. IBM queue wait
+`poll_until_done` timed out waiting for the job to complete: `QPU submission
+to IBM failed: timeout waiting for job <id>`. IBM queue wait
 times can be long on busy devices. Options:
 
 - Retry later when the device queue is shorter.
