@@ -106,13 +106,14 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             // zregs.get's bounds error rather than wrap to a valid register.
             let z_idx = u8::try_from(ctx.iregs.get(0)?).unwrap_or(u8::MAX);
             let C64(re, im) = ctx.zregs.get(z_idx)?;
-            stdout(format_complex(re, im))
+            stdout(format_complex(re, im, None))
         }
     })
 }
 
 /// `PRINT_STR`: R0 = CMEM base, R1 = length. The string may contain `%d`
-/// (R2, R3, ...), `%f` (F1, F2, ...), `%c` (Z0, Z1, ...) and `%%`.
+/// (R2, R3, ...), `%f` (F1, F2, ...), `%c` (Z0, Z1, ...) and `%%`; `%.Nf`
+/// and `%.Nc` print N digits after the point (N at most two digits).
 ///
 /// The string must lie within CMEM: 0 <= R0 and R0 + R1 <= CMEM size.
 fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
@@ -137,6 +138,21 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
     let mut i = 0;
     while i < fmt.len() {
         if fmt[i] == b'%' && i + 1 < fmt.len() {
+            if let Some((precision, spec, used)) = precise_spec(&fmt[i + 1..]) {
+                if spec == b'f' {
+                    if let Ok(v) = ctx.fregs.get(float_cursor) {
+                        output.push_str(&format_float(v, Some(precision)));
+                    }
+                    float_cursor += 1;
+                } else {
+                    if let Ok(C64(re, im)) = ctx.zregs.get(cmpx_cursor) {
+                        output.push_str(&format_complex(re, im, Some(precision)));
+                    }
+                    cmpx_cursor += 1;
+                }
+                i += 1 + used;
+                continue;
+            }
             match fmt[i + 1] {
                 b'd' => {
                     if let Ok(v) = ctx.iregs.get(int_cursor) {
@@ -152,7 +168,7 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
                 }
                 b'c' => {
                     if let Ok(C64(re, im)) = ctx.zregs.get(cmpx_cursor) {
-                        output.push_str(&format_complex(re, im));
+                        output.push_str(&format_complex(re, im, None));
                     }
                     cmpx_cursor += 1;
                 }
@@ -171,8 +187,34 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
     Ok(output)
 }
 
-fn format_complex(re: f64, im: f64) -> String {
-    if im >= 0.0 { format!("{} + i{}", re, im) } else { format!("{} - i{}", re, -im) }
+/// A `.N` precision at the start of `rest`, then `f` or `c`: N, the
+/// specifier and the bytes the three take.
+fn precise_spec(rest: &[u8]) -> Option<(usize, u8, usize)> {
+    let rest = rest.strip_prefix(b".")?;
+    let digits = rest.iter().take(2).take_while(|b| b.is_ascii_digit()).count();
+    let precision = std::str::from_utf8(&rest[..digits]).ok()?.parse().ok()?;
+    let spec = rest.get(digits).copied().filter(|b| matches!(b, b'f' | b'c'))?;
+    Some((precision, spec, 1 + digits + 1))
+}
+
+/// `v` in its shortest exact form, or with `precision` digits after the
+/// point; a value that rounds to zero has no minus sign.
+fn format_float(v: f64, precision: Option<usize>) -> String {
+    let Some(precision) = precision else { return format!("{}", v) };
+    let text = format!("{:.*}", precision, v);
+    match text.strip_prefix('-') {
+        Some(magnitude) if magnitude.bytes().all(|b| b == b'0' || b == b'.') => {
+            magnitude.to_string()
+        }
+        _ => text,
+    }
+}
+
+/// `re + i im` or `re - i |im|`, each part as [`format_float`] gives it.
+fn format_complex(re: f64, im: f64, precision: Option<usize>) -> String {
+    let magnitude = format_float(im.abs(), precision);
+    let negative = im < 0.0 && magnitude.bytes().any(|b| (b'1'..=b'9').contains(&b));
+    format!("{} {} i{}", format_float(re, precision), if negative { '-' } else { '+' }, magnitude)
 }
 
 #[cfg(test)]
@@ -203,6 +245,34 @@ mod tests {
         c.iregs.set(2, 7).unwrap();
         c.fregs.set(1, 0.5).unwrap();
         assert_eq!(render(&c, ProcId::PrintStr).unwrap().text, "n=7 x=0.5 100%");
+    }
+
+    #[test]
+    fn print_str_rounds_to_a_precision() {
+        let mut c = ctx();
+        let fmt = b"p=%.3f q=%.0f z=%.2c r=%f %.f %.4x";
+        for (i, b) in fmt.iter().enumerate() {
+            c.cmem.store(10 + i as u16, *b as i64);
+        }
+        c.iregs.set(0, 10).unwrap();
+        c.iregs.set(1, fmt.len() as i64).unwrap();
+        c.fregs.set(1, 0.12499999999999997).unwrap();
+        c.fregs.set(2, -0.4).unwrap();
+        c.fregs.set(3, 2.5).unwrap();
+        c.zregs.set(0, C64(0.712, -1e-17)).unwrap();
+        // -0.4 rounds to 0, without a sign; so does -1e-17. "%.f" and
+        // "%.4x" are not precisions: they print as written.
+        assert_eq!(
+            render(&c, ProcId::PrintStr).unwrap().text,
+            "p=0.125 q=0 z=0.71 + i0.00 r=2.5 %.f %.4x"
+        );
+    }
+
+    #[test]
+    fn print_cmpx_signs_the_imaginary_part() {
+        assert_eq!(format_complex(1.0, -0.5, None), "1 - i0.5");
+        assert_eq!(format_complex(1.0, -0.0, None), "1 + i0");
+        assert_eq!(format_complex(-0.25, 2.0, Some(1)), "-0.2 + i2.0");
     }
 
     #[test]

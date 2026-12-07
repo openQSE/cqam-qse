@@ -22,7 +22,7 @@ snippets. Nothing activates beyond the language contribution itself.
 - Integer, hex (`0x`, in instruction operands), float and complex (`ajb`)
   numeric literals.
 - String literals with `\n \t \\ \" \0` escapes and the `print_str`
-  placeholders `%d %f %c %%`.
+  placeholders `%d %f %c %.Nf %.Nc %%`.
 - `#` and `//` line comments (with `#!` pragma lines preserved).
 - Starter snippets: program skeleton, quantum pipeline, observe-|0⟩,
   `hfork`/`hmerge` block, `print_str` boilerplate, `jmpf`.

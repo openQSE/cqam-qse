@@ -58,11 +58,17 @@ terminates execution.
 | `%d`      | Next `r` register, from `r2` | Signed decimal integer from the R-file |
 | `%f`      | Next `f` register, from `f1` | Floating-point number from the F-file  |
 | `%c`      | Next `z` register, from `z0` | Complex number from the Z-file in `a + ib` / `a - ib` form |
+| `%.Nf`    | Next `f` register | The float with N digits after the point (N: one or two digits) |
+| `%.Nc`    | Next `z` register | The complex number, each part with N digits after the point |
 | `%%`      | _(none)_         | Literal `%` character                            |
 | Any other `%x` | _(none)_   | Passes through verbatim as the two-character sequence `%x` |
 
-There is no width or precision field syntax: `%d` and `%f` always use Rust's default
-`{}` format, which for `f64` produces the shortest exact representation.
+`%d`, `%f` and `%c` use Rust's default `{}` format, which for an `f64` is the
+shortest representation that reads back as the same value: a probability
+computed as 0.125 may print as `0.12499999999999997`. A precision rounds it:
+`%.3f` prints `0.125`. A value that rounds to zero prints without a minus sign
+(`%.2f` of -0.001 is `0.00`, and `%.2c` of 1 - i0.001 is `1.00 + i0.00`). There
+is no width field, and `%.f` (no digits) passes through verbatim.
 
 ### Argument Cursor Rules
 
