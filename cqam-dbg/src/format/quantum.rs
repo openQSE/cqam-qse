@@ -94,11 +94,18 @@ pub fn extract_top_k(
         .map(|entry| (entry.0, *entry.1))
         .collect();
 
-    // Sort descending by probability.
-    entries.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-
+    // The `topk` most probable, in descending order (ties in basis order):
+    // select them first, so only they are sorted, not all 2^n states.
+    let most_probable_first =
+        |a: &(usize, f64), b: &(usize, f64)| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));
     let total_above = entries.len();
-    entries.truncate(topk);
+    if topk == 0 {
+        entries.clear();
+    } else if topk < entries.len() {
+        entries.select_nth_unstable_by(topk - 1, most_probable_first);
+        entries.truncate(topk);
+    }
+    entries.sort_unstable_by(most_probable_first);
 
     let suppressed_count = dimension - total_above;
 
@@ -350,6 +357,31 @@ pub fn format_suppressed(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cqam_core::instruction::DistId;
+    use cqam_sim::backend::SimulationBackend;
+
+    /// The basis indices `extract_top_k` keeps, in order.
+    fn top(backend: &SimulationBackend, handle: QRegHandle, k: usize, min: f64) -> Vec<usize> {
+        extract_top_k(backend, handle, k, min).entries.iter().map(|e| e.basis_index).collect()
+    }
+
+    #[test]
+    fn top_k_keeps_the_most_probable_states_in_order() {
+        let mut backend = SimulationBackend::new();
+        let amplitudes: Vec<C64> =
+            [0.1f64, 0.4, 0.2, 0.3].iter().map(|p| C64(p.sqrt(), 0.0)).collect();
+        let (h, _) = backend.prep_from_amplitudes(&amplitudes).unwrap();
+        assert_eq!(top(&backend, h, 2, 0.0), [1, 3]);
+        assert_eq!(top(&backend, h, 10, 0.0), [1, 3, 2, 0]);
+        assert_eq!(top(&backend, h, 0, 0.0), Vec::<usize>::new());
+        let above = extract_top_k(&backend, h, 10, 0.25);
+        assert_eq!(above.entries.iter().map(|e| e.basis_index).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(above.suppressed_count, 2);
+
+        // Equal probabilities: the lowest basis states, in order.
+        let (u, _) = backend.prep(DistId::Uniform, 6, false).unwrap();
+        assert_eq!(top(&backend, u, 4, 0.0), [0, 1, 2, 3]);
+    }
 
     #[test]
     fn test_render_bar_full() {
