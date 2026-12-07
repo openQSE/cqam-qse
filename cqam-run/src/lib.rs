@@ -12,20 +12,32 @@
 //! | [`loader`] | [`load_program`](loader::load_program) | Read a `.cqam` file from disk |
 //! | [`runner`] | [`run_program`](runner::run_program) | Execute with default config |
 //! | [`runner`] | [`run_program_with_config`](runner::run_program_with_config) | Execute with custom [`SimConfig`](simconfig::SimConfig) |
+//! | [`runner`] | [`run_program_with_data`](runner::run_program_with_data) | Execute a loaded program: its pragmas, `.data` and `.shared` sections |
 //! | [`report`] | [`print_report`](report::print_report) | Print final state, PSW, resources |
 //! | [`simconfig`] | [`SimConfig`](simconfig::SimConfig) | TOML-based simulator config |
 //! | [`cli`] | [`SimArgs`](cli::SimArgs) | The options `cqam-run` and `cqam-dbg` share |
 //!
 //! # Typical workflow
 //!
-//! ```ignore
-//! use cqam_run::loader::load_program;
-//! use cqam_run::runner::run_program;
-//! use cqam_run::report::print_report;
+//! Load a program, run it as the `cqam-run` binary does, and print its final
+//! state:
 //!
-//! let program = load_program("examples/arithmetic.cqam").unwrap();
-//! let ctx = run_program(program).unwrap();
-//! print_report(&ctx, true, false, false);
+//! ```no_run
+//! use cqam_run::loader::load_program;
+//! use cqam_run::report::print_report;
+//! use cqam_run::runner::run_program_with_data;
+//! use cqam_run::simconfig::SimConfig;
+//!
+//! let parsed = load_program("program.cqam").unwrap();
+//! let result = run_program_with_data(
+//!     parsed.instructions,
+//!     &SimConfig::default(),
+//!     &parsed.metadata,
+//!     &parsed.data_section,
+//!     &parsed.shared_section,
+//! )
+//! .unwrap();
+//! print_report(&result, true, false, false);
 //! ```
 
 pub mod cli;
