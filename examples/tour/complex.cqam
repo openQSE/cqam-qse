@@ -1,0 +1,209 @@
+# examples/tour/complex.cqam
+# Complex arithmetic, and a quantum register as a vector of complex
+# amplitudes.
+#
+# The signal x_k = e^(i w k) + 0.5 e^(i 5 w k), w = 2 pi/8, k = 0..7, has
+# two frequencies. The program computes its discrete Fourier transform
+#   X_j = sum_k x_k e^(-i w j k)
+# classically, in complex registers, and its power spectrum
+# |X_j|^2 / sum |X|^2: 0.8 at j = 1, 0.2 at j = 5, 0 elsewhere.
+# Then qencode loads the same eight numbers as the amplitudes of three
+# qubits (normalized), and qift, the inverse quantum Fourier transform,
+# computes the same transform in the amplitudes: measuring gives |j>
+# with probability |X_j|^2 / sum |X|^2. (The ISA's qfft has e^(+2 pi i jk/N),
+# as in the quantum literature; the DFT above is qift.)
+#
+# An H value holds a real number; the complex reductions read it as
+# x + 0i: conjz and negtz give x - 0i and -x - 0i in a Z register,
+# magni |x|, phase its argument (0 for x >= 0) and imagp 0.
+#
+# qubits: 3 (fixed); runs on: simulator (a QPU cannot load arbitrary amplitudes)
+# expect: x_1 = 0.354 + i0.354
+# expect: j = 1: classical 0.8000, quantum 0.8000
+# expect: j = 5: classical 0.2000, quantum 0.2000
+# expect: P(|1>) as x + 0i: conjz 0.80 + i0.00, negtz -0.80 + i0.00, magni 0.80, phase 0.00, imagp 0.00
+# expect: check: ok
+#! qubits 3
+
+.data
+signal:                         # x_k, 8 complex numbers
+    .c64 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0
+power:                          # |X_j|^2 / sum |X|^2
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+tolerance:
+    .f64 0.03
+x_fmt:
+    .ascii "x_%d = %.3c\n"
+row_fmt:
+    .ascii "j = %d: classical %.4f, quantum %.4f\n"
+reduce_fmt:
+    .ascii "P(|1>) as x + 0i: conjz %.2c, negtz %.2c, magni %.2f, phase %.2f, imagp %.2f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    fldi f10, 1
+    fatan2 f10, f10, f10       # f10 = pi/4 = w
+    zldi z14, 0, 1             # z14 = i
+    zldi z15, 1, 0
+    fldi f11, 1
+    fldi f12, 2
+    fdiv f11, f11, f12         # f11 = 0.5
+
+# --- The signal: x_k = cis(w k) + 0.5 cis(5 w k) ---
+    ildi r4, 0                 # r4 = k
+    ildi r5, @signal
+make_signal:
+    cvtif f1, r4
+    fmul f1, f1, f10
+    call cis                   # z13 = e^(i w k)
+    zmov z0, z13
+    fldi f2, 5
+    fmul f1, f1, f2
+    call cis                   # z13 = e^(i 5 w k)
+    cvtfz z1, f11
+    zmul z1, z1, z13
+    zadd z0, z0, z1
+    zstrx z0, r5
+    icmpi r4, 1
+    jne next_sample
+    imov r2, r4                # print x_1
+    ildi r0, @x_fmt
+    ildi r1, @x_fmt.strlen
+    ecall print_str
+next_sample:
+    iinc r5
+    iinc r5
+    iinc r4
+    icmpi r4, 8
+    jlt make_signal
+
+# --- Classical DFT: X_j = sum_k x_k cis(-w j k); f13 = sum |X_j|^2 ---
+    fldi f13, 0
+    ildi r6, 0                 # r6 = j
+dft_row:
+    zldi z0, 0, 0              # z0 = X_j
+    ildi r4, 0
+    ildi r5, @signal
+dft_term:
+    imul r7, r6, r4
+    cvtif f1, r7
+    fmul f1, f1, f10
+    fldi f2, -1
+    fmul f1, f1, f2
+    call cis                   # z13 = e^(-i w j k)
+    zldx z1, r5
+    zmul z1, z1, z13
+    zadd z0, z0, z1
+    iinc r5
+    iinc r5
+    iinc r4
+    icmpi r4, 8
+    jlt dft_term
+    call norm2                 # f1 = |X_j|^2
+    ildi r7, @power
+    iadd r7, r7, r6
+    fstrx f1, r7
+    fadd f13, f13, f1
+    iinc r6
+    icmpi r6, 8
+    jlt dft_row
+
+# --- The same transform in the amplitudes of q0. A register cannot be
+# indexed by a register, so the signal is loaded into z0..z7 one by one. ---
+    ildi r5, @signal
+    zldx z0, r5
+    iinc r5
+    iinc r5
+    zldx z1, r5
+    iinc r5
+    iinc r5
+    zldx z2, r5
+    iinc r5
+    iinc r5
+    zldx z3, r5
+    iinc r5
+    iinc r5
+    zldx z4, r5
+    iinc r5
+    iinc r5
+    zldx z5, r5
+    iinc r5
+    iinc r5
+    zldx z6, r5
+    iinc r5
+    iinc r5
+    zldx z7, r5
+
+    ildi r10, 0
+    ildi r12, 0                # r12 = rows that agree
+    ildi r2, 0                 # r2 = j
+compare:
+    qencode q0, z0, 8, 2       # amplitudes z0..z7 (file 2: Z), normalized
+    qkernel qift, q0, q0, r10, r10
+    qobserve h0, q0, prob, r2
+    hreduce realp, h0, f2      # f2 = P(|j>)
+    ildi r7, @power
+    iadd r7, r7, r2
+    fldx f1, r7
+    fdiv f1, f1, f13           # f1 = |X_j|^2 / sum |X|^2
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    fsub f3, f1, f2
+    fmul f3, f3, f3
+    fldm f4, @tolerance
+    fmul f4, f4, f4
+    flt r9, f3, f4
+    iadd r12, r12, r9
+    iinc r2
+    icmpi r2, 8
+    jlt compare
+
+# --- The complex reductions of a real H value: P(|1>) once more ---
+    ildi r2, 1
+    qencode q0, z0, 8, 2
+    qkernel qift, q0, q0, r10, r10
+    qobserve h0, q0, prob, r2
+    hreduce conjz, h0, z0
+    hreduce negtz, h0, z1
+    hreduce magni, h0, f1
+    hreduce phase, h0, f2
+    hreduce imagp, h0, f3
+    ildi r0, @reduce_fmt
+    ildi r1, @reduce_fmt.strlen
+    ecall print_str
+
+    ildi r9, 8
+    ieq r9, r12, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# cis: z13 = e^(i f1) = cos f1 + i sin f1
+cis:
+    fcos f2, f1
+    fsin f3, f1
+    cvtfz z13, f2
+    cvtfz z12, f3
+    zmul z12, z12, z14
+    zadd z13, z13, z12
+    ret
+
+# norm2: f1 = |z0|^2 = re^2 + im^2 (im is the real part of -i z0)
+norm2:
+    cvtzf f1, z0
+    zldi z12, 0, -1
+    zmul z12, z0, z12
+    cvtzf f2, z12
+    fmul f1, f1, f1
+    fmul f2, f2, f2
+    fadd f1, f1, f2
+    ret
