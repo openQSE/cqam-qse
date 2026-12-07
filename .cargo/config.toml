@@ -3,6 +3,9 @@
 # and switching back checks them once more. These aliases keep the
 # arguments fixed. Arguments given after an alias go to clippy, not cargo,
 # so pick packages with `cargo clippy` itself.
+#
+# Tracked on purpose, although .gitignore ignores /.cargo/ (local
+# settings stay untracked): CI's clippy job runs these aliases.
 [alias]
 lint = "clippy --all-targets -- -D warnings"
 lint-qpu = "clippy --all-targets -p cqam-run --features ionq,iqm -- -D warnings"
