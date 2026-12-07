@@ -4,6 +4,7 @@
 //! A new test file goes here, as a module.
 
 mod cli;
+mod examples_debugged;
 mod line_breakpoints;
 mod quantum_algorithms;
 mod tui_render;
