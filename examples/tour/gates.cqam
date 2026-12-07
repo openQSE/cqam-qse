@@ -1,0 +1,373 @@
+# examples/tour/gates.cqam
+# The qubit-level instructions, and the register-level kernels that do
+# the same.
+#
+# A gate acts on chosen qubits. Most gates are a special case of a
+# kernel on the whole register: a bit flip or a CNOT permutes the basis
+# states (perm); CZ, Z and Rz multiply them by phases (diag); qcustom
+# applies any matrix. Each pair is checked by an echo: from a state with
+# a different phase on each basis state (H on every qubit, then drot),
+# apply the gate, then the kernel's inverse, then undo the preparation.
+# The register returns to |000> (P = 1) exactly when the two are the
+# same operation. A wrong guess fails the echo: qflip with mask 0b011
+# flips qubits 0 and 1, the values 4 and 2 (qubit 0 is the most
+# significant), so it is perm k -> k xor 6, not k xor 3.
+#
+# The rest act on qubits one at a time: qrot, qmeas (one qubit, the
+# rest collapse accordingly), qreset; and on registers: qprepn (a
+# register of a given size), qtensor (two registers side by side), qxch
+# (swap two registers' names) and qprepr (the state named by a register).
+#
+# qubits: 3 (fixed); runs on: simulator, qpu
+# expect: qflip 0b011 = perm k xor 6: echo 1.00000
+# expect: qflip 0b011 = perm k xor 3: echo 0.
+# expect: qcnot 0 -> 2 = perm: echo 1.00000
+# expect: qswap 0, 2 = perm: echo 1.00000
+# expect: qcz 0, 1 = diag: echo 1.00000
+# expect: qphase 0b101 = diag: echo 1.00000
+# expect: qrot z(pi/2) on 1 = diag: echo 1.00000
+# expect: qcustom shift = perm shift: echo 1.00000
+# expect: qrot y(2 pi/3) on 2: P(qubit 2 = 1) = 0.75000 (exact 0.75000)
+# expect: qmeas of a ghz state:
+# expect: qreset: P(|000>) = 1.00000
+# expect: qtensor |+> with bell: P(|011>) = 0.25000
+# expect: qxch: q1 reads |2>
+# expect: qprepr ghzs: P(|111>) = 0.50000
+# expect: check: ok
+# also: --backend mock
+#! qubits 3
+
+.equ matrix, 3000               # qcustom's 8 x 8 matrix (128 cells), zero to start
+
+.data
+xor6:                           # k -> k xor 6 (qubits 0 and 1)
+    .i64 6, 7, 4, 5, 2, 3, 0, 1
+xor3:                           # k -> k xor 3 (qubits 1 and 2): the wrong guess
+    .i64 3, 2, 1, 0, 7, 6, 5, 4
+cnot02:                         # flip qubit 2 (value 1) where qubit 0 (value 4) is 1
+    .i64 0, 1, 2, 3, 5, 4, 7, 6
+swap02:                         # exchange the bits of values 4 and 1
+    .i64 0, 4, 2, 6, 1, 5, 3, 7
+back1:                          # k -> k - 1 mod 8, the inverse of the shift
+    .i64 7, 0, 1, 2, 3, 4, 5, 6
+cz01:                           # -1 where qubits 0 and 1 (values 4 and 2) are both 1
+    .c64 1.0j0.0, 1.0j0.0, 1.0j0.0, 1.0j0.0, 1.0j0.0, 1.0j0.0, -1.0j0.0, -1.0j0.0
+z02:                            # (-1)^(qubit 0 + qubit 2)
+    .c64 1.0j0.0, -1.0j0.0, 1.0j0.0, -1.0j0.0, -1.0j0.0, 1.0j0.0, -1.0j0.0, 1.0j0.0
+rz_inverse:                     # Rz(-pi/2) on qubit 1, filled in below
+    .c64 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0, 0.0j0.0
+plus:                           # one qubit (|0> + |1>)/sqrt(2), for qprepsm
+    .qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0
+tolerance:
+    .f64 0.03
+echo_fmt:
+    .ascii ": echo %.5f\n"
+xor6_name:
+    .ascii "qflip 0b011 = perm k xor 6"
+xor3_name:
+    .ascii "qflip 0b011 = perm k xor 3"
+cnot_name:
+    .ascii "qcnot 0 -> 2 = perm"
+swap_name:
+    .ascii "qswap 0, 2 = perm"
+cz_name:
+    .ascii "qcz 0, 1 = diag"
+z_name:
+    .ascii "qphase 0b101 = diag"
+rz_name:
+    .ascii "qrot z(pi/2) on 1 = diag"
+custom_name:
+    .ascii "qcustom shift = perm shift"
+rot_fmt:
+    .ascii "qrot y(2 pi/3) on 2: P(qubit 2 = 1) = %.5f (exact %.5f)\n"
+meas_fmt:
+    .ascii "qmeas of a ghz state: qubit 0 reads %d, then qubits 1 and 2 read %d and %d\n"
+reset_fmt:
+    .ascii "qreset: P(|000>) = %.5f\n"
+tensor_fmt:
+    .ascii "qtensor |+> with bell: P(|011>) = %.5f\n"
+xch_fmt:
+    .ascii "qxch: q1 reads |%d>\n"
+prepr_fmt:
+    .ascii "qprepr ghzs: P(|111>) = %.5f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r12, 0                # r12 = checks passed
+    ildi r13, 0                # r13 = checks made
+    ildi r14, 7                # mask: every qubit
+    fldi f10, 1
+    fatan2 f10, f10, f10       # f10 = pi/4
+
+# --- Gates that permute the basis states ---
+    call echo_start
+    ildi r6, 3
+    qflip q0, q0, r6
+    ildi r6, @xor6
+    qkernel perm, q0, q0, r6, r10
+    ildi r0, @xor6_name
+    ildi r1, @xor6_name.strlen
+    call echo_end
+    call check_one
+
+    call echo_start
+    ildi r6, 3
+    qflip q0, q0, r6
+    ildi r6, @xor3
+    qkernel perm, q0, q0, r6, r10
+    ildi r0, @xor3_name
+    ildi r1, @xor3_name.strlen
+    call echo_end              # not counted: it should fail
+
+    call echo_start
+    ildi r6, 2
+    qcnot q0, q0, r10, r6      # control qubit 0, target qubit 2
+    ildi r6, @cnot02
+    qkernel perm, q0, q0, r6, r10
+    ildi r0, @cnot_name
+    ildi r1, @cnot_name.strlen
+    call echo_end
+    call check_one
+
+    call echo_start
+    ildi r6, 2
+    qswap q0, q0, r10, r6
+    ildi r6, @swap02
+    qkernel perm, q0, q0, r6, r10
+    ildi r0, @swap_name
+    ildi r1, @swap_name.strlen
+    call echo_end
+    call check_one
+
+# --- Gates that multiply the basis states by phases ---
+    call echo_start
+    qcz q0, q0, r10, r11
+    ildi r6, @cz01
+    ildi r7, @cz01.len
+    qkernel diag, q0, q0, r6, r7
+    ildi r0, @cz_name
+    ildi r1, @cz_name.strlen
+    call echo_end
+    call check_one
+
+    call echo_start
+    ildi r6, 5
+    qphase q0, q0, r6
+    ildi r6, @z02
+    ildi r7, @z02.len
+    qkernel diag, q0, q0, r6, r7
+    ildi r0, @z_name
+    ildi r1, @z_name.strlen
+    call echo_end
+    call check_one
+
+# Rz(theta) = diag(e^(-i theta/2), e^(i theta/2)) on its qubit; its inverse
+# on qubit 1 (value 2) is e^(+i pi/4) where the bit is 0, e^(-i pi/4) where 1.
+    fcos f2, f10
+    fsin f3, f10
+    fldi f4, 0
+    fsub f4, f4, f3            # -sin(pi/4)
+    ildi r4, 0
+    ildi r5, @rz_inverse
+    ildi r6, 2
+rz_loop:
+    fstrx f2, r5
+    iinc r5
+    iand r7, r4, r6
+    jnz rz_bit_set
+    fstrx f3, r5
+    jmp rz_next
+rz_bit_set:
+    fstrx f4, r5
+rz_next:
+    iinc r5
+    iinc r4
+    icmpi r4, 8
+    jlt rz_loop
+    call echo_start
+    fldi f4, 2
+    fmul f4, f4, f10           # pi/2
+    qrot q0, q0, r11, z, f4
+    ildi r6, @rz_inverse
+    ildi r7, @rz_inverse.len
+    qkernel diag, q0, q0, r6, r7
+    ildi r0, @rz_name
+    ildi r1, @rz_name.strlen
+    call echo_end
+    call check_one
+
+# --- qcustom: any matrix. U[r][c], row-major, (re, im) per entry; the shift
+# k -> k + 1 has U[k + 1 mod 8][k] = 1. perm back1 undoes it. ---
+    fldi f2, 1
+    ildi r4, 0                 # r4 = k
+custom_loop:
+    iinc r5, r4
+    iand r5, r5, r14           # row (k + 1) mod 8
+    ishl r5, r5, 3
+    iadd r5, r5, r4            # row 8 + column
+    iadd r5, r5, r5            # 2 cells per entry
+    ildi r6, @matrix
+    iadd r5, r5, r6
+    fstrx f2, r5
+    iinc r4
+    icmpi r4, 8
+    jlt custom_loop
+    call echo_start
+    ildi r6, @matrix
+    ildi r7, 8
+    qcustom q0, q0, r6, r7
+    ildi r6, @back1
+    qkernel perm, q0, q0, r6, r10
+    ildi r0, @custom_name
+    ildi r1, @custom_name.strlen
+    call echo_end
+    call check_one
+
+# --- qrot y(theta) on qubit 2 of |000>: P(1) = sin^2(theta/2) ---
+    fldi f4, 8
+    fmul f4, f4, f10
+    fldi f5, 3
+    fdiv f4, f4, f5            # theta = 2 pi/3
+    ildi r6, 2
+    qprep q0, zero
+    qrot q0, q0, r6, y, f4
+    qobserve h0, q0, prob, r11 # |001>: qubit 2 is 1
+    hreduce realp, h0, f1
+    fldi f5, 2
+    fdiv f4, f4, f5
+    fsin f2, f4
+    fmul f2, f2, f2
+    ildi r0, @rot_fmt
+    ildi r1, @rot_fmt.strlen
+    ecall print_str
+    call check_float
+
+# --- qmeas: one qubit; the state collapses to agree with the outcome ---
+    qprep q0, ghzs
+    qmeas r2, q0, r10
+    qmeas r3, q0, r11
+    ildi r6, 2
+    qmeas r4, q0, r6
+    ildi r0, @meas_fmt
+    ildi r1, @meas_fmt.strlen
+    ecall print_str
+    ieq r8, r2, r3
+    ieq r9, r3, r4
+    iand r9, r8, r9
+    iadd r12, r12, r9
+    iinc r13
+
+# --- qreset: each qubit back to |0> ---
+    qreset q0, q0, r10
+    qreset q0, q0, r11
+    qreset q0, q0, r6
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    fldi f2, 1
+    ildi r0, @reset_fmt
+    ildi r1, @reset_fmt.strlen
+    ecall print_str
+    call check_float
+
+# --- qprepn and qtensor: a 1-qubit |+> beside a 2-qubit bell pair ---
+    ildi r6, @plus
+    qprepn q1, zero, r11
+    qprepsm q1, r6, r11
+    ildi r6, 2
+    qprepn q2, bell, r6
+    qtensor q0, q1, q2
+    ildi r6, 3
+    qobserve h0, q0, prob, r6
+    hreduce realp, h0, f1
+    fldi f2, 1
+    fldi f3, 4
+    fdiv f2, f2, f3
+    ildi r0, @tensor_fmt
+    ildi r1, @tensor_fmt.strlen
+    ecall print_str
+    call check_float
+
+# --- qxch: swap the names of two registers ---
+    qprep q1, zero
+    ildi r6, 1
+    qflip q1, q1, r6           # q1 = |100> = |4>
+    qprep q2, zero
+    ildi r6, 2
+    qflip q2, q2, r6           # q2 = |010> = |2>
+    qxch q1, q2
+    qobserve h0, q1
+    hreduce modev, h0, r2
+    qobserve h1, q2
+    ildi r0, @xch_fmt
+    ildi r1, @xch_fmt.strlen
+    ecall print_str
+    ildi r3, 2
+    ieq r9, r2, r3
+    iadd r12, r12, r9
+    iinc r13
+
+# --- qprepr: the distribution named by a register (3 = ghzs) ---
+    ildi r6, 3
+    qprepr q0, r6
+    ildi r6, 7
+    qobserve h0, q0, prob, r6
+    hreduce realp, h0, f1
+    fldi f2, 1
+    fldi f3, 2
+    fdiv f2, f2, f3
+    ildi r0, @prepr_fmt
+    ildi r1, @prepr_fmt.strlen
+    ecall print_str
+    call check_float
+
+    ieq r9, r12, r13
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# echo_start: q0 = H on every qubit, then drot(1): phase e^(i k) on |k>
+echo_start:
+    fldi f8, 1
+    fldi f9, 0
+    qprep q0, zero
+    qhadm q0, q0, r14
+    qkernelf drot, q0, q0, f8, f9
+    ret
+
+# echo_end: undo echo_start, print the name at r0 (length r1) and P(|000>)
+# in f1, which is 1 when the gate and the kernel undid each other
+echo_end:
+    ecall print_str
+    fldi f8, -1
+    qkernelf drot, q0, q0, f8, f9
+    qhadm q0, q0, r14
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    ildi r0, @echo_fmt
+    ildi r1, @echo_fmt.strlen
+    ecall print_str
+    fldi f2, 1
+    ret
+
+# check_one: count a check; check_float: count it if f1 is within the
+# tolerance of f2 (a QPU estimates probabilities from shots)
+check_one:
+check_float:
+    fsub f3, f1, f2
+    fmul f3, f3, f3
+    fldm f4, @tolerance
+    fmul f4, f4, f4
+    flt r9, f3, f4
+    iadd r12, r12, r9
+    iinc r13
+    ret

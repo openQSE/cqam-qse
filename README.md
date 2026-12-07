@@ -977,7 +977,7 @@ bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (15 programs)
+### `examples/advanced_nothreads/` (14 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
