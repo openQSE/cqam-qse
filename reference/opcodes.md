@@ -111,7 +111,7 @@ decode error at that word's address.
 | 0x3C | `fstrx`    | RR     | CMEM[R[addr_reg]] = F[src].to_bits() |
 | 0x3D | `zldx`     | RR     | Z[dst] from CMEM[R[addr_reg]]..+1 |
 | 0x3E | `zstrx`    | RR     | CMEM[R[addr_reg]]..+1 = Z[src] |
-| 0x40 | RESERVED | —      | Formerly QSAMPLE (removed; non-destructive observation violates physical realism) |
+| 0x40 | RESERVED | —      | Reserved |
 | 0x41 | `qkernelf` | Q      | Q[dst] = kernel(Q[src], F[fctx0], F[fctx1]) |
 | 0x42 | `qkernelz` | Q      | Q[dst] = kernel(Q[src], Z[zctx0], Z[zctx1]) |
 | 0x43 | `qprepr`   | QR     | Q[dst] = new_state(R[dist_reg]) |
@@ -153,7 +153,7 @@ decode error at that word's address.
 | 0x69 | `jgt`      | J      | if ZF=0 AND NF==OF: PC = addr24 (signed greater-than) |
 | 0x6A | `jle`      | J      | if ZF=1 OR NF!=OF: PC = addr24 (signed less-or-equal) |
 
-Unassigned: 0x3F, 0x40 (formerly QSAMPLE, removed), 0x50, 0x5F, 0x6B-0xFF (future).
+Unassigned: 0x3F, 0x50, 0x5F, 0x6B-0xFF.
 
 ## 4. Distribution IDs (`qprep` / `qprepr` / `qprepn` dist field)
 
@@ -246,7 +246,7 @@ register. Any other H value is a type error.
 |----|------|-------------|-------------|
 | 0  | `dist` | Dist(Vec<(u16,f64)>) | Full diagonal distribution |
 | 1  | `prob` | Float(f64) | Single probability at R[ctx0] |
-| 2  | —      | —          | Reserved (was `amp`, removed) |
+| 2  | —      | —          | Reserved: a mode 2 word does not decode |
 | 3  | `sample` | Int(i64) | One basis-state index drawn from the distribution |
 
 ## 9. File Selector IDs (`qencode` file_sel field)
