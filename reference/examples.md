@@ -1,14 +1,14 @@
 # CQAM Instruction Reference Examples
 
 This document provides examples and explanations for each instruction type
-in the CQAM architecture using the current flat-prefix ISA syntax.
+in the CQAM architecture using the flat-prefix ISA syntax.
 
 ## Syntax
 
 All instructions use space-delimited operands with comma separation:
 
 ```
-MNEMONIC dst, src1, src2
+mnemonic dst, src1, src2
 ```
 
 Register prefixes indicate the register file:
@@ -23,7 +23,7 @@ Comments use `#` or `//` and run to the end of the line; inside a string
 
 ## Pragma Directives
 
-Programs may include a qubit hint on the first line using the `#!` pragma
+Programs may include a qubit hint, usually at the top, using the `#!` pragma
 syntax. This sets the default qubit count for `qprep` and related instructions
 in that program, overriding the config file but not the `--qubits` CLI flag:
 
@@ -59,7 +59,7 @@ qprep q0, unif       # Prepares a 4-qubit uniform state
 | `iinc` | `iinc r1, r0` | Increment into dst: `r1` = `r0` + 1 |
 | `idec` | `idec r0` | Decrement: `r0` = `r0 - 1` |
 | `idec` | `idec r1, r0` | Decrement into dst: `r1` = `r0 - 1` |
-| `imov` | `imov r1, r0` | Register copy: `r1` = `r0`; ZF/SF updated |
+| `imov` | `imov r1, r0` | Register copy: `r1` = `r0`; ZF/NF updated |
 
 ## Float Instructions
 
@@ -241,9 +241,10 @@ Four-letter kernel mnemonics: `unit` (init), `entg` (entangle), `qfft` (fourier)
 ### `ctlu` example (controlled_u, kernel 8)
 
     # Controlled rotation: control qubit 0, sub-kernel=drot (drot)
-    # Parameter block at CMEM[200..203]:
+    # Parameter block at CMEM[200..204]:
     #   [200]=5 (sub_kernel_id for drot), [201]=0 (power k; applies C-U^{2^k}),
-    #   [202]=theta_re bits,              [203]=theta_im bits
+    #   [202]=theta_re bits,              [203]=theta_im bits,
+    #   [204]=target qubits (0 = all other qubits)
     ildi r8, 0               # control qubit index
     ildi r9, 200             # CMEM base of parameter block
     qkernel ctlu, q1, q0, r8, r9
@@ -321,8 +322,7 @@ destructive measurement or `qmeas` for partial single-qubit measurement.
 
 `qobserve` supports three modes for extracting classical information from a
 quantum register: `dist` (0), `prob` (1) and `sample` (3). All modes are
-destructive: Q[src] is consumed. Mode 2 is reserved: it was `amp`, a density
-matrix element, removed because hardware cannot read one out.
+destructive: Q[src] is consumed. Mode 2 is reserved.
 
 ### Mode 0 (`dist`): Full distribution (default)
 
@@ -488,10 +488,12 @@ Five-letter reduction mnemonics: `round`, `floor`, `ceili`, `trunc`, `absol`, `n
 
 ### Expectation value example (`expct`)
 
-The `expct` function computes sum_k eigenvalue_k * p_k, reading n eigenvalues
-from CMEM starting at R[ctx]. Usage: `hreduce expct, h_src, f_dst`. The
-instruction passes R[ctx] as context via the standard HR encoding
-(see reference/opcodes.md).
+The `expct` function computes sum_k eigenvalue_k * p_k, reading the eigenvalue
+of outcome k (f64 bits) from CMEM[R[dst] + k], where R[dst] is the R register
+numbered like the F destination. Usage: `hreduce expct, h_src, f_dst`:
+
+    ildi r1, 300             # eigenvalues of outcomes 0, 1, ... at CMEM[300..]
+    hreduce expct, h0, f1    # f1 = sum_k CMEM[300 + k] * p_k
 
 ## Data Section
 
