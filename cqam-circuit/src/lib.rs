@@ -802,6 +802,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // The circuit, its wires and its registers are thread 0's (a worker
         // starts with no register): the worker's first circuit starts at
         // wire 0, as thread 0's next one does after its next observation.
+        // They are copied, then dropped: bookkeeping, small next to a state.
         let mut copy = self.clone();
         copy.buffer = None;
         copy.wire_allocator.reset();
@@ -853,21 +854,15 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     }
 }
 
+/// A whole copy: the circuit buffered so far and its registers included,
+/// with a copy of the QPU handle. (An HFORK worker's copy has neither:
+/// see `fork_thread`.)
 impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
-    /// Clone the backend for use in a fork thread.
-    ///
-    /// The cloned backend:
-    /// - Has an independent copy of the QPU handle (stateless except for RNG).
-    /// - Has a fresh empty compilation pipeline cache (fork threads run short-lived
-    ///   sections that will not benefit from the parent's cached circuits).
-    /// - Has `buffer: None` (quantum registers must be fully observed before HFORK).
-    /// - Copies all handle bookkeeping maps (these should also be empty at fork time
-    ///   because HFORK requires that no quantum register is live).
     fn clone(&self) -> Self {
         Self {
             qpu: self.qpu.clone(),
             pipeline: self.pipeline.clone(),
-            buffer: None,
+            buffer: self.buffer.clone(),
             wire_allocator: self.wire_allocator.clone(),
             handle_wires: self.handle_wires.clone(),
             handle_num_qubits: self.handle_num_qubits.clone(),
@@ -1413,14 +1408,13 @@ mod tests {
     }
 
     #[test]
-    fn test_circuit_backend_clone_forces_buffer_none() {
+    fn test_only_a_workers_copy_drops_the_buffer() {
         let mut cb = make_backend();
         // Add some state: prep but do NOT observe (buffer is Some mid-circuit)
         let (_h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
         assert!(cb.buffer.is_some());
-        // The Clone impl must always produce buffer: None regardless of parent state
-        let cloned = cb.clone();
-        assert!(cloned.buffer.is_none(), "Clone impl must always produce buffer: None");
+        assert!(cb.fork_thread(1).buffer.is_none(), "a worker's copy must have buffer: None");
+        assert!(cb.clone().buffer.is_some(), "a whole copy must keep the buffer");
     }
 
     #[test]
@@ -1659,6 +1653,24 @@ mod tests {
         let (a, b) = (draws(0), draws(1));
         assert_ne!(a, b, "forked threads drew the same samples");
         assert_eq!(a, draws(0));
+    }
+
+    #[test]
+    fn test_a_copy_keeps_the_pending_circuit() {
+        let mut cb = make_backend();
+        let (h, _) = cb.prep(DistId::Zero, 1, false).unwrap();
+        let x = [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO];
+        let (h, _) = cb.apply_single_gate(h, 0, &x).unwrap();
+        let mut copy = cb.clone();
+        for (who, backend) in [("copy", &mut copy), ("original", &mut cb)] {
+            let result = backend.observe(h, ObserveMode::Dist, 0, 0);
+            assert!(
+                matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(1, 1.0)]),
+                "{}: {:?}",
+                who,
+                result
+            );
+        }
     }
 
     #[test]
