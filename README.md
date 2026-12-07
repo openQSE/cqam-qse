@@ -940,15 +940,17 @@ implementation, backed by `QuantumRegister` (Pure/Mixed dispatch). The
 backends through the circuit pipeline. See [IQM backend setup](cqam-qpu-iqm/README.md)
 for Radiance machines.
 
-The trait groups methods into five categories:
+The trait groups methods into seven categories:
 
 | Category | Methods |
 |----------|---------|
-| State preparation | `prep`, `prep_from_amplitudes`, `prep_mixed` |
+| State preparation | `prep`, `prep_from_amplitudes`, `prep_mixed`, `prep_product_state` |
 | Gate / kernel application | `apply_kernel`, `apply_single_gate`, `apply_two_qubit_gate`, `apply_custom_unitary`, `apply`, `apply_in_place` |
 | Observation / measurement | `observe`, `measure_qubit`, `apply_teleportation_noise` |
 | Composite operations | `tensor_product`, `partial_trace`, `reset_qubit` |
-| Handle lifecycle | `clone_state`, `replace_state`, `release`, `num_qubits`, `dimension`, `max_qubits`, `set_rng_seed`, `purity`, `is_pure`, `diagonal_probabilities`, `get_element`, `amplitude` |
+| Handle lifecycle | `clone_state`, `replace_state`, `release`, `num_qubits`, `dimension`, `max_qubits`, `capabilities`, `flush` |
+| Random streams | `set_rng_seed`, `fork_rng`, `fork_thread` |
+| State inspection | `purity`, `is_pure`, `diagonal_probabilities`, `get_element`, `amplitude`, `probabilities_in`, `amplitudes_in`, `row_elements` |
 
 The `apply_teleportation_noise` method is called by `qstore` and `qload` when a
 noise model is active. Its default implementation is a no-op (perfect Bell
@@ -956,6 +958,13 @@ pairs). Each noise modality provides a `bell_pair_fidelity()` value that
 controls the strength of the depolarizing channel applied during teleportation.
 `clone_state` is used by `qstore` and `qload`, and by a masked gate with an
 empty mask whose destination differs from its source.
+
+`prep_product_state` serves `qpreps` and `qprepsm`. `fork_rng` and
+`fork_thread` give each `hfork` thread its own random stream (and a worker
+its own empty backend), so a seeded run is reproducible. A backend whose
+states live on a device (the GPU) reads back only what is asked for through
+`probabilities_in`, `amplitudes_in` and `row_elements`, and `flush` waits for
+the work it has queued.
 
 The `apply_*` methods return a new handle and leave the source unchanged.
 When an instruction writes back to its source register (`qkernel q0, q0, ...`,
