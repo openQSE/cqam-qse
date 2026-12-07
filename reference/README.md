@@ -8,8 +8,8 @@ Abstract Machine (CQAM).
 - [ISA Reference Card](./isa.md) — Every instruction mnemonic, operand
   signature, operation description, and encoding format. Includes tables of all
   named constants (distribution IDs, kernel IDs, PSW flag IDs, trap IDs,
-  reduction function IDs, observation mode IDs, file selector IDs, rotation
-  axis IDs) and the binary `.cqb` file format.
+  reduction function IDs, observation mode IDs, file selector IDs), the memory
+  map and the binary `.cqb` file format.
 
 - [Machine Specification](./spec.md) — Formal machine model: register files,
   memory banks, program status word, interrupt model, quantum simulation model
@@ -18,15 +18,15 @@ Abstract Machine (CQAM).
   operational semantics.
 
 - [Binary Opcode Reference](./opcodes.md) — 32-bit instruction word encoding
-  formats and the complete opcode table with hex assignments for all 80+
-  instructions, including `qcnot`, `qrot`, `qmeas`, `qtensor`, `qcustom`, `qcz`, `qswap`,
-  `qmixed`, `qprepn`, `fsin`/`fcos`/`fatan2`/`fsqrt`, `qptrace`, and `qreset`.
+  formats and the complete opcode table with hex assignments for all 101
+  instructions and `nop`.
 
 - [QASM Generation Semantics](./qasm.md) — How the `cqam-codegen` crate
   translates CQAM instructions into OpenQASM 3.0 output, including the
   scan-declare-emit pipeline, register declaration mapping, kernels as
-  circuits, kernel subroutine definitions, and annotation
-  comment conventions for instructions without direct QASM equivalents.
+  circuits, gate and kernel subroutine definitions, annotation comment
+  conventions for instructions without direct QASM equivalents, and the list
+  of what the QASM does not implement.
 
 - [Instruction Examples](./examples.md) — Syntax reference and usage examples
   for every CQAM instruction type, including qubit-level gates, mixed-state
@@ -37,14 +37,12 @@ Abstract Machine (CQAM).
   run CQAM programs on IBM Quantum hardware. Covers the Qiskit C API
   prerequisite, IAM authentication flow, all CLI flags (including
   `--qpu-timeout`), the 12-step execution pipeline, `qpreps`/`qprepsm` product
-  state instructions, decomposition optimizations (MCZ V-chain, cyclic shift
-  recognition), and troubleshooting.
+  state instructions, decompositions (multi-controlled Z with one ancilla
+  qubit, cyclic shift recognition), and troubleshooting.
 
-- [Hardware Compatibility](./HARDWARE_COMPATIBILITY.md) — Quick-reference table
-  of which CQAM operations, observation modes, and example programs work on
-  hardware versus simulation-only. Includes migration patterns for `qencode`,
-  `qptrace`, and `amp`-mode observation, and known depth limits for current IBM
-  hardware.
+- [Printing Reference](./printing.md) — The `ecall` procedures, with
+  `print_str` format strings, `print_hist` display modes and `print_cmpx`
+  output in detail.
 
 ---
 
