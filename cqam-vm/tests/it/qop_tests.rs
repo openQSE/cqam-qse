@@ -1782,7 +1782,7 @@ fn test_qhadm_involution() {
 
 #[test]
 fn test_qhadm_different_src_dst() {
-    // src != dst: src unchanged, dst gets result
+    // src != dst: the state moves to dst with the gate applied; src is empty
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = test_backend();
     execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
@@ -1792,10 +1792,7 @@ fn test_qhadm_different_src_dst() {
     execute_qop(&mut ctx, &Instruction::QHadM { dst: 1, src: 0, mask_reg: 0 }, &mut backend)
         .unwrap();
 
-    // Q0 unchanged
-    let dm0 = ctx.qregs[0].as_ref().unwrap();
-    let probs0 = backend.diagonal_probabilities(*dm0).unwrap();
-    assert!((probs0[0] - 1.0).abs() < 1e-8, "Q0 should remain |00>");
+    assert!(ctx.qregs[0].is_none(), "Q0 should be empty");
 
     // Q1 has Hadamard on qubit 0
     let dm1 = ctx.qregs[1].as_ref().unwrap();
@@ -3540,11 +3537,12 @@ fn test_writing_back_to_the_source_updates_the_register_in_place() {
         assert_eq!(ctx.qregs[0], handle, "{:?}", instr);
     }
 
-    // dst != src: Q[dst] gets a new state and Q[src] is unchanged.
+    // dst != src: the state moves, updated in place, to Q[dst]; Q[src] is
+    // empty.
     execute_qop(&mut ctx, &Instruction::QFlip { dst: 1, src: 0, mask_reg: 0 }, &mut backend)
         .unwrap();
-    assert_ne!(ctx.qregs[1], handle);
-    assert_eq!(ctx.qregs[0], handle);
+    assert_eq!(ctx.qregs[1], handle);
+    assert_eq!(ctx.qregs[0], None);
 }
 
 /// A QTENSOR the backend refuses leaves Q[src0] and Q[src1] as they were
@@ -3657,4 +3655,63 @@ fn bell_pairs_qubits_0_and_1_of_a_full_register() {
             assert!((p - expected).abs() < 1e-12, "mixed {}: P({}) = {}", mixed, k, p);
         }
     }
+}
+
+/// A state cannot be copied: an operation whose destination is another
+/// register moves the state there, and its source is left empty.
+#[test]
+fn an_operation_into_another_register_moves_the_state() {
+    let ops = [
+        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
+        Instruction::QFlip { dst: 1, src: 0, mask_reg: 5 },
+        // An empty mask moves the state unchanged.
+        Instruction::QHadM { dst: 1, src: 0, mask_reg: 6 },
+        Instruction::QCnot { dst: 1, src: 0, ctrl_qubit_reg: 6, tgt_qubit_reg: 5 },
+    ];
+    for op in ops {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        ctx.iregs.set(5, 1).unwrap();
+        ctx.iregs.set(6, 0).unwrap();
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+            .unwrap();
+        execute_qop(&mut ctx, &op, &mut backend).unwrap();
+        assert!(ctx.qregs[0].is_none(), "{}: the source still holds a state", op);
+        assert!(ctx.qregs[1].is_some(), "{}", op);
+        let observe =
+            Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 };
+        let error = execute_qop(&mut ctx, &observe, &mut backend).unwrap_err();
+        assert!(matches!(error, CqamError::UninitializedRegister { .. }), "{}: {:?}", op, error);
+    }
+}
+
+#[test]
+fn qflip_into_another_register_flips_the_moved_state() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    ctx.iregs.set(5, 1).unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+        .unwrap();
+    execute_qop(&mut ctx, &Instruction::QFlip { dst: 1, src: 0, mask_reg: 5 }, &mut backend)
+        .unwrap();
+    // X on qubit 0, the most significant bit of 2 qubits: |10>.
+    let probs = backend.diagonal_probabilities(ctx.qregs[1].unwrap()).unwrap();
+    assert!((probs[2] - 1.0).abs() < 1e-12, "{:?}", probs);
+}
+
+#[test]
+fn qptrace_into_another_register_consumes_its_source() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    ctx.iregs.set(5, 1).unwrap();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Bell }, &mut backend)
+        .unwrap();
+    execute_qop(
+        &mut ctx,
+        &Instruction::QPtrace { dst: 1, src: 0, num_qubits_a_reg: 5 },
+        &mut backend,
+    )
+    .unwrap();
+    assert!(ctx.qregs[0].is_none());
+    assert_eq!(backend.num_qubits(ctx.qregs[1].unwrap()).unwrap(), 1);
 }

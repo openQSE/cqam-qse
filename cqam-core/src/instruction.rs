@@ -263,6 +263,11 @@ pub enum Instruction {
 
     /// Apply quantum kernel transformation.
     /// `Q[dst] = kernel(Q[src], R[ctx0], R[ctx1])`
+    ///
+    /// A state is never copied: when `dst != src` it moves, and `Q[src]` is
+    /// left empty. Every instruction with `dst, src` quantum operands
+    /// (kernels, masked gates, `qcnot`, `qcz`, `qswap`, `qrot`, `qcustom`,
+    /// `qreset`, `qptrace`) follows this rule.
     /// kernel: kernel ID (see [`KernelId`])
     /// ctx0, ctx1: integer register indices providing classical context
     QKernel { dst: u8, src: u8, kernel: KernelId, ctx0: u8, ctx1: u8 },
@@ -415,8 +420,8 @@ pub enum Instruction {
     /// Compute partial trace over subsystem B.
     ///
     /// `Q[dst] = Tr_B(Q[src])`, where subsystem A has `R[num_qubits_a_reg]` qubits.
-    /// The resulting register has fewer qubits than `Q[src]`.
-    /// `Q[src]` is NOT consumed (non-destructive).
+    /// The resulting register has fewer qubits than `Q[src]`, which is
+    /// consumed.
     QPtrace { dst: u8, src: u8, num_qubits_a_reg: u8 },
 
     /// Reset a single qubit to |0> within a quantum register.

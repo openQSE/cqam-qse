@@ -215,6 +215,19 @@ Auto-promotion rules:
 - The `--density-matrix` CLI flag (or `force_density_matrix = true` in config)
   causes all `qprep`/`qprepn`/`qprepr` constructions to create Mixed registers.
 
+**The move rule.** A quantum state cannot be copied, so a state lives in one
+Q register at a time. An instruction of the form `op dst, src, ...` that
+transforms a state (the kernels `qkernel`, `qkernelf` and `qkernelz`; the
+masked gates `qhadm`, `qflip` and `qphase`; `qcnot`, `qcz`, `qswap`,
+`qrot`, `qcustom`, `qreset` and `qptrace`) leaves the result in Q[dst].
+When dst = src the register is updated in place; otherwise the state moves:
+Q[dst] receives the result, its previous state is released, and Q[src] is
+left empty, so reading it is an `UninitializedRegister` error. Every backend
+follows the rule. If the VM refuses the instruction (a qubit index out of
+range, a unitary of the wrong size), Q[src] keeps its state and Q[dst] is
+unchanged. `qtensor` consumes both its sources, `qobserve` its
+register, and `qstore` and `qload` move a state between Q and QMEM.
+
 ### 6.2 Measurement
 
 CQAM enforces physical realism: all observation is destructive or partial.
@@ -321,7 +334,7 @@ are silently ignored.
 |-------------|-------------|
 | `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed, and updates the PSW from it as `qkernel` does (`update_qmeta`: DF if the state is not pure, the `min_purity` interrupt). The count must be 1..=16384, each dim at least 1, and the entries must fit in CMEM (65536 cells); otherwise an error. |
 | `qprepn` | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
-| `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive; always Mixed. |
+| `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; Q[src] is consumed unless dst = src; always Mixed. |
 | `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[dst] receives the result; Q[src] is consumed unless dst = src. |
 | `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
 | `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 7 qubits); otherwise an error. |
@@ -774,10 +787,14 @@ All threads (leader and non-leaders) synchronize at the second barrier inside
 ```
     Q[src] != NULL     qr' = apply_kernel(Q[src], k, R[c0], R[c1])
   -------------------------------------------------------
-  sigma --qkernel(dst, src, k, c0, c1)--> sigma[Q[dst] := qr',
+  sigma --qkernel(dst, src, k, c0, c1)--> sigma[Q[src] := NULL,
+                                                  Q[dst] := qr',
                                                   PSW := update_qmeta(PSW, qr'),
                                                   PC := PC + 1]
 ```
+
+The updates apply in order: with dst = src the register holds qr'. The same
+holds for every rule of the move rule (§6.1) below.
 
 **Quantum Observation (`qobserve`):**
 ```
@@ -807,7 +824,8 @@ All threads (leader and non-leaders) synchronize at the second barrier inside
     Q[src] != NULL     ctrl = R[ctrl_qubit_reg]     tgt = R[tgt_qubit_reg]
     qr' = apply_cnot(Q[src], ctrl, tgt)
   -------------------------------------------------------
-  sigma --qcnot(dst, src, ctrl_qubit_reg, tgt_qubit_reg)--> sigma[Q[dst] := qr',
+  sigma --qcnot(dst, src, ctrl_qubit_reg, tgt_qubit_reg)--> sigma[Q[src] := NULL,
+                                                                    Q[dst] := qr',
                                                                     PC := PC + 1]
 ```
 
@@ -816,11 +834,12 @@ All threads (leader and non-leaders) synchronize at the second barrier inside
     Q[src] != NULL     na = R[num_qubits_a_reg]
     qr' = partial_trace_b(Q[src], na)     // always Mixed
   -------------------------------------------------------
-  sigma --qptrace(dst, src, num_qubits_a_reg)--> sigma[Q[dst] := qr',
+  sigma --qptrace(dst, src, num_qubits_a_reg)--> sigma[Q[src] := NULL,
+                                                         Q[dst] := qr',
                                                          PC := PC + 1]
 ```
 
-Note: Q[src] is NOT consumed.
+The traced-out qubits are discarded, and Q[src] is consumed (§6.1).
 
 **Tensor Product (`qtensor`):**
 ```
@@ -915,7 +934,8 @@ have been consumed and noise has been applied twice (once per operation).
     Q[src] != NULL     qr' = apply_kernel(Q[src], k, F[fctx0], F[fctx1])
   -------------------------------------------------------
   sigma --qkernelf(dst, src, k, fctx0, fctx1)-->
-    sigma[Q[dst] := qr',
+    sigma[Q[src] := NULL,
+          Q[dst] := qr',
           PSW := update_qmeta(PSW, qr'),
           PC := PC + 1]
 ```

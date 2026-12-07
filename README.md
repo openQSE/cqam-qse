@@ -48,7 +48,8 @@ The full lifecycle of a hybrid computation in CQAM:
    Individual qubit-level gates (`qcnot`, `qcz`, `qswap`, `qrot`, `qhadm`, `qflip`,
    `qphase`) provide fine-grained control. `qcustom` applies a user-defined
    unitary read from classical memory. `qtensor` composes two registers via
-   tensor product.
+   tensor product. A state is never copied: an operation whose destination
+   register differs from its source moves the state, leaving the source empty.
 4. **Measurement.** `qobserve` reads a quantum register into the hybrid
    register file under the Born rule: the whole distribution (`dist`, the
    default), one basis-state probability (`prob`), or one sampled outcome, as a

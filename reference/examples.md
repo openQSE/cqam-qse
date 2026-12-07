@@ -228,9 +228,14 @@ qprep q0, unif       # Prepares a 4-qubit uniform state
 
 `qkernel` uses mnemonic-first operand order: `qkernel mnem, q_dst, q_src, r_ctx0, r_ctx1`.
 
+A quantum state cannot be copied. When `q_dst` is `q_src` the register is updated in
+place; when it differs, the state moves: `q_dst` receives the result and `q_src` is left
+empty. Every instruction with `dst, src` operands (kernels, masked gates, `qcnot`, `qcz`,
+`qswap`, `qrot`, `qcustom`, `qreset`, `qptrace`) follows this rule.
+
 | Instruction | Example | Description |
 |-------------|---------|-------------|
-| `qkernel` | `qkernel qfft, q1, q0, r0, r1` | Apply QFT kernel to `q0`, context from `r0`/`r1` |
+| `qkernel` | `qkernel qfft, q1, q0, r0, r1` | `q1` = QFT of `q0`, context from `r0`/`r1`; `q0` is consumed |
 | `qkernelf` | `qkernelf drot, q1, q0, f0, f1` | Apply diagonal rotation with float params `f0`, `f1` |
 | `qkernelz` | `qkernelz phsh, q1, q0, z0, z1` | Apply phase-shift with complex params `z0`, `z1` |
 
@@ -283,8 +288,8 @@ Four-letter kernel mnemonics: `unit` (init), `entg` (entangle), `qfft` (fourier)
     ildi r0, 0               # ctrl = qubit 0
     ildi r1, 1               # tgt  = qubit 1
     ildi r2, 1               # mask = qubit 0
-    qhadm q1, q0, r2         # Hadamard on qubit 0 -> (|00>+|10>)/sqrt(2)
-    qcnot q2, q1, r0, r1     # CNOT -> Bell state (|00>+|11>)/sqrt(2)
+    qhadm q0, q0, r2         # Hadamard on qubit 0 -> (|00>+|10>)/sqrt(2)
+    qcnot q0, q0, r0, r1     # CNOT -> Bell state (|00>+|11>)/sqrt(2)
 
 ### `qrot` example (Rx rotation)
 
@@ -382,7 +387,7 @@ bookkeeping operation on the register file.
 
     qprep q0, unif           # q0 = uniform superposition
     qprep q1, zero           # q1 = |0...0>
-    qkernel qfft, q2, q0, r0, r1   # q2 = QFT result; q0 unchanged
+    qkernel qfft, q2, q0, r0, r1   # q2 = QFT result; q0 is consumed
 
     # A downstream routine expects its input in q1, but the result is in q2.
     # Rename the slots at zero cost:
@@ -403,12 +408,12 @@ Masked gates apply single-qubit gates to qubits selected by a classical bitmask:
 
     qprep q0, zero           # |00> state
     ildi r0, 1               # mask = 0b01 (qubit 0 only)
-    qhadm q1, q0, r0         # Hadamard on qubit 0 only -> (|0>+|1>)/sqrt(2) tensor |0>
+    qhadm q0, q0, r0         # Hadamard on qubit 0 only -> (|00>+|10>)/sqrt(2)
+    qphase q0, q0, r0        # Z on qubit 0 -> (|00>-|10>)/sqrt(2)
 
+    qprep q1, zero           # |00> state
     ildi r1, 3               # mask = 0b11 (both qubits)
-    qflip q2, q0, r1         # X on both qubits: |00> -> |11>
-
-    qphase q3, q1, r0        # Z on qubit 0 of the superposition state
+    qflip q2, q1, r1         # X on both qubits: q2 = |11>; the state moved, q1 is empty
 
 ## Tensor Product and Partial Trace
 
@@ -426,7 +431,7 @@ Masked gates apply single-qubit gates to qubits selected by a classical bitmask:
     qprep q0, bell           # Bell state (2 qubits)
     ildi r0, 1               # num_qubits_a = 1 (keep subsystem A)
     qptrace q1, q0, r0      # q1 = Tr_B(Bell state) = I/2 (maximally mixed 1-qubit state)
-    # q0 is NOT consumed; q1 is always Mixed (DensityMatrix)
+    # q0 is consumed; q1 is always Mixed (DensityMatrix)
 
 ### `qreset` example
 

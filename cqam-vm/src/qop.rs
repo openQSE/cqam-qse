@@ -526,6 +526,10 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             let (new_handle, result) = backend.partial_trace(handle, num_qubits_a)?;
 
+            // The traced-out qubits are discarded: the source is consumed,
+            // as an operation into another register consumes its own.
+            ctx.take_qreg(*src);
+            backend.release(handle);
             ctx.set_qreg(*dst, new_handle, backend);
             finish_qop(ctx, result.purity, (false, false, false));
             Ok(())
@@ -764,10 +768,11 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
 // CMEM pre-reading for integer-context kernels
 // =============================================================================
 
-/// Apply `ops` to `Q[src]` (holding `handle`) and put the result in
-/// `Q[dst]`. When they are the same register the backend updates the state
-/// in place; otherwise the first op makes the copy that `Q[dst]` receives.
-/// On error `Q[dst]` is unchanged unless it is `Q[src]` (see
+/// Apply `ops` to the state in `Q[src]` (holding `handle`), which then
+/// lives in `Q[dst]`. A quantum state cannot be copied: when `Q[dst]` is
+/// another register the state moves there and `Q[src]` is left empty, as
+/// `qreset` and `qstore` leave theirs. On error the state stays in
+/// `Q[src]`, as the operations before the failing one left it (see
 /// [`QuantumBackend::apply_in_place`]).
 fn apply_to_qreg<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
@@ -777,28 +782,11 @@ fn apply_to_qreg<B: QuantumBackend + ?Sized>(
     handle: QRegHandle,
     ops: &[RegisterOp<'_>],
 ) -> Result<QOpResult, CqamError> {
-    if dst == src {
-        return backend.apply_in_place(handle, ops);
+    let result = backend.apply_in_place(handle, ops)?;
+    if dst != src {
+        ctx.take_qreg(src);
+        ctx.set_qreg(dst, handle, backend);
     }
-    let Some((first, rest)) = ops.split_first() else {
-        // Nothing to apply: Q[dst] gets a copy.
-        let copy = backend.clone_state(handle)?;
-        let result =
-            QOpResult { purity: backend.purity(copy)?, num_qubits: backend.num_qubits(copy)? };
-        ctx.set_qreg(dst, copy, backend);
-        return Ok(result);
-    };
-    let (copy, mut result) = backend.apply(handle, first)?;
-    if !rest.is_empty() {
-        match backend.apply_in_place(copy, rest) {
-            Ok(last) => result = last,
-            Err(err) => {
-                backend.release(copy);
-                return Err(err);
-            }
-        }
-    }
-    ctx.set_qreg(dst, copy, backend);
     Ok(result)
 }
 

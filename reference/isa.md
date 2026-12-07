@@ -201,10 +201,17 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qmeas` | dst_r, src_q, qubit_reg | R[dst_r] = outcome of measuring qubit R[qubit_reg]; Q[src_q] keeps the collapsed state | QMEAS_FMT |
 | `qreset` | dst, src, qubit_reg | Q[dst] = Q[src] with qubit R[qubit_reg] reset to \|0>; Q[src] consumed unless dst = src | QRS |
 | `qtensor` | dst, src0, src1 | Q[dst] = Q[src0] ⊗ Q[src1]; both sources consumed | QTT |
-| `qptrace` | dst, src, na_reg | Q[dst] = Q[src] with all but its first R[na_reg] qubits traced out | QPT |
+| `qptrace` | dst, src, na_reg | Q[dst] = Q[src] with all but its first R[na_reg] qubits traced out; Q[src] consumed unless dst = src | QPT |
 | `qcustom` | dst, src, base_reg, dim_reg | Q[dst] = U Q[src] U†, U (dimension R[dim_reg]) read from CMEM at R[base_reg] | QCU |
 | `qmixed` | dst, base_reg, count_reg | Q[dst] = Σ w_i \|ψ_i><ψ_i\|, R[count_reg] weighted states read from CMEM at R[base_reg] | QMX |
 | `qxch` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as `nop` | `q2` |
+
+**A state moves; it is never copied.** An instruction that transforms the state
+in Q[src] into Q[dst] (the kernels, the masked gates, `qcnot`, `qcz`, `qswap`, `qrot`,
+`qcustom`, `qreset`, `qptrace`) updates the register in place when dst = src. When dst
+differs, the state moves: Q[dst] receives the result, its previous state is released,
+and Q[src] is left empty, on every backend. `qkernel qfft, q1, q0, r0, r1` is
+therefore `q1 = QFT(q0)` with q0 consumed; to keep a state, prepare it again.
 
 **`qstore` and `qload` implement quantum teleportation.** Each operation consumes one Bell
 pair from the VM's Bell pair budget (default 256, configurable via `VmConfig`). When a

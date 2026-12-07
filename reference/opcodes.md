@@ -132,7 +132,7 @@ decode error at that word's address.
 | 0x53 | `fcos`     | RR     | F[dst] = cos(F[src]) |
 | 0x54 | `fatan2`   | RRR    | F[dst] = atan2(F[lhs], F[rhs]) (lhs=y, rhs=x) |
 | 0x55 | `fsqrt`    | RR     | F[dst] = sqrt(F[src]); traps if F[src] < 0 |
-| 0x56 | `qptrace`  | QPT    | Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive |
+| 0x56 | `qptrace`  | QPT    | Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; Q[src] consumed unless dst = src |
 | 0x57 | `qreset`   | QRS    | Q[dst] = reset_qubit(Q[src], qubit=R[qubit_reg]); the qubit is \|0\>; Q[src] consumed unless dst = src |
 | 0x58 | `iqcfg`    | RR     | R[dst] = configured qubit count (0, and the arithmetic trap, if it is 0 or above the backend's maximum) |
 | 0x59 | `iccfg`    | RR     | R[dst] = configured thread count |

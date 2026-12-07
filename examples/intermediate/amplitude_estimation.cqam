@@ -90,11 +90,10 @@ grover_inner:
 # The amplitude is encoded in the phase: a = sin^2(theta_est / 2)
 # theta_est is derived from the argmax of the QFT output
 
-# Apply QFT to the last Grover-amplified state (q0 from final iteration)
-    qkernel qfft, q3, q0, r1, r1   # Final QFT
-    qobserve h3, q3              # Full distribution
-    hreduce argmx, h3, r11          # r11 = argmax (phase index)
-    hreduce meant, h3, f4           # f4 = mean phase index
+# h2 holds the QFT of the last Grover-amplified state (the QFT moved q0
+# into q1, and the observation consumed it)
+    hreduce argmx, h2, r11          # r11 = argmax (phase index)
+    hreduce meant, h2, f4           # f4 = mean phase index
 
 # --- Store final results ---
     istr r11, 0          # CMEM[0] = phase index (encodes amplitude)
