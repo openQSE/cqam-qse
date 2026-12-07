@@ -1,0 +1,121 @@
+# examples/tour/traps.cqam
+# Traps and handlers: a division by zero need not stop a program.
+#
+# `setiv arithmetic, on_fault` makes on_fault the handler of the
+# arithmetic trap, which idiv or imod by zero and fsqrt of a negative
+# raise. The faulting instruction still writes its result (0 for idiv,
+# NaN for fsqrt); the handler runs, and reti returns to the instruction
+# after it. Without a handler the trap ends the program (cqam-run exits
+# with status 3).
+#
+# The program divides each numerator of a table by its divisor, prints
+# the quotient or "undefined" where the handler ran, then takes square
+# roots the same way. The check: the handler ran once for each zero
+# divisor and each negative number, which the program counts itself.
+#
+# runs on: simulator, qpu (no quantum instructions)
+# expect: 84 / 4 = 21
+# expect: 84 / 0 = undefined
+# expect: sqrt(-2) = undefined
+# expect: 3 faults
+# expect: check: ok
+# also: --backend mock
+
+.data
+numerators:
+    .i64 84, 84, 84, 84, 84
+divisors:
+    .i64 4, 0, -7, 0, 12
+roots_of:
+    .f64 2.25, -2, 0
+quotient_fmt:
+    .ascii "%d / %d = %d\n"
+undefined_fmt:
+    .ascii "%d / %d = undefined\n"
+root_fmt:
+    .ascii "sqrt(%f) = %f\n"
+undefined_root_fmt:
+    .ascii "sqrt(%f) = undefined\n"
+faults_fmt:
+    .ascii "%d faults\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv arithmetic, on_fault
+    ildi r12, 0                # r12 = faults the handler saw
+    ildi r13, 0                # r13 = faults expected
+
+# --- Quotients: r15 = 1 after an instruction that trapped ---
+    ildi r8, 0                 # r8 = i
+divide:
+    ildi r9, @numerators
+    iadd r9, r9, r8
+    ildx r2, r9
+    ildi r9, @divisors
+    iadd r9, r9, r8
+    ildx r3, r9
+    icmpi r3, 0
+    jne divisor_counted
+    iinc r13
+divisor_counted:
+    ildi r15, 0
+    idiv r4, r2, r3
+    ildi r0, @quotient_fmt
+    ildi r1, @quotient_fmt.strlen
+    jif r15, no_quotient
+    jmp print_quotient
+no_quotient:
+    ildi r0, @undefined_fmt
+    ildi r1, @undefined_fmt.strlen
+print_quotient:
+    ecall print_str
+    iinc r8
+    icmpi r8, @divisors.len
+    jlt divide
+
+# --- Square roots ---
+    ildi r8, 0
+    fldi f0, 0
+root:
+    ildi r9, @roots_of
+    iadd r9, r9, r8
+    fldx f1, r9
+    flt r10, f1, f0
+    iadd r13, r13, r10
+    ildi r15, 0
+    fsqrt f2, f1
+    ildi r0, @root_fmt
+    ildi r1, @root_fmt.strlen
+    jif r15, no_root
+    jmp print_root
+no_root:
+    ildi r0, @undefined_root_fmt
+    ildi r1, @undefined_root_fmt.strlen
+print_root:
+    ecall print_str
+    iinc r8
+    icmpi r8, @roots_of.len
+    jlt root
+
+    imov r2, r12
+    ildi r0, @faults_fmt
+    ildi r1, @faults_fmt.strlen
+    ecall print_str
+    ieq r10, r12, r13
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r10, report
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+report:
+    ecall print_str
+    halt
+
+# The handler: record the fault and return after the faulting instruction.
+on_fault:
+    ildi r15, 1
+    iinc r12
+    reti
