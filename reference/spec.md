@@ -47,9 +47,9 @@ Design philosophy:
 | CMEM | u16 | 65536 cells | i64 | Classical memory, heap-allocated |
 | QMEM | u8 | 256 slots | Option\<QRegHandle\> | Quantum memory (teleportation semantics) |
 
-CMEM is accessed by ILdm, IStr, FLdm, FStr, ZLdm, ZStr and their register-indirect
-variants (ILdx, IStrx, FLdx, FStrx, ZLdx, ZStrx).
-QMEM is accessed by QLoad and QStore. Both operations consume one Bell pair from
+CMEM is accessed by `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` and their
+register-indirect variants (`ildx`, `istrx`, `fldx`, `fstrx`, `zldx`, `zstrx`).
+QMEM is accessed by `qload` and `qstore`. Both operations consume one Bell pair from
 `bell_pair_budget` (see section 2.5). The state exists in exactly one location
 before and after each operation.
 
@@ -213,7 +213,7 @@ Auto-promotion rules:
 - Kernel application: Pure uses the fast statevector path; if the kernel does
   not support statevector mode, it promotes the register to Mixed and retries.
 - The `--density-matrix` CLI flag (or `force_density_matrix = true` in config)
-  causes all `qprep`/`qprepn`/`qprepr`/QPrepN constructions to create Mixed registers.
+  causes all `qprep`/`qprepn`/`qprepr` constructions to create Mixed registers.
 
 ### 6.2 Measurement
 
@@ -247,7 +247,6 @@ registers report purity = 1.0 by definition.
   mixed states.
 - `diagonal_entropy()`: Shannon entropy of the diagonal probabilities
   p_k = rho_kk. Fast approximation; does not capture off-diagonal coherences.
-  Formerly named `von_neumann_entropy()`.
 - `entanglement_entropy()`: Von Neumann entropy of the reduced density matrix
   Tr_B(rho), obtained via partial trace. Quantifies bipartite entanglement.
 - `concentration_metric()`: Inverse Herfindahl index on a QDist; measures
@@ -286,8 +285,7 @@ modes are destructive: Q[src] is consumed (set to None) and PSW.DF is marked.
 | `prob` | 1 | Float(f64) | Probability of a single basis state at index R[ctx0]. Returns p_k = |alpha_k|^2 or rho_kk. |
 | `sample` | 3 | Int(i64) | One basis-state index k drawn with probability p_k, as a projective measurement gives. Sets PSW.ZF when k = 0. |
 
-Mode 2 is reserved: it was `amp`, a density matrix element at (R[ctx0], R[ctx1]),
-removed because hardware cannot read one out.
+Mode 2 is reserved: a mode 2 word does not decode.
 
 When partial classical information is needed without fully consuming a quantum
 register, use `qmeas` to measure individual qubits. The register is updated to
@@ -1078,7 +1076,7 @@ Syntax:
     .size 64
 ```
 
-`.size` specifies the number of cells. The VM does not act on it yet: outside
+`.size` specifies the number of cells. The VM does not use it: outside
 `.shared`, every thread already receives an isolated copy of CMEM, so writes by
 one thread are never visible to another. Private memory is not involved in
 snapshot-commit consistency and is not written back at `hmerge`.
