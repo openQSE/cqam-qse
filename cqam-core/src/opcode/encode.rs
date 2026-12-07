@@ -394,7 +394,7 @@ pub fn encode_label(label_id: u16) -> u32 {
 // Internal encoding helpers
 // =============================================================================
 
-/// Encode an RRR-format word: [opcode:8][dst:4][lhs:4][rhs:4][_:12]
+/// Encode an RRR-format word: `[opcode:8][dst:4][lhs:4][rhs:4][_:12]`
 fn encode_rrr(opcode: u8, dst: u8, lhs: u8, rhs: u8) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     validate_reg4(lhs, "lhs")?;
@@ -402,14 +402,14 @@ fn encode_rrr(opcode: u8, dst: u8, lhs: u8, rhs: u8) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((lhs as u32) << 16) | ((rhs as u32) << 12))
 }
 
-/// Encode an RR-format word: [opcode:8][dst:4][src:4][_:16]
+/// Encode an RR-format word: `[opcode:8][dst:4][src:4][_:16]`
 fn encode_rr(opcode: u8, dst: u8, src: u8) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     validate_reg4(src, "src")?;
     Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((src as u32) << 16))
 }
 
-/// Encode an RRS-format word: [opcode:8][dst:4][src:4][amt:6][_:10]
+/// Encode an RRS-format word: `[opcode:8][dst:4][src:4][amt:6][_:10]`
 fn encode_rrs(opcode: u8, dst: u8, src: u8, amt: u8) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     validate_reg4(src, "src")?;
@@ -423,19 +423,19 @@ fn encode_rrs(opcode: u8, dst: u8, src: u8, amt: u8) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((src as u32) << 16) | ((amt as u32) << 10))
 }
 
-/// Encode an RI-format word: [opcode:8][dst:4][_:4][imm16:16]
+/// Encode an RI-format word: `[opcode:8][dst:4][_:4][imm16:16]`
 fn encode_ri(opcode: u8, dst: u8, imm: i16) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((imm as u16) as u32))
 }
 
-/// Encode an RA-format word: [opcode:8][reg:4][_:4][addr16:16]
+/// Encode an RA-format word: `[opcode:8][reg:4][_:4][addr16:16]`
 fn encode_ra(opcode: u8, reg: u8, addr: u16) -> Result<u32, CqamError> {
     validate_reg4(reg, "reg")?;
     Ok(((opcode as u32) << 24) | ((reg as u32) << 20) | (addr as u32))
 }
 
-/// Encode a J-format word: [opcode:8][addr24:24]. `label` is the target
+/// Encode a J-format word: `[opcode:8][addr24:24]`. `label` is the target
 /// that resolved to `addr`, for the overflow error.
 fn encode_j(opcode: u8, label: &str, addr: u32) -> Result<u32, CqamError> {
     if addr > MAX_ADDR24 {
@@ -448,13 +448,13 @@ fn encode_j(opcode: u8, label: &str, addr: u32) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | (addr & 0x00FF_FFFF))
 }
 
-/// Encode a JR-format word: [opcode:8][pred:4][_:4][addr16:16]
+/// Encode a JR-format word: `[opcode:8][pred:4][_:4][addr16:16]`
 fn encode_jr(opcode: u8, pred: u8, addr: u16) -> Result<u32, CqamError> {
     validate_reg4(pred, "pred")?;
     Ok(((opcode as u32) << 24) | ((pred as u32) << 20) | (addr as u32))
 }
 
-/// Encode a Q-format word: [opcode:8][dst_q:3][src_q:3][kernel:5][ctx0:4][ctx1:4][_:5]
+/// Encode a Q-format word: `[opcode:8][dst_q:3][src_q:3][kernel:5][ctx0:4][ctx1:4][_:5]`
 fn encode_q(
     opcode: u8,
     dst_q: u8,
@@ -482,7 +482,7 @@ fn encode_q(
         | ((ctx1 as u32) << 5))
 }
 
-/// Encode a Q2R2-format word: [opcode:8][q_dst:3][q_src:3][r_a:4][r_b:4][pad:10]
+/// Encode a Q2R2-format word: `[opcode:8][q_dst:3][q_src:3][r_a:4][r_b:4][pad:10]`
 fn encode_q2r2(opcode: u8, q_dst: u8, q_src: u8, r_a: u8, r_b: u8) -> Result<u32, CqamError> {
     validate_reg3(q_dst, "q_dst")?;
     validate_reg3(q_src, "q_src")?;
@@ -495,7 +495,7 @@ fn encode_q2r2(opcode: u8, q_dst: u8, q_src: u8, r_a: u8, r_b: u8) -> Result<u32
         | ((r_b as u32) << 10))
 }
 
-/// Encode a QROT-format word: [opcode:8][q_dst:3][q_src:3][qubit_reg:4][axis:2][angle_freg:4][pad:8]
+/// Encode a QROT-format word: `[opcode:8][q_dst:3][q_src:3][qubit_reg:4][axis:2][angle_freg:4][pad:8]`
 fn encode_qrot(
     opcode: u8,
     q_dst: u8,
@@ -523,12 +523,12 @@ fn encode_qrot(
         | ((angle_freg as u32) << 8))
 }
 
-/// Encode an N-format word: [opcode:8][_:24]
+/// Encode an N-format word: `[opcode:8][_:24]`
 fn encode_n(opcode: u8) -> u32 {
     (opcode as u32) << 24
 }
 
-/// Encode a ZI-format word: [opcode:8][dst:4][_:4][imm_re:8][imm_im:8]
+/// Encode a ZI-format word: `[opcode:8][dst:4][_:4][imm_re:8][imm_im:8]`
 fn encode_zi(opcode: u8, dst: u8, imm_re: i8, imm_im: i8) -> Result<u32, CqamError> {
     validate_reg4(dst, "dst")?;
     Ok(((opcode as u32) << 24)
@@ -537,7 +537,7 @@ fn encode_zi(opcode: u8, dst: u8, imm_re: i8, imm_im: i8) -> Result<u32, CqamErr
         | ((imm_im as u8) as u32))
 }
 
-/// Encode a QP-format word: [opcode:8][dst_q:3][dist:3][_:18]
+/// Encode a QP-format word: `[opcode:8][dst_q:3][dist:3][_:18]`
 fn encode_qp(opcode: u8, dst_q: u8, dist: u8) -> Result<u32, CqamError> {
     validate_reg3(dst_q, "dst_q")?;
     if dist > MAX_DIST {
@@ -550,14 +550,14 @@ fn encode_qp(opcode: u8, dst_q: u8, dist: u8) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | ((dst_q as u32) << 21) | ((dist as u32) << 18))
 }
 
-/// Encode a QR-format word: [opcode:8][dst_q:3][_:1][dist_reg:4][_:16]
+/// Encode a QR-format word: `[opcode:8][dst_q:3][_:1][dist_reg:4][_:16]`
 fn encode_qr(opcode: u8, dst_q: u8, dist_reg: u8) -> Result<u32, CqamError> {
     validate_reg3(dst_q, "dst_q")?;
     validate_reg4(dist_reg, "dist_reg")?;
     Ok(((opcode as u32) << 24) | ((dst_q as u32) << 21) | ((dist_reg as u32) << 16))
 }
 
-/// Encode a QE-format word: [opcode:8][dst_q:3][_:1][src_base:4][count:4][file_sel:2][_:10]
+/// Encode a QE-format word: `[opcode:8][dst_q:3][_:1][src_base:4][count:4][file_sel:2][_:10]`
 fn encode_qe(
     opcode: u8,
     dst_q: u8,
@@ -588,7 +588,7 @@ fn encode_qe(
         | ((file_sel as u32) << 10))
 }
 
-/// Encode a QMK-format word: [opcode:8][dst_q:3][src_q:3][_:4][mask_reg:4][_:10]
+/// Encode a QMK-format word: `[opcode:8][dst_q:3][src_q:3][_:4][mask_reg:4][_:10]`
 fn encode_qmk(opcode: u8, dst_q: u8, src_q: u8, mask_reg: u8) -> Result<u32, CqamError> {
     validate_reg3(dst_q, "dst_q")?;
     validate_reg3(src_q, "src_q")?;
@@ -599,7 +599,7 @@ fn encode_qmk(opcode: u8, dst_q: u8, src_q: u8, mask_reg: u8) -> Result<u32, Cqa
         | ((mask_reg as u32) << 10))
 }
 
-/// Encode a QQQ-format word: [opcode:8][q0:3][q1:3][q2:3][_:15]
+/// Encode a QQQ-format word: `[opcode:8][q0:3][q1:3][q2:3][_:15]`
 fn encode_qqq(opcode: u8, q0: u8, q1: u8, q2: u8) -> Result<u32, CqamError> {
     validate_reg3(q0, "q0")?;
     validate_reg3(q1, "q1")?;
@@ -607,14 +607,14 @@ fn encode_qqq(opcode: u8, q0: u8, q1: u8, q2: u8) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | ((q0 as u32) << 21) | ((q1 as u32) << 18) | ((q2 as u32) << 15))
 }
 
-/// Encode a QS-format word: [opcode:8][qreg:3][_:5][addr:8][_:8]
+/// Encode a QS-format word: `[opcode:8][qreg:3][_:5][addr:8][_:8]`
 fn encode_qs(opcode: u8, qreg: u8, addr: u8) -> Result<u32, CqamError> {
     validate_reg3(qreg, "qreg")?;
     Ok(((opcode as u32) << 24) | ((qreg as u32) << 21) | ((addr as u32) << 8))
 }
 
 /// Encode extended QO-format word:
-/// [opcode:8][dst_h:3][src_q:3][mode:2][ctx0:4][ctx1:4][_:8]
+/// `[opcode:8][dst_h:3][src_q:3][mode:2][ctx0:4][ctx1:4][_:8]`
 fn encode_qo_ext(
     opcode: u8,
     dst_h: u8,
@@ -642,7 +642,7 @@ fn encode_qo_ext(
         | ((ctx1 as u32) << 8))
 }
 
-/// Encode an HR-format word: [opcode:8][src:4][dst:4][func:5][_:11]
+/// Encode an HR-format word: `[opcode:8][src:4][dst:4][func:5][_:11]`
 ///
 /// `src` is an H register: the field holds 0-15, the file only 0-7.
 fn encode_hr(opcode: u8, src: u8, dst: u8, func: u8) -> Result<u32, CqamError> {
@@ -667,7 +667,7 @@ fn encode_hr(opcode: u8, src: u8, dst: u8, func: u8) -> Result<u32, CqamError> {
         | ((func as u32) << 11))
 }
 
-/// Encode an L-format word: [opcode:8][label_id:16][_:8]
+/// Encode an L-format word: `[opcode:8][label_id:16][_:8]`
 fn encode_l(opcode: u8, label_id: u16) -> u32 {
     ((opcode as u32) << 24) | ((label_id as u32) << 8)
 }
