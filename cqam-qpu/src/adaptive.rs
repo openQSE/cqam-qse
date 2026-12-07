@@ -147,6 +147,69 @@ mod tests {
         assert_eq!(run.unwrap().batches, 0);
     }
 
+    /// SplitMix64, a small seeded generator: cqam-qpu has rand only with
+    /// the mock.
+    struct SplitMix(u64);
+
+    impl SplitMix {
+        /// A uniform draw in [0, 1).
+        fn uniform(&mut self) -> f64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            (z >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    /// Of `runs` runs on shots drawn from `truth`, how many converged with
+    /// every frequency within the default max_error of its probability.
+    fn runs_within_the_error(truth: &[f64], runs: u32, seed: u64) -> u32 {
+        let criterion = ConvergenceCriterion::default();
+        let mut rng = SplitMix(seed);
+        let mut within = 0;
+        for _ in 0..runs {
+            let result = run(&criterion, 1_000_000, |shots| {
+                let mut counts = BTreeMap::new();
+                for _ in 0..shots {
+                    let mut u = rng.uniform();
+                    let k = truth.iter().position(|&p| {
+                        u -= p;
+                        u < 0.0
+                    });
+                    *counts.entry(k.unwrap_or(truth.len() - 1) as u64).or_insert(0) += 1;
+                }
+                Ok(Batch { counts, shots })
+            })
+            .unwrap();
+            let n = f64::from(result.shots);
+            let off = truth.iter().enumerate().fold(0.0_f64, |worst, (k, &p)| {
+                let seen = result.counts.get(&(k as u64)).copied().unwrap_or(0);
+                worst.max((f64::from(seen) / n - p).abs())
+            });
+            if result.converged && off <= criterion.max_error {
+                within += 1;
+            }
+        }
+        within
+    }
+
+    /// The confidence is kept over repeated runs, stopping included: from
+    /// known distributions, runs converge with every frequency within
+    /// max_error of its probability in at least 92% of 400 (the confidence
+    /// is 95%; at this seed 95% to 98%). Held to the confidence one
+    /// outcome at a time, eight equal outcomes were within it in 76%.
+    #[test]
+    fn runs_are_within_the_error_about_as_often_as_promised() {
+        let truths: [&[f64]; 4] =
+            [&[0.5, 0.5], &[0.5, 0.3, 0.15, 0.05], &[0.125; 8], &[0.9, 0.05, 0.03, 0.02]];
+        for truth in truths {
+            let within = runs_within_the_error(truth, 400, 2026);
+            assert!(within >= 368, "{} outcomes: {within} of 400 within the error", truth.len());
+        }
+    }
+
     #[test]
     fn a_failed_job_ends_the_run() {
         let mut calls = 0;
