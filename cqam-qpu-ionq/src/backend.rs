@@ -274,7 +274,9 @@ impl QpuBackend for IonQQpuBackend {
         let mut batches = 0u32;
 
         loop {
-            let batch_size = convergence.min_batch_size.min(remaining_budget);
+            // The first batch is min_batch_size; then as many shots as the
+            // estimator expects convergence to need, within its bounds.
+            let batch_size = estimator.suggest_batch_size().min(remaining_budget);
             if batch_size == 0 {
                 break;
             }
@@ -779,6 +781,43 @@ mod tests {
         let raw = backend.submit(&c, &never, u32::MAX).unwrap();
         assert_eq!(raw.total_shots, u32::MAX);
         assert_eq!(raw.metrics.shots_used, u32::MAX);
+    }
+
+    /// After the first batch the batches follow the estimator: at 75/25 it
+    /// wants thousands more shots, so the second job takes the 900 left
+    /// instead of eight more jobs of 100 following.
+    #[test]
+    fn test_submit_batches_follow_the_estimator() {
+        let mut server = mockito::Server::new();
+        let submit = server
+            .mock("POST", "/jobs")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"id": "adaptive-job", "status": "submitted"}"#)
+            .expect(2)
+            .create();
+        // No "shots" in the job: each counts as the shots it asked for.
+        let _poll = server
+            .mock("GET", "/jobs/adaptive-job")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"id": "adaptive-job", "status": "completed",
+                "results": {"probabilities": {"url": "/v0.4/jobs/adaptive-job/results/probabilities"}}}"#,
+            )
+            .create();
+        let _probs = server
+            .mock("GET", "/v0.4/jobs/adaptive-job/results/probabilities")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"0": 0.75, "1": 0.25}"#)
+            .create();
+
+        let mut backend = make_backend_at(&server.url());
+        let raw = backend.submit(&Circuit::new(1), &ConvergenceCriterion::default(), 1000).unwrap();
+        submit.assert();
+        assert_eq!(raw.total_shots, 1000);
+        assert_eq!(raw.counts, BTreeMap::from([(0, 750), (1, 250)]));
     }
 
     /// IonQ answers with probabilities. Rounding each batch's p x shots
