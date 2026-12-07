@@ -307,6 +307,28 @@ impl Default for ConvergenceCriterion {
     }
 }
 
+impl ConvergenceCriterion {
+    /// Check the criterion before any shot is spent on it.
+    ///
+    /// # Errors
+    ///
+    /// `ConfigError` if the confidence is not in [0, 1], the relative error
+    /// is not positive and finite, or min_batch_size is 0 (no batch would
+    /// take a shot).
+    pub fn validate(&self) -> Result<(), CqamError> {
+        let problem = if !(0.0..=1.0).contains(&self.confidence) {
+            format!("confidence must be between 0 and 1, got {}", self.confidence)
+        } else if !(self.max_relative_error.is_finite() && self.max_relative_error > 0.0) {
+            format!("max_relative_error must be positive, got {}", self.max_relative_error)
+        } else if self.min_batch_size == 0 {
+            "min_batch_size must be at least 1".to_string()
+        } else {
+            return Ok(());
+        };
+        Err(CqamError::ConfigError(format!("convergence criterion: {problem}")))
+    }
+}
+
 // =============================================================================
 // RawResults
 // =============================================================================
@@ -415,6 +437,28 @@ pub trait CircuitQuantumBackend: QuantumBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_criteria_that_cannot_work_are_refused() {
+        let ok = ConvergenceCriterion::default();
+        assert!(ok.validate().is_ok());
+        assert!(ConvergenceCriterion { confidence: 0.0, ..ok.clone() }.validate().is_ok());
+        assert!(ConvergenceCriterion { confidence: 1.0, ..ok.clone() }.validate().is_ok());
+        for (bad, what) in [
+            (ConvergenceCriterion { confidence: 1.5, ..ok.clone() }, "confidence"),
+            (ConvergenceCriterion { confidence: f64::NAN, ..ok.clone() }, "confidence"),
+            (ConvergenceCriterion { max_relative_error: 0.0, ..ok.clone() }, "max_relative_error"),
+            (ConvergenceCriterion { max_relative_error: -0.1, ..ok.clone() }, "max_relative_error"),
+            (
+                ConvergenceCriterion { max_relative_error: f64::NAN, ..ok.clone() },
+                "max_relative_error",
+            ),
+            (ConvergenceCriterion { min_batch_size: 0, ..ok.clone() }, "min_batch_size"),
+        ] {
+            let err = bad.validate().unwrap_err().to_string();
+            assert!(err.contains(what), "{bad:?}: {err}");
+        }
+    }
 
     #[test]
     fn test_all_to_all_4() {

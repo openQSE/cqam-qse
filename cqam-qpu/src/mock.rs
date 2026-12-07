@@ -203,6 +203,7 @@ impl QpuBackend for MockQpuBackend {
         shot_budget: u32,
     ) -> Result<RawResults, CqamError> {
         // 1. Validate
+        convergence.validate()?;
         self.compile(circuit)?;
 
         // 2-4. Evolve |0...0> and get the distribution of classical outcomes.
@@ -636,6 +637,22 @@ mod tests {
         );
         let result = backend.submit(&c, &convergence(), 500).unwrap();
         assert_eq!(result.counts.get(&0).copied().unwrap_or(0), result.total_shots);
+    }
+
+    /// A minimum batch of 0 made every batch empty: no shots were taken,
+    /// the estimator never converged and submit never returned.
+    #[test]
+    fn test_a_zero_minimum_batch_is_refused() {
+        let (answer, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut backend = make_backend_seeded(1);
+            let criterion = ConvergenceCriterion { min_batch_size: 0, ..convergence() };
+            let result = backend.submit(&make_empty_circuit(), &criterion, 100);
+            let _ = answer.send(result.map(|raw| raw.total_shots));
+        });
+        let result = wait.recv_timeout(std::time::Duration::from_secs(10)).expect("submit hung");
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("min_batch_size must be at least 1"), "{err}");
     }
 
     fn make_empty_circuit() -> Circuit {
