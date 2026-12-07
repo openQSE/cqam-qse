@@ -27,10 +27,17 @@ impl IqmRestClient {
         {
             return Err(IqmError::Configuration("server URL must be an HTTP(S) origin".into()));
         }
-        if url.scheme() == "http"
-            && token.is_some()
-            && !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1"))
-        {
+        // An IPv6 host is written in brackets: "[::1]".
+        let loopback = match url.host_str() {
+            Some("localhost") => true,
+            Some(host) => host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback()),
+            None => false,
+        };
+        if url.scheme() == "http" && token.is_some() && !loopback {
             return Err(IqmError::Configuration(
                 "bearer token requires HTTPS for a remote server".into(),
             ));
@@ -266,6 +273,19 @@ mod tests {
             }
             other => panic!("{:?}", other.map(|_| ())),
         }
+    }
+
+    /// A token may go over plain http only to this machine.
+    #[test]
+    fn a_token_over_http_needs_a_loopback_host() {
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            let client = IqmRestClient::new(&format!("http://{host}:9000"), Some("token"));
+            assert!(client.is_ok(), "{host}");
+        }
+        assert!(matches!(
+            IqmRestClient::new("http://iqm.example", Some("token")),
+            Err(IqmError::Configuration(_))
+        ));
     }
 
     #[test]
