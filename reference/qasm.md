@@ -163,7 +163,7 @@ not branch where the program does.
 
 | CQAM | QASM |
 |------|------|
-| `qkernel qfft, q1, q0, r0, r1` | Kernel header comment, then the kernel's circuit or a subroutine call (§5) |
+| `qkernel qfft, q0, q0, r0, r1` | Kernel header comment, then the kernel's circuit or a subroutine call (§5) |
 | `qkernelf drot, q0, q0, f0, f1` | `rotate(q0, F0);` (expanded: its circuit; the angle from F0, §5) |
 | `qkernelz phsh, q0, q0, z0, z1` | `phase_shift(q0, sqrt(Z0_re * Z0_re + Z0_im * Z0_im));` (expanded: its circuit, §5) |
 
