@@ -204,9 +204,22 @@ pub struct CircuitBackend<Q: QpuBackend> {
     convergence: ConvergenceCriterion,
     shot_budget: u32,
     metrics: QpuMetrics,
+    /// This thread's observations, and how many of them the shot budget
+    /// ended before their estimates converged.
+    observations: ObservationCount,
     /// Draws for sample-mode observations: seeded from entropy until
     /// `set_rng_seed`, and advanced by every draw.
     rng: ChaCha8Rng,
+}
+
+/// A backend's observations, and how many of them the shot budget ended
+/// before their estimates converged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObservationCount {
+    /// Observations submitted to the QPU.
+    pub observed: u32,
+    /// Those whose estimates had not converged when the budget ran out.
+    pub unconverged: u32,
 }
 
 impl<Q: QpuBackend> CircuitBackend<Q> {
@@ -228,8 +241,20 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             convergence,
             shot_budget,
             metrics: QpuMetrics::default(),
+            observations: ObservationCount::default(),
             rng: ChaCha8Rng::from_entropy(),
         }
+    }
+
+    /// This thread's observations so far, and how many of them the shot
+    /// budget ended before their estimates converged.
+    pub fn observation_count(&self) -> ObservationCount {
+        self.observations
+    }
+
+    /// The shot budget of each observation.
+    pub fn shot_budget(&self) -> u32 {
+        self.shot_budget
     }
 
     /// Compile with the passes of `level` from now on (by default
@@ -550,6 +575,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         // Update metrics
         self.metrics = raw.metrics.clone();
+        self.observations.observed = self.observations.observed.saturating_add(1);
+        if !raw.metrics.converged {
+            self.observations.unconverged = self.observations.unconverged.saturating_add(1);
+        }
 
         // Every mode below divides by (or draws modulo) the shot count.
         if raw.total_shots == 0 {
@@ -810,6 +839,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         copy.handle_num_qubits.clear();
         copy.handle_dist.clear();
         copy.evolved_handles.clear();
+        copy.observations = ObservationCount::default();
         copy.fork_rng(thread_id);
         copy
     }
@@ -872,6 +902,7 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
             convergence: self.convergence.clone(),
             shot_budget: self.shot_budget,
             metrics: self.metrics.clone(),
+            observations: self.observations,
             rng: self.rng.clone(),
         }
     }

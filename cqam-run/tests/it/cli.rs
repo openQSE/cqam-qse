@@ -191,6 +191,21 @@ fn the_help_names_every_noise_profile() {
     }
 }
 
+/// A QPU observation whose shot budget ran out before its estimates
+/// converged is noted; one that converged is not.
+#[test]
+fn an_unconverged_qpu_observation_is_noted() {
+    let (status, _, stderr) = cli(&["--backend", "mock", "--qpu-shots", "200", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stderr.contains("note: 1 of 1 QPU observation(s) spent the whole shot budget (200)"),
+        "{stderr}"
+    );
+    let (status, _, stderr) = cli(&["--backend", "mock", "--qpu-shots", "100000", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(!stderr.contains("note:"), "{stderr}");
+}
+
 #[test]
 fn the_old_report_flags_still_work() {
     let (status, stdout, stderr) = cli(&["--psw-report", "--resource-usage"]);

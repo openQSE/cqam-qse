@@ -28,7 +28,7 @@ use cqam_core::quantum_backend::{Precision, QuantumBackend};
 use cqam_core::register::HybridValue;
 use cqam_core::shot::ShotHistogram;
 use cqam_qpu::mock::{MockCalibrationData, MockQpuBackend};
-use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion};
+use cqam_qpu::traits::{ConnectivityGraph, ConvergenceCriterion, QpuBackend};
 use cqam_sim::backend::SimulationBackend;
 use cqam_sim::engine::StateEngine;
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
@@ -135,7 +135,7 @@ fn run_program_with_config_metadata_and_data(
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let mut backend = CircuitBackend::new(qpu, convergence, shot_budget);
                     backend.set_rng_seed(config.seed_or_random());
-                    run_with_backend(program, config, metadata, data, shared, backend)
+                    run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(feature = "ibm")]
                 "ibm" => {
@@ -146,7 +146,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    run_with_backend(program, config, metadata, data, shared, backend)
+                    run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "ibm"))]
                 "ibm" => Err(CqamError::ConfigError(
@@ -160,7 +160,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    run_with_backend(program, config, metadata, data, shared, backend)
+                    run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "ionq"))]
                 "ionq" => Err(CqamError::ConfigError(
@@ -189,7 +189,7 @@ fn run_program_with_config_metadata_and_data(
                     let convergence =
                         ConvergenceCriterion { confidence, ..ConvergenceCriterion::default() };
                     let backend = CircuitBackend::new(qpu, convergence, shot_budget);
-                    run_with_backend(program, config, metadata, data, shared, backend)
+                    run_on_qpu(program, config, metadata, data, shared, backend)
                 }
                 #[cfg(not(feature = "iqm"))]
                 "iqm" => Err(CqamError::ConfigError(
@@ -257,11 +257,11 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         )?;
         backend.flush()?;
         ctx.hregs_to_host()?;
-        return Ok(RunResult { ctx, shots: Some(shots), stop });
+        return Ok(RunResult { ctx, shots: Some(shots), stop, notes: Vec::new() });
     }
 
     // Non-shots path: delegate to the generic helper
-    run_with_backend(program, config, metadata, data, shared, backend)
+    run_with_backend(program, config, metadata, data, shared, &mut backend)
 }
 
 /// The context a run starts from: `program`, with its `.data` and
@@ -523,13 +523,13 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: &SharedSection,
-    mut backend: B,
+    backend: &mut B,
 ) -> Result<RunResult, CqamError> {
     let mut ctx = build_context(program, config, metadata, data, shared)?;
 
     let mut fork_mgr = ForkManager::new();
 
-    let stop = match step::run(&mut ctx, &mut fork_mgr, &mut backend) {
+    let stop = match step::run(&mut ctx, &mut fork_mgr, backend) {
         Ok(StepOutcome::CycleLimit { limit }) => Some(out_of_cycles(&ctx, limit, None)),
         Ok(_) => None,
         Err(e) => Some(cycle_limit_or(e, &mut fork_mgr)?),
@@ -540,6 +540,31 @@ fn run_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     backend.flush()?;
     ctx.hregs_to_host()?;
     Ok(RunResult::exact(ctx, stop))
+}
+
+/// Run on a QPU through `backend`, noting the observations whose shot
+/// budget ran out before their estimates converged. Worker threads'
+/// observations are their backends' and are not counted.
+fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
+    program: Vec<Instruction>,
+    config: &SimConfig,
+    metadata: &ProgramMetadata,
+    data: Option<&DataSection>,
+    shared: &SharedSection,
+    mut backend: CircuitBackend<Q>,
+) -> Result<RunResult, CqamError> {
+    let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
+    let count = backend.observation_count();
+    if count.unconverged > 0 {
+        result.notes.push(format!(
+            "{} of {} QPU observation(s) spent the whole shot budget ({}) before the \
+             estimates converged; a larger budget makes them more precise",
+            count.unconverged,
+            count.observed,
+            backend.shot_budget()
+        ));
+    }
+    Ok(result)
 }
 
 /// Thread 0 used its `limit` cycles (in shot replay `shot`, if any).

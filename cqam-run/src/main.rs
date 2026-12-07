@@ -297,6 +297,9 @@ fn main() {
     }
 
     print_report(&result, cli.print_state, cli.psw, cli.resources);
+    for note in &result.notes {
+        eprintln!("note: {}", note);
+    }
 
     // A trap with no handler halts the program (CQAM semantics); say so,
     // and exit with a distinct status so scripts notice.

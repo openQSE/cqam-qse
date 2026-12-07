@@ -20,12 +20,16 @@ pub struct RunResult {
     /// unhandled trap of the program's own run (those are in the PSW and
     /// `ctx.unhandled_traps`).
     pub stop: Option<EarlyStop>,
+    /// What the run's user should know that is not an error, such as QPU
+    /// observations the shot budget ended before their estimates
+    /// converged.
+    pub notes: Vec<String>,
 }
 
 impl RunResult {
     /// An exact (non-shot) run.
     pub fn exact(ctx: ExecutionContext, stop: Option<EarlyStop>) -> Self {
-        RunResult { ctx, shots: None, stop }
+        RunResult { ctx, shots: None, stop, notes: Vec::new() }
     }
 
     /// Get a reference to the underlying ExecutionContext.
