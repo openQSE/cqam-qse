@@ -632,7 +632,7 @@ mod tests {
         let mut backend = make_backend_seeded(3);
         let x = backend.submit(&make_circuit_x(), &convergence(), 1000).unwrap();
         assert_eq!((x.metrics.batches, x.metrics.converged), (1, true));
-        // A Bell pair needs about 1500 shots at 5% relative error.
+        // A Bell pair needs about 2400 shots at the default +-0.02.
         let bell = backend.submit(&make_circuit_bell(), &convergence(), 200).unwrap();
         assert_eq!((bell.metrics.batches, bell.metrics.converged), (2, false));
     }
@@ -659,7 +659,7 @@ mod tests {
     }
 
     fn convergence() -> ConvergenceCriterion {
-        ConvergenceCriterion { confidence: 0.95, max_relative_error: 0.05, min_batch_size: 100 }
+        ConvergenceCriterion { confidence: 0.95, max_error: 0.02, min_batch_size: 100 }
     }
 
     fn make_backend_seeded(seed: u64) -> MockQpuBackend {
@@ -870,11 +870,7 @@ mod tests {
             gate: NativeGate1::Rz(PI / 2.0),
         }));
 
-        let conv = ConvergenceCriterion {
-            confidence: 0.95,
-            max_relative_error: 0.10,
-            min_batch_size: 200,
-        };
+        let conv = ConvergenceCriterion { confidence: 0.95, max_error: 0.02, min_batch_size: 200 };
         let result = backend.submit(&circuit, &conv, 5000).unwrap();
         let total = result.total_shots as f64;
         let p0 = *result.counts.get(&0).unwrap_or(&0) as f64 / total;

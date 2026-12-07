@@ -70,9 +70,6 @@ fn inverse_normal(p: f64) -> f64 {
     }
 }
 
-/// Outcomes observed with a lower frequency need not converge.
-const SIGNIFICANCE: f64 = 1e-4;
-
 // =============================================================================
 // BayesianEstimator
 // =============================================================================
@@ -106,24 +103,21 @@ impl BayesianEstimator {
     }
 
     /// The posterior means p = (c + 1) / (N + K) (uniform Dirichlet prior)
-    /// of the outcomes whose estimates must converge: those observed with
-    /// a frequency c / N of at least [`SIGNIFICANCE`].
-    fn significant_estimates(&self) -> impl Iterator<Item = f64> + '_ {
+    /// of the observed outcomes.
+    fn estimates(&self) -> impl Iterator<Item = f64> + '_ {
         let n = self.total as f64;
         let k = self.counts.len() as f64;
-        self.counts
-            .values()
-            .filter(move |&&c| c as f64 / n >= SIGNIFICANCE)
-            .map(move |&c| (c as f64 + 1.0) / (n + k))
+        self.counts.values().map(move |&c| (c as f64 + 1.0) / (n + k))
     }
 
     /// N + K + 1 for which an estimate with posterior mean `p` reaches the
-    /// requested relative error: its Beta posterior's half-width
-    /// z * sqrt(p (1 - p) / (N + K + 1)) is then max_relative_error * p.
+    /// requested error: its Beta posterior's half-width
+    /// z * sqrt(p (1 - p) / (N + K + 1)) is then max_error. A 50/50 split
+    /// needs the most: z^2 / (4 max_error^2).
     fn effective_shots_needed(&self, p: f64) -> f64 {
         let z = z_score(self.criterion.confidence);
-        let max_re = self.criterion.max_relative_error;
-        z * z * (1.0 - p) / (p * max_re * max_re)
+        let max_error = self.criterion.max_error;
+        z * z * p * (1.0 - p) / (max_error * max_error)
     }
 
     /// N + K + 1, the effective sample size of the posterior.
@@ -134,10 +128,10 @@ impl BayesianEstimator {
     /// Check whether the current estimates have converged to within the
     /// requested credible interval.
     ///
-    /// Uses a Beta(c_k + 1, N - c_k + 1) posterior (uniform Dirichlet prior)
-    /// for each observed outcome k. Convergence requires that all outcomes
-    /// observed with a frequency of at least 1e-4 have relative half-width
-    /// <= max_relative_error.
+    /// Uses the Beta(c_k + 1, N - c_k + K - 1) marginal posterior (uniform
+    /// Dirichlet prior over the K observed outcomes) of each observed
+    /// outcome k. Convergence requires each one's half-width to be at most
+    /// max_error.
     pub fn is_converged(&self) -> bool {
         if self.total == 0 {
             return false;
@@ -147,14 +141,14 @@ impl BayesianEstimator {
             return self.total >= u64::from(self.criterion.min_batch_size);
         }
         let have = self.effective_shots();
-        self.significant_estimates().all(|p| have >= self.effective_shots_needed(p))
+        self.estimates().all(|p| have >= self.effective_shots_needed(p))
     }
 
     /// Suggest the next batch size based on current convergence status.
     ///
     /// Returns the number of further shots that would bring the outcome
     /// furthest from convergence ([`Self::is_converged`]'s outcomes and
-    /// bound) within the requested relative error, if its estimate stayed
+    /// bound) within max_error, if its estimate stayed
     /// where it is. Clamped to `[min_batch_size, 10 * min_batch_size]`.
     pub fn suggest_batch_size(&self) -> u32 {
         let min = self.criterion.min_batch_size;
@@ -163,7 +157,7 @@ impl BayesianEstimator {
         }
         let have = self.effective_shots();
         let needed = self
-            .significant_estimates()
+            .estimates()
             .map(|p| (self.effective_shots_needed(p) - have).ceil())
             .fold(0.0, f64::max);
         // A float above u32::MAX converts to u32::MAX.
@@ -192,10 +186,10 @@ mod tests {
 
     fn criterion_with(
         confidence: f64,
-        max_relative_error: f64,
+        max_error: f64,
         min_batch_size: u32,
     ) -> ConvergenceCriterion {
-        ConvergenceCriterion { confidence, max_relative_error, min_batch_size }
+        ConvergenceCriterion { confidence, max_error, min_batch_size }
     }
 
     #[test]
@@ -318,11 +312,10 @@ mod tests {
         assert_eq!(est.suggest_batch_size(), 100);
     }
 
-    /// is_converged and suggest_batch_size decide which outcomes count by
-    /// the same rule: a converged estimator asks for no more than the
-    /// minimum batch. One outcome at 1 in 15000 (observed frequency 6.7e-5,
-    /// posterior mean 1.3e-4) made suggest_batch_size, which used the
-    /// posterior mean, ask for the maximum batch.
+    /// is_converged and suggest_batch_size judge the outcomes by the same
+    /// rule: a converged estimator asks for no more than the minimum batch.
+    /// An outcome at 1 in 15000 once made suggest_batch_size, which judged
+    /// it by a different rule, ask for the maximum batch.
     #[test]
     fn test_converged_estimator_asks_for_the_minimum_batch() {
         let mut est = BayesianEstimator::new(criterion_with(0.95, 0.05, 100));
@@ -335,7 +328,7 @@ mod tests {
     /// estimate has converged.
     #[test]
     fn test_suggested_shots_reach_convergence() {
-        let mut est = BayesianEstimator::new(criterion_with(0.95, 0.05, 1000));
+        let mut est = BayesianEstimator::new(criterion_with(0.95, 0.02, 1000));
         est.update(&[(0, 300), (1, 100)].into());
         assert!(!est.is_converged());
         let more = est.suggest_batch_size();
@@ -394,19 +387,26 @@ mod tests {
         assert_eq!(est.suggest_batch_size(), 1000);
     }
 
+    /// The error is absolute: a rare outcome converges once its probability
+    /// is known to within max_error, as a common one does. Relative to its
+    /// probability, an outcome at 1 in 1000 needed about 1.4 million shots
+    /// at the old default (5%): such a run never converged on hardware.
     #[test]
-    fn test_rare_outcomes_excluded_from_convergence() {
-        let criterion = criterion_with(0.95, 0.05, 100);
-        let mut est = BayesianEstimator::new(criterion);
-        // Dominant outcome with 99999 shots, rare outcome with 1 shot.
-        // Empirical frequency of rare outcome: 1/100000 = 1e-5 < 1e-4 threshold.
-        // The rare outcome should be excluded from convergence checking.
-        let mut batch = BTreeMap::new();
-        batch.insert(0u64, 99_999u32);
-        batch.insert(1u64, 1u32);
-        est.update(&batch);
-        // The dominant outcome has very low relative error; the rare outcome
-        // is below the significance threshold (1e-5 < 1e-4). Should converge.
-        assert!(est.is_converged(), "rare outcome below 1e-4 should not block convergence");
+    fn test_a_rare_outcome_converges_with_the_rest() {
+        let mut est = BayesianEstimator::new(default_criterion());
+        est.update(&[(0, 9_990), (1, 10)].into());
+        assert!(est.is_converged());
+    }
+
+    /// No distribution needs more shots than a 50/50 split: at the default
+    /// +-0.02 and 95% confidence, z^2 / (4 * 0.02^2) = 2401 effective shots
+    /// (N + K + 1), within the hardware budget's default of 4096.
+    #[test]
+    fn test_an_even_split_needs_about_2400_shots() {
+        let mut est = BayesianEstimator::new(default_criterion());
+        est.update(&[(0, 1_150), (1, 1_150)].into());
+        assert!(!est.is_converged());
+        est.update(&[(0, 50), (1, 50)].into());
+        assert!(est.is_converged());
     }
 }

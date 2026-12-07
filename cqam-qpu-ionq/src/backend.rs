@@ -1487,8 +1487,8 @@ mod tests {
     fn test_submit_multi_batch_accumulates_shots() {
         // budget=200, min_batch_size=100 (default) → exactly 2 batches.
         // Bell-state distribution (50/50) does not converge in 100 shots at
-        // default confidence=0.95 / max_relative_error=0.05 settings, so the
-        // loop must run a second batch before remaining_budget hits zero.
+        // the default criterion (it needs about 2400), so the loop must run
+        // a second batch before the budget is spent.
         let mut server = mockito::Server::new();
 
         // LIFO: create fallback mock first, high-priority mock second.
@@ -1819,8 +1819,8 @@ mod tests {
         // First batch completes successfully; second POST /jobs returns 500.
         // The error must propagate — partial counts from batch 1 are discarded.
         // budget=200, min_batch_size=100 → 2 batches; Bell 50/50 in 100 shots
-        // does not converge (relative_error ≈ 0.19 >> 0.05), so the loop
-        // always attempts a second batch.
+        // does not converge (its half-width is about 0.1, past 0.02), so the
+        // loop always attempts a second batch.
         let mut server = mockito::Server::new();
 
         // LIFO: fallback (second POST, 500) registered first.

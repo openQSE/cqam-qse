@@ -58,9 +58,10 @@ fn make_circuit_backend(shot_budget: u32) -> CircuitBackend<MockQpuBackend> {
         Some(42),
     );
     // Tight convergence so the Bayesian estimator uses the full shot budget
-    // rather than converging early with a small fraction of the shots.
+    // rather than converging early with a small fraction of the shots:
+    // +-0.005 at 99% needs about 66000 shots for a 50/50 split.
     let convergence =
-        ConvergenceCriterion { confidence: 0.99, max_relative_error: 0.02, min_batch_size: 200 };
+        ConvergenceCriterion { confidence: 0.99, max_error: 0.005, min_batch_size: 200 };
     CircuitBackend::new(qpu, convergence, shot_budget)
 }
 

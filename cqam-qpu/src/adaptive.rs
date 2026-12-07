@@ -93,7 +93,7 @@ mod tests {
         let mut asked = Vec::new();
         let criterion = ConvergenceCriterion::default();
         let run = run(&criterion, 1000, split_job(&[(0, 0.75), (1, 0.25)], &mut asked)).unwrap();
-        // 75/25 wants about 4400 more shots after the first 100.
+        // 75/25 wants about 1700 more shots after the first 100.
         assert_eq!(asked, [100, 900]);
         assert_eq!((run.shots, run.batches, run.converged), (1000, 2, false));
         assert_eq!(run.counts, BTreeMap::from([(0, 750), (1, 250)]));

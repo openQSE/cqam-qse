@@ -474,7 +474,7 @@ The shot loop in `IbmQpuBackend::submit` does not necessarily submit all
 The QASM string is generated once before the loop and the transpilation is not
 repeated across batches. Only the shot count per batch varies. In practice, the
 adaptive convergence criterion (Dirichlet-Multinomial Bayesian estimator, 95%
-confidence, 5% maximum relative error) achieves convergence with 40–60% fewer
+confidence, each probability within +-0.02) achieves convergence with 40–60% fewer
 shots than a fixed-count baseline on typical distributions.
 
 **Step 12 — Parse results and write to VM registers.**
@@ -755,7 +755,7 @@ adaptive shot loop terminates early:
 | Field | Default | Description |
 |---|---|---|
 | `confidence` | 0.95 | Bayesian confidence level for convergence (from `--qpu-confidence`) |
-| `max_relative_error` | 0.05 | Maximum acceptable relative error in estimated outcome probabilities |
+| `max_error` | 0.02 | Largest half-width of each outcome probability's credible interval (absolute: +-0.02) |
 | `min_batch_size` | 100 | Minimum shots per REST submission |
 
 The `confidence` field is set from `--qpu-confidence`. If the shot budget is

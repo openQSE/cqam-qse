@@ -1128,11 +1128,8 @@ mod tests {
         );
         // 4000 shots for every observation: the frequencies are within
         // 0.008 (one standard deviation) of the probabilities.
-        let every_shot = ConvergenceCriterion {
-            confidence: 0.99,
-            max_relative_error: 1e-9,
-            min_batch_size: 4000,
-        };
+        let every_shot =
+            ConvergenceCriterion { confidence: 0.99, max_error: 1e-9, min_batch_size: 4000 };
         let mut cb = CircuitBackend::new(qpu, every_shot, 4000);
         let ry = |t: f64| {
             let (s, c) = (t / 2.0).sin_cos();
