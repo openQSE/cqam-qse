@@ -837,7 +837,7 @@ CLI flags override pragmas; pragmas override the config file default.
 
 The `examples/` directory contains programs organized into four subdirectories:
 
-### `examples/basic/` (15 programs)
+### `examples/basic/` (18 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
@@ -858,20 +858,25 @@ Foundational algorithms and ISA feature demonstrations:
 | `test_permutation.cqam` | Permutation kernel test |
 | `test_controlled_sub.cqam` | Controlled-U subkernel test |
 | `test_c64_directive.cqam` | Complex data section test |
+| `test_print_hist.cqam` | `ecall print_hist` in each display mode |
+| `bell_ionq.cqam` | Bell state, written for IonQ's all-to-all connectivity (no SWAPs) |
+| `ghz_ionq.cqam` | 5-qubit GHZ state, written for IonQ's all-to-all connectivity |
 
-### `examples/intermediate/` (28 programs)
+### `examples/intermediate/` (29 programs)
 
 Complete quantum algorithms with classical control loops:
 
-Grover variants, Shor's algorithm (period finding and modular multiplication),
-quantum phase estimation (general, iterative, eigenvalue, and amplitude
-estimation), VQE and ADAPT-VQE variational loops, QAOA for MaxCut, HHL linear
-system solver, quantum walks (coined and permutation-based), Simon's algorithm,
-Durr-Hoyer minimum finding, quantum state tomography, quantum feature map,
+Grover variants (including a multi-target phase oracle), Shor's algorithm
+(period finding and modular multiplication), quantum phase estimation
+(general, iterative, eigenvalue, and amplitude estimation), quantum counting
+(exact, general and approximate), VQE and ADAPT-VQE variational loops, QAOA
+(simplified cost and MaxCut), HHL linear system solver, quantum walks (coined
+and permutation-based), Simon's algorithm, Durr-Hoyer minimum finding, a
+bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (19 programs)
+### `examples/advanced_nothreads/` (18 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
