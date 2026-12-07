@@ -282,8 +282,8 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 
 The simulator configuration file (TOML) takes the simulation settings above
 and a few more; the report options, `--backend` and the QPU options are
-command-line only (credentials are never read from a file). An unknown key is
-an error:
+command-line only (credentials are never read from this file). An unknown key
+is an error:
 
 ```toml
 fidelity_threshold  = 0.95   # minimum purity before QuantumError interrupt (0 = off)
