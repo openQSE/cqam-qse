@@ -432,6 +432,12 @@ impl IonQRestClient {
         url: &str,
         total_shots: u32,
     ) -> Result<(BTreeMap<u64, u32>, u32), IonQError> {
+        Ok(histogram_to_counts(&self.get_probabilities(url)?, total_shots))
+    }
+
+    /// Fetch a completed job's probabilities: decimal-encoded bitstrings to
+    /// probabilities, as IonQ sends them.
+    pub fn get_probabilities(&self, url: &str) -> Result<HashMap<String, f64>, IonQError> {
         let full_url = resolve_url(&self.base_url, url)?;
 
         let resp = self.authed_get(&full_url).send().map_err(IonQError::HttpError)?;
@@ -445,8 +451,7 @@ impl IonQRestClient {
         }
 
         // Real response: flat map {"0": 0.5, "3": 0.5}
-        let probs: HashMap<String, f64> = resp.json().map_err(IonQError::HttpError)?;
-        Ok(histogram_to_counts(&probs, total_shots))
+        resp.json().map_err(IonQError::HttpError)
     }
 
     /// List all backends available to this API key.
@@ -544,6 +549,46 @@ fn resolve_url(base_url: &str, url: &str) -> Result<String, IonQError> {
 // Result parsing helpers
 // ---------------------------------------------------------------------------
 
+/// Counts from the probabilities of successive jobs.
+///
+/// Rounding each job's p x shots on its own drops an outcome below half a
+/// shot per job from every job: at 0.4% and 100 shots a job it never
+/// appears however many jobs run. The tally rounds each outcome's running
+/// expected count instead, and a job's counts are what that adds: an
+/// outcome's total stays within half a shot of the sum of its p x shots.
+#[derive(Debug, Default)]
+pub struct ProbabilityTally {
+    /// Sum of p x shots per outcome over the jobs so far.
+    expected: BTreeMap<u64, f64>,
+    /// Shots already counted per outcome: the rounded `expected`.
+    counted: BTreeMap<u64, u64>,
+}
+
+impl ProbabilityTally {
+    /// The counts one more job of `shots` shots with probabilities `probs`
+    /// adds. Keys that are not decimal integers, and probabilities that
+    /// are not finite and positive, are skipped.
+    pub fn add(&mut self, probs: &HashMap<String, f64>, shots: u32) -> BTreeMap<u64, u32> {
+        let mut counts = BTreeMap::new();
+        for (key, &prob) in probs {
+            let Ok(bits) = key.parse::<u64>() else { continue };
+            if !(prob.is_finite() && prob > 0.0) {
+                continue;
+            }
+            let expected = self.expected.entry(bits).or_insert(0.0);
+            *expected += prob * f64::from(shots);
+            // The rounded running total only grows.
+            let total = expected.round() as u64;
+            let counted = self.counted.entry(bits).or_insert(0);
+            if total > *counted {
+                counts.insert(bits, u32::try_from(total - *counted).unwrap_or(u32::MAX));
+                *counted = total;
+            }
+        }
+        counts
+    }
+}
+
 /// Convert an IonQ probability map to a counts histogram.
 ///
 /// IonQ returns probabilities (0.0–1.0) per bitstring. We multiply by
@@ -576,6 +621,38 @@ pub fn histogram_to_counts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- ProbabilityTally ---------------------------------------------------
+
+    fn probs(entries: &[(&str, f64)]) -> HashMap<String, f64> {
+        entries.iter().map(|&(k, p)| (k.to_string(), p)).collect()
+    }
+
+    #[test]
+    fn test_tally_keeps_outcomes_below_half_a_shot_per_job() {
+        let mut tally = ProbabilityTally::default();
+        let job = probs(&[("0", 0.5), ("1", 0.496), ("2", 0.004)]);
+        let mut total: BTreeMap<u64, u32> = BTreeMap::new();
+        let mut rare_first_seen = None;
+        for n in 1..=10 {
+            for (k, c) in tally.add(&job, 100) {
+                *total.entry(k).or_insert(0) += c;
+                if k == 2 && rare_first_seen.is_none() {
+                    rare_first_seen = Some(n);
+                }
+            }
+        }
+        assert_eq!(total, BTreeMap::from([(0, 500), (1, 496), (2, 4)]));
+        // 0.4 then 0.8 expected shots: counted once the total rounds to 1.
+        assert_eq!(rare_first_seen, Some(2));
+    }
+
+    #[test]
+    fn test_tally_skips_what_is_not_a_count() {
+        let mut tally = ProbabilityTally::default();
+        let job = probs(&[("x", 0.5), ("1", f64::NAN), ("2", -0.1), ("3", 0.5)]);
+        assert_eq!(tally.add(&job, 10), BTreeMap::from([(3, 5)]));
+    }
 
     // ---- histogram_to_counts ------------------------------------------------
 

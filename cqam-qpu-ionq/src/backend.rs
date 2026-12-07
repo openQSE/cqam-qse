@@ -26,7 +26,7 @@ use cqam_qpu::traits::{
 use crate::calibration::IonQCalibrationData;
 use crate::circuit::{circuit_to_ionq_json, counts_by_clbit};
 use crate::error::IonQError;
-use crate::rest::IonQRestClient;
+use crate::rest::{IonQRestClient, ProbabilityTally};
 
 // ---------------------------------------------------------------------------
 // IonQ device presets
@@ -267,6 +267,8 @@ impl QpuBackend for IonQQpuBackend {
         let circuit_json = circuit_to_ionq_json(circuit).map_err(CqamError::from)?;
 
         let mut estimator = BayesianEstimator::new(convergence.clone());
+        // IonQ answers with probabilities: counts come from their running sum.
+        let mut tally = ProbabilityTally::default();
         let mut total_shots: u32 = 0;
         let mut remaining_budget = shot_budget;
         let mut batches = 0u32;
@@ -284,12 +286,13 @@ impl QpuBackend for IonQQpuBackend {
             // Guard against the API returning shots=0 on a completed job.
             // Without this, remaining_budget never decreases and the loop spins forever.
             let batch_shots = result.shots.filter(|&s| s > 0).unwrap_or(batch_size);
-            let (batch_counts, _) = match result.results.and_then(|r| r.probabilities) {
-                Some(probs_url) => self
-                    .rest
-                    .get_probabilities_with_shots(&probs_url.url, batch_shots)
-                    .map_err(CqamError::from)?,
-                None => (BTreeMap::new(), 0),
+            let batch_counts = match result.results.and_then(|r| r.probabilities) {
+                Some(probs_url) => {
+                    let probs =
+                        self.rest.get_probabilities(&probs_url.url).map_err(CqamError::from)?;
+                    tally.add(&probs, batch_shots)
+                }
+                None => BTreeMap::new(),
             };
 
             let batch_counts = counts_by_clbit(circuit, batch_counts);
@@ -776,6 +779,43 @@ mod tests {
         let raw = backend.submit(&c, &never, u32::MAX).unwrap();
         assert_eq!(raw.total_shots, u32::MAX);
         assert_eq!(raw.metrics.shots_used, u32::MAX);
+    }
+
+    /// IonQ answers with probabilities. Rounding each batch's p x shots
+    /// alone dropped an outcome under half a shot per batch in every batch:
+    /// at 0.4% and 100 shots a batch it never appeared.
+    #[test]
+    fn test_submit_keeps_outcomes_below_half_a_shot_per_batch() {
+        let mut server = mockito::Server::new();
+        let _submit = server
+            .mock("POST", "/jobs")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"id": "rare-job", "status": "submitted"}"#)
+            .expect(10)
+            .create();
+        let _poll = server
+            .mock("GET", "/jobs/rare-job")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"id": "rare-job", "status": "completed", "shots": 100,
+                "results": {"probabilities": {"url": "/v0.4/jobs/rare-job/results/probabilities"}}}"#,
+            )
+            .create();
+        let _probs = server
+            .mock("GET", "/v0.4/jobs/rare-job/results/probabilities")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"0": 0.5, "1": 0.496, "2": 0.004}"#)
+            .create();
+
+        let mut backend = make_backend_at(&server.url());
+        // Confidence 1 never converges: ten batches of 100.
+        let never = ConvergenceCriterion { confidence: 1.0, ..ConvergenceCriterion::default() };
+        let raw = backend.submit(&Circuit::new(1), &never, 1000).unwrap();
+        assert_eq!(raw.counts, BTreeMap::from([(0, 500), (1, 496), (2, 4)]));
+        assert_eq!(raw.total_shots, 1000);
     }
 
     /// IonQ keys outcomes by qubit; submit rekeys them by the circuit's
