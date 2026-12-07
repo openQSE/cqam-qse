@@ -192,6 +192,8 @@ impl QpuBackend for IqmQpuBackend {
             .map(|mut result| {
                 result.total_shots = run.shots;
                 result.metrics.shots_used = run.shots;
+                result.metrics.batches = run.batches;
+                result.metrics.converged = run.converged;
                 result
             })
             .map_err(Into::into)
@@ -367,6 +369,7 @@ mod tests {
         let raw = backend.submit(&circuit, &ConvergenceCriterion::default(), 1000).unwrap();
         assert_eq!(raw.counts, BTreeMap::from([(0, 750), (1, 250)]));
         assert_eq!(raw.total_shots, 1000);
+        assert_eq!((raw.metrics.batches, raw.metrics.converged), (2, false));
         let payloads = server.join().unwrap();
         let shots: Vec<&Value> =
             payloads.iter().map(|p| &p["shots"]).filter(|s| !s.is_null()).collect();

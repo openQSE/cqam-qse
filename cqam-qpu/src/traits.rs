@@ -105,6 +105,11 @@ pub struct QpuMetrics {
     pub swap_count: u32,
     /// Total shots consumed.
     pub shots_used: u32,
+    /// The jobs the shots took.
+    pub batches: u32,
+    /// Whether the estimates met the convergence criterion. If not, the
+    /// shot budget ended the run first.
+    pub converged: bool,
     /// Wall-clock time for job execution (seconds).
     pub wall_time_secs: f64,
     /// Estimated monetary cost (provider-specific).

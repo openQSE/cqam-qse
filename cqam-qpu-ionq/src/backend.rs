@@ -298,6 +298,8 @@ impl QpuBackend for IonQQpuBackend {
             total_shots,
             metrics: QpuMetrics {
                 shots_used: total_shots,
+                batches: run.batches,
+                converged: run.converged,
                 circuit_depth: circuit.depth,
                 swap_count: circuit.swap_count,
                 physical_qubits_used: circuit.num_physical_qubits,
@@ -801,6 +803,7 @@ mod tests {
         submit.assert();
         assert_eq!(raw.total_shots, 1000);
         assert_eq!(raw.counts, BTreeMap::from([(0, 750), (1, 250)]));
+        assert_eq!((raw.metrics.batches, raw.metrics.converged), (2, false));
     }
 
     /// IonQ answers with probabilities. Rounding each batch's p x shots

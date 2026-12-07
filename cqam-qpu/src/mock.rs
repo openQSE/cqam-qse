@@ -226,6 +226,8 @@ impl QpuBackend for MockQpuBackend {
                 circuit_depth: circuit.depth,
                 swap_count: circuit.swap_count,
                 shots_used,
+                batches: run.batches,
+                converged: run.converged,
                 wall_time_secs: 0.0,
                 estimated_cost: None,
                 physical_qubits_used: circuit.num_physical_qubits,
@@ -621,6 +623,18 @@ mod tests {
         );
         let result = backend.submit(&c, &convergence(), 500).unwrap();
         assert_eq!(result.counts.get(&0).copied().unwrap_or(0), result.total_shots);
+    }
+
+    /// The metrics say how many jobs ran and whether the estimates
+    /// converged, or the budget ended the run.
+    #[test]
+    fn test_metrics_say_whether_the_shots_converged() {
+        let mut backend = make_backend_seeded(3);
+        let x = backend.submit(&make_circuit_x(), &convergence(), 1000).unwrap();
+        assert_eq!((x.metrics.batches, x.metrics.converged), (1, true));
+        // A Bell pair needs about 1500 shots at 5% relative error.
+        let bell = backend.submit(&make_circuit_bell(), &convergence(), 200).unwrap();
+        assert_eq!((bell.metrics.batches, bell.metrics.converged), (2, false));
     }
 
     /// A minimum batch of 0 made every batch empty: no shots were taken,
