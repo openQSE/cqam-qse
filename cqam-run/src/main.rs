@@ -86,7 +86,9 @@ fn print_help() {
     );
     eprintln!("  --iqm-server-url <URL>            IQM Server URL (or set IQM_SERVER_URL)");
     eprintln!("  --iqm-token <TOKEN>               IQM bearer token (or set IQM_TOKEN)");
-    eprintln!("  --qpu-timeout <secs>  Job polling timeout in seconds (default: 14400)");
+    eprintln!(
+        "  --qpu-timeout <secs>  Job polling timeout in seconds (default: ibm 1800, ionq and iqm 14400)"
+    );
     eprintln!("  --verbose             Print config and execution summary");
     eprintln!("  --version             Show version");
     eprintln!("  --help                Show this help message");
