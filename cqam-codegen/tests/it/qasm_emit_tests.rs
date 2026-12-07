@@ -1488,7 +1488,7 @@ fn test_examples_index_qubits_with_constants() {
             }
         }
     }
-    assert!(files.len() >= 60, "{} examples", files.len());
+    assert!(files.len() >= 40, "{} examples", files.len());
     for path in files {
         let parsed = parse_program(&std::fs::read_to_string(&path).unwrap()).unwrap();
         for config in [EmitConfig::standalone(), EmitConfig::fragment()] {

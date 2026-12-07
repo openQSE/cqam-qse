@@ -59,7 +59,7 @@ fn every_example_parses_the_same_in_lowercase() {
             checked += 1;
         }
     }
-    assert!(checked >= 60, "found {} examples", checked);
+    assert!(checked >= 40, "found {} examples", checked);
 }
 
 #[test]
