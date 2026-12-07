@@ -70,7 +70,7 @@ error.
 | `ieq` | dst, lhs, rhs | R[dst] = (R[lhs] == R[rhs]) ? 1 : 0 | RRR |
 | `ilt` | dst, lhs, rhs | R[dst] = (R[lhs] < R[rhs]) ? 1 : 0 | RRR |
 | `igt` | dst, lhs, rhs | R[dst] = (R[lhs] > R[rhs]) ? 1 : 0 | RRR |
-| `icmp` | ra, rb | PSW ← flags(R[ra] - R[rb]); no dst written | RR |
+| `icmp` | ra, rb | PSW ← flags(R[ra] - R[rb]); no dst written | RRR (dst field 0) |
 | `icmpi` | ra, imm16 | PSW ← flags(R[ra] - sign_extend(imm16)); no dst written | RI |
 
 ### 1.5 Float arithmetic and memory (F-file: 16 x f64)
@@ -269,14 +269,14 @@ following formats.
 | Format | Bits 31..24 | Bits 23..0 | Used by |
 |--------|-------------|------------|---------|
 | **N** | opcode[8] | — (zero) | `nop`, `ret`, `halt`, `hfork`, `hmerge`, `hatms`, `hatme`, `reti` |
-| **RRR** | opcode[8] | dst[4] lhs[4] rhs[4] _[12] | Integer/float/complex 3-reg ops |
-| **RR** | opcode[8] | dst[4] src[4] _[16] | `inot`, CVT*, indirect mem, moves, `fsin`, `fcos`, `fsqrt`, `iqcfg`, `iccfg`, `itid`, `ecall` (proc in dst) |
+| **RRR** | opcode[8] | dst[4] lhs[4] rhs[4] _[12] | Integer/float/complex 3-reg ops; `icmp` (dst 0) |
+| **RR** | opcode[8] | dst[4] src[4] _[16] | `inot`, CVT*, indirect mem, moves, `iinc`, `idec`, `fsin`, `fcos`, `fsqrt`, `iqcfg`, `iccfg`, `itid`, `ecall` (proc in dst) |
 | **RRS** | opcode[8] | dst[4] src[4] amt[6] _[10] | `ishl`, `ishr` |
-| **RI** | opcode[8] | dst[4] _[4] imm16[16] | `ildi`, `fldi` |
+| **RI** | opcode[8] | dst[4] _[4] imm16[16] | `ildi`, `fldi`, `icmpi` |
 | **ZI** | opcode[8] | dst[4] _[4] re8[8] im8[8] | `zldi` |
 | **RA** | opcode[8] | reg[4] _[4] addr16[16] | `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` |
-| **J** | opcode[8] | addr24[24] | `jmp`, `call` |
-| **JR** | opcode[8] | pred[4] _[4] addr16[16] | `jif`, `jmpf`, `setiv` |
+| **J** | opcode[8] | addr24[24] | `jmp`, `call`, `jgt`, `jle` |
+| **JR** | opcode[8] | pred[4] _[4] addr16[16] | `jif`, `jmpf`, `jmpfn`, `setiv` |
 | **QP** | opcode[8] | dst[3] dist[3] _[18] | `qprep` |
 | **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | `qkernel`, `qkernelf`, `qkernelz` |
 | **QO_EXT** | opcode[8] | dst_h[3] src_q[3] mode[2] ctx0[4] ctx1[4] _[8] | `qobserve` |
@@ -290,10 +290,10 @@ following formats.
 | **QMEAS_FMT** | opcode[8] | dst_r[4] src_q[3] qubit_reg[4] _[13] | `qmeas` |
 | **QTT** | opcode[8] | dst[3] src0[3] src1[3] _[15] | `qtensor` |
 | **QCU** | opcode[8] | dst[3] src[3] base_reg[4] dim_reg[4] _[10] | `qcustom` |
-| **QMX** | opcode[8] | dst[3] _[1] base_reg[4] count_reg[4] _[12] | `qmixed` |
+| **QMX** | opcode[8] | dst[3] base_reg[4] count_reg[4] _[13] | `qmixed` |
 | **QPN** | opcode[8] | dst[3] dist[3] count_reg[4] _[14] | `qprepn` |
-| **QPT** | opcode[8] | dst[3] src[3] na_reg[4] _[14] | `qptrace` |
-| **QRS** | opcode[8] | dst[3] src[3] qubit_reg[4] _[14] | `qreset` |
+| **QPT** | opcode[8] | dst[3] src[3] _[4] na_reg[4] _[10] | `qptrace` (the QMK layout) |
+| **QRS** | opcode[8] | dst[3] src[3] _[4] qubit_reg[4] _[10] | `qreset` (the QMK layout) |
 | **QPS** | opcode[8] | dst[3] z_start[3] count[3] _[15] | `qpreps` (z_start + 2·count <= 8) |
 | **QPSM** | opcode[8] | dst[3] base_reg[4] count_reg[4] _[13] | `qprepsm` |
 | **`q2`** | opcode[8] | qa[3] qb[3] _[18] | `qxch` |
