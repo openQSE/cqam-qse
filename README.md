@@ -120,7 +120,7 @@ Eleven quantum kernels are provided as ISA-level operations:
 | 1 | `entg` | CNOT-based entanglement circuit |
 | 2 | `qfft` | Quantum Fourier Transform |
 | 3 | `diff` | Grover diffusion (inversion about the mean) |
-| 4 | `grov` | Complete Grover iteration (oracle + diffusion) |
+| 4 | `grov` | Complete Grover iteration: phase flip of one target, or of a list of them in CMEM, then diffusion |
 | 5 | `drot` | Diagonal rotation: U[k][k] = exp(i * theta * k) |
 | 6 | `phsh` | Phase shift: U[k][k] = exp(i * |z| * k), z from complex register |
 | 7 | `qift` | Inverse Quantum Fourier Transform |

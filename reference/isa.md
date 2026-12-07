@@ -356,7 +356,7 @@ The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf
 | `entangle` | 1 | `entg` | CNOT_{0,1} | CNOT gate between qubit 0 (control) and qubit 1 (target) |
 | `fourier` | 2 | `qfft` | QFT | Quantum Fourier Transform: QFT[j][k] = exp(2pi i jk/N)/sqrt(N) |
 | `diffuse` | 3 | `diff` | D = 2\|s><s\| - I | Grover diffusion operator; D[j][k] = 2/N - delta(j,k) |
-| `grover_iter` | 4 | `grov` | D * O | One Grover iteration: oracle phase-flip at ctx0, then diffusion |
+| `grover_iter` | 4 | `grov` | D * O | One Grover iteration: phase flip of each target, then diffusion. R[ctx1] = 0: one target, R[ctx0]; otherwise R[ctx1] is the CMEM address of `[count, t0, t1, ...]`, the first `count` (at least 1) of which are the targets. `qkernelf`/`qkernelz`: one target, the first parameter's real part, truncated |
 | `rotate` | 5 | `drot` | exp(i*theta*k) | Diagonal rotation; theta from F-file via `qkernelf` |
 | `phase_shift` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
 | `fourier_inv` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform |
