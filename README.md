@@ -463,7 +463,7 @@ purity has fallen below `fidelity_threshold` (default 0.95) raises a
 handler or lowers the threshold:
 
 ```
-    setiv quantum_error, on_fidelity    # or arithmetic, sync_failure (0, 1, 2)
+    setiv quantum_error, on_fidelity    # arithmetic (0), quantum_error (1), sync_failure (2)
     ...
 label: on_fidelity
     ...                     # e.g. count the event, re-prepare, or give up
