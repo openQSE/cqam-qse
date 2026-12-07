@@ -715,9 +715,8 @@ Job status polling uses a separate, gentler backoff from the HTTP retry policy:
 
 The interval reaches the 30-second cap after approximately 8 polls
 (2 → 3 → 4.5 → 6.75 → ... → 30). The total timeout defaults to 1800 seconds
-(30 minutes) and can be overridden at the CLI via `--qpu-timeout <secs>`. This
-increased default (from an earlier 600s value) accommodates realistic IBM queue
-wait times on busy devices.
+(30 minutes), which allows for long queues on busy devices, and can be
+overridden at the CLI via `--qpu-timeout <secs>`.
 
 ### 8.4 Device Auto-Discovery
 
@@ -915,41 +914,31 @@ hardware execution. Remove `--noise` when using `--backend ibm`.
 
 ---
 
-## 10. Hardware Test Results (IBM Torino, Heron r2, 133 qubits)
+## 10. Examples on Hardware
 
-The following results were obtained running against `ibm_torino` (IBM Torino,
-Heron r2 processor, 133 qubits) using the default optimization level 1 and
-4096 shots per section.
-
-| Suite | Total Programs | Pass | Notes |
-|---|---|---|---|
-| `examples/basic/` | 16 | 16 | All circuits shallow (<50 CX), all pass clean |
-| `examples/intermediate/` | 30 | ~28 | 2 deep 16q circuits execute but are noise-dominated |
-| `examples/advanced_nothreads/` | 18 | 18 | All hardware-compatible after rewrites (see Section 11) |
-
-The 2 intermediate failures are noise-dominated (not logic failures): the
-circuits execute and return counts, but the fidelity is too low for algorithm
-correctness. They are not considered execution failures.
+The example programs run on a QPU backend as on the simulator, except for the
+operations a QPU cannot perform (Section 11). The programs in
+`examples/basic/` compile to shallow circuits. The deep 16-qubit circuits in
+`examples/intermediate/` execute and return counts, but on current devices
+noise dominates their results. `--backend mock`, a noiseless sampler that
+needs no account, compiles a program through the same pipeline (for an
+all-to-all device of 27 qubits) and samples the result, so a program can be
+tried there first.
 
 ---
 
-## 11. Advanced Examples: Hardware Compatibility Summary
+## 11. Hardware-Compatible Patterns
 
-All 18 programs in `examples/advanced_nothreads/` were audited and rewritten
-for hardware compatibility. The key migration patterns applied were:
+`CircuitBackend` rejects `qencode`, `qmixed`, `qptrace` and state inspection
+with `QpuUnsupportedOperation`, and a mid-circuit `qmeas` always returns 0.
+Programs meant for hardware use these patterns instead:
 
-- **`qencode` → `qprepsm`**: Arbitrary statevector prep replaced with product state
-  prep for states with product structure (e.g., |+>, |0>, |1> per-qubit states).
-- **`qptrace` → full-register observation**: Partial trace (simulation-only) replaced
-  by direct observation of the full register.
-- **`qobserve amp` (removed) → `qobserve dist` + `hreduce`**: The `amp` observe mode
-  was removed from the ISA (density matrix element extraction is not physically
-  realizable on hardware). Programs previously using `amp` have been rewritten
-  using `dist` or `prob` mode with appropriate post-processing.
-
-Programs in the audit that are RED (noise-dominated or infeasible on current
-hardware) are documented in `design/analysis/ADVANCED_EXAMPLES_AUDIT.md`.
-See `reference/HARDWARE_COMPATIBILITY.md` for the full compatibility table.
+- **`qprepsm` instead of `qencode`**: product-state preparation for states
+  with product structure (e.g., |+>, |0>, |1> per qubit), Section 6.
+- **Whole-register observation instead of `qptrace`**: observe the full
+  register and reduce the result classically.
+- **`qobserve` in `dist` or `prob` mode, then `hreduce`**: extract classical
+  quantities (mean, mode, expectation values) from measured frequencies.
 
 ---
 
@@ -958,49 +947,59 @@ See `reference/HARDWARE_COMPATIBILITY.md` for the full compatibility table.
 ### 12.1 Crate Dependency Diagram
 
 ```
-cqam-run (binary, optional feature: ibm)
+cqam-run (binary; optional features: ibm, ionq, iqm, gpu)
   |
-  +-- cqam-vm          (instruction executor, HFORK/HMERGE)
+  +-- cqam-as          (assembler: .cqam text and .cqb binaries)
+  |
+  +-- cqam-vm          (instruction executor, hfork/hmerge)
   |     |
-  |     +-- cqam-core  (ISA, types, circuit_ir, native_ir, error types)
+  |     +-- cqam-core, cqam-sim
   |
   +-- cqam-sim         (SimulationBackend, noise layer)
   |     |
-  |     +-- cqam-core
+  |     +-- cqam-core, cqam-engine (state-vector kernels, CPU and wgpu)
   |
   +-- cqam-circuit     (CircuitBackend: buffers, compiles and submits circuits)
   |     |
   |     +-- cqam-core, cqam-micro, cqam-qpu
   |
-  +-- cqam-micro       (5-stage compilation pipeline: decompose, route, native
-  |     |               map, optimize, cache)
-  |     +-- cqam-core
+  +-- cqam-micro       (compilation pipeline: decompose, route, native map,
+  |     |               optimize, cache)
+  |     +-- cqam-core, cqam-qpu
   |
   +-- cqam-qpu         (QpuBackend trait, MockQpuBackend, BayesianEstimator,
-  |     |               ConvergenceCriterion, CalibrationData trait)
+  |     |               ConvergenceCriterion, ConnectivityGraph, adaptive
+  |     |               shot loop)
   |     +-- cqam-core
   |
   +-- cqam-qpu-ibm     (IbmQpuBackend, IbmRestClient, transpile, qasm emitter,
-        |               Qiskit C FFI bindings)
-        |               [compiled only with --features ibm]
-        |
-        +-- cqam-core
-        +-- cqam-qpu
-        +-- libqiskit   (Qiskit C API, dynamic library, external)
+  |     |               Qiskit C FFI bindings)
+  |     |               [linked only with --features ibm]
+  |     +-- cqam-core, cqam-qpu
+  |     +-- libqiskit   (Qiskit C API, dynamic library, external)
+  |
+  +-- cqam-qpu-ionq    (IonQ backend) [linked only with --features ionq]
+  |     +-- cqam-core, cqam-qpu
+  |
+  +-- cqam-qpu-iqm     (IQM backend) [linked only with --features iqm]
+        +-- cqam-core, cqam-qpu
 ```
 
 ### 12.2 Crate Responsibilities
 
 | Crate | Responsibility |
 |---|---|
-| `cqam-core` | ISA definition, `native_ir::Circuit` IR, error types, connectivity types |
+| `cqam-core` | ISA definition, `native_ir::Circuit` IR, error types |
 | `cqam-vm` | Instruction fetch-execute loop, `hfork`/`hmerge`, ISR dispatch |
 | `cqam-sim` | Statevector and density-matrix quantum simulation |
+| `cqam-engine` | State-vector kernels, on the CPU or on a GPU through wgpu |
 | `cqam-circuit` | `CircuitBackend`: buffers quantum operations into a circuit, compiles it with `cqam-micro`, runs it on a `QpuBackend` |
-| `cqam-micro` | Five-stage compilation pipeline (decompose, route, native map, optimize, cache) |
-| `cqam-qpu` | QPU backend trait (`QpuBackend`), mock backend, `BayesianEstimator`, `ConvergenceCriterion` |
+| `cqam-micro` | Compilation pipeline (decompose, route, native map, optimize, cache) |
+| `cqam-qpu` | QPU backend trait (`QpuBackend`), mock backend, `BayesianEstimator`, `ConvergenceCriterion`, `ConnectivityGraph`, the adaptive shot loop |
 | `cqam-qpu-ibm` | IBM-specific: REST client, FFI bindings to `libqiskit`, transpilation, OpenQASM 2.0 emission, calibration parsing |
-| `cqam-run` | CLI argument parsing, config loading, backend selection and wiring, token resolution |
+| `cqam-qpu-ionq` | IonQ-specific: REST client for IonQ Cloud, circuit translation |
+| `cqam-qpu-iqm` | IQM-specific: REST client for an IQM server, circuit translation |
+| `cqam-run` | CLI argument parsing, config loading, backend selection and wiring, credential resolution |
 
 ### 12.3 Feature Flag Boundaries
 
@@ -1021,15 +1020,24 @@ The rest of the workspace builds and tests without a Qiskit installation.
 
 ### 12.4 Key Source Files
 
-| File | Lines | Role |
-|---|---|---|
-| `cqam-qpu-ibm/src/backend.rs` | 430 | `IbmQpuBackend`: QpuBackend impl, submit through the shared shot loop, `from_device`, `with_poll_timeout` |
-| `cqam-qpu-ibm/src/rest.rs` | 1250 | `IbmRestClient`: IAM auth, CRN discovery, job lifecycle, retry policy, result parsing |
-| `cqam-qpu-ibm/src/qasm.rs` | 455 | OpenQASM 2.0 emitter: `circuit_to_qasm3`, `write_f64` |
-| `cqam-qpu-ibm/src/ffi.rs` | 354 | Raw FFI bindings: `QkCircuit`, `QkTarget`, `QkGate` constants, `extern "C"` |
-| `cqam-qpu-ibm/src/transpile.rs` | 591 | `QkTarget` builders (global, calibrated, device-specific), 3 transpile entry points |
-| `cqam-circuit/src/lib.rs` | 1327 | `CircuitBackend`: gate buffering, `WireAllocator`, gate recognition, ZYZ decompose |
-| `cqam-micro/src/decompose/mod.rs` | 1179 | Kernel decomposition dispatch, `PrepProduct` decompose, ZYZ helper |
-| `cqam-micro/src/decompose/controlled.rs` | 617 | `add_control` wrapper, Toffoli, relative-phase Toffoli chain for MCZ |
-| `cqam-micro/src/native_map.rs` | 408 | Native gate mapping (SX, X, Rz, CX), U3 decompose, depth calculation |
-| `cqam-run/src/runner.rs` | — | `resolve_ibm_token`, `build_ibm_qpu`, `with_poll_timeout` wiring |
+| File | Role |
+|---|---|
+| `cqam-qpu-ibm/src/backend.rs` | `IbmQpuBackend`: QpuBackend impl, submit through the shared shot loop, `from_device`, `with_poll_timeout` |
+| `cqam-qpu-ibm/src/rest.rs` | `IbmRestClient`: IAM auth, CRN discovery, job lifecycle, retry policy, result parsing |
+| `cqam-qpu-ibm/src/qasm.rs` | OpenQASM 2.0 emitter: `circuit_to_qasm3`, `write_f64` |
+| `cqam-qpu-ibm/src/ffi.rs` | Raw FFI bindings: `QkCircuit`, `QkTarget`, `QkGate` constants, `extern "C"` |
+| `cqam-qpu-ibm/src/safe.rs` | Safe owners of the Qiskit handles |
+| `cqam-qpu-ibm/src/convert.rs` | `native_to_qk`: native IR to `QkCircuit` |
+| `cqam-qpu-ibm/src/transpile.rs` | `QkTarget` builders (global, calibrated, device-specific), 3 transpile entry points |
+| `cqam-qpu-ibm/src/calibration.rs` | `IbmCalibrationData`: parsing of the device properties |
+| `cqam-qpu-ibm/build.rs` | Locates, or clones and builds, `libqiskit` |
+| `cqam-circuit/src/lib.rs` | `CircuitBackend`: gate buffering, `WireAllocator`, gate recognition, U3 by ZYZ (`cqam_core::circuit_ir::Zyz`) |
+| `cqam-micro/src/decompose/mod.rs` | Kernel decomposition dispatch, `PrepProduct` decompose |
+| `cqam-micro/src/decompose/controlled.rs` | `add_control` wrapper, Toffoli |
+| `cqam-micro/src/decompose/grover.rs` | MCZ and MCX with one ancilla, RCCX, diffusion and Grover iteration |
+| `cqam-micro/src/routing.rs` | SABRE layout and routing |
+| `cqam-micro/src/optimize.rs` | Peephole optimizer |
+| `cqam-micro/src/native_map.rs` | Native gate mapping (SX, X, Rz, CX), U3 decompose, depth calculation |
+| `cqam-qpu/src/adaptive.rs` | The adaptive shot loop every QPU backend runs |
+| `cqam-qpu/src/estimator.rs` | `BayesianEstimator`: convergence and batch sizes |
+| `cqam-run/src/runner.rs` | `resolve_ibm_token`, `build_ibm_qpu`, `with_poll_timeout` wiring |
