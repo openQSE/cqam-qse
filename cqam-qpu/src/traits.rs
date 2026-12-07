@@ -389,6 +389,11 @@ pub trait QpuBackend: Send {
 
     /// Query fresh calibration data from the device.
     fn calibration(&self) -> Result<Box<dyn CalibrationData>, CqamError>;
+
+    /// Seed the backend's own sampling, if it has any (a simulator's): the
+    /// same seed then gives the same results. Hardware has none to seed,
+    /// so by default this does nothing.
+    fn set_seed(&mut self, _seed: u64) {}
 }
 
 // =============================================================================

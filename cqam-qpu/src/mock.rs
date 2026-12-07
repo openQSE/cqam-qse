@@ -248,6 +248,10 @@ impl QpuBackend for MockQpuBackend {
     fn calibration(&self) -> Result<Box<dyn CalibrationData>, CqamError> {
         Ok(Box::new(self.calibration.clone()))
     }
+
+    fn set_seed(&mut self, seed: u64) {
+        self.rng = ChaCha8Rng::seed_from_u64(seed);
+    }
 }
 
 // =============================================================================

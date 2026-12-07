@@ -26,6 +26,17 @@ fn cli(args: &[&str]) -> (Option<i32>, String, String) {
     (out.status.code(), text(&out.stdout), text(&out.stderr))
 }
 
+/// A seeded run on the mock QPU prints the same state every time.
+#[test]
+fn a_seeded_mock_run_is_reproducible() {
+    let args = ["--backend", "mock", "--seed", "3", "--qpu-shots", "300", "--print-final-state"];
+    let (status, first, stderr) = cli(&args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(first.contains("H0 = Dist"), "{first}");
+    let (_, second, _) = cli(&args);
+    assert_eq!(first, second);
+}
+
 #[test]
 fn a_config_shows_its_credentials_as_stars() {
     let config = SimConfig {

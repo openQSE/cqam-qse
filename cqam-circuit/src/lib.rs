@@ -222,6 +222,11 @@ pub struct ObservationCount {
     pub unconverged: u32,
 }
 
+/// The generator streams, from 2^63 up, that seed the QPU's sampling: the
+/// backend's own draws use stream 0 or a thread's id, and key derivation
+/// u64::MAX.
+const QPU_STREAMS: u64 = 1 << 63;
+
 impl<Q: QpuBackend> CircuitBackend<Q> {
     /// Create a new CircuitBackend wrapping the given QPU backend.
     pub fn new(qpu: Q, convergence: ConvergenceCriterion, shot_budget: u32) -> Self {
@@ -808,20 +813,29 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
     }
 
+    /// Seeds the QPU's own sampling too (a simulator's; hardware has none),
+    /// from this seed on a stream of its own.
     fn set_rng_seed(&mut self, seed: u64) {
         self.rng = ChaCha8Rng::seed_from_u64(seed);
+        let mut qpu = self.rng.clone();
+        qpu.set_stream(QPU_STREAMS);
+        self.qpu.set_seed(qpu.next_u64());
     }
 
     fn fork_rng(&mut self, thread_id: u16) {
         // As SimulationBackend::fork_rng: a fresh key from the current
         // state, then one stream per thread, so forked threads do not
-        // replay each other's draws.
+        // replay each other's draws. The QPU's sampling, a copy of the
+        // parent's, forks the same way on streams of its own.
         let mut derive = self.rng.clone();
         derive.set_stream(u64::MAX);
         let mut key = [0u8; 32];
         derive.fill_bytes(&mut key);
         self.rng = ChaCha8Rng::from_seed(key);
         self.rng.set_stream(thread_id as u64);
+        let mut qpu = ChaCha8Rng::from_seed(key);
+        qpu.set_stream(QPU_STREAMS | u64::from(thread_id));
+        self.qpu.set_seed(qpu.next_u64());
     }
 
     fn fork_thread(&self, thread_id: u16) -> Self
@@ -1659,6 +1673,45 @@ mod tests {
             .count();
         let share = zeros as f64 / draws as f64;
         assert!((0.27..0.40).contains(&share), "0 drawn {} of {} times", zeros, draws);
+    }
+
+    /// The distribution of a fresh 3-qubit uniform register, observed on a
+    /// mock QPU seeded from entropy, after `set_rng_seed(seed)` and, if
+    /// given, `fork_rng(thread)`.
+    fn uniform_dist(seed: u64, thread: Option<u16>) -> Vec<(u64, f64)> {
+        let qpu = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(8),
+            NativeGateSet::Superconducting,
+            8,
+            MockCalibrationData::default(),
+            None,
+        );
+        let mut cb = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 300);
+        cb.set_rng_seed(seed);
+        if let Some(thread) = thread {
+            cb.fork_rng(thread);
+        }
+        let (h, _) = cb.prep(DistId::Uniform, 3, false).unwrap();
+        match cb.observe(h, ObserveMode::Dist, 0, 0).unwrap() {
+            ObserveResult::Dist(dist) => dist,
+            other => panic!("expected a distribution, got {other:?}"),
+        }
+    }
+
+    /// The seed fixes the QPU's sampling too: the mock's own generator,
+    /// seeded from entropy, made every seeded run's distributions differ.
+    #[test]
+    fn test_a_seed_fixes_the_qpu_samples() {
+        assert_eq!(uniform_dist(5, None), uniform_dist(5, None));
+        assert_ne!(uniform_dist(5, None), uniform_dist(6, None));
+    }
+
+    /// Forked threads sample the QPU on streams of their own: each had a
+    /// copy of the parent's mock generator and drew what the others drew.
+    #[test]
+    fn test_forked_copies_sample_the_qpu_apart() {
+        assert_eq!(uniform_dist(5, Some(1)), uniform_dist(5, Some(1)));
+        assert_ne!(uniform_dist(5, Some(1)), uniform_dist(5, Some(2)));
     }
 
     #[test]
