@@ -24,9 +24,9 @@
     "description": "Register-level quantum pipeline: prepare, transform via kernel, observe, and reduce to a classical value.",
     "body": [
       "    qprep q${1:0}, ${2|zero,unif,bell,ghzs|}",
-      "    qkernel ${4|qfft,qift,diff,grov,drot,phsh,ctlu,diag,perm,unit,entg|}, q${1:0}, q${1:0}, r0, r0",
+      "    qkernel ${4|qfft,qift,diff,grov,unit,entg|}, q${1:0}, q${1:0}, r0, r0",
       "    qobserve h${5:0}, q${1:0}",
-      "    hreduce ${6|realp,modev,argmx,meant,varnc,expct,magni,phase,imagp|}, h${5:0}, ${7:f0}",
+      "    hreduce ${6|meant,varnc,expct|}, h${5:0}, f${7:0}",
       "$0"
     ]
   },
@@ -35,6 +35,7 @@
     "prefix": "cqam-observe0",
     "description": "Destructive single-basis observation of P(|0>) with hreduce realp.",
     "body": [
+      "    ildi r${3:1}, 0",
       "    qobserve h${1:0}, q${2:0}, prob, r${3:1}",
       "    hreduce realp, h${1:0}, f${4:0}",
       "$0"
@@ -70,7 +71,7 @@
     "prefix": "cqam-jmpf",
     "description": "Jump when a PSW flag is set.",
     "body": [
-      "    jmpf ${1|zf,nf,of,pf,qf,sf,ef,hf,if,af|}, ${2:target}",
+      "    jmpf ${1|zf,nf,of,pf,qf,sf,ef,hf,df,cf,fk,mg,if,af,nw|}, ${2:target}",
       "$0"
     ]
   }
