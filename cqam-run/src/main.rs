@@ -36,7 +36,7 @@ use cqam_run::report::{
 };
 use cqam_run::runner::run_program_with_data;
 use cqam_run::shot::EarlyStop;
-use cqam_run::simconfig::{BackendChoice, SimConfig};
+use cqam_run::simconfig::{BackendChoice, DEFAULT_MOCK_QPU_SHOTS, DEFAULT_QPU_SHOTS, SimConfig};
 use std::process;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -71,7 +71,10 @@ fn print_help() {
         "  --precision <p>       wgpu arithmetic: f32 (default), df64 (emulated double), f64"
     );
     eprintln!("  --backend <choice>    Backend: simulation (default), mock, ibm, ionq, iqm");
-    eprintln!("  --qpu-shots <n>       Shot budget for QPU backends (default: 8192)");
+    eprintln!(
+        "  --qpu-shots <n>       Shot budget for QPU backends (default: {}; mock: {})",
+        DEFAULT_QPU_SHOTS, DEFAULT_MOCK_QPU_SHOTS
+    );
     eprintln!("  --qpu-confidence <f>  Bayesian confidence level 0.0-1.0 (default: 0.95)");
     eprintln!("  --qpu-device <name>   QPU device name (provider-specific)");
     eprintln!("  --ibm-token <TOKEN>               IBM Quantum API token");
@@ -455,25 +458,25 @@ fn main() {
         Some("mock") => BackendChoice::Qpu {
             provider: "mock".to_string(),
             device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(8192),
+            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_MOCK_QPU_SHOTS),
             confidence: cli.qpu_confidence.unwrap_or(0.95),
         },
         Some("ibm") => BackendChoice::Qpu {
             provider: "ibm".to_string(),
             device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(4096),
+            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_QPU_SHOTS),
             confidence: cli.qpu_confidence.unwrap_or(0.95),
         },
         Some("ionq") => BackendChoice::Qpu {
             provider: "ionq".to_string(),
             device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(4096),
+            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_QPU_SHOTS),
             confidence: cli.qpu_confidence.unwrap_or(0.95),
         },
         Some("iqm") => BackendChoice::Qpu {
             provider: "iqm".to_string(),
             device: cli.qpu_device.clone(),
-            shot_budget: cli.qpu_shots.unwrap_or(4096),
+            shot_budget: cli.qpu_shots.unwrap_or(DEFAULT_QPU_SHOTS),
             confidence: cli.qpu_confidence.unwrap_or(0.95),
         },
         Some(other) => {

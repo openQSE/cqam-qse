@@ -86,6 +86,12 @@ pub const DEFAULT_FIDELITY_THRESHOLD: f64 = 0.95;
 /// Default instruction-cycle limit.
 pub const DEFAULT_MAX_CYCLES: usize = 1000;
 
+/// Default shot budget of a run on a QPU provider (`--qpu-shots`).
+pub const DEFAULT_QPU_SHOTS: u32 = 4096;
+
+/// Default shot budget on the mock QPU, whose shots cost nothing.
+pub const DEFAULT_MOCK_QPU_SHOTS: u32 = 8192;
+
 fn default_fidelity_threshold() -> Option<f64> {
     Some(DEFAULT_FIDELITY_THRESHOLD)
 }

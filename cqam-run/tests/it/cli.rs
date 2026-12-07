@@ -65,3 +65,17 @@ fn a_misspelt_config_key_is_an_error() {
     let example = concat!(env!("CARGO_MANIFEST_DIR"), "/example_config.toml");
     assert_eq!(SimConfig::load(example).unwrap().max_cycles, Some(500));
 }
+
+#[test]
+fn the_help_gives_the_shot_budgets_in_use() {
+    use cqam_run::simconfig::{DEFAULT_MOCK_QPU_SHOTS, DEFAULT_QPU_SHOTS};
+    let (_, _, help) = cli(&["--help"]);
+    let shown = format!("(default: {}; mock: {})", DEFAULT_QPU_SHOTS, DEFAULT_MOCK_QPU_SHOTS);
+    assert!(help.contains(&shown), "{}", help);
+    // `--verbose` prints the configuration before the run starts (or fails,
+    // for a provider this build does not include).
+    for (backend, budget) in [("mock", DEFAULT_MOCK_QPU_SHOTS), ("ionq", DEFAULT_QPU_SHOTS)] {
+        let (_, _, stderr) = cli(&["--backend", backend, "--verbose"]);
+        assert!(stderr.contains(&format!("shot_budget: {},", budget)), "{}", stderr);
+    }
+}

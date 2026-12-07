@@ -240,7 +240,7 @@ has no effect.
 | `--ibm-token <TOKEN>` | string | (see Section 3) | IBM Quantum API key |
 | `--qpu-device <NAME>` | string | `ibm_torino` | Target device name |
 | `--ibm-optimization-level <N>` | u8, 0-3 | `1` | Qiskit transpiler optimization level |
-| `--qpu-shots <N>` | u32 | `8192` | Total shot budget for the execution |
+| `--qpu-shots <N>` | u32 | `4096` | Total shot budget for the execution |
 | `--qpu-confidence <F>` | f64, 0.0-1.0 | `0.95` | Bayesian convergence confidence level |
 | `--qpu-timeout <secs>` | u64 | `1800` | Job polling timeout in seconds |
 
