@@ -307,11 +307,34 @@ pub struct ConvergenceCriterion {
     pub max_error: f64,
     /// Minimum batch size per submission.
     pub min_batch_size: u32,
+    /// The one probability that must converge, if only one is wanted; by
+    /// default, every outcome's.
+    pub target: Option<TargetOutcome>,
 }
 
 impl Default for ConvergenceCriterion {
     fn default() -> Self {
-        Self { confidence: 0.95, max_error: 0.02, min_batch_size: 100 }
+        Self { confidence: 0.95, max_error: 0.02, min_batch_size: 100, target: None }
+    }
+}
+
+/// The outcomes whose bits from `shift` on, under `mask`, read `value`:
+/// one register's value within outcomes that hold other bits too (earlier
+/// measurements', below `shift`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TargetOutcome {
+    /// The register's first classical bit.
+    pub shift: u32,
+    /// The register's bits, once shifted down.
+    pub mask: u64,
+    /// The register value.
+    pub value: u64,
+}
+
+impl TargetOutcome {
+    /// Whether `outcome` is one of the target's.
+    pub fn matches(&self, outcome: u64) -> bool {
+        outcome.checked_shr(self.shift).unwrap_or(0) & self.mask == self.value
     }
 }
 
@@ -584,6 +607,19 @@ mod tests {
     fn test_degree() {
         let g = ConnectivityGraph::all_to_all(4);
         assert_eq!(g.degree(0), 3);
+    }
+
+    /// A target reads its register's bits from `shift` under `mask`.
+    #[test]
+    fn test_target_outcome_matches_its_register() {
+        let register = TargetOutcome { shift: 2, mask: 0b11, value: 0b10 };
+        assert!(register.matches(0b1000) && register.matches(0b1011));
+        assert!(!register.matches(0b0100) && !register.matches(0b10000));
+        // Bits above the register's are not its own.
+        assert!(register.matches(0b10_1000));
+        assert!(TargetOutcome { shift: 0, mask: u64::MAX, value: 7 }.matches(7));
+        // Past the outcome's 64 bits the register reads 0.
+        assert!(TargetOutcome { shift: 64, mask: 1, value: 0 }.matches(u64::MAX));
     }
 
     #[test]

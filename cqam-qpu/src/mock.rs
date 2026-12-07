@@ -663,7 +663,12 @@ mod tests {
     }
 
     fn convergence() -> ConvergenceCriterion {
-        ConvergenceCriterion { confidence: 0.95, max_error: 0.02, min_batch_size: 100 }
+        ConvergenceCriterion {
+            confidence: 0.95,
+            max_error: 0.02,
+            min_batch_size: 100,
+            target: None,
+        }
     }
 
     fn make_backend_seeded(seed: u64) -> MockQpuBackend {
@@ -874,7 +879,12 @@ mod tests {
             gate: NativeGate1::Rz(PI / 2.0),
         }));
 
-        let conv = ConvergenceCriterion { confidence: 0.95, max_error: 0.02, min_batch_size: 200 };
+        let conv = ConvergenceCriterion {
+            confidence: 0.95,
+            max_error: 0.02,
+            min_batch_size: 200,
+            target: None,
+        };
         let result = backend.submit(&circuit, &conv, 5000).unwrap();
         let total = result.total_shots as f64;
         let p0 = *result.counts.get(&0).unwrap_or(&0) as f64 / total;

@@ -168,12 +168,25 @@ impl BayesianEstimator {
         }
     }
 
+    /// The counts whose estimates must converge: every outcome's, or with a
+    /// target the target's alone, all its outcomes' together. That is a
+    /// yes-or-no event, one statement: its complement's estimate is off
+    /// exactly when its own is.
+    fn judged_counts(&self) -> Vec<u64> {
+        match &self.criterion.target {
+            None => self.counts.values().copied().collect(),
+            Some(target) => {
+                vec![self.counts.iter().filter(|(o, _)| target.matches(**o)).map(|(_, c)| c).sum()]
+            }
+        }
+    }
+
     /// Whether the estimates would have converged after `n` shots in all,
     /// had the outcomes kept their frequencies: at `n` = the shots so far,
     /// whether they have.
     fn converged_at(&self, n: u64) -> bool {
         let mut outcomes = BTreeMap::new();
-        for &c in self.counts.values() {
+        for c in self.judged_counts() {
             let c = if n == self.total {
                 c
             } else {
@@ -247,6 +260,7 @@ impl BayesianEstimator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::TargetOutcome;
 
     fn default_criterion() -> ConvergenceCriterion {
         ConvergenceCriterion::default()
@@ -257,7 +271,7 @@ mod tests {
         max_error: f64,
         min_batch_size: u32,
     ) -> ConvergenceCriterion {
-        ConvergenceCriterion { confidence, max_error, min_batch_size }
+        ConvergenceCriterion { confidence, max_error, min_batch_size, target: None }
     }
 
     #[test]
@@ -603,6 +617,42 @@ mod tests {
             assert!(est.converged_at(400 + more), "{split:?}: {more}");
             assert!(!est.converged_at(400 + more - 1), "{split:?}: {more}");
         }
+    }
+
+    /// With a target, its probability alone must converge, from all its
+    /// outcomes together; the suggestion asks for what it needs.
+    #[test]
+    fn test_a_target_alone_must_converge() {
+        let target = |shift, mask, value| ConvergenceCriterion {
+            target: Some(TargetOutcome { shift, mask, value }),
+            ..criterion_with(0.95, 0.02, 100)
+        };
+        let converged = |criterion: ConvergenceCriterion| {
+            let mut est = BayesianEstimator::new(criterion);
+            est.update(&[(0, 450), (1, 450), (2, 50), (3, 50)].into());
+            est.is_converged()
+        };
+        assert!(!converged(criterion_with(0.95, 0.02, 100)));
+        // 50 of 1000: within 0.02 with probability above 0.99.
+        assert!(converged(target(0, 3, 2)));
+        // 450 of 1000.
+        assert!(!converged(target(0, 3, 0)));
+        // Bit 1 set: outcomes 2 and 3, 100 of 1000 (0.965 within 0.02).
+        assert!(converged(target(1, 1, 1)));
+        // Bit 1 clear: outcomes 0 and 1, 900 of 1000 together (450 alone
+        // would not do).
+        assert!(converged(target(1, 1, 0)));
+        // Never seen.
+        assert!(converged(target(0, 7, 6)));
+
+        let suggest = |criterion: ConvergenceCriterion| {
+            let mut est = BayesianEstimator::new(criterion);
+            est.update(&[(0, 45), (1, 45), (2, 5), (3, 5)].into());
+            est.suggest_batch_size()
+        };
+        assert_eq!(suggest(criterion_with(0.95, 0.02, 100)), 1000);
+        let more = suggest(target(0, 3, 2));
+        assert!((200..600).contains(&more), "{more}");
     }
 
     /// Outcomes known well cost the others nothing: 98 outcomes seen once

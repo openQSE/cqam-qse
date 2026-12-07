@@ -31,7 +31,9 @@ use cqam_core::quantum_backend::{
 use cqam_micro::native_map::clbits_read;
 pub use cqam_micro::pass::OptLevel;
 use cqam_micro::pipeline::CompilationPipeline;
-use cqam_qpu::traits::{CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics};
+use cqam_qpu::traits::{
+    CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics, TargetOutcome,
+};
 
 // =============================================================================
 // WireAllocator
@@ -580,7 +582,13 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // probabilities and may take the whole budget.
         let sample = matches!(mode, ObserveMode::Sample);
         let budget = if sample { self.shot_budget.min(1) } else { self.shot_budget };
-        let raw = self.qpu.submit(&native_circuit, &self.convergence, budget)?;
+        // PROB wants one probability, its target's: only it must converge.
+        let target = matches!(mode, ObserveMode::Prob).then(|| {
+            let (shift, mask) = register_bits(&buffer);
+            TargetOutcome { shift, mask, value: ctx0 as u64 }
+        });
+        let convergence = ConvergenceCriterion { target, ..self.convergence.clone() };
+        let raw = self.qpu.submit(&native_circuit, &convergence, budget)?;
         let counts = register_counts(&buffer, &raw.counts);
 
         // Update metrics. A sample estimates nothing that could fail to
@@ -956,17 +964,24 @@ fn register_counts(
     program: &MicroProgram,
     counts: &std::collections::BTreeMap<u64, u32>,
 ) -> std::collections::BTreeMap<u64, u32> {
-    let Some((last, before)) = program.ops.split_last() else {
-        return counts.clone();
-    };
-    let base: u32 = before.iter().map(clbits_read).sum();
-    let width = clbits_read(last);
-    let mask = 1u64.checked_shl(width).map_or(u64::MAX, |bit| bit - 1);
+    let (base, mask) = register_bits(program);
     let mut out = std::collections::BTreeMap::new();
     for (&outcome, &count) in counts {
         *out.entry(outcome.checked_shr(base).unwrap_or(0) & mask).or_insert(0) += count;
     }
     out
+}
+
+/// Where the observed register's value sits in an outcome of `program`:
+/// its first classical bit, and the mask of its bits once shifted down
+/// (every bit when the program has no op).
+fn register_bits(program: &MicroProgram) -> (u32, u64) {
+    let Some((last, before)) = program.ops.split_last() else {
+        return (0, u64::MAX);
+    };
+    let base: u32 = before.iter().map(clbits_read).sum();
+    let mask = 1u64.checked_shl(clbits_read(last)).map_or(u64::MAX, |bit| bit - 1);
+    (base, mask)
 }
 
 // =============================================================================
@@ -1145,8 +1160,12 @@ mod tests {
         );
         // 4000 shots for every observation: the frequencies are within
         // 0.008 (one standard deviation) of the probabilities.
-        let every_shot =
-            ConvergenceCriterion { confidence: 0.99, max_error: 1e-9, min_batch_size: 4000 };
+        let every_shot = ConvergenceCriterion {
+            confidence: 0.99,
+            max_error: 1e-9,
+            min_batch_size: 4000,
+            target: None,
+        };
         let mut cb = CircuitBackend::new(qpu, every_shot, 4000);
         let ry = |t: f64| {
             let (s, c) = (t / 2.0).sin_cos();
@@ -1691,6 +1710,25 @@ mod tests {
         assert!(matches!(sample, ObserveResult::Sample(0..=7)), "{sample:?}");
         assert_eq!(cb.metrics().shots_used, 1);
         assert_eq!(cb.observation_count(), ObservationCount { observed: 1, unconverged: 0 });
+    }
+
+    /// PROB asks for one probability, and its shots stop when that one
+    /// estimate converges: about 1050 for 1/8 at the default +-0.02, where
+    /// the whole 3-qubit distribution needs about 2050.
+    #[test]
+    fn test_prob_converges_on_its_target_alone() {
+        let shots = |mode: ObserveMode| {
+            let mut cb = make_backend();
+            cb.shot_budget = 8192;
+            cb.set_rng_seed(9);
+            let (h, _) = cb.prep(DistId::Uniform, 3, false).unwrap();
+            let result = cb.observe(h, mode, 5, 0).unwrap();
+            assert_eq!(cb.observation_count().unconverged, 0, "{result:?}");
+            cb.metrics().shots_used
+        };
+        let prob = shots(ObserveMode::Prob);
+        assert!((900..1500).contains(&prob), "prob took {prob} shots");
+        assert!(shots(ObserveMode::Dist) > 1800);
     }
 
     /// The distribution of a fresh 3-qubit uniform register, observed on a

@@ -403,7 +403,12 @@ mod tests {
     fn test_convergence_criterion_respected_in_trait_signature() {
         // Verify ConvergenceCriterion is part of the QpuBackend::submit signature
         // by constructing one and checking it compiles as an argument.
-        let c = ConvergenceCriterion { confidence: 0.99, max_error: 0.01, min_batch_size: 200 };
+        let c = ConvergenceCriterion {
+            confidence: 0.99,
+            max_error: 0.01,
+            min_batch_size: 200,
+            target: None,
+        };
         assert!((c.confidence - 0.99).abs() < 1e-10);
         assert_eq!(c.min_batch_size, 200);
     }
