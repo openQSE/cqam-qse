@@ -981,18 +981,23 @@ CMEM cells that are available to the program at address 0 onward.
 |-----------|--------|-------------|
 | `.org` | `.org N` | Set allocation pointer to address N |
 | `.ascii` | `.ascii "string"` | One ASCII byte per cell, NUL-terminated |
+| `.asciiz` | `.asciiz "string"` | Alias for `.ascii` |
 | `.i64` | `.i64 v1, v2, ...` | Literal i64 values |
 | `.f64` | `.f64 v1, v2, ...` | f64 values stored as `to_bits() as i64` |
 | `.c64` | `.c64 z1, z2, ...` | Complex values in `aJb` format; 2 cells per entry |
+| `.qstate` | `.qstate re_a, im_a, re_b, im_b` | One qubit's amplitudes (alpha, beta) as 4 f64 cells, as `qprepsm` reads them; they must be normalized |
+| `.equ` | `.equ name, value` | Names a number, used as `@name` (any section) |
 
 ### 11.2 Label Resolution
 
-Labels declared in `.data` (e.g., `mydata:`) create two reference forms
+Labels declared in `.data` (e.g., `mydata:`) create three reference forms
 available in `.code`:
 - `@mydata` -- resolves to the CMEM base address of that label
 - `@mydata.len` -- resolves to the logical entry count (for `.c64`, the number
-  of complex entries, not the raw cell count; for `.ascii`, the byte count
-  excluding the NUL terminator)
+  of complex entries, not the raw cell count; for `.ascii`, the cell count
+  including the NUL terminator)
+- `@mydata.strlen` -- the cells before the first NUL: a string's length,
+  without its terminator
 
 ### 11.3 `.c64` Format
 
@@ -1038,7 +1043,7 @@ msg:
 
 The `.shared` section declares a CMEM region shared across all threads in an
 `hfork`/`hmerge` block. It is declared at the top level alongside `.data` and
-`.code`. At most one `.shared` section may appear per program.
+`.code`. Several `.shared` lines continue one region.
 
 Syntax:
 
@@ -1064,7 +1069,7 @@ committed state is written back to thread 0's CMEM.
 ### 12.2 `.private` Section
 
 The `.private` section declares per-thread scratch space that is independent
-across all threads. At most one `.private` section may appear per program.
+across all threads. If `.size` appears more than once, the last one counts.
 
 Syntax:
 
