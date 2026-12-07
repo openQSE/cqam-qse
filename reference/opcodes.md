@@ -69,7 +69,7 @@ decode error at that word's address.
 | 0x12 | `fadd`     | RRR    | F[dst] = F[lhs] + F[rhs] |
 | 0x13 | `fsub`     | RRR    | F[dst] = F[lhs] - F[rhs] |
 | 0x14 | `fmul`     | RRR    | F[dst] = F[lhs] * F[rhs] |
-| 0x15 | `fdiv`     | RRR    | F[dst] = F[lhs] / F[rhs] |
+| 0x15 | `fdiv`     | RRR    | F[dst] = F[lhs] / F[rhs]; a zero divisor is a `DivisionByZero` error |
 | 0x16 | `fldi`     | RI     | F[dst] = imm16 as f64 |
 | 0x17 | `fldm`     | RA     | F[dst] = f64::from_bits(CMEM[addr]) |
 | 0x18 | `fstr`     | RA     | CMEM[addr] = F[src].to_bits() |
@@ -79,7 +79,7 @@ decode error at that word's address.
 | 0x1C | `zadd`     | RRR    | Z[dst] = Z[lhs] + Z[rhs] |
 | 0x1D | `zsub`     | RRR    | Z[dst] = Z[lhs] - Z[rhs] |
 | 0x1E | `zmul`     | RRR    | Z[dst] = Z[lhs] * Z[rhs] |
-| 0x1F | `zdiv`     | RRR    | Z[dst] = Z[lhs] / Z[rhs] |
+| 0x1F | `zdiv`     | RRR    | Z[dst] = Z[lhs] / Z[rhs]; a zero divisor is a `DivisionByZero` error |
 | 0x20 | `zldi`     | ZI     | Z[dst] = (re, im) as complex |
 | 0x21 | `zldm`     | RA     | Z[dst] = complex from CMEM[addr..addr+1] |
 | 0x22 | `zstr`     | RA     | CMEM[addr..addr+1] = Z[src] |
@@ -133,17 +133,17 @@ decode error at that word's address.
 | 0x54 | `fatan2`   | RRR    | F[dst] = atan2(F[lhs], F[rhs]) (lhs=y, rhs=x) |
 | 0x55 | `fsqrt`    | RR     | F[dst] = sqrt(F[src]); traps if F[src] < 0 |
 | 0x56 | `qptrace`  | QPT    | Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; non-destructive |
-| 0x57 | `qreset`   | QRS    | Q[dst] = reset_qubit(Q[src], qubit=R[qubit_reg]); result guaranteed |0> |
-| 0x58 | `iqcfg`    | RR     | R[dst] = configured qubit count |
+| 0x57 | `qreset`   | QRS    | Q[dst] = reset_qubit(Q[src], qubit=R[qubit_reg]); the qubit is \|0\>; Q[src] consumed unless dst = src |
+| 0x58 | `iqcfg`    | RR     | R[dst] = configured qubit count (0, and the arithmetic trap, if it is 0 or above the backend's maximum) |
 | 0x59 | `iccfg`    | RR     | R[dst] = configured thread count |
 | 0x5A | `itid`     | RR     | R[dst] = current thread index (0-based) |
 | 0x5B | `hatms`    | N      | Atomic section start: full barrier + leader election |
 | 0x5C | `hatme`    | N      | Atomic section end: snapshot commit + barrier resume |
 | 0x5D | `qpreps`   | QPS    | Product state on qubits 0..count of Q[dst] from amplitude pairs Z[z_start + 2i], Z[z_start + 2i + 1] (z0-z7) |
 | 0x5E | `qprepsm`  | QPSM   | Product state on R[count_reg] qubits of Q[dst] from four CMEM cells per qubit at R[base_reg] + 4i |
-| 0x60 | `iinc`     | RR     | R[dst] = R[src] + 1; ZF/SF/OF updated |
-| 0x61 | `idec`     | RR     | R[dst] = R[src] - 1; ZF/SF/OF updated |
-| 0x62 | `imov`     | RR     | R[dst] = R[src]; ZF/SF updated |
+| 0x60 | `iinc`     | RR     | R[dst] = R[src] + 1; ZF/NF/OF updated |
+| 0x61 | `idec`     | RR     | R[dst] = R[src] - 1; ZF/NF/OF updated |
+| 0x62 | `imov`     | RR     | R[dst] = R[src]; ZF/NF updated, OF cleared |
 | 0x63 | `fmov`     | RR     | F[dst] = F[src]; no PSW update |
 | 0x64 | `zmov`     | RR     | Z[dst] = Z[src]; no PSW update |
 | 0x65 | `qxch`     | `q2`     | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap (qa==qb) encodes as `nop` |
