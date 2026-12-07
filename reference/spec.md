@@ -66,9 +66,8 @@ before and after each operation.
 - Default value: 256 (one Bell pair per QMEM slot).
 - A budget of 0 means unlimited: no budget check is performed.
 - When the budget is non-zero and reaches 0, the next `qstore` or `qload` sets
-  `psw.int_quantum_err = true` and raises `CqamError::BellPairExhausted`.
-  If a QuantumError ISR handler is registered (via `setiv`), execution jumps
-  to the handler; otherwise the default action (trap_halt) applies.
+  `psw.int_quantum_err = true` and fails with `CqamError::BellPairExhausted`.
+  The error stops the program: no QuantumError handler runs.
 - Configurable via the `bell_pair_budget` field in `VmConfig` / TOML config.
 
 ## 3. Program Status Word (PSW)
@@ -79,36 +78,40 @@ before and after each operation.
 |------|-------------|
 | ZF | Zero flag: set when result == 0 |
 | NF | Negative flag: set when result < 0 |
-| OF | Overflow flag (reserved, always false) |
+| OF | Overflow flag: signed overflow of the last `iadd`, `isub`, `imul`, `iinc`, `idec`, `icmp` or `icmpi`; an infinite float result; a lossy conversion |
 | PF | Predicate flag: set from comparison results |
 
 ### 3.2 Quantum State Flags
 
-SF, EF, and IF are intent-based flags. They are set according to the identity of
-the kernel applied, not by dynamic state inspection: SF is set by kernels that
-create superposition (`unit`, `qfft`, `qift`, `diff`, `grov`, `drot`, `phsh`); EF is set by
-kernels that create entanglement (`entg`, `grov`, `ctlu`) and by `qprep` with `bell`/`ghzs`
-distributions; IF is set by kernels that exploit interference (`qfft`, `qift`, `diff`,
-`grov`).
+SF, EF, and IF are intent-based flags. Every quantum operation that leaves a
+state sets or clears all three by what it does, not by dynamic state
+inspection, and `qobserve`, `qload` and `qstore` clear them:
+
+- SF: kernels `unit`, `entg`, `qfft`, `qift`, `diff`, `grov`, `drot`, `ctlu`;
+  `qhadm`, `qrot`, `qencode`, `qmixed`, `qpreps`/`qprepsm`, `qcustom`; `qprep`
+  of `unif`, `bell` or `ghzs`.
+- EF: kernels `entg`, `ctlu`; `qcnot`, `qcz`, `qcustom`; `qprep` of `bell` or
+  `ghzs`.
+- IF: kernels `qfft`, `qift`, `diff`, `grov`, `phsh`, `diag`.
 
 | Flag | ID | Description |
 |------|----|-------------|
-| QF | 4 | Quantum active: set after any `qprep`/`qkernel` execution |
-| SF | 5 | Superposition created: set by kernels that create superposition |
-| EF | 6 | Entanglement created: set by kernels that create entanglement |
-| IF | 12 | Interference: set by kernels that exploit interference |
+| QF | 4 | Quantum section active: set by preparations and gates, cleared by `qobserve` |
+| SF | 5 | Superposition intended by the last quantum operation |
+| EF | 6 | Entanglement intended by the last quantum operation |
+| DF | 8 | Decohered: set by `qobserve`, `qmeas` or an operation leaving a mixed state; cleared by a preparation |
+| CF | 9 | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
+| IF | 12 | Interference intended by the last quantum operation |
 | AF | 13 | Atomic section: set on the elected leader thread between `hatms` and `hatme` |
 | NW | 14 | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction applied |
-| DF | — | Decohered: set after measurement |
-| CF | — | Collapsed distribution |
 
 ### 3.3 Hybrid Flags
 
 | Flag | Description |
 |------|-------------|
-| HF | Hybrid mode active |
-| forked | `hfork` has been executed |
-| merged | `hmerge` has been executed |
+| HF (ID 7) | Hybrid mode: set by `hfork` and `hmerge`, never cleared |
+| forked (FK, ID 10) | Set by `hfork`, cleared by `hmerge` |
+| merged (MG, ID 11) | Set by `hmerge`, cleared by `hfork` |
 | AF (ID 13) | Atomic section active: set on the elected leader thread between `hatms` and `hatme`; cleared at `hatme` and `hmerge` |
 
 ### 3.4 Trap/Interrupt Flags
@@ -116,9 +119,9 @@ distributions; IF is set by kernels that exploit interference (`qfft`, `qift`, `
 | Flag | Description |
 |------|-------------|
 | trap_halt | `halt` requested (terminates execution loop) |
-| trap_arith | Arithmetic fault: `idiv`/`imod` by zero, or of -2^63 by -1 (the quotient overflows); R[dst] is set to 0 |
+| trap_arith | Arithmetic fault: `idiv`/`imod` by zero, or of -2^63 by -1 (the quotient overflows), setting R[dst] to 0; `fsqrt` of a negative (F[dst] = NaN); `iqcfg` with no valid qubit count (R[dst] = 0) |
 | int_quantum_err | Quantum fidelity violation |
-| int_sync_fail | Hybrid synchronization failure |
+| int_sync_fail | Synchronization failure: reserved, never set (failed synchronization is a `ForkError`) |
 
 Priority order for pending traps: trap_halt > trap_arith > int_quantum_err > int_sync_fail.
 
@@ -126,8 +129,8 @@ Priority order for pending traps: trap_halt > trap_arith > int_quantum_err > int
 
 ### 4.1 Two-Level Hierarchy
 
-- **NMI (Non-Maskable):** Halt, IllegalPC -- always fire regardless of the
-  interrupt enable flag.
+- **NMI (Non-Maskable):** Halt -- always fires regardless of the interrupt
+  enable flag. Running past the last instruction ends the program.
 - **Maskable:** Arithmetic, QuantumError, SyncFailure -- gated by the
   `enable_interrupts` configuration flag. When interrupts are disabled, maskable
   traps are silently ignored.
@@ -136,7 +139,8 @@ Priority order for pending traps: trap_halt > trap_arith > int_quantum_err > int
 
 The ISR table maps trap types to handler addresses (instruction indices).
 When a trap fires and has a registered handler:
-1. The current PC is pushed onto the call stack.
+1. The address of the instruction after the one that trapped is pushed onto
+   the call stack.
 2. Execution jumps to the handler address.
 3. The handler returns via `reti` to resume normal execution.
 
@@ -148,10 +152,7 @@ clears all maskable trap flags before resuming.
 | Trap | Default Action |
 |------|---------------|
 | Halt | Sets trap_halt |
-| IllegalPC | Logs error, sets trap_halt |
-| Arithmetic | Logs error, sets trap_arith + trap_halt |
-| QuantumError | Logs warning, sets int_quantum_err + trap_halt |
-| SyncFailure | Logs warning, sets int_sync_fail |
+| Arithmetic, QuantumError, SyncFailure | Sets trap_halt, halting the thread, and records an unhandled trap (`cqam-run` reports it and exits with status 3) |
 
 ## 5. Execution Model
 
@@ -860,19 +861,19 @@ slot is NULL, the VM raises `CqamError::UninitializedRegister`.
 
 **Quantum Store -- Teleportation (`qstore`):**
 ```
-    Q[src] != NULL     BPB > 0  (or BPB = 0 meaning unlimited)
+    Q[src] != NULL     BPB_cfg = 0 (unlimited)  or  BPB > 0
     handle = Q[src]
   -------------------------------------------------------
   sigma --qstore(src_q, addr)-->
     sigma[QMEM[addr] := handle,
           Q[src_q]   := NULL,
-          BPB        := if BPB > 0 then BPB - 1 else 0,
+          BPB        := if BPB_cfg = 0 then BPB else BPB - 1,
           PC         := PC + 1]
 
-    Q[src] != NULL     BPB = 1  (budget exactly exhausted)
+    Q[src] != NULL     BPB_cfg > 0     BPB = 0  (budget used up)
   -------------------------------------------------------
   sigma --qstore(src_q, addr)--> sigma[PSW.int_quantum_err := true]
-    => CqamError::BellPairExhausted { instruction: "qstore" }
+    => CqamError::BellPairExhausted { instruction: "QSTORE" }  (stops the program)
 ```
 
 Note: Q[src_q] is consumed; the state moves to QMEM[addr]. If a noise model
@@ -881,19 +882,19 @@ is applied to QMEM[addr] after the move.
 
 **Quantum Load -- Teleportation (`qload`):**
 ```
-    QMEM[addr] != NULL     BPB > 0  (or BPB = 0 meaning unlimited)
+    QMEM[addr] != NULL     BPB_cfg = 0 (unlimited)  or  BPB > 0
     handle = QMEM[addr]
   -------------------------------------------------------
   sigma --qload(dst_q, addr)-->
     sigma[Q[dst_q]   := handle,
           QMEM[addr] := NULL,
-          BPB        := if BPB > 0 then BPB - 1 else 0,
+          BPB        := if BPB_cfg = 0 then BPB else BPB - 1,
           PC         := PC + 1]
 
-    QMEM[addr] != NULL     BPB = 1  (budget exactly exhausted)
+    QMEM[addr] != NULL     BPB_cfg > 0     BPB = 0  (budget used up)
   -------------------------------------------------------
   sigma --qload(dst_q, addr)--> sigma[PSW.int_quantum_err := true]
-    => CqamError::BellPairExhausted { instruction: "qload" }
+    => CqamError::BellPairExhausted { instruction: "QLOAD" }  (stops the program)
 ```
 
 Note: QMEM[addr] is consumed; the state moves to Q[dst_q]. Teleportation noise
