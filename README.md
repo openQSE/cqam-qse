@@ -169,6 +169,7 @@ The CQAM toolchain is implemented as a Rust workspace of these crates:
 |-------|------|-------------|
 | `cqam-core` | ISA definition | Instruction enum, text parser, pragma support, 32-bit opcode encoding and decoding, error types, register and memory abstractions, `QuantumBackend` trait |
 | `cqam-sim` | Quantum backend | Statevector and density matrix backends, `QuantumRegister` dispatch enum, complex arithmetic, the `Kernel` trait, eleven concrete kernel implementations, noise model framework |
+| `cqam-engine` | State engines | The primitive operations kernels, gates and noise channels lower to (a k-qubit matrix, a diagonal, sparse phases, a permutation, the Grover reflection, the Fourier transform, a Kraus channel); the CPU engine (f64) and the wgpu engine (feature `gpu`) that apply them |
 | `cqam-micro` | Microcode compiler | Five-stage pipeline from circuit IR to a device's native gates: kernel decomposition, routing, native mapping, optimization, caching |
 | `cqam-qpu` | QPU infrastructure | `QpuBackend` trait, connectivity and calibration types, Bayesian shot estimator, `MockQpuBackend` (feature `mock`) |
 | `cqam-circuit` | QPU backend | `CircuitBackend`: buffers quantum operations into a circuit, compiles it with `cqam-micro`, and runs it on a `QpuBackend` (mock or hardware) |
