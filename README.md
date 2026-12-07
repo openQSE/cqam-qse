@@ -604,6 +604,8 @@ them as `***`. Each provider looks for them in this order:
 - IQM: `--iqm-server-url`, then `IQM_SERVER_URL` (required); `--iqm-token`,
   then `IQM_TOKEN`.
 
+An empty environment variable or token file counts as unset.
+
 `--seed` fixes the mock's shots, so a seeded mock run repeats. A QPU cannot do
 everything the simulator does:
 
