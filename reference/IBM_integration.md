@@ -336,44 +336,47 @@ Euler decomposition.
 
 **Step 3 — On `qobserve`: flush the circuit buffer.**
 
-When the VM executes `qobserve`, the `CircuitBackend` calls
-`IbmQpuBackend::submit`. At this point the accumulated `MicroProgram` is
-passed through the full compilation and submission pipeline described below.
+When the VM executes `qobserve`, the `CircuitBackend` takes the accumulated
+`MicroProgram`, compiles it with `cqam-micro` (Step 5), and only then calls
+`IbmQpuBackend::submit` with the compiled circuit.
 
 **Step 4 — Qubit allocation check.**
 
-`submit` first verifies that the circuit's `num_physical_qubits` does not
-exceed `IbmQpuBackend::max_qubits`. If it does, a
-`CqamError::QpuQubitAllocationFailed` is returned immediately:
+Routing places the program's qubits on the device's. If the program needs more
+qubits than the device has, compilation stops with
+`CqamError::QpuQubitAllocationFailed` before any job is submitted:
 
 ```
-Runtime error: QPU qubit allocation failed: required 200, available 133
+Runtime error: QPU qubit allocation failed: need 200 qubits, only 133 available
 ```
 
-**Step 5 — Five-stage compilation pipeline.**
+**Step 5 — Compilation pipeline.**
 
-The `MicroProgram` passes through the `cqam-micro` pipeline:
+The `MicroProgram` passes through the `cqam-micro` pipeline, using the
+device's calibration when there is any:
 
 1. **Decompose** (`decompose_to_standard`): kernel ops and `PrepProduct` ops
    are expanded to the standard gate set {H, X, Y, Z, S, Sdg, T, Tdg, Rx, Ry,
    Rz, CX, CZ, SWAP}. Key decompositions:
    - `Gate1q::U3(theta, phi, lambda)` from `qpreps`/`qprepsm` and ZYZ decomposition
      passes through as-is to the native map stage.
-   - MCZ (multi-controlled-Z) for n >= 4 qubits uses a relative-phase Toffoli
-     V-chain (ancilla-free O(n) gate count), not the exponential diagonal/WHT
-     path. MCZ(16) produces ~100 gates rather than the previous 917,508.
+   - MCZ (multi-controlled-Z) on n qubits: for n = 4, RCCX · Toffoli · RCCX on
+     a clean ancilla (12 CX); for n >= 5, H · MCX with one ancilla · H, about
+     16(n−1) CX. The ancilla is a program wire the kernel does not touch, or
+     else one extra qubit (§7.1).
    - Cyclic shift permutations are recognized structurally and decomposed in
-     O(p^2) gates using an increment/decrement circuit, rather than the generic
-     O(2^p) transposition path. A 10-qubit quantum walk produces ~6,800 CX gates
-     rather than the previous ~41 million.
-2. **Route** (`route`): virtual-to-physical qubit assignment with BFS SWAP
-   insertion for constrained topologies.
+     O(p^2) gates using an increment/decrement circuit (§7.2).
+2. **Route** (`route`): SABRE — a searched initial layout of the program's
+   qubits on the device's, then SWAP insertion so that every two-qubit gate
+   acts on coupled qubits. Edge costs are weighted by the calibration's
+   two-qubit errors when there are any.
 3. **Native map** (`map_to_native`): standard gates are translated to the IBM
    superconducting native set {SX, X, Rz, CX}. `Gate1q::U3(t, p, l)` maps to
    `Rz(l) . SX . Rz(t+pi) . SX . Rz(p+pi)` (5 native gates).
-4. **Optimize**: gate cancellation (future work; currently a pass-through).
-5. **Cache**: circuits sharing a `structure_key` (same topology, potentially
-   different parameter values) skip recompilation on repeated execution.
+4. **Optimize**: a peephole pass: X X and CX CX cancel, SX SX becomes X, and
+   Rz rotations merge (an Rz by a multiple of 2π vanishes).
+5. **Cache**: compiled circuits are cached by the exact program, parameter
+   values included, so running the same program again skips compilation.
 
 **Step 6 — Convert `native_ir::Circuit` to `QkCircuit`.**
 
@@ -387,10 +390,11 @@ IR and builds a `QkCircuit` by calling into the Qiskit C API:
 
 **Step 7 — Transpile via the Qiskit C API.**
 
-`transpile_for_ibm` (`cqam-qpu-ibm/src/transpile.rs`) builds a `QkTarget`
-representing the device's native gate set and connectivity. The target is
-populated with per-edge CX/CZ properties and per-qubit error rates from live
-calibration data (when available):
+`transpile_for_device` (`cqam-qpu-ibm/src/transpile.rs`) builds a `QkTarget`
+from the device's basis gates (Heron's `cz`, for instance) and its directed
+coupling map, with no calibration properties: every duration and error in the
+target is NaN. When the device reports no basis gates, `transpile_for_ibm`
+builds a target of {SX, X, Rz, CX} with no edges instead.
 
 ```
 qk_transpile(QkCircuit*, QkTarget*, QkTranspileOptions*, QkTranspileResult*, error**)
@@ -403,13 +407,13 @@ The `QkTranspileOptions` struct carries:
 - `approximation_degree`: 1.0 (no approximation).
 
 Device connectivity is provided as directed edge pairs from the backend's
-coupling map. NaN error values from incomplete calibration data are replaced
-with a 1e-2 fallback before being passed to the transpiler, which prevents
-routing failures caused by NaN propagation in the transpiler's cost model.
+coupling map. The calibration is used before transpilation, by `cqam-micro`'s
+routing (Step 5), and for the estimated fidelity.
 
 If transpilation fails, the transpiler writes a C string to the `error**`
 output parameter. The Rust layer captures and frees this string with
-`qk_str_free` and returns `IbmError::TranspileError`.
+`qk_str_free` and returns `IbmError::TranspileError`, which the runner reports
+as `QPU submission to IBM failed: <message>`.
 
 **Step 8 — Emit OpenQASM 2.0.**
 
@@ -430,9 +434,10 @@ rz(1.570796326794897) q[2];
 measure q[0] -> c[0];
 ```
 
-Parameterized gates emit floating-point angles with 15 significant digits to
-preserve full IEEE 754 round-trip fidelity. Trailing zeros are trimmed for
-readability, but at least one digit after the decimal point is always retained.
+Parameterized gates emit floating-point angles with 15 digits after the
+decimal point (`{:.15}`), which is not enough for an exact round trip of
+every `f64`. Trailing zeros are trimmed for readability, but at least one
+digit after the decimal point is always retained.
 `delay` instructions (transpiler scheduling hints) are silently dropped because
 the IBM REST API does not accept them.
 
@@ -601,57 +606,36 @@ Expected: outcomes 4 (`|100>`) and 5 (`|101>`) each at approximately 50%.
 
 ---
 
-## 7. Decomposition Optimizations
+## 7. Decompositions
 
-Two decomposition improvements implemented in the `cqam-micro` pipeline
-significantly reduce circuit sizes for large algorithms, enabling programs that
-previously caused out-of-memory failures or IBM HTTP errors to execute
-successfully.
+Two decompositions in the `cqam-micro` pipeline keep the circuits of large
+algorithms small.
 
-### 7.1 Relative-Phase Toffoli V-Chain for Multi-Controlled-Z
+### 7.1 Multi-Controlled-Z
 
-Multi-controlled-Z (MCZ) gates on n >= 4 qubits previously used a diagonal
-unitary / Walsh-Hadamard synthesis path with CX gate count:
+The Grover oracle and diffusion operator each contain one multi-controlled-Z
+(MCZ) on the whole register. On n qubits, MCZ decomposes as:
 
-```
-(n - 2) * 2^n + 4
-```
+| n | Decomposition | CX count |
+|---|---|---|
+| 2 | CZ | 0 |
+| 3 | H · Toffoli · H | 6 |
+| 4 | H · RCCX · Toffoli · RCCX · H, on a clean ancilla | 12 |
+| 5 or more | H · MCX with one ancilla · H | about 16(n−1) |
 
-For n = 16 this is 917,508 CX gates per MCZ call. The Grover oracle and
-diffusion operator each contain one MCZ(n), so a 16-qubit Grover circuit with
-201 iterations required approximately 395 million CX gates and ~19 GB of memory
-— causing an OOM abort at about 8.6 GB.
-
-The replacement uses an ancilla-free relative-phase Toffoli chain
-(Maslov 2016). For an n-qubit MCZ:
-
-```
-H(w[n-1])
-for i in 1..(n-1):
-    RelToffoli(w[i-1], w[i], w[i+1])
-for i in (1..(n-1)).rev():
-    RelToffoli_adj(w[i-1], w[i], w[i+1])
-H(w[n-1])
-```
-
-Gate count: 2*(n-2) relative-phase Toffoli gates = 6*(n-2) + 2 CX gates.
-For n = 16: approximately 86 CX gates.
-
-| Program | Before (CX per MCZ) | After (CX per MCZ) | Reduction |
-|---|---|---|---|
-| MCZ(16) | 917,508 | ~86 | ~10,700x |
-| grover_16q (201 iterations) | ~368 million total | ~18,000 total | ~20,000x |
-| quantum_counting (15 iterations) | ~27 million total | ~1,300 total | ~20,000x |
+The MCX with one ancilla (Barenco 1995, Lemma 7.3; Iten 2016) splits the
+controls into two halves that serve each other as dirty ancillae, so the
+ancilla itself may be in any state. It is a program wire the kernel does not
+touch when there is one, and otherwise one extra qubit added to the circuit.
+For n = 16 an MCZ takes about 240 CX. Without any ancilla, an MCZ of 4 or more
+qubits falls back to a diagonal synthesis exponential in n.
 
 ### 7.2 Cyclic Shift Recognition for Permutation Circuits
 
-The permutation decomposition previously treated every permutation as a generic
-table of transpositions, decomposing each transposition into multi-controlled-X
-gates via the diagonal path. For a shift permutation on p position qubits,
-this produced O(p * 4^p) gates.
-
-The updated decomposer recognizes cyclic shifts (increment and decrement by 1
-on a register) and emits a known O(p^2) increment/decrement circuit:
+The permutation decomposer recognizes cyclic shifts (increment and decrement
+by 1 on a register) and emits an O(p^2) increment/decrement circuit on the p
+position qubits, instead of decomposing the permutation's table of
+transpositions:
 
 ```
 # Cyclic increment on p qubits:
@@ -659,12 +643,8 @@ for i in (0..p-1).rev():
     MCX(qubits[0..i], target=qubits[i+1])
 ```
 
-Each MCX uses the V-chain decomposition (O(i) Toffoli gates), giving O(p^2)
-total.
-
-| Configuration | Before | After | Reduction |
-|---|---|---|---|
-| quantum_walk_permutation, 10 qubits, 10 steps | ~41 million ops | ~6,800 ops | ~6,000x |
+Each MCX uses the one-ancilla decomposition of §7.1 (O(i) gates), giving
+O(p^2) in total.
 
 ---
 
@@ -678,8 +658,11 @@ The Qiskit transpiler accepts levels 0 through 3:
 |---|---|
 | 0 | Basis translation and connectivity mapping only. No optimization passes. Fastest compilation, lowest circuit quality. |
 | 1 | Layout and routing with basic gate cancellation. Default. Balances compile time and circuit depth. |
-| 2 | Full optimization including commutation-based cancellation. Uses gate durations from calibration if available. |
-| 3 | Aggressive noise-adaptive optimization. Uses per-qubit error rates to minimize expected infidelity. Slowest compilation. |
+| 2 | Full optimization including commutation-based cancellation. |
+| 3 | Most aggressive optimization. Slowest compilation. |
+
+The target given to the transpiler carries no calibration (Step 7), so no
+level can weigh gate durations or error rates.
 
 Values greater than 3 are clamped to 3 with a warning printed to stderr.
 
@@ -750,13 +733,14 @@ parses the response into `IbmCalibrationData`. Extraction rules:
   `µs`) are normalized to seconds.
 - **Single-qubit gate error**: `sx` error takes priority over `x`, which takes
   priority over `id`.
-- **Two-qubit gate error**: read from `cx` or `ecr` gate entries (both are
-  supported; IBM Eagle uses ECR, Heron uses CZ).
+- **Two-qubit gate error**: read from `cx` or `ecr` gate entries (IBM Eagle
+  uses ECR). `cz` entries are not read, so on Heron devices, the default
+  `ibm_torino` among them, two-qubit errors stay unknown.
 - **Gate times**: the last `sx`/`x` `gate_length` seen sets the single-qubit
-  gate time; the last `cx`/`ecr` `gate_length` sets the two-qubit gate time.
-- **Missing properties**: default to `f64::NAN`. NaN error values are replaced
-  with a 1e-2 fallback before being passed to the Qiskit transpiler (NaN
-  propagation causes routing failures in the transpiler's cost model).
+  gate time; the last `cx`/`ecr` `gate_length` sets the two-qubit gate time
+  (on Heron, the synthetic 660 ns stays).
+- **Missing properties**: default to `f64::NAN`. In routing (Step 5), an edge
+  without a finite error rate costs the mean of the device's edges.
 - **Synthetic defaults** (used if properties endpoint fails): 35 ns
   single-qubit gate time, 660 ns two-qubit gate time.
 
