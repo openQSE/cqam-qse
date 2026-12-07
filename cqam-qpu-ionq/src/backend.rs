@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use cqam_core::error::CqamError;
 use cqam_core::native_ir::{self, NativeGateSet};
-use cqam_qpu::estimator::BayesianEstimator;
+use cqam_qpu::adaptive::{self, Batch};
 use cqam_qpu::traits::{
     CalibrationData, ConnectivityGraph, ConvergenceCriterion, QpuBackend, QpuMetrics, RawResults,
 };
@@ -266,54 +266,35 @@ impl QpuBackend for IonQQpuBackend {
 
         let circuit_json = circuit_to_ionq_json(circuit).map_err(CqamError::from)?;
 
-        let mut estimator = BayesianEstimator::new(convergence.clone());
         // IonQ answers with probabilities: counts come from their running sum.
         let mut tally = ProbabilityTally::default();
-        let mut total_shots: u32 = 0;
-        let mut remaining_budget = shot_budget;
-        let mut batches = 0u32;
-
-        loop {
-            // The first batch is min_batch_size; then as many shots as the
-            // estimator expects convergence to need, within its bounds.
-            let batch_size = estimator.suggest_batch_size().min(remaining_budget);
-            if batch_size == 0 {
-                break;
-            }
-
-            let job_id =
-                self.rest.submit_job(circuit_json.clone(), batch_size).map_err(CqamError::from)?;
-            let result = self.rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
-
-            // Guard against the API returning shots=0 on a completed job.
-            // Without this, remaining_budget never decreases and the loop spins forever.
-            let batch_shots = result.shots.filter(|&s| s > 0).unwrap_or(batch_size);
-            let batch_counts = match result.results.and_then(|r| r.probabilities) {
+        let rest = &self.rest;
+        let run = adaptive::run(convergence, shot_budget, |shots| {
+            let job_id = rest.submit_job(circuit_json.clone(), shots).map_err(CqamError::from)?;
+            let result = rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
+            // A completed job that does not say how many shots it took took
+            // those it asked for.
+            let taken = result.shots.filter(|&s| s > 0).unwrap_or(shots);
+            let counts = match result.results.and_then(|r| r.probabilities) {
                 Some(probs_url) => {
-                    let probs =
-                        self.rest.get_probabilities(&probs_url.url).map_err(CqamError::from)?;
-                    tally.add(&probs, batch_shots)
+                    let probs = rest.get_probabilities(&probs_url.url).map_err(CqamError::from)?;
+                    tally.add(&probs, taken)
                 }
                 None => BTreeMap::new(),
             };
+            Ok(Batch { counts: counts_by_clbit(circuit, counts), shots: taken })
+        })?;
+        let total_shots = run.shots;
 
-            let batch_counts = counts_by_clbit(circuit, batch_counts);
-
-            // The job may report more shots than were asked for.
-            total_shots = total_shots.saturating_add(batch_shots);
-            remaining_budget = remaining_budget.saturating_sub(batch_shots);
-            estimator.update(&batch_counts);
-            batches += 1;
-
-            if estimator.is_converged() || remaining_budget == 0 {
-                break;
-            }
-        }
-
-        tracing::debug!(batches, total_shots, "IonQ adaptive shot loop complete");
+        tracing::debug!(
+            batches = run.batches,
+            total_shots,
+            converged = run.converged,
+            "IonQ adaptive shot loop complete"
+        );
 
         Ok(RawResults {
-            counts: estimator.finalize(),
+            counts: run.counts,
             total_shots,
             metrics: QpuMetrics {
                 shots_used: total_shots,
@@ -736,8 +717,9 @@ mod tests {
         let mut c = Circuit::new(2);
         c.ops.push(Op::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Sx }));
 
-        // ConvergenceCriterion::default() has min_batch_size=256; submit 256 shots.
-        let convergence = ConvergenceCriterion::default();
+        // One job of 256 shots, the whole budget.
+        let convergence =
+            ConvergenceCriterion { min_batch_size: 256, ..ConvergenceCriterion::default() };
         let raw = backend.submit(&c, &convergence, 256).unwrap();
 
         assert_eq!(raw.total_shots, 256);
@@ -776,9 +758,10 @@ mod tests {
 
         let mut backend = make_backend_at(&server.url());
         let c = Circuit::new(1);
-        // Confidence 1 never converges: the budget alone ends the loop.
+        // Confidence 1 never converges: the budget alone ends the loop,
+        // after jobs of 100 and 1000 shots asked for.
         let never = ConvergenceCriterion { confidence: 1.0, ..ConvergenceCriterion::default() };
-        let raw = backend.submit(&c, &never, u32::MAX).unwrap();
+        let raw = backend.submit(&c, &never, 1100).unwrap();
         assert_eq!(raw.total_shots, u32::MAX);
         assert_eq!(raw.metrics.shots_used, u32::MAX);
     }
@@ -826,12 +809,12 @@ mod tests {
     #[test]
     fn test_submit_keeps_outcomes_below_half_a_shot_per_batch() {
         let mut server = mockito::Server::new();
-        let _submit = server
+        let submit = server
             .mock("POST", "/jobs")
             .with_status(200)
             .with_header("content-type", "application/json")
             .with_body(r#"{"id": "rare-job", "status": "submitted"}"#)
-            .expect(10)
+            .expect(2)
             .create();
         let _poll = server
             .mock("GET", "/jobs/rare-job")
@@ -850,11 +833,14 @@ mod tests {
             .create();
 
         let mut backend = make_backend_at(&server.url());
-        // Confidence 1 never converges: ten batches of 100.
+        // Confidence 1 never converges: two jobs of 100 on a budget of 200.
+        // Rounded job by job, outcome 2 (0.4 shots a job) came back as 0
+        // twice and outcome 1 as 50 twice: {100, 100}.
         let never = ConvergenceCriterion { confidence: 1.0, ..ConvergenceCriterion::default() };
-        let raw = backend.submit(&Circuit::new(1), &never, 1000).unwrap();
-        assert_eq!(raw.counts, BTreeMap::from([(0, 500), (1, 496), (2, 4)]));
-        assert_eq!(raw.total_shots, 1000);
+        let raw = backend.submit(&Circuit::new(1), &never, 200).unwrap();
+        submit.assert();
+        assert_eq!(raw.counts, BTreeMap::from([(0, 100), (1, 99), (2, 1)]));
+        assert_eq!(raw.total_shots, 200);
     }
 
     /// IonQ keys outcomes by qubit; submit rekeys them by the circuit's
@@ -2072,17 +2058,15 @@ mod tests {
     }
 
     #[test]
-    fn test_submit_zero_min_batch_size_exits_immediately() {
-        // ConvergenceCriterion::min_batch_size = 0 → batch_size = min(0, budget) = 0
-        // → the `if batch_size == 0 { break }` guard fires on the first loop iteration
-        // before any HTTP call, yielding empty results with zero shots.
+    fn test_submit_refuses_a_zero_min_batch_size() {
+        // No job could take a shot: the criterion is refused before any
+        // HTTP call (make_backend has no server).
         let mut backend = make_backend();
         let c = Circuit::new(1);
         let convergence =
             ConvergenceCriterion { min_batch_size: 0, ..ConvergenceCriterion::default() };
-        let raw = backend.submit(&c, &convergence, 100).unwrap();
-        assert_eq!(raw.total_shots, 0, "min_batch_size=0 must exit immediately with zero shots");
-        assert!(raw.counts.is_empty());
+        let err = backend.submit(&c, &convergence, 100).unwrap_err().to_string();
+        assert!(err.contains("min_batch_size must be at least 1"), "{err}");
     }
 
     #[test]
