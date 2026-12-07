@@ -204,10 +204,8 @@ pub struct CircuitBackend<Q: QpuBackend> {
     convergence: ConvergenceCriterion,
     shot_budget: u32,
     metrics: QpuMetrics,
-    /// Random stream for SAMPLE draws: seeded once by `set_rng_seed` and
-    /// advanced by every draw. `None` draws from the thread RNG.
-    /// Draws for sample-mode observations: entropy-seeded until
-    /// `set_rng_seed`.
+    /// Draws for sample-mode observations: seeded from entropy until
+    /// `set_rng_seed`, and advanced by every draw.
     rng: ChaCha8Rng,
 }
 
