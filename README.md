@@ -262,6 +262,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--max-dm-gib <n>` | Largest density matrix allowed, in GiB (default 8, i.e. up to 14 qubits; 0 = unlimited) |
 | `--threads <n>` | Default thread count for `hfork` parallelism (1-256) |
 | `--shots <n>` | Number of shots for QPU-realistic sampling (see Shot Mode) |
+| `--seed <n>` | RNG seed for measurements and noise, also the mock QPU's (random if omitted; `rng_seed` in a config file) |
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
 | `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |

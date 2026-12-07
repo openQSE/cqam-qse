@@ -79,3 +79,27 @@ fn the_help_gives_the_shot_budgets_in_use() {
         assert!(stderr.contains(&format!("shot_budget: {},", budget)), "{}", stderr);
     }
 }
+
+#[test]
+fn a_seeded_run_repeats() {
+    let dir = std::env::temp_dir().join(format!("cqam-run-seed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sample.cqam");
+    std::fs::write(&path, "#! qubits 16\nqprep q0, uniform\nqobserve h0, q0, sample\nhalt\n")
+        .unwrap();
+    let h0 = |seed: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_cqam-run"))
+            .arg(&path)
+            .args(["--print-final-state", "--seed", seed])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+        stdout.lines().find(|l| l.trim_start().starts_with("H0 =")).unwrap().to_string()
+    };
+    assert_eq!(h0("7"), h0("7"));
+    assert_ne!(h0("7"), h0("8"));
+    let (status, _, stderr) = cli(&["--seed", "x"]);
+    assert_eq!(status, Some(1));
+    assert!(stderr.contains("--seed"), "{}", stderr);
+}

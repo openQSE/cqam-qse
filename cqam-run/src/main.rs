@@ -16,6 +16,7 @@
 //!   --density-matrix        Force density-matrix backend (no statevector)
 //!   --threads <n>           Default thread count for HFORK (1-256)
 //!   --shots <n>             Number of shots for QPU-realistic sampling
+//!   --seed <n>              RNG seed for measurements and noise (random if omitted)
 //!   --noise <model|path>    Noise model name or .toml file with custom parameters
 //!   --noise-method <m>      Noise method: density-matrix, trajectory (auto if omitted)
 //!   --idle-noise            Qubits a gate does not act on decay for its duration
@@ -58,6 +59,7 @@ fn print_help() {
     );
     eprintln!("  --threads <n>         Default thread count for HFORK (1-256)");
     eprintln!("  --shots <n>           Number of shots for QPU-realistic sampling");
+    eprintln!("  --seed <n>            RNG seed for measurements and noise (random if omitted)");
     eprintln!(
         "  --noise <model|path>  Noise model name (superconducting, trapped-ion, neutral-atom,"
     );
@@ -111,6 +113,7 @@ struct CliArgs {
     max_cycles: Option<usize>,
     threads: Option<u16>,
     shots: Option<u32>,
+    seed: Option<u64>,
     density_matrix: bool,
     idle_noise: bool,
     print_state: bool,
@@ -153,6 +156,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut max_cycles: Option<usize> = None;
     let mut threads: Option<u16> = None;
     let mut shots: Option<u32> = None;
+    let mut seed: Option<u64> = None;
     let mut density_matrix = false;
     let mut idle_noise = false;
     let mut print_state = false;
@@ -226,6 +230,15 @@ fn parse_args() -> Result<CliArgs, String> {
                     return Err("--shots must be >= 1".to_string());
                 }
                 shots = Some(n);
+            }
+            "--seed" => {
+                i += 1;
+                let n: u64 = args
+                    .get(i)
+                    .ok_or("--seed requires a number")?
+                    .parse()
+                    .map_err(|_| "--seed must be a non-negative integer")?;
+                seed = Some(n);
             }
             "--noise" => {
                 i += 1;
@@ -371,6 +384,7 @@ fn parse_args() -> Result<CliArgs, String> {
         max_cycles,
         threads,
         shots,
+        seed,
         density_matrix,
         idle_noise,
         print_state,
@@ -440,6 +454,9 @@ fn main() {
     }
     if let Some(n) = cli.shots {
         config.shots = Some(n);
+    }
+    if let Some(seed) = cli.seed {
+        config.rng_seed = Some(seed);
     }
     if let Some(ref noise_name) = cli.noise {
         config.noise_model = Some(noise_name.clone());
