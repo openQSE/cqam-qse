@@ -294,7 +294,8 @@ impl QpuBackend for IonQQpuBackend {
 
             let batch_counts = counts_by_clbit(circuit, batch_counts);
 
-            total_shots += batch_shots;
+            // The job may report more shots than were asked for.
+            total_shots = total_shots.saturating_add(batch_shots);
             remaining_budget = remaining_budget.saturating_sub(batch_shots);
             estimator.update(&batch_counts);
             batches += 1;
@@ -738,6 +739,43 @@ mod tests {
         assert_eq!(raw.counts[&0], 128);
         assert_eq!(raw.counts[&3], 128);
         assert_eq!(raw.metrics.shots_used, 256);
+    }
+
+    /// A job may report more shots than were asked for; their total, past
+    /// u32::MAX, overflowed.
+    #[test]
+    fn test_submit_total_shots_saturate() {
+        let mut server = mockito::Server::new();
+        let _submit = server
+            .mock("POST", "/jobs")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"id": "big-job", "status": "submitted"}"#)
+            .expect(2)
+            .create();
+        let _poll = server
+            .mock("GET", "/jobs/big-job")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"id": "big-job", "status": "completed", "shots": 2147483649,
+                "results": {"probabilities": {"url": "/v0.4/jobs/big-job/results/probabilities"}}}"#,
+            )
+            .create();
+        let _probs = server
+            .mock("GET", "/v0.4/jobs/big-job/results/probabilities")
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"0": 0.5, "1": 0.5}"#)
+            .create();
+
+        let mut backend = make_backend_at(&server.url());
+        let c = Circuit::new(1);
+        // Confidence 1 never converges: the budget alone ends the loop.
+        let never = ConvergenceCriterion { confidence: 1.0, ..ConvergenceCriterion::default() };
+        let raw = backend.submit(&c, &never, u32::MAX).unwrap();
+        assert_eq!(raw.total_shots, u32::MAX);
+        assert_eq!(raw.metrics.shots_used, u32::MAX);
     }
 
     /// IonQ keys outcomes by qubit; submit rekeys them by the circuit's
