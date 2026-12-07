@@ -265,13 +265,14 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--density-matrix` | Force density-matrix backend for all quantum registers |
 | `--max-dm-gib <n>` | Largest density matrix allowed, in GiB (default 8, i.e. up to 14 qubits; 0 = unlimited) |
 | `--threads <n>` | Default thread count for `hfork` parallelism (1-256) |
-| `--shots <n>` | Number of shots for QPU-realistic sampling (see Shot Mode) |
+| `--shots <n>` | Number of shots for QPU-realistic sampling on the simulator (see Shot Mode) |
 | `--seed <n>` | RNG seed for measurements and noise, also the mock QPU's (random if omitted; `rng_seed` in a config file) |
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
 | `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |
 | `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU; needs a build with `--features gpu`) |
 | `--precision <p>` | Arithmetic of the `wgpu` engine: `f32` (default), `df64` (emulated double) or `f64` (native, where the GPU has it) |
+| `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
 | `--resources` | Print cumulative resource usage counters |
@@ -539,6 +540,80 @@ completeness relation sum_k K_k† K_k = I:
 | Photon loss | `photon_loss(eta)` | Amplitude damping with gamma = 1 - eta |
 | Bit flip | `bit_flip(p)` | X error with probability p |
 | Readout confusion | `apply_readout_confusion(probs, p01, p10)` | Asymmetric measurement errors |
+
+### Running on a QPU
+
+`--backend` runs the program on a QPU instead of the simulator: `mock` (a
+noiseless 27-qubit sampler, always built in), `ibm`, `ionq` or `iqm`. A
+vendor client is compiled into `cqam-run` only with its feature, and
+`--features ibm` also builds the Qiskit C library (see Build and Test):
+
+```bash
+cargo run --bin cqam-run -- examples/basic/bell_ionq.cqam --backend mock --seed 1
+cargo run --features ionq --bin cqam-run -- examples/basic/bell_ionq.cqam --backend ionq
+cargo run --features iqm --bin cqam-run -- program.cqam --backend iqm --qpu-device <alias>
+cargo run --features ibm --bin cqam-run -- program.cqam --backend ibm
+```
+
+The quantum operations from a register's `qprep` to its `qobserve` are
+buffered as a circuit. `qobserve` compiles it with `cqam-micro` to the
+device's native gates and qubits, and runs it in jobs of a batch of shots
+each, until the estimates it needs are precise enough or its shot budget is
+spent:
+
+- `dist` estimates every outcome's probability and gives the measured
+  frequencies;
+- `prob` estimates only the probability it asks for;
+- `sample` takes one shot.
+
+The estimates are precise enough when, with probability `--qpu-confidence`,
+all of them are within `--qpu-error` of the true probabilities at once (each
+estimated with a Bayesian posterior, under the Jeffreys prior). At the
+defaults a 50/50 outcome takes about 3140 shots. Every observation has the
+whole budget to itself; when observations spend it before converging,
+`cqam-run` says so on stderr after the report (and still exits with status
+0):
+
+```
+note: 1 of 1 QPU observation(s) spent the whole shot budget (200) before the estimates converged; a larger budget makes them more precise
+```
+
+| Option | Description |
+|--------|-------------|
+| `--backend <b>` | `simulation` (default), `mock`, `ibm`, `ionq` or `iqm` |
+| `--qpu-device <name>` | IBM: a device name (default `ibm_torino`). IonQ: `simulator` (default), `qpu.forte-1`, ... IQM: the computer's alias, needed when the server has several. The mock ignores it |
+| `--qpu-shots <n>` | Shot budget of each observation (default 4096; mock 8192) |
+| `--qpu-confidence <p>` | Probability that all estimates are within the error at once (default 0.95) |
+| `--qpu-error <e>` | Largest error allowed in each estimated probability (default 0.02) |
+| `--qpu-min-batch <n>` | Fewest shots per job, and the first job's (default 100) |
+| `--qpu-max-batch <n>` | Most shots per job (default 1000, or the minimum if larger) |
+| `--qpu-timeout <s>` | How long to wait for each job, in seconds (default: IBM 1800, IonQ and IQM 14400) |
+| `--ibm-token <t>`, `--ibm-optimization-level <n>` | IBM credentials, and Qiskit's transpiler level, 0-3 (default 1) |
+| `--ionq-api-key <k>` | IonQ credentials |
+| `--iqm-server-url <url>`, `--iqm-token <t>` | The IQM Server, and its token if it needs one |
+
+Credentials are never read from the `--config` file, and `--verbose` shows
+them as `***`. Each provider looks for them in this order:
+
+- IBM: `--ibm-token`, then `IBM_QUANTUM_TOKEN`, then the file
+  `~/.qiskit/ibm_quantum_token`;
+- IonQ: `--ionq-api-key`, then `IONQ_API_KEY`;
+- IQM: `--iqm-server-url`, then `IQM_SERVER_URL` (required); `--iqm-token`,
+  then `IQM_TOKEN`.
+
+`--seed` fixes the mock's shots, so a seeded mock run repeats. A QPU cannot do
+everything the simulator does:
+
+- `qencode`, `qmixed` and `qptrace` fail with an error, as do `qstore` and
+  `qload` of a state a gate has changed;
+- `qmeas` always gives 0 (there is no mid-circuit feedback), so a program
+  that branches on it does not run as it does on the simulator;
+- there is no state to inspect, so the fidelity check never fires;
+- `--noise` and `--noise-method` are errors; `--shots`, `--density-matrix`,
+  `--engine` and `--precision` have no effect (a warning says so).
+
+The [IBM QPU Backend](reference/IBM_integration.md) guide and the
+[IQM backend setup](cqam-qpu-iqm/README.md) cover those providers in detail.
 
 ### cqam-dbg: Debug a CQAM program
 
