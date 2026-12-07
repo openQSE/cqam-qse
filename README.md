@@ -953,21 +953,20 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 1 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa |
+| `examples/algorithms/` | 2 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
 The four folders below predate those conventions and are being rewritten
 into topic folders.
 
-### `examples/basic/` (6 programs)
+### `examples/basic/` (5 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
 | `swap_test.cqam` | SWAP test for state comparison |
-| `bernstein_vazirani.cqam` | Bernstein-Vazirani algorithm |
 | `error_detection.cqam` | Quantum error detection circuit |
 | `qft_16q.cqam` | 16-qubit Quantum Fourier Transform |
 | `reversible_adder.cqam` | Reversible classical adder |

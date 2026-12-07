@@ -1,0 +1,145 @@
+# examples/algorithms/bernstein_vazirani.cqam
+# Bernstein-Vazirani: an n-bit secret from one query.
+#
+# f(x) = s.x mod 2, the parity of the bits that x shares with a secret s.
+# Classically each query of f reveals one bit of s (f(100...0) is its
+# first bit), so it takes n queries. Bernstein-Vazirani queries f once, as
+# the phase oracle |x> -> (-1)^(s.x) |x>, between Hadamards on every qubit:
+#   H|0...0> = sum_x |x> / sqrt(2^n);  the oracle;  H again gives |s>,
+# since H maps sum_x (-1)^(s.x) |x> / sqrt(2^n) to |s>. One measurement
+# reads all of s.
+#
+# The oracle is one diagonal kernel, (-1)^(s.x) computed for each x from s.
+# (It equals Z on each qubit where s has a 1, but the algorithm only needs
+# to query f.) Qubit 0 is the most significant bit, so s prints as qubit 0
+# first; the secrets are not palindromes, which shows the order holds.
+#
+# qubits: 1..12 (iqcfg; the oracle has 2^(n+1) cells); runs on: simulator, qpu
+# expect: 6 qubits: one query, against 6 classically
+# expect: secret 110100, read 110100
+# expect: secret 010011, read 010011
+# expect: secret 000001, read 000001
+# expect: check: ok
+# also: --qubits 1
+# also: --qubits 11
+# also: --backend mock
+#! qubits 6
+
+.equ phases, 16384              # the oracle: 2^n (re, im) pairs
+
+.data
+secrets:                        # taken mod 2^n
+    .i64 52, 19, 1
+size_fmt:
+    .ascii "%d qubits: one query, against %d classically\n"
+secret_msg:
+    .ascii "secret "
+read_msg:
+    .ascii ", read "
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    iqcfg r12                  # r12 = n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # r14 = N = 2^n
+    idec r15, r14              # r15 = N - 1: every qubit, as a mask
+    imov r2, r12
+    imov r3, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+    ildi r6, 0                 # r6 = secrets read correctly
+    ildi r13, 0                # r13 = secret
+secret:
+    ildi r9, @secrets
+    iadd r9, r9, r13
+    ildx r8, r9
+    iand r8, r8, r15           # r8 = s
+
+# The oracle: phases[x] = (-1)^(parity of s & x) + 0i
+    ildi r4, 0                 # r4 = x
+    ildi r7, @phases
+entry:
+    iand r9, r8, r4
+    ildi r5, 0                 # r5 = the parity
+parity:
+    iand r1, r9, r11
+    ixor r5, r5, r1
+    ishr r9, r9, 1
+    jnz parity
+    ildi r9, 1
+    jif r5, minus
+    jmp store
+minus:
+    ildi r9, -1
+store:
+    cvtif f4, r9
+    fstrx f4, r7               # re
+    iinc r7
+    fldi f4, 0
+    fstrx f4, r7               # im
+    iinc r7
+    iinc r4
+    icmp r4, r14
+    jlt entry
+
+# One query: H, the oracle, H; one measurement reads s
+    qprep q0, zero
+    qhadm q0, q0, r15
+    ildi r7, @phases
+    qkernel diag, q0, q0, r7, r14
+    qhadm q0, q0, r15
+    qobserve h0, q0, sample
+    hreduce round, h0, r3      # r3 = what the measurement read
+
+    ildi r0, @secret_msg
+    ildi r1, @secret_msg.strlen
+    ecall print_str
+    imov r4, r8
+    call binary
+    ildi r0, @read_msg
+    ildi r1, @read_msg.strlen
+    ecall print_str
+    imov r4, r3
+    call binary
+    ildi r0, 10
+    ecall print_char
+    ieq r9, r3, r8
+    iadd r6, r6, r9
+    iinc r13
+    icmpi r13, @secrets.len
+    jlt secret
+
+    ildi r9, @secrets.len
+    ieq r9, r6, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# binary: print r4 as n binary digits, qubit 0 (the top bit) first
+binary:
+    ishr r5, r14, 1            # r5 = the bit of qubit 0
+binary_digit:
+    iand r0, r4, r5
+    igt r0, r0, r10
+    ildi r9, 48
+    iadd r0, r0, r9            # '0' or '1'
+    ecall print_char
+    ishr r5, r5, 1
+    jnz binary_digit
+    ret

@@ -80,28 +80,6 @@ fn run_mock(name: &str) -> cqam_run::shot::RunResult {
 // Tier 1: Deterministic assertions
 // =============================================================================
 
-/// Bernstein-Vazirani: recover secret s=21 from a single quantum query.
-///
-/// The BV algorithm is deterministic: the measurement must return exactly the
-/// secret string. We check:
-///   - R6 == 21 (recovered secret via HREDUCE MODEV)
-///   - CMEM[2] == 1 (success flag stored by program)
-#[test]
-fn test_mock_bernstein_vazirani() {
-    let result = run_mock("basic/bernstein_vazirani.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // R6 = recovered secret (HREDUCE MODEV on final measurement)
-    let recovered = ctx.iregs.get(6).unwrap();
-    assert_eq!(recovered, 21, "BV algorithm should recover secret=21; got R6={}", recovered);
-
-    // CMEM[2] = success flag (program stores 1 if recovered == secret)
-    let success = ctx.cmem.load(2);
-    assert_eq!(success, 1, "CMEM[2] success flag should be 1; got {}", success);
-}
-
 /// Error detection: inject a bit-flip on qubit 1, detect, correct, verify.
 ///
 /// The circuit is deterministic: error on qubit 1 -> syndrome = state 2 ->

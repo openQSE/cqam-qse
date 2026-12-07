@@ -1,39 +1,13 @@
-//! Integration tests: step through quantum algorithm examples using the
-//! DebuggerEngine and verify correctness of final state.
-//!
-//! Each test loads a `.cqam` program, runs it to completion via
-//! `engine.step_one()`, then checks CMEM / register values against
-//! the expected algorithm outputs.
+//! Integration tests: step through small quantum programs with the
+//! DebuggerEngine: breakpoints and watchpoints on them, and the PSW flags
+//! their instructions set. The programs are inline, so the examples can
+//! change freely; `examples_debugged` runs those.
 
 use std::path::PathBuf;
 
-use cqam_as::loader::load_program;
 use cqam_core::instruction::*;
-use cqam_core::parser::ParsedProgram;
 use cqam_dbg::engine::{DebuggerEngine, StopReason};
 use cqam_dbg::simconfig::SimConfig;
-
-/// Resolve example path relative to workspace root (parent of crate dir).
-fn example_path(name: &str) -> String {
-    let manifest = env!("CARGO_MANIFEST_DIR");
-    let workspace = std::path::Path::new(manifest).parent().unwrap();
-    workspace.join(name).to_string_lossy().into_owned()
-}
-
-/// Load a program and build a DebuggerEngine with the correct pragma/data config.
-fn load_and_build(path: &str) -> (DebuggerEngine, ParsedProgram) {
-    let parsed = load_program(path).unwrap_or_else(|e| panic!("Failed to load {}: {}", path, e));
-    let config = SimConfig { max_cycles: Some(500_000), ..SimConfig::default() };
-    let engine = DebuggerEngine::new_with_metadata(
-        parsed.instructions.clone(),
-        PathBuf::from(path),
-        config,
-        &parsed.metadata,
-        Some(&parsed.data_section),
-    )
-    .unwrap();
-    (engine, parsed)
-}
 
 /// Build a DebuggerEngine for a program given as source text.
 fn build_from_source(source: &str) -> DebuggerEngine {
@@ -81,6 +55,23 @@ entangled:
     halt
 ";
 
+/// Bernstein-Vazirani on 5 qubits with the secret 21 (10101): the phase
+/// oracle is Z on the qubits where the secret has a 1. The measured secret
+/// goes to R6 and CMEM[1].
+const BV_SOURCE: &str = "\
+#! qubits 5
+    ildi r2, 31
+    ildi r1, 21
+    qprep q0, zero
+    qhadm q0, q0, r2
+    qphase q0, q0, r1
+    qhadm q0, q0, r2
+    qobserve h0, q0
+    hreduce modev, h0, r6
+    istr r6, 1
+    halt
+";
+
 /// Run an engine to completion (halt or end-of-program).
 /// Panics on runtime errors or exceeding max cycles.
 fn run_to_completion(engine: &mut DebuggerEngine) {
@@ -113,29 +104,6 @@ fn run_to_completion(engine: &mut DebuggerEngine) {
             }
         }
     }
-}
-
-// ===================================================================
-// Bernstein-Vazirani: recover secret string s=21
-// ===================================================================
-#[test]
-fn bernstein_vazirani() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/bernstein_vazirani.cqam"));
-    run_to_completion(&mut engine);
-
-    // CMEM layout:
-    // ISTR R1, 0  =>  CMEM[0] = secret (21)
-    // ISTR R6, 1  =>  CMEM[1] = recovered string
-    // ISTR R8, 2  =>  CMEM[2] = success flag (1 if recovered == secret)
-    let secret = engine.ctx().cmem.load(0);
-    let recovered = engine.ctx().cmem.load(1);
-    let success = engine.ctx().cmem.load(2);
-
-    println!("BV: secret={}, recovered={}, success={}", secret, recovered, success);
-
-    assert_eq!(secret, 21, "secret should be 21");
-    assert_eq!(recovered, 21, "recovered should match secret (21)");
-    assert_eq!(success, 1, "success flag should be 1");
 }
 
 // ===================================================================
@@ -221,7 +189,7 @@ fn ghz_stepping_with_breakpoints() {
 fn bv_with_watchpoint() {
     use cqam_dbg::engine::watchpoint::Watchpoint;
 
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/bernstein_vazirani.cqam"));
+    let mut engine = build_from_source(BV_SOURCE);
 
     // Watch R6 (where the recovered secret will be stored).
     engine.watchpoints.add(Watchpoint::parse("R6").unwrap());
@@ -263,7 +231,7 @@ fn bv_with_watchpoint() {
 /// HREDUCE clears it after consuming the measurement result.
 #[test]
 fn test_df_cf_after_observe() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/bernstein_vazirani.cqam"));
+    let mut engine = build_from_source(BV_SOURCE);
     run_to_completion(&mut engine);
 
     // QOBSERVE sets DF (sticky). DF is only cleared by QPREP or PSW::clear(),

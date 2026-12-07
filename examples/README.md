@@ -79,6 +79,7 @@ classically, and checks that the two agree.
 | Program | What it shows |
 |---------|---------------|
 | `deutsch_jozsa.cqam` | constant or balanced with one query; the oracle as one diagonal kernel |
+| `bernstein_vazirani.cqam` | an n-bit secret from one query, against n classically |
 
 ## qpu/: programs for hardware
 
