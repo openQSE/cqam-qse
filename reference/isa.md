@@ -536,7 +536,9 @@ lanes:
 
 It is laid out like `.data`. The region starts at the address of its first
 directive (`.org` sets it; without one it is 0) and spans the cells its
-directives declare: here five cells, 4096 to 4100. Labels defined inside
+directives declare: here five cells, 4096 to 4100. It may not overlap the
+cells of `.data` (loading it would overwrite them): a program with `.data`
+gives `.shared` an `.org` past its data. Labels defined inside
 `.shared` are referenced with `@label` syntax (resolves to CMEM address)
 exactly as in `.data`.
 

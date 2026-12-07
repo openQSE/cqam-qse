@@ -58,6 +58,7 @@ fn sample_image() -> &'static [u8] {
 msg: .ascii \"hi\"
 v: .i64 1, -2
 .shared
+    .org 100
 s: .i64 5
 .code
 start:

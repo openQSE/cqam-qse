@@ -24,9 +24,13 @@ use crate::error::CqamError;
 pub(crate) fn parse_data_section(
     lines: &[(usize, &str)],
     subst: &Subst,
-) -> Result<DataSection, CqamError> {
-    parse_data_cells(lines, subst).map(|(ds, _)| ds)
+) -> Result<(DataSection, Declared), CqamError> {
+    parse_data_cells(lines, subst).map(|(ds, _, declared)| (ds, declared))
 }
+
+/// The cells each data directive wrote, `start..end`, and its line; the
+/// zero fill of `.org` is not among them.
+pub(crate) type Declared = Vec<(std::ops::Range<usize>, usize)>;
 
 /// Resolves the `@` references in one data line, given the section parsed so
 /// far (so a directive can use the labels defined above it).
@@ -67,9 +71,10 @@ fn continued_list(
 fn parse_data_cells(
     lines: &[(usize, &str)],
     subst: &Subst,
-) -> Result<(DataSection, Option<usize>), CqamError> {
+) -> Result<(DataSection, Option<usize>, Declared), CqamError> {
     let mut ds = DataSection::default();
     let mut first_data_addr: Option<usize> = None;
+    let mut declared = Declared::new();
     let mut pending_label: Option<(String, usize)> = None; // (name, line_num)
 
     let mut i = 0;
@@ -214,6 +219,10 @@ fn parse_data_cells(
             });
         }
 
+        if ds.cells.len() > cells_before {
+            declared.push((cells_before..ds.cells.len(), line_num));
+        }
+
         // Register the pending label at this base address
         if let Some((name, _)) = pending_label.take() {
             let len = ds.cells.len() - cells_before;
@@ -240,7 +249,7 @@ fn parse_data_cells(
         });
     }
 
-    Ok((ds, first_data_addr))
+    Ok((ds, first_data_addr, declared))
 }
 
 /// Parse `.ascii "..."` — one ASCII byte per cell, auto NUL-terminated.
@@ -384,11 +393,11 @@ fn parse_c64_directive(
 pub(crate) fn parse_shared_section(
     lines: &[(usize, &str)],
     subst: &Subst,
-) -> Result<SharedSection, CqamError> {
+) -> Result<(SharedSection, Declared), CqamError> {
     if lines.is_empty() {
-        return Ok(SharedSection::default());
+        return Ok((SharedSection::default(), Declared::new()));
     }
-    let (mut ds, first_data_addr) = parse_data_cells(lines, subst)?;
+    let (mut ds, first_data_addr, declared) = parse_data_cells(lines, subst)?;
     // No data at all (only `.org`): an empty region at the final position.
     let base = first_data_addr.unwrap_or(ds.cells.len());
     let base = u16::try_from(base).map_err(|_| CqamError::ParseError {
@@ -396,7 +405,29 @@ pub(crate) fn parse_shared_section(
         message: format!(".shared base address {} exceeds CMEM", base),
     })?;
     ds.cells.drain(..base as usize);
-    Ok(SharedSection { base, cells: ds.cells, labels: ds.labels })
+    Ok((SharedSection { base, cells: ds.cells, labels: ds.labels }, declared))
+}
+
+/// An error if the `.shared` region, whose first directive is on
+/// `shared_line`, overlaps cells a `.data` directive wrote: loading the
+/// shared section would overwrite them.
+pub(crate) fn check_no_overlap(
+    data: &Declared,
+    shared: &SharedSection,
+    shared_line: usize,
+) -> Result<(), CqamError> {
+    let region = shared.base as usize..shared.base as usize + shared.cells.len();
+    match data.iter().find(|(d, _)| d.start < region.end && region.start < d.end) {
+        Some((d, data_line)) => Err(CqamError::ParseError {
+            line: shared_line,
+            message: format!(
+                ".shared cells {}..{} overlap the .data cells {}..{} of line {}; \
+                 give .shared an .org past the data",
+                region.start, region.end, d.start, d.end, data_line
+            ),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// Parse `.private` section lines into a [`PrivateSection`].

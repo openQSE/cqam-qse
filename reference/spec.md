@@ -1081,6 +1081,8 @@ lanes:
 - The section is laid out like `.data`. The region starts at the address of
   its first directive (`.org` sets it; without one it is 0).
 - It spans the cells its directives declare: here five, 4096 to 4100.
+- It may not overlap cells a `.data` directive declares: loading it would
+  overwrite them, so the assembler reports the overlap as an error.
 - Labels declared inside the section follow the same `@label` / `@label.len`
   reference syntax as `.data` labels.
 

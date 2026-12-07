@@ -2333,6 +2333,29 @@ fn test_shared_section_interior_org_reserves_cells() {
 }
 
 #[test]
+fn shared_cells_may_not_overlap_data() {
+    // Without an .org both sections start at 0: the shared cell would
+    // overwrite the string's first character.
+    let source = ".data\nmsg:\n    .ascii \"total\"\n.shared\ncount:\n    .i64 0\n.code\nHALT\n";
+    let err = parse_program(source).unwrap_err().to_string();
+    assert!(
+        err.contains("line 6")
+            && err.contains(".shared cells 0..1 overlap the .data cells 0..6 of line 3"),
+        "{err}"
+    );
+    // A reserved cell of the region counts; a gap in .data does not.
+    let reserved = ".data\n    .i64 1\n    .org 10\n    .i64 2\n.shared\n    .org 4\n    .i64 7\n    .org 11\n    .i64 8\n.code\nHALT\n";
+    assert!(
+        parse_program(reserved)
+            .unwrap_err()
+            .to_string()
+            .contains("overlap the .data cells 10..11 of line 4")
+    );
+    let gap = ".data\n    .i64 1\n    .org 10\n    .i64 2\n.shared\n    .org 4\n    .i64 7\n.code\nHALT\n";
+    assert_eq!(parse_program(gap).unwrap().shared_section.base, 4);
+}
+
+#[test]
 fn test_shared_section_org_only_is_empty() {
     let parsed = parse_program(".shared\n    .org 50\n.code\nHALT\n").unwrap();
     assert_eq!(parsed.shared_section.base, 50);

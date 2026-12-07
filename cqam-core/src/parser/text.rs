@@ -5,7 +5,7 @@
 
 use super::helpers::*;
 use super::sections::{
-    parse_data_section, parse_pragma, parse_private_section, parse_shared_section,
+    check_no_overlap, parse_data_section, parse_pragma, parse_private_section, parse_shared_section,
 };
 use super::symbols::{
     Constants, Symbols, is_identifier, parse_equ, split_plain_label, substitute_refs,
@@ -983,7 +983,7 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
     };
 
     // --- Pass 2: Parse data directives, build label table ------------------
-    let data_section = parse_data_section(&data_lines, &in_data)?;
+    let (data_section, data_cells) = parse_data_section(&data_lines, &in_data)?;
 
     // --- Pass 2b: Parse .shared section (reuses data directive parser) -----
     let in_shared = |line: &str, n: usize, so_far: &DataSection| {
@@ -995,7 +995,10 @@ pub fn parse_program(source: &str) -> Result<ParsedProgram, CqamError> {
         };
         substitute_refs(line, n, &symbols)
     };
-    let shared_section = parse_shared_section(&shared_lines, &in_shared)?;
+    let (shared_section, shared_cells) = parse_shared_section(&shared_lines, &in_shared)?;
+    if let Some((_, line)) = shared_cells.first() {
+        check_no_overlap(&data_cells, &shared_section, *line)?;
+    }
 
     // --- Pass 2c: Parse .private section ----------------------------------
     let only_constants = Symbols { constants: &constants, data: None, shared: None, partial: None };
