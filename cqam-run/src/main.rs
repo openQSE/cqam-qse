@@ -485,19 +485,19 @@ fn main() {
 
     // Wire backend-specific CLI args into SimConfig
     if let Some(ref token) = cli.ibm_token {
-        config.ibm_token = Some(token.clone());
+        config.ibm_token = Some(token.as_str().into());
     }
     if let Some(level) = cli.ibm_optimization_level {
         config.ibm_optimization_level = Some(level);
     }
     if let Some(ref key) = cli.ionq_api_key {
-        config.ionq_api_key = Some(key.clone());
+        config.ionq_api_key = Some(key.as_str().into());
     }
     if let Some(ref url) = cli.iqm_server_url {
         config.iqm_server_url = Some(url.clone());
     }
     if let Some(ref token) = cli.iqm_token {
-        config.iqm_token = Some(token.clone());
+        config.iqm_token = Some(token.as_str().into());
     }
     if let Some(secs) = cli.qpu_timeout {
         config.qpu_timeout = Some(secs);
@@ -560,23 +560,8 @@ fn main() {
     }
 
     if cli.verbose {
-        // Redact secrets to prevent accidental leakage in logs.
-        let saved_ibm_token = config.ibm_token.take();
-        let saved_ionq_key = config.ionq_api_key.take();
-        let saved_iqm_token = config.iqm_token.take();
-        if saved_ibm_token.is_some() {
-            config.ibm_token = Some("***".to_string());
-        }
-        if saved_ionq_key.is_some() {
-            config.ionq_api_key = Some("***".to_string());
-        }
-        if saved_iqm_token.is_some() {
-            config.iqm_token = Some("***".to_string());
-        }
+        // Credentials show as "***" (see Secret).
         eprintln!("Config: {:?}", config);
-        config.ibm_token = saved_ibm_token;
-        config.ionq_api_key = saved_ionq_key;
-        config.iqm_token = saved_iqm_token;
     }
 
     let parsed = match load_program(&cli.input) {

@@ -20,7 +20,42 @@ use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
 use cqam_core::quantum_backend::Precision;
 use serde::Deserialize;
+use std::fmt;
 use std::fs;
+
+// =============================================================================
+// Secret
+// =============================================================================
+
+/// A credential. Its `Debug` form is `"***"`, so a printed configuration
+/// (`--verbose` prints one) cannot leak it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// The credential itself, for its provider.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("\"***\"")
+    }
+}
+
+impl From<String> for Secret {
+    fn from(value: String) -> Self {
+        Secret(value)
+    }
+}
+
+impl From<&str> for Secret {
+    fn from(value: &str) -> Self {
+        Secret(value.to_string())
+    }
+}
 
 // =============================================================================
 // BackendChoice
@@ -158,12 +193,12 @@ pub struct SimConfig {
     /// IBM Quantum API token (from --ibm-token CLI flag).
     /// Not persisted in TOML -- tokens should not be written to config files.
     #[serde(skip)]
-    pub ibm_token: Option<String>,
+    pub ibm_token: Option<Secret>,
 
     /// IonQ Cloud API key (from --ionq-api-key CLI flag or IONQ_API_KEY env var).
     /// Not persisted in TOML -- tokens should not be written to config files.
     #[serde(skip)]
-    pub ionq_api_key: Option<String>,
+    pub ionq_api_key: Option<Secret>,
 
     /// IQM Server URL (from --iqm-server-url or IQM_SERVER_URL).
     #[serde(skip)]
@@ -171,7 +206,7 @@ pub struct SimConfig {
 
     /// IQM bearer token (from --iqm-token or IQM_TOKEN).
     #[serde(skip)]
-    pub iqm_token: Option<String>,
+    pub iqm_token: Option<Secret>,
 
     /// IBM transpiler optimization level (0-3, from --ibm-optimization-level).
     /// Forwarded to `qk_transpile` during circuit compilation.

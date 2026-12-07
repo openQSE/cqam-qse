@@ -3,6 +3,7 @@
 //! file and, on macOS, a check of each new executable on its first run.
 //! A new test file goes here, as a module.
 
+mod cli;
 mod engine_choice;
 mod error_cases;
 mod integration_tests;

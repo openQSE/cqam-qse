@@ -170,8 +170,11 @@ fn run_program_with_config_metadata_and_data(
                 #[cfg(feature = "iqm")]
                 "iqm" => {
                     let server_url = resolve_iqm_server_url(config)?;
-                    let token =
-                        config.iqm_token.clone().or_else(|| std::env::var("IQM_TOKEN").ok());
+                    let token = config
+                        .iqm_token
+                        .as_ref()
+                        .map(|t| t.expose().to_string())
+                        .or_else(|| std::env::var("IQM_TOKEN").ok());
                     let mut qpu = cqam_qpu_iqm::IqmQpuBackend::connect(
                         &server_url,
                         device.as_deref(),
@@ -372,7 +375,7 @@ fn build_mock_qpu(_device: Option<&str>) -> MockQpuBackend {
 fn resolve_ibm_token(config: &SimConfig) -> Result<String, CqamError> {
     // 1. CLI flag (highest priority)
     if let Some(ref token) = config.ibm_token {
-        return Ok(token.clone());
+        return Ok(token.expose().to_string());
     }
 
     // 2. Environment variable
@@ -452,7 +455,7 @@ fn build_ibm_qpu(
 #[allow(dead_code)]
 fn resolve_ionq_api_key(config: &SimConfig) -> Result<String, CqamError> {
     if let Some(ref key) = config.ionq_api_key {
-        return Ok(key.clone());
+        return Ok(key.expose().to_string());
     }
     if let Ok(key) = std::env::var("IONQ_API_KEY")
         && !key.is_empty()
@@ -946,7 +949,7 @@ mod tests {
     fn test_resolve_ibm_token_cli_priority() {
         let _guard = ENV_LOCK.lock().unwrap();
         unsafe { std::env::set_var("IBM_QUANTUM_TOKEN", "env_token") };
-        let config = SimConfig { ibm_token: Some("cli_token".to_string()), ..SimConfig::default() };
+        let config = SimConfig { ibm_token: Some("cli_token".into()), ..SimConfig::default() };
         let token = resolve_ibm_token(&config).unwrap();
         assert_eq!(token, "cli_token"); // CLI wins
         unsafe { std::env::remove_var("IBM_QUANTUM_TOKEN") };
@@ -1021,8 +1024,7 @@ mod tests {
     fn test_resolve_ionq_api_key_config_takes_priority() {
         let _guard = ENV_LOCK.lock().unwrap();
         unsafe { std::env::set_var("IONQ_API_KEY", "env_key") };
-        let config =
-            SimConfig { ionq_api_key: Some("cli_key".to_string()), ..SimConfig::default() };
+        let config = SimConfig { ionq_api_key: Some("cli_key".into()), ..SimConfig::default() };
         let key = resolve_ionq_api_key(&config).unwrap();
         assert_eq!(key, "cli_key"); // config (CLI) wins over env
         unsafe { std::env::remove_var("IONQ_API_KEY") };
