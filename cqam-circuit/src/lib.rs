@@ -795,6 +795,24 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.rng.set_stream(thread_id as u64);
     }
 
+    fn fork_thread(&self, thread_id: u16) -> Self
+    where
+        Self: Clone,
+    {
+        // The circuit, its wires and its registers are thread 0's (a worker
+        // starts with no register): the worker's first circuit starts at
+        // wire 0, as thread 0's next one does after its next observation.
+        let mut copy = self.clone();
+        copy.buffer = None;
+        copy.wire_allocator.reset();
+        copy.handle_wires.clear();
+        copy.handle_num_qubits.clear();
+        copy.handle_dist.clear();
+        copy.evolved_handles.clear();
+        copy.fork_rng(thread_id);
+        copy
+    }
+
     // =========================================================================
     // State inspection -- all unsupported in circuit mode
     // =========================================================================
@@ -1641,5 +1659,27 @@ mod tests {
         let (a, b) = (draws(0), draws(1));
         assert_ne!(a, b, "forked threads drew the same samples");
         assert_eq!(a, draws(0));
+    }
+
+    #[test]
+    fn test_a_threads_backend_starts_with_no_circuit() {
+        // Thread 0 holds a prepared register (stored in QMEM, say) at HFORK.
+        let qpu = MockQpuBackend::with_config(
+            ConnectivityGraph::all_to_all(2),
+            NativeGateSet::Superconducting,
+            2,
+            MockCalibrationData::default(),
+            Some(42),
+        );
+        let mut parent = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 100);
+        let (stored, _) = parent.prep(DistId::Zero, 2, false).unwrap();
+
+        let mut worker = parent.fork_thread(1);
+        assert!(worker.num_qubits(stored).is_err(), "the worker has thread 0's register");
+        // The worker's register takes the device's two qubits, not two more.
+        let (h, _) = worker.prep(DistId::Zero, 2, false).unwrap();
+        let result = worker.observe(h, ObserveMode::Dist, 0, 0);
+        assert!(matches!(&result, Ok(ObserveResult::Dist(d)) if d == &[(0, 1.0)]), "{:?}", result);
+        assert_eq!(parent.num_qubits(stored).unwrap(), 2);
     }
 }
