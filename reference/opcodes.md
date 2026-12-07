@@ -159,10 +159,10 @@ Unassigned: 0x3F, 0x50, 0x5F, 0x6B-0xFF.
 
 | ID | Name    | Description |
 |----|---------|-------------|
-| 0  | uniform | Equal probability over all basis states |
-| 1  | zero    | Delta distribution at \|0\> |
-| 2  | bell    | Correlated pair: P(00) = P(11) = 0.5 |
-| 3  | ghz     | GHZ state: P(0000) = P(1111) = 0.5 |
+| 0  | `zero`  | Delta distribution at \|0\> |
+| 1  | `unif`  | Equal probability over all basis states (also `uniform`) |
+| 2  | `bell`  | Correlated pair: P(00) = P(11) = 0.5 |
+| 3  | `ghzs`  | GHZ state: P(0000) = P(1111) = 0.5 (also `ghz`) |
 
 ## 5. Kernel IDs (`qkernel` / `qkernelf` / `qkernelz` kernel field)
 
@@ -173,7 +173,7 @@ the mnemonic to the 5-bit numeric ID in the `kern` field.
 | ID | Name             | Mnemonic | Description |
 |----|------------------|----------|-------------|
 | 0  | init             | `unit` | Re-initialize to uniform superposition |
-| 1  | entangle         | `entg` | Create inter-qubit correlations (CNOT cascade) |
+| 1  | entangle         | `entg` | CNOT with control qubit 0 and target qubit 1 |
 | 2  | fourier          | `qfft` | Quantum Fourier Transform |
 | 3  | diffuse          | `diff` | Grover diffusion operator (inversion about the mean) |
 | 4  | grover_iter      | `grov` | Oracle phase-flip + diffusion step |
@@ -186,9 +186,10 @@ the mnemonic to the 5-bit numeric ID in the `kern` field.
 
 ## 6. PSW Flag IDs (`jmpf` flag field)
 
-`jmpf` uses flag name syntax in source text: `jmpf ef, label`. The assembler
-maps each name to its numeric ID for the binary `pred` field. SF, EF, and IF
-are intent-based flags set by kernel identity, not dynamic state inspection.
+`jmpf` and `jmpfn` use flag name syntax in source text: `jmpf ef, label`.
+The assembler maps each name to its numeric ID for the binary `pred` field.
+SF, EF, and IF are intent-based flags: each quantum operation sets them by
+what it does (see [isa.md](isa.md) §4.3), not by inspecting the state.
 
 | ID | Name | Description |
 |----|------|-------------|
@@ -196,11 +197,15 @@ are intent-based flags set by kernel identity, not dynamic state inspection.
 | 1  | NF   | Negative flag |
 | 2  | OF   | Overflow flag |
 | 3  | PF   | Predicate flag |
-| 4  | QF   | Quantum active |
-| 5  | SF   | Superposition created by last kernel |
-| 6  | EF   | Entanglement created by last kernel |
-| 7  | HF   | Hybrid mode active |
-| 12 | IF   | Interference exploited by last kernel |
+| 4  | QF   | Quantum section active (from a preparation to its `qobserve`) |
+| 5  | SF   | Superposition intended by the last quantum operation |
+| 6  | EF   | Entanglement intended by the last quantum operation |
+| 7  | HF   | Hybrid mode: set by `hfork` and `hmerge`, never cleared |
+| 8  | DF   | Decohered: a measurement or a mixed state; cleared by a preparation |
+| 9  | CF   | Collapsed: a measurement result is in a register; cleared by `hreduce` and later quantum operations |
+| 10 | FK   | Forked: set by `hfork`, cleared by `hmerge` |
+| 11 | MG   | Merged: set by `hmerge`, cleared by `hfork` |
+| 12 | IF   | Interference intended by the last quantum operation |
 | 13 | AF   | Atomic section active (set on elected leader between `hatms` and `hatme`) |
 | 14 | NW   | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction was applied |
 
@@ -228,7 +233,7 @@ to its numeric ID for the binary `func` field.
 | 13 | variance  | `varnc` | F (f64) | Distribution variance |
 | 14 | conj_z    | `conjz` | Z (f64,f64) | Complex conjugate: (re, -im) |
 | 15 | negate_z  | `negtz` | Z (f64,f64) | Complex negation: (-re, -im) |
-| 16 | expect    | `expct` | F (f64) | Expectation value: sum_k eigenvalue_k * p_k; eigenvalues from CMEM[R[ctx]..+n] |
+| 16 | expect    | `expct` | F (f64) | Expectation value: sum_k eigenvalue_k * p_k; eigenvalue_k (f64 bits) in CMEM[R[dst] + k], R[dst] being the R register numbered like the F destination |
 
 Output register file depends on the function ID:
 - IDs 0-5: result written to integer register file (R).
@@ -244,18 +249,20 @@ register. Any other H value is a type error.
 
 | ID | Name | Output Type | Description |
 |----|------|-------------|-------------|
-| 0  | `dist` | Dist(Vec<(u16,f64)>) | Full diagonal distribution |
+| 0  | `dist` | Dist(Vec<(u64,f64)>) | Full diagonal distribution (DeviceDist on the wgpu engine) |
 | 1  | `prob` | Float(f64) | Single probability at R[ctx0] |
 | 2  | —      | —          | Reserved: a mode 2 word does not decode |
 | 3  | `sample` | Int(i64) | One basis-state index drawn from the distribution |
 
 ## 9. File Selector IDs (`qencode` file_sel field)
 
-| ID | Name   | Register File | Conversion |
-|----|--------|---------------|------------|
-| 0  | `r_file` | R (integer)   | (val as f64, 0.0) |
-| 1  | `f_file` | F (float)     | (val, 0.0) |
-| 2  | `z_file` | Z (complex)   | (re, im) used directly |
+The source text gives the selector as its number.
+
+| ID | Register File | Conversion |
+|----|---------------|------------|
+| 0  | R (integer)   | (val as f64, 0.0) |
+| 1  | F (float)     | (val, 0.0) |
+| 2  | Z (complex)   | (re, im) used directly |
 
 ## 10. Rotation Axis IDs (`qrot` axis field)
 
@@ -269,9 +276,9 @@ register. Any other H value is a type error.
 
 | ID | Name          | Description |
 |----|---------------|-------------|
-| 0  | arithmetic    | Arithmetic fault (`idiv`/`imod` by zero, or of -2^63 by -1) |
+| 0  | arithmetic    | Arithmetic fault: `idiv`/`imod` by zero, or of -2^63 by -1; `fsqrt` of a negative; `iqcfg` with no valid qubit count |
 | 1  | quantum_error | Quantum fidelity violation |
-| 2  | sync_failure  | Hybrid branch synchronization failure |
+| 2  | sync_failure  | Synchronization failure (reserved: no instruction raises it; failed synchronization is an error) |
 
 ## 12. `qmixed` CMEM Layout
 
