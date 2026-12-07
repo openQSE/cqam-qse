@@ -41,7 +41,7 @@ fn test_sv_uniform() {
 
 #[test]
 fn test_sv_bell() {
-    let sv = Statevector::new_bell();
+    let sv = Statevector::new_bell(2).unwrap();
     let inv_sqrt2 = 1.0 / 2.0_f64.sqrt();
     assert!((sv.amplitude(0).0 - inv_sqrt2).abs() < 1e-12);
     assert!(sv.amplitude(1).0.abs() < 1e-12);
@@ -168,7 +168,7 @@ fn test_sv_purity_always_one() {
     let states = [
         Statevector::new_zero_state(2),
         Statevector::new_uniform(2),
-        Statevector::new_bell(),
+        Statevector::new_bell(2).unwrap(),
         Statevector::new_ghz(3).unwrap(),
     ];
     for (i, sv) in states.iter().enumerate() {
@@ -183,7 +183,7 @@ fn test_sv_purity_always_one() {
 
 #[test]
 fn test_sv_to_density_matrix() {
-    let sv = Statevector::new_bell();
+    let sv = Statevector::new_bell(2).unwrap();
     let dm = sv.to_density_matrix();
 
     assert_eq!(dm.num_qubits(), 2);
@@ -333,7 +333,7 @@ fn test_quantum_register_mixed() {
 fn test_quantum_register_to_density_matrix() {
     use cqam_sim::quantum_register::QuantumRegister;
 
-    let sv = Statevector::new_bell();
+    let sv = Statevector::new_bell(2).unwrap();
     let qr = QuantumRegister::Pure(sv);
     let dm = qr.to_density_matrix();
 
@@ -345,7 +345,7 @@ fn test_quantum_register_to_density_matrix() {
 fn test_quantum_register_get_element() {
     use cqam_sim::quantum_register::QuantumRegister;
 
-    let sv = Statevector::new_bell();
+    let sv = Statevector::new_bell(2).unwrap();
     let qr_pure = QuantumRegister::Pure(sv.clone());
     let qr_mixed = QuantumRegister::Mixed(sv.to_density_matrix());
 
@@ -388,7 +388,7 @@ fn test_entanglement_product_state() {
 #[test]
 fn test_entanglement_bell_state() {
     // (|00> + |11>)/sqrt(2) is maximally entangled.
-    let sv = Statevector::new_bell();
+    let sv = Statevector::new_bell(2).unwrap();
     assert!(sv.is_any_qubit_entangled(), "Bell state should be entangled");
     let min_purity = sv.min_single_qubit_purity();
     assert!(
@@ -422,7 +422,7 @@ fn test_entanglement_ghz_3qubit() {
 #[test]
 fn test_entanglement_partial() {
     // Bell(q0,q1) tensor |0>(q2): entanglement between q0 and q1, q2 is separable.
-    let bell = Statevector::new_bell();
+    let bell = Statevector::new_bell(2).unwrap();
     let zero = Statevector::new_zero_state(1);
     let sv = bell.tensor_product(&zero).unwrap();
 

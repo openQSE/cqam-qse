@@ -3638,3 +3638,23 @@ fn bell_and_ghz_need_two_qubits() {
         }
     }
 }
+
+#[test]
+fn bell_pairs_qubits_0_and_1_of_a_full_register() {
+    for mixed in [false, true] {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        ctx.config.default_qubits = 3;
+        ctx.config.force_density_matrix = mixed;
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Bell }, &mut backend)
+            .unwrap();
+        let q = ctx.qregs[0].unwrap();
+        assert_eq!(backend.num_qubits(q).unwrap(), 3);
+        // (|000> + |110>)/sqrt(2): qubit 0 is the most significant bit.
+        let probs = backend.diagonal_probabilities(q).unwrap();
+        for (k, p) in probs.iter().enumerate() {
+            let expected = if k == 0 || k == 6 { 0.5 } else { 0.0 };
+            assert!((p - expected).abs() < 1e-12, "mixed {}: P({}) = {}", mixed, k, p);
+        }
+    }
+}

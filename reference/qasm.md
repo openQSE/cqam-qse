@@ -150,7 +150,7 @@ not branch where the program does.
 |------|------|
 | `qprep q0, zero` | distribution comment, then `reset q0;` |
 | `qprep q0, uniform` | distribution comment, `reset q0;`, then `h` on each qubit |
-| `qprep q0, bell` | distribution comment, `reset q0;`, `h q0[0];`, `cx q0[0], q0[1];` (2-qubit registers only: the VM's bell register has 2 qubits) |
+| `qprep q0, bell` | distribution comment, `reset q0;`, `h q0[0];`, `cx q0[0], q0[1];` |
 | `qprep q0, ghz` | distribution comment, `reset q0;`, `h q0[0];`, then `cx q0[0], q0[i];` for each other qubit (at least 2 qubits) |
 | `qprepr q0, r0` | `// @cqam.qprepr Q0 = prep(R[0]);` (distribution chosen at run time: no QASM equivalent) |
 | `qprepn q0, 0, r1` | `// @cqam.qprepn Q0 = prep(dist=zero, qubits=R1)` (register size chosen at run time: no QASM equivalent) |

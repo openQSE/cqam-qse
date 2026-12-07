@@ -142,13 +142,17 @@ impl QuantumRegister {
         }
     }
 
-    /// Create the Bell state (|00> + |11>)/sqrt(2).
-    pub fn new_bell(force_dm: bool) -> Self {
-        if force_dm {
-            QuantumRegister::Mixed(DensityMatrix::new_bell())
+    /// Create the Bell pair (|00> + |11>)/sqrt(2) on qubits 0 and 1 of
+    /// `num_qubits`, the others |0>.
+    ///
+    /// Returns Err if num_qubits < 2.
+    pub fn new_bell(num_qubits: u8, force_dm: bool) -> Result<Self, CqamError> {
+        let pure = Statevector::new_bell(num_qubits)?;
+        Ok(if force_dm {
+            QuantumRegister::Mixed(DensityMatrix::from_statevector(pure.amplitudes())?)
         } else {
-            QuantumRegister::Pure(Statevector::new_bell())
-        }
+            QuantumRegister::Pure(pure)
+        })
     }
 
     /// Create the GHZ state (|0...0> + |1...1>)/sqrt(2).

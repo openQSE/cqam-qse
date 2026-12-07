@@ -48,7 +48,7 @@ impl StateEngine for CpuEngine {
         Ok(match dist {
             DistId::Uniform => QuantumRegister::new_uniform(num_qubits, mixed),
             DistId::Zero => QuantumRegister::new_zero_state(num_qubits, mixed),
-            DistId::Bell => QuantumRegister::new_bell(mixed),
+            DistId::Bell => QuantumRegister::new_bell(num_qubits, mixed)?,
             DistId::Ghz => QuantumRegister::new_ghz(num_qubits, mixed)?,
         })
     }

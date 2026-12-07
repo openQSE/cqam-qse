@@ -161,7 +161,7 @@ Unassigned: 0x3F, 0x50, 0x5F, 0x6B-0xFF.
 |----|---------|-------------|
 | 0  | `zero`  | Delta distribution at \|0\> |
 | 1  | `unif`  | Equal probability over all basis states (also `uniform`) |
-| 2  | `bell`  | Correlated pair: P(00) = P(11) = 0.5 |
+| 2  | `bell`  | Bell pair on qubits 0 and 1: P(00...0) = P(110...0) = 0.5 |
 | 3  | `ghzs`  | GHZ state: P(0000) = P(1111) = 0.5 (also `ghz`) |
 
 ## 5. Kernel IDs (`qkernel` / `qkernelf` / `qkernelz` kernel field)

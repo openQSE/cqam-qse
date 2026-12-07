@@ -548,8 +548,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         force_mixed: bool,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         if force_mixed || self.force_density_matrix {
-            let qubits = if dist == DistId::Bell { 2 } else { num_qubits };
-            self.check_density_matrix_size("QPREP", qubits)?;
+            self.check_density_matrix_size("QPREP", num_qubits)?;
         }
         let mut state = self.engine.prepare(dist, num_qubits, force_mixed)?;
         // Prep noise: exact channels on a density matrix, or one sampled

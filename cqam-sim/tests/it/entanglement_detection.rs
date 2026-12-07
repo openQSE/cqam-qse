@@ -10,7 +10,7 @@ use cqam_sim::statevector::Statevector;
 #[test]
 fn test_qr_is_entangled_pure_bell() {
     // Pure(Statevector) Bell state should be entangled.
-    let qr = QuantumRegister::Pure(Statevector::new_bell());
+    let qr = QuantumRegister::Pure(Statevector::new_bell(2).unwrap());
     assert!(qr.is_entangled(), "Pure Bell state QuantumRegister should report entanglement");
 }
 

@@ -833,8 +833,8 @@ fn test_emit_qprep_zero_dist() {
     assert_eq!(lines[1..], ["reset q1;"]);
 }
 
-/// bell and ghz are their circuits; bell, a 2-qubit register in the VM, has
-/// none on registers of another size.
+/// bell and ghz are their circuits; bell entangles qubits 0 and 1 of a
+/// register of any size.
 #[test]
 fn test_emit_qprep_entangled() {
     let three = EmitConfig { qubits: Some(3), ..fragment_config() };
@@ -848,10 +848,7 @@ fn test_emit_qprep_entangled() {
         bell.to_qasm(&fragment_config())[1..],
         ["reset q0;", "h q0[0];", "cx q0[0], q0[1];"]
     );
-    assert_eq!(
-        bell.to_qasm(&three)[1],
-        "// no QASM circuit: bell prepares a 2-qubit register; the registers have 3"
-    );
+    assert_eq!(bell.to_qasm(&three)[1..], ["reset q0;", "h q0[0];", "cx q0[0], q0[1];"]);
 }
 
 #[test]
@@ -1278,8 +1275,8 @@ fn test_emit_qasm_lists_what_it_does_not_implement() {
         .iter()
         .map(|u| (u.index, u.reason.split(':').next().unwrap()))
         .collect();
-    assert_eq!(listed, [(1, "ildm"), (3, "qprep"), (5, "qcnot"), (6, "jif")]);
-    assert!(emitted.unsupported[2].reason.contains("moves the state"), "{:?}", emitted.unsupported);
+    assert_eq!(listed, [(1, "ildm"), (5, "qcnot"), (6, "jif")]);
+    assert!(emitted.unsupported[1].reason.contains("moves the state"), "{:?}", emitted.unsupported);
     assert_eq!(emitted.qasm, emit_qasm_program(&program, &three));
 }
 

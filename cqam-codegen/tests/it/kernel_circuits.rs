@@ -152,11 +152,13 @@ fn prep_circuits_match_the_simulator() {
             let expected = match dist {
                 DistId::Zero => Statevector::new_zero_state(qubits),
                 DistId::Uniform => Statevector::new_uniform(qubits),
-                DistId::Bell if qubits == 2 => Statevector::new_bell(),
-                DistId::Bell => {
-                    assert!(prep_circuit(dist, qubits).is_err(), "bell on {qubits} qubits");
-                    continue;
-                }
+                DistId::Bell => match Statevector::new_bell(qubits) {
+                    Ok(state) => state,
+                    Err(_) => {
+                        assert!(prep_circuit(dist, qubits).is_err(), "bell on {qubits} qubits");
+                        continue;
+                    }
+                },
                 DistId::Ghz => match Statevector::new_ghz(qubits) {
                     Ok(state) => state,
                     Err(_) => {
@@ -182,5 +184,5 @@ fn prep_circuits_match_the_simulator() {
             prepared.push((dist, qubits));
         }
     }
-    assert_eq!(prepared.len(), 5 + 5 + 1 + 4);
+    assert_eq!(prepared.len(), 5 + 5 + 4 + 4);
 }

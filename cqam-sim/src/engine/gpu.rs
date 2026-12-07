@@ -148,8 +148,7 @@ impl StateEngine for WgpuEngine {
     }
 
     fn prepare(&self, dist: DistId, num_qubits: u8, mixed: bool) -> Result<GpuState, CqamError> {
-        let qubits = if dist == DistId::Bell { 2 } else { num_qubits };
-        self.check_size(qubits, mixed)?;
+        self.check_size(num_qubits, mixed)?;
         self.upload(&CpuEngine.prepare(dist, num_qubits, mixed)?)
     }
 

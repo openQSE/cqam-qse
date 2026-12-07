@@ -73,13 +73,15 @@ pub fn prep_circuit(dist: DistId, qubits: u8) -> Result<Vec<Gate>, String> {
     match dist {
         DistId::Zero => {}
         DistId::Uniform => gates.extend((0..qubits).map(Gate::H)),
-        DistId::Bell if qubits != 2 => {
-            return Err(format!("bell prepares a 2-qubit register; the registers have {}", qubits));
+        DistId::Bell | DistId::Ghz if qubits < 2 => {
+            return Err(format!(
+                "{} needs at least 2 qubits; the registers have {}",
+                dist.name(),
+                qubits
+            ));
         }
-        DistId::Ghz if qubits < 2 => {
-            return Err(format!("ghz needs at least 2 qubits; the registers have {}", qubits));
-        }
-        DistId::Bell | DistId::Ghz => {
+        DistId::Bell => gates.extend([Gate::H(0), Gate::Cx { control: 0, target: 1 }]),
+        DistId::Ghz => {
             gates.push(Gate::H(0));
             gates.extend((1..qubits).map(|target| Gate::Cx { control: 0, target }));
         }

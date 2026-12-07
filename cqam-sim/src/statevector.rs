@@ -63,11 +63,24 @@ impl Statevector {
         Self { num_qubits, amplitudes }
     }
 
-    /// Create a Bell state (|00> + |11>)/sqrt(2).
-    pub fn new_bell() -> Self {
+    /// Create the Bell pair (|00> + |11>)/sqrt(2) on qubits 0 and 1 of
+    /// `num_qubits`, the others |0>: (|00...0> + |110...0>)/sqrt(2), qubit 0
+    /// being the most significant bit.
+    ///
+    /// Returns Err if num_qubits < 2 or > MAX_SV_QUBITS.
+    pub fn new_bell(num_qubits: u8) -> Result<Self, CqamError> {
+        if !(2..=MAX_SV_QUBITS).contains(&num_qubits) {
+            return Err(CqamError::QubitLimitExceeded {
+                instruction: "Statevector::new_bell".to_string(),
+                required: num_qubits,
+                max: MAX_SV_QUBITS,
+            });
+        }
         let inv_sqrt2 = 1.0 / 2.0_f64.sqrt();
-        let amplitudes = vec![C64(inv_sqrt2, 0.0), C64::ZERO, C64::ZERO, C64(inv_sqrt2, 0.0)];
-        Self { num_qubits: 2, amplitudes }
+        let mut amplitudes = vec![C64::ZERO; 1usize << num_qubits];
+        amplitudes[0] = C64(inv_sqrt2, 0.0);
+        amplitudes[0b11 << (num_qubits - 2)] = C64(inv_sqrt2, 0.0);
+        Ok(Self { num_qubits, amplitudes })
     }
 
     /// Create a GHZ state (|0...0> + |1...1>)/sqrt(2).
