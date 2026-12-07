@@ -295,9 +295,6 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         HybridValue::Float(x) => {
                             $ctx.iregs.set($dst, ($body)(x))?;
                         }
-                        HybridValue::Complex(C64(re, _im)) => {
-                            $ctx.iregs.set($dst, ($body)(re))?;
-                        }
                         HybridValue::Dist(ref entries) => {
                             $ctx.iregs.set($dst, ($body)(dist_mean(entries)))?;
                         }
@@ -314,7 +311,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                             return Err(CqamError::TypeMismatch {
                                 instruction: concat!("HREDUCE/", $name).to_string(),
                                 detail: format!(
-                                    "expected Float, Complex, Dist, or Int, got {:?}",
+                                    "expected Float, Int or a distribution, got {:?}",
                                     $val
                                 ),
                             });
@@ -326,17 +323,14 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             macro_rules! hreduce_complex_to_float {
                 ($val:expr, $name:expr, $body:expr, $ctx:expr, $dst:expr) => {
                     match *$val {
-                        HybridValue::Complex(C64(re, im)) => {
-                            $ctx.fregs.set($dst, ($body)(re, im))?;
-                        }
+                        // A float x is the complex number x + 0i.
                         HybridValue::Float(v) => {
-                            // Float is a real value — treat as Complex(v, 0.0)
                             $ctx.fregs.set($dst, ($body)(v, 0.0))?;
                         }
                         _ => {
                             return Err(CqamError::TypeMismatch {
                                 instruction: concat!("HREDUCE/", $name).to_string(),
-                                detail: format!("expected Complex or Float, got {:?}", $val),
+                                detail: format!("expected Float, got {:?}", $val),
                             });
                         }
                     }
@@ -473,23 +467,22 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 }
 
                 ReduceFn::ConjZ => match *hybrid_val {
-                    HybridValue::Complex(C64(re, im)) => ctx.zregs.set(*dst, C64(re, -im))?,
+                    // A float x is the complex number x + 0i.
                     HybridValue::Float(v) => ctx.zregs.set(*dst, C64(v, 0.0))?,
                     _ => {
                         return Err(CqamError::TypeMismatch {
                             instruction: "HREDUCE/CONJ_Z".to_string(),
-                            detail: format!("expected Complex or Float, got {:?}", hybrid_val),
+                            detail: format!("expected Float, got {:?}", hybrid_val),
                         });
                     }
                 },
 
                 ReduceFn::NegateZ => match *hybrid_val {
-                    HybridValue::Complex(C64(re, im)) => ctx.zregs.set(*dst, C64(-re, -im))?,
                     HybridValue::Float(v) => ctx.zregs.set(*dst, C64(-v, 0.0))?,
                     _ => {
                         return Err(CqamError::TypeMismatch {
                             instruction: "HREDUCE/NEGATE_Z".to_string(),
-                            detail: format!("expected Complex or Float, got {:?}", hybrid_val),
+                            detail: format!("expected Float, got {:?}", hybrid_val),
                         });
                     }
                 },

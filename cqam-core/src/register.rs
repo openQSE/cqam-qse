@@ -194,10 +194,6 @@ pub enum HybridValue {
     /// Float value (from reduction or direct write).
     Float(f64),
 
-    /// Complex value. No instruction writes one since the AMP observe mode
-    /// was removed; HREDUCE's complex reductions still accept it.
-    Complex(C64),
-
     /// Probability distribution over basis states.
     /// Each entry is (basis_state: u64, probability: f64).
     /// This is the primary output of QObserve.

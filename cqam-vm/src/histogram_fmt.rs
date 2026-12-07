@@ -1,6 +1,5 @@
 //! Histogram formatting for ECALL PRINT_HIST.
 
-use cqam_core::complex::C64;
 use cqam_core::register::HybridValue;
 use cqam_core::shot::ShotHistogram;
 
@@ -26,13 +25,6 @@ pub fn format_histogram(
             format!("H{}: |{:0width$b}> (single sample)", h_index, *k as u64, width = width,)
         }
         HybridValue::Float(f) => format!("H{}: {:.6}", h_index, f),
-        HybridValue::Complex(C64(re, im)) => {
-            if *im >= 0.0 {
-                format!("H{}: ({:.6} + {:.6}i)", h_index, re, im)
-            } else {
-                format!("H{}: ({:.6} - {:.6}i)", h_index, re, im.abs())
-            }
-        }
         HybridValue::Dist(entries) => format_dist(h_index, entries, mode, top_k, num_qubits),
         HybridValue::Hist(hist) => format_hist(h_index, hist, mode, top_k, num_qubits),
         HybridValue::DeviceDist(dist) => match dist.0.read() {

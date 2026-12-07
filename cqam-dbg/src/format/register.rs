@@ -4,7 +4,6 @@
 //! quantum register values, including change detection styling.
 #![allow(dead_code)]
 
-use cqam_core::complex::C64;
 use cqam_core::quantum_backend::QRegHandle;
 use cqam_core::register::HybridValue;
 
@@ -46,14 +45,12 @@ pub fn format_complex(re: f64, im: f64) -> String {
 /// - `Empty` -> "---"
 /// - `Int(n)` -> "n"
 /// - `Float(f)` -> "f"
-/// - `Complex(re, im)` -> "(re,im)"
 /// - `Dist(entries)` -> "Dist(N)" where N is the number of entries
 pub fn format_hybrid(value: &HybridValue) -> String {
     match value {
         HybridValue::Empty => "---".to_string(),
         HybridValue::Int(n) => format!("{}", n),
         HybridValue::Float(f) => format_float(*f),
-        HybridValue::Complex(C64(re, im)) => format_complex(*re, *im),
         HybridValue::Dist(entries) => format!("Dist({})", entries.len()),
         HybridValue::DeviceDist(_) => "Dist(on device)".to_string(),
         HybridValue::Hist(hist) => {

@@ -236,6 +236,10 @@ Output register file depends on the function ID:
 - IDs 11-12: result written to integer register file (R).
 - IDs 14-15: result written to complex register file (Z).
 
+The complex functions (6-9, 14 and 15) take a Float H value x as the
+complex number x + 0i: no instruction puts a complex value in an H
+register. Any other H value is a type error.
+
 ## 8. Observation Mode IDs (`qobserve` mode field)
 
 | ID | Name | Output Type | Description |

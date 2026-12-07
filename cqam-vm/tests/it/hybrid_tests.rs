@@ -185,28 +185,41 @@ fn test_hreduce_negate() {
     assert_eq!(ctx.iregs.get(1).unwrap(), -3);
 }
 
+/// The complex reductions take a float H value x as x + 0i.
 #[test]
-fn test_hreduce_magnitude() {
+fn test_hreduce_magnitude_and_phase() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(C64(3.0, 4.0))).unwrap();
+    ctx.hregs.set(0, HybridValue::Float(-5.0)).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    execute_hybrid(
-        &mut ctx,
-        &Instruction::HReduce { src: 0, dst: 0, func: ReduceFn::Magnitude },
-        &mut fm,
-        &mut backend,
-    )
-    .unwrap();
+    for (dst, func) in [(0, ReduceFn::Magnitude), (1, ReduceFn::Phase)] {
+        let reduce = Instruction::HReduce { src: 0, dst, func };
+        execute_hybrid(&mut ctx, &reduce, &mut fm, &mut backend).unwrap();
+    }
 
     assert!((ctx.fregs.get(0).unwrap() - 5.0).abs() < 1e-10);
+    assert!((ctx.fregs.get(1).unwrap() - std::f64::consts::PI).abs() < 1e-10);
+}
+
+#[test]
+fn test_complex_reductions_reject_a_distribution() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    ctx.hregs.set(0, HybridValue::Dist(vec![(0, 1.0)])).unwrap();
+
+    let mut fm = ForkManager::new();
+    let mut backend = SimulationBackend::new();
+    for func in [ReduceFn::Magnitude, ReduceFn::ConjZ, ReduceFn::NegateZ] {
+        let reduce = Instruction::HReduce { src: 0, dst: 0, func };
+        let err = execute_hybrid(&mut ctx, &reduce, &mut fm, &mut backend).unwrap_err();
+        assert!(err.to_string().contains("expected Float, got Dist"), "{}", err);
+    }
 }
 
 #[test]
 fn test_hreduce_real_imag() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(C64(3.125, 2.625))).unwrap();
+    ctx.hregs.set(0, HybridValue::Float(3.125)).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -226,7 +239,7 @@ fn test_hreduce_real_imag() {
         &mut backend,
     )
     .unwrap();
-    assert!((ctx.fregs.get(1).unwrap() - 2.625).abs() < 1e-10);
+    assert_eq!(ctx.fregs.get(1).unwrap(), 0.0);
 }
 
 #[test]
@@ -672,7 +685,7 @@ fn test_hfork_spmd_divergent_paths() {
 #[test]
 fn test_hreduce_conj_z() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(C64(3.0, 4.0))).unwrap();
+    ctx.hregs.set(0, HybridValue::Float(3.0)).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -684,16 +697,14 @@ fn test_hreduce_conj_z() {
     )
     .unwrap();
 
-    // conj(3+4i) = 3-4i -> written to Z[0]
-    let C64(re, im) = ctx.zregs.get(0).unwrap();
-    assert!((re - 3.0).abs() < 1e-10, "re should be 3.0, got {}", re);
-    assert!((im - (-4.0)).abs() < 1e-10, "im should be -4.0, got {}", im);
+    // conj(3+0i) = 3-0i -> written to Z[0]
+    assert_eq!(ctx.zregs.get(0).unwrap(), C64(3.0, 0.0));
 }
 
 #[test]
 fn test_hreduce_negate_z() {
     let mut ctx = ExecutionContext::new(vec![]);
-    ctx.hregs.set(0, HybridValue::Complex(C64(3.0, 4.0))).unwrap();
+    ctx.hregs.set(0, HybridValue::Float(3.0)).unwrap();
 
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
@@ -705,10 +716,8 @@ fn test_hreduce_negate_z() {
     )
     .unwrap();
 
-    // negate(3+4i) = -3-4i -> written to Z[1]
-    let C64(re, im) = ctx.zregs.get(1).unwrap();
-    assert!((re - (-3.0)).abs() < 1e-10, "re should be -3.0, got {}", re);
-    assert!((im - (-4.0)).abs() < 1e-10, "im should be -4.0, got {}", im);
+    // negate(3+0i) = -3+0i -> written to Z[1]
+    assert_eq!(ctx.zregs.get(1).unwrap(), C64(-3.0, 0.0));
 }
 
 #[test]

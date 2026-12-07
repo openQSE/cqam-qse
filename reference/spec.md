@@ -37,7 +37,7 @@ Design philosophy:
 | FloatRegFile | `f0-f15` | 16 | f64 | Floating-point arithmetic |
 | ComplexRegFile | `z0-z15` | 16 | C64 (re, im: f64) | Complex number arithmetic |
 | Quantum registers | `q0-q7` | 8 | Option\<QRegHandle\> | A pure or mixed state the backend holds (see 6.1) |
-| HybridRegFile | `h0-h7` | 8 | HybridValue | Measurement results (Dist, DeviceDist, Hist, Int, Float, Complex, Empty) |
+| HybridRegFile | `h0-h7` | 8 | HybridValue | Measurement results (Dist, DeviceDist, Hist, Int, Float, Empty) |
 
 ### 2.3 Memory Banks
 
@@ -471,6 +471,10 @@ Syntax: `hreduce mnem, h_src, r/f/z_dst` (e.g., `hreduce argmx, h0, r2`).
 | 10-13 | Distribution | F[dst] or R[dst] | `meant` (F), `modev` (R), `argmx` (R), `varnc` (F) |
 | 14-15 | Complex-to-Complex | Z[dst] (f64, f64) | `conjz`, `negtz` |
 | 16 | Expectation | F[dst] (f64) | `expct`: sum_k eigenvalue_k * p_k |
+
+The complex functions (6-9, 14 and 15) take a Float H value x as the
+complex number x + 0i: no instruction puts a complex value in an H
+register. Any other H value is a type error.
 
 The `expct` function (ID 16) reads `n` eigenvalues as f64 from CMEM starting
 at R[ctx], where n is the distribution length, and computes the weighted sum

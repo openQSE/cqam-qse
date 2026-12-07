@@ -412,6 +412,10 @@ Output register file depends on the function ID:
 - IDs 11-12: result written to integer register file (R).
 - IDs 14-15: result written to complex register file (Z).
 
+The complex functions (6-9, 14 and 15) take a Float H value x as the
+complex number x + 0i: no instruction puts a complex value in an H
+register. Any other H value is a type error.
+
 | Name | ID | Mnemonic | Input | Output | Formula |
 |------|----|----------|-------|--------|---------|
 | `round` | 0 | `round` | Float/Int H value | R | round to nearest integer |
@@ -420,16 +424,16 @@ Output register file depends on the function ID:
 | `trunc` | 3 | `trunc` | Float/Int H value | R | truncate toward zero |
 | `ABS` | 4 | `absol` | Float/Int H value | R | absolute value as integer |
 | `NEGATE` | 5 | `negat` | Float/Int H value | R | negate as integer |
-| `MAGNITUDE` | 6 | `magni` | Complex H value | F | sqrt(re^2 + im^2) |
-| `phase` | 7 | `phase` | Complex H value | F | atan2(im, re) |
-| `REAL` | 8 | `realp` | Complex H value | F | real part |
-| `IMAG` | 9 | `imagp` | Complex H value | F | imaginary part |
+| `MAGNITUDE` | 6 | `magni` | Float H value (x + 0i) | F | sqrt(re^2 + im^2) |
+| `phase` | 7 | `phase` | Float H value (x + 0i) | F | atan2(im, re) |
+| `REAL` | 8 | `realp` | Float H value (x + 0i) | F | real part |
+| `IMAG` | 9 | `imagp` | Float H value (x + 0i) | F | imaginary part |
 | `MEAN` | 10 | `meant` | Dist H value | F | sum(x_k * p_k) |
 | `MODE` | 11 | `modev` | Dist H value | R | most probable basis state |
 | `ARGMAX` | 12 | `argmx` | Dist H value | R | index of most probable state |
 | `VARIANCE` | 13 | `varnc` | Dist H value | F | sum(p_k * (x_k - mean)^2) |
-| `CONJ_Z` | 14 | `conjz` | Complex H value | Z | Z[dst] = (re, -im) |
-| `NEGATE_Z` | 15 | `negtz` | Complex H value | Z | Z[dst] = (-re, -im) |
+| `CONJ_Z` | 14 | `conjz` | Float H value (x + 0i) | Z | Z[dst] = (re, -im) |
+| `NEGATE_Z` | 15 | `negtz` | Float H value (x + 0i) | Z | Z[dst] = (-re, -im) |
 | `EXPECT` | 16 | `expct` | Dist H value | F | sum_k eigenvalue_k * p_k; eigenvalues from CMEM[R[ctx]..+n] |
 
 ### 4.6 Observation Mode IDs (`ObserveMode`, used by `qobserve`)

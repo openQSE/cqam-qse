@@ -177,12 +177,6 @@ fn test_hybrid_value_float() {
 }
 
 #[test]
-fn test_hybrid_value_complex() {
-    let val = HybridValue::Complex(C64(1.0, -1.0));
-    assert!(matches!(val, HybridValue::Complex(C64(re, im)) if re == 1.0 && im == -1.0));
-}
-
-#[test]
 fn test_hybrid_value_dist() {
     let val = HybridValue::Dist(vec![(0u64, 0.5), (1, 0.5)]);
     if let HybridValue::Dist(ref d) = val {

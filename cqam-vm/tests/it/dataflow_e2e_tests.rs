@@ -443,22 +443,12 @@ fn test_e2e_qphase_preserves_probabilities() {
 }
 
 // =============================================================================
-// Test 13: CONJ_Z and NEGATE_Z reductions (via ZLDI -> Z-register directly)
+// Test 13: CONJ_Z and NEGATE_Z reductions on a float H value
 // =============================================================================
 
-/// Verify the Z-file reduction functions operate on Complex values from Z-registers.
-/// Previously tested via QOBSERVE(AMP) (removed from ISA). Now uses ZLDI to
-/// place a known complex value into H0 directly, then reduces.
-///
-///   ZLDI Z0, 1, 0  (H0 seed value, but we set H0 directly via ZLDI + load)
-///
-/// Strategy: Use ZLDI to set Z0 = (0.5, 0.0), then use a HREDUCE on a
-/// HybridValue::Complex placed directly via a QOBSERVE(PROB) followed by a
-/// manual verify, OR simply test ConjZ/NegateZ on a Complex value already in H.
-///
-/// Since H-registers only accept Complex from backend observe results, we use
-/// QPREP + QOBSERVE(PROB) to get a Float into H0, then verify CONJ_Z and
-/// NEGATE_Z accept Float (treating it as Complex(v, 0.0)).
+/// The Z-file reductions take a float H value x as the complex number x + 0i;
+/// no instruction puts a complex value in an H register. QPREP and
+/// QOBSERVE(PROB) put P(0) = 1.0 into H0.
 ///
 /// Assertions:
 ///   - Z0 = (prob, 0.0) via CONJ_Z (identity on real-valued input)
