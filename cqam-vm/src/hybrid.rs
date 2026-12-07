@@ -213,13 +213,15 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
 
             if ctx.thread_id == 0 {
                 // Thread 0: join all workers
-                fork_mgr.join_all()?;
+                let joined = fork_mgr.join_all();
                 fork_mgr.set_monitor(None);
 
-                // Workers halted by unhandled traps are reported with thread 0's.
+                // Workers halted by unhandled traps are reported with thread
+                // 0's, even when another worker failed.
                 for worker in fork_mgr.take_completed() {
                     ctx.unhandled_traps.extend(worker.unhandled_traps);
                 }
+                joined?;
 
                 // Write back shared memory to thread 0's CMEM
                 if let Some(sm) = fork_mgr.take_shared_mem() {

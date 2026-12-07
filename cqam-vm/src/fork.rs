@@ -67,21 +67,20 @@ impl ForkManager {
         }
     }
 
-    /// Join all active fork threads and collect their final contexts.
+    /// Join all active fork threads, moving the final context of each that
+    /// finished into `self.completed_forks`, whatever the others did: a
+    /// worker halted by a trap is reported even when another failed.
     ///
-    /// On success, moves all results into `self.completed_forks`.
-    /// On first error, remaining threads are still joined to avoid leaks.
+    /// # Errors
+    ///
+    /// The first failed worker's error, after every thread is joined.
     pub fn join_all(&mut self) -> Result<(), CqamError> {
         let handles: Vec<_> = std::mem::take(&mut self.active_forks);
         let mut first_error: Option<CqamError> = None;
 
         for handle in handles {
             match handle.join() {
-                Ok(Ok(ctx)) => {
-                    if first_error.is_none() {
-                        self.completed_forks.push(ctx);
-                    }
-                }
+                Ok(Ok(ctx)) => self.completed_forks.push(ctx),
                 Ok(Err(e)) => {
                     if first_error.is_none() {
                         first_error = Some(match e {

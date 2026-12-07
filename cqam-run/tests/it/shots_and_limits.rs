@@ -251,6 +251,28 @@ fn a_looping_worker_is_stopped_by_the_cycle_limit() {
 }
 
 #[test]
+fn a_workers_trap_is_kept_when_another_worker_runs_out_of_cycles() {
+    // One worker halts at a division by zero; the other spins until the
+    // cycle limit stops the run. The trap is reported either way round.
+    for (one, two) in [("fault", "spin"), ("spin", "fault")] {
+        let src = format!(
+            "#! threads 3\nhfork\nitid r0\nildi r1, 1\nieq r2, r0, r1\njif r2, {one}\n\
+             ildi r1, 2\nieq r2, r0, r1\njif r2, {two}\nhmerge\nhalt\n\
+             fault:\nildi r3, 0\nidiv r4, r1, r3\nhmerge\nhalt\nspin:\njmp spin\n"
+        );
+        let result = run(&src, &SimConfig { max_cycles: Some(200), ..SimConfig::default() });
+        let spinner = if one == "spin" { 1 } else { 2 };
+        assert!(
+            matches!(result.stop, Some(EarlyStop::CycleLimit { thread, .. }) if thread == spinner),
+            "{:?}",
+            result.stop
+        );
+        let traps: Vec<_> = result.ctx().unhandled_traps.iter().map(|t| t.thread_id).collect();
+        assert_eq!(traps, vec![3 - spinner], "{} first", one);
+    }
+}
+
+#[test]
 fn binary_exits_with_status_4_at_the_cycle_limit() {
     let dir = std::env::temp_dir().join(format!("cqam-run-limits-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
