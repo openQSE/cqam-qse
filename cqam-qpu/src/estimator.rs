@@ -5,70 +5,7 @@
 //! converged to within the requested credible interval.
 
 use crate::traits::ConvergenceCriterion;
-use std::collections::{BTreeMap, BTreeSet};
-
-// =============================================================================
-// z-score
-// =============================================================================
-
-/// The z-score of a two-sided credible interval of probability
-/// `confidence`: Phi^{-1}((1 + confidence) / 2), Phi the standard normal
-/// distribution. 0 for a confidence of 0 or less, infinite for 1 or more
-/// (an interval no number of shots narrows).
-fn z_score(confidence: f64) -> f64 {
-    if confidence >= 1.0 {
-        return f64::INFINITY;
-    }
-    inverse_normal(((1.0 + confidence) / 2.0).max(0.5))
-}
-
-/// Phi^{-1}(p) for p in (0, 1), by Acklam's rational approximation
-/// (relative error below 1.2e-9).
-#[allow(clippy::excessive_precision)]
-fn inverse_normal(p: f64) -> f64 {
-    const A: [f64; 6] = [
-        -3.969683028665376e+01,
-        2.209460984245205e+02,
-        -2.759285104469687e+02,
-        1.383577518672690e+02,
-        -3.066479806614716e+01,
-        2.506628277459239e+00,
-    ];
-    const B: [f64; 5] = [
-        -5.447609879822406e+01,
-        1.615858368580409e+02,
-        -1.556989798598866e+02,
-        6.680131188771972e+01,
-        -1.328068155288572e+01,
-    ];
-    const C: [f64; 6] = [
-        -7.784894002430293e-03,
-        -3.223964580411365e-01,
-        -2.400758277161838e+00,
-        -2.549732539343734e+00,
-        4.374664141464968e+00,
-        2.938163982698783e+00,
-    ];
-    const D: [f64; 4] = [
-        7.784695709041462e-03,
-        3.224671290700398e-01,
-        2.445134137142996e+00,
-        3.754408661907416e+00,
-    ];
-    const P_LOW: f64 = 0.02425;
-    let poly = |coeffs: &[f64], x: f64| coeffs.iter().fold(0.0, |acc, &c| acc * x + c);
-    // The tails share one rational function of q = sqrt(-2 ln(tail)).
-    let tail = |q: f64| poly(&C, q) / (poly(&D, q) * q + 1.0);
-    if p < P_LOW {
-        tail((-2.0 * p.ln()).sqrt())
-    } else if p <= 1.0 - P_LOW {
-        let q = p - 0.5;
-        let r = q * q;
-        poly(&A, r) * q / (poly(&B, r) * r + 1.0)
-    } else {
-        -tail((-2.0 * (1.0 - p).ln()).sqrt())
-    }
-}
+use std::collections::BTreeMap;
 
 // =============================================================================
 // Beta distribution
@@ -185,6 +122,20 @@ fn mass_within(c: u64, n: u64, e: f64) -> f64 {
     beta_cdf(p + e, a, b) - beta_cdf(p - e, a, b)
 }
 
+/// The posterior probability that some outcome's probability lies further
+/// than `e` from its estimate, after `n` shots in which `outcomes[c]`
+/// outcomes were seen `c` times. By Bonferroni's inequality it is at most
+/// the sum of each outcome's chance, which is what is returned (capped at
+/// 1). The outcomes not seen are one more, by their total probability;
+/// with a single outcome seen that is 1 minus its probability, the same
+/// statement as its own.
+fn chance_any_is_off(outcomes: &BTreeMap<u64, u64>, n: u64, e: f64) -> f64 {
+    let off = |c: u64| (1.0 - mass_within(c, n, e)).max(0.0);
+    let seen: f64 = outcomes.iter().map(|(&c, &k)| k as f64 * off(c)).sum();
+    let unseen = if outcomes.values().sum::<u64>() > 1 { off(0) } else { 0.0 };
+    (seen + unseen).min(1.0)
+}
+
 // =============================================================================
 // BayesianEstimator
 // =============================================================================
@@ -217,14 +168,21 @@ impl BayesianEstimator {
         }
     }
 
-    /// The shots, N + 2, for which an outcome with posterior mean `p`
-    /// reaches max_error by the normal approximation: its posterior's
-    /// standard deviation sqrt(p (1 - p) / (N + 2)) times z is max_error.
-    /// A 50/50 split needs the most: z^2 / (4 max_error^2).
-    fn shots_needed(&self, p: f64) -> f64 {
-        let z = z_score(self.criterion.confidence);
-        let max_error = self.criterion.max_error;
-        z * z * p * (1.0 - p) / (max_error * max_error)
+    /// Whether the estimates would have converged after `n` shots in all,
+    /// had the outcomes kept their frequencies: at `n` = the shots so far,
+    /// whether they have.
+    fn converged_at(&self, n: u64) -> bool {
+        let mut outcomes = BTreeMap::new();
+        for &c in self.counts.values() {
+            let c = if n == self.total {
+                c
+            } else {
+                ((c as f64 * (n as f64 / self.total as f64)).round() as u64).min(n)
+            };
+            *outcomes.entry(c).or_insert(0) += 1;
+        }
+        let chance = chance_any_is_off(&outcomes, n, self.criterion.max_error);
+        chance <= 1.0 - self.criterion.confidence
     }
 
     /// Check whether the current estimates have converged to within the
@@ -232,46 +190,46 @@ impl BayesianEstimator {
     ///
     /// Each observed outcome's probability has the posterior
     /// Beta(c + 1/2, N - c + 1/2) (Jeffreys's prior), whatever the other
-    /// outcomes; convergence requires each to lie within max_error of its
-    /// posterior mean with probability at least the confidence, computed
-    /// exactly. A confidence of 1 is never reached.
-    ///
-    /// Outcomes not seen yet (c = 0) need no check of their own: among the
-    /// counts, 0 is the first to converge. One outcome seen N times, whose
-    /// posterior mirrors theirs, converges when they do.
+    /// outcomes. The estimates have converged when, by the posterior, every
+    /// outcome's probability lies within max_error of its estimate (the
+    /// posterior mean) at once with probability at least the confidence.
+    /// The chance that some does not is bounded by the sum of each one's
+    /// (Bonferroni's inequality), computed exactly; the outcomes not seen
+    /// count as one more, by their total. A confidence of 1 is never
+    /// reached.
     pub fn is_converged(&self) -> bool {
-        if self.total == 0 || self.criterion.confidence >= 1.0 {
-            return false;
-        }
-        // Outcomes seen equally often have the same posterior.
-        let counts: BTreeSet<u64> = self.counts.values().copied().collect();
-        counts.into_iter().all(|c| {
-            mass_within(c, self.total, self.criterion.max_error) >= self.criterion.confidence
-        })
+        self.total > 0 && self.criterion.confidence < 1.0 && self.converged_at(self.total)
     }
 
     /// Suggest the next batch size based on current convergence status.
     ///
-    /// Returns the number of further shots that would bring the outcome
-    /// furthest from convergence within max_error, if its estimate stayed
-    /// where it is, by the normal approximation to its posterior. Clamped
-    /// to `[min_batch_size, 10 * min_batch_size]`.
+    /// Returns the fewest further shots after which the estimates would
+    /// have converged, had the outcomes kept their frequencies, clamped to
+    /// `[min_batch_size, 10 * min_batch_size]`: the largest batch if not
+    /// even that would do.
     pub fn suggest_batch_size(&self) -> u32 {
         let min = self.criterion.min_batch_size;
+        let max = min.saturating_mul(10);
         if self.total == 0 {
             return min;
         }
-        let have = self.total as f64 + 2.0;
-        let needed = self
-            .counts
-            .values()
-            .map(|&c| {
-                let (a, b) = jeffreys_posterior(c, self.total);
-                (self.shots_needed(a / (a + b)) - have).ceil()
-            })
-            .fold(0.0, f64::max);
-        // A float above u32::MAX converts to u32::MAX.
-        (needed as u32).clamp(min, min.saturating_mul(10))
+        let converged_after = |more: u32| {
+            self.criterion.confidence < 1.0 && self.converged_at(self.total + u64::from(more))
+        };
+        if !converged_after(max) {
+            return max;
+        }
+        // The fewest: converged_after(high) holds throughout.
+        let (mut low, mut high) = (0, max);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if converged_after(mid) {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        high.clamp(min, max)
     }
 
     /// Return the accumulated counts, ready for use as `RawResults::counts`.
@@ -523,45 +481,6 @@ mod tests {
         }
     }
 
-    /// An outcome not seen yet is the first to converge: is_converged need
-    /// not check it.
-    #[test]
-    fn test_an_unseen_outcome_is_never_the_last_to_converge() {
-        for n in [1, 2, 5, 10, 40, 100, 400, 2000, 10_000] {
-            for e in [0.001, 0.02, 0.1] {
-                let unseen = mass_within(0, n, e);
-                for c in 1..=n / 2 {
-                    let seen = mass_within(c, n, e);
-                    assert!(unseen >= seen - 1e-12, "n {n}, +-{e}: c = 0 {unseen}, c = {c} {seen}");
-                }
-            }
-        }
-    }
-
-    /// z-scores against Phi^{-1} to 9 digits, including confidences the
-    /// old 6-row table interpolated linearly (0.975: 2.345 there).
-    #[test]
-    fn test_z_scores() {
-        for (confidence, z) in [
-            (0.0, 0.0),
-            (0.5, 0.674489750),
-            (0.8, 1.281551566),
-            (0.9, 1.644853627),
-            (0.95, 1.959963985),
-            (0.975, 2.241402728),
-            (0.99, 2.575829304),
-            (0.999, 3.290526731),
-            (0.999_999, 4.891638476),
-        ] {
-            let got = z_score(confidence);
-            assert!((got - z).abs() < 1e-8 * z.max(1.0), "z({confidence}) = {got}, want {z}");
-        }
-        assert_eq!(z_score(1.0), f64::INFINITY);
-        // Below the centre the approximation is odd-symmetric.
-        assert!((inverse_normal(0.025) + 1.959963985).abs() < 1e-8);
-        assert!((inverse_normal(0.001) + 3.090232306).abs() < 1e-8);
-    }
-
     /// The largest batch is ten times the smallest: past u32::MAX / 10 that
     /// product overflowed (a panic in debug builds; in release a wrapped
     /// bound below the minimum made `clamp` panic).
@@ -631,16 +550,71 @@ mod tests {
         assert!(!est.is_converged());
     }
 
-    /// No distribution needs more shots than a 50/50 split: at the default
-    /// +-0.02 and 95% confidence, about z^2 / (4 * 0.02^2) = 2401, within
-    /// the hardware budget's default of 4096. (Exactly: the posterior mass
-    /// within 0.02 is 0.94506 at 2300 shots, 0.95007 at 2400.)
+    /// A 50/50 split at the default +-0.02 and 95%: both estimates, and the
+    /// outcomes not seen, must hold at once. The posterior tails add up to
+    /// 0.05004 at 3136 shots and 0.04995 at 3138, within the hardware
+    /// budget's default of 4096. Each held to 95% alone, 2400 shots did.
     #[test]
-    fn test_an_even_split_needs_about_2400_shots() {
+    fn test_an_even_split_needs_about_3100_shots() {
         let mut est = BayesianEstimator::new(default_criterion());
-        est.update(&[(0, 1_150), (1, 1_150)].into());
+        est.update(&[(0, 1_568), (1, 1_568)].into());
         assert!(!est.is_converged());
-        est.update(&[(0, 50), (1, 50)].into());
+        est.update(&[(0, 1), (1, 1)].into());
+        assert!(est.is_converged());
+    }
+
+    /// The confidence is that every estimate holds at once. Eight equal
+    /// outcomes held to 95% each converged at 1048 shots, when the chance
+    /// that all eight held could be near 0.6; the tails add up to 0.05042
+    /// at 2048 shots and 0.04962 at 2056.
+    #[test]
+    fn test_the_confidence_holds_for_all_outcomes_at_once() {
+        let eight = |each: u32| -> BTreeMap<u64, u32> { (0..8).map(|k| (k, each)).collect() };
+        let mut est = BayesianEstimator::new(default_criterion());
+        est.update(&eight(256));
+        assert!(!est.is_converged());
+        est.update(&eight(1));
+        assert!(est.is_converged());
+    }
+
+    /// The outcomes not seen are held to the confidence too: with 159 and
+    /// 1 of 160 shots the two seen outcomes' tails add up to 0.0465, and
+    /// the unseen ones' total takes it to 0.0527. At 164 shots, 0.0489.
+    #[test]
+    fn test_outcomes_not_seen_count_too() {
+        let converged = |shots: u32| {
+            let mut est = BayesianEstimator::new(default_criterion());
+            est.update(&[(0, shots - 1), (1, 1)].into());
+            est.is_converged()
+        };
+        assert!(!converged(160));
+        assert!(converged(164));
+    }
+
+    /// The suggestion is the fewest further shots after which, at the same
+    /// frequencies, the estimates would have converged.
+    #[test]
+    fn test_the_suggestion_is_the_fewest_shots_that_would_do() {
+        for split in [[300, 100], [200, 200], [340, 60], [250, 150], [333, 67], [280, 120]] {
+            let mut est = BayesianEstimator::new(criterion_with(0.95, 0.02, 1000));
+            est.update(&[(0, split[0]), (1, split[1])].into());
+            let more = u64::from(est.suggest_batch_size());
+            assert!((1001..10_000).contains(&more), "{split:?}: {more}");
+            assert!(est.converged_at(400 + more), "{split:?}: {more}");
+            assert!(!est.converged_at(400 + more - 1), "{split:?}: {more}");
+        }
+    }
+
+    /// Outcomes known well cost the others nothing: 98 outcomes seen once
+    /// beside a 50/50 split leave it converged at 3298 shots (the tails add
+    /// up to 0.0417). Held to 1 - 0.05 / 101 each, an equal share of the
+    /// confidence, the split would need about 7500.
+    #[test]
+    fn test_rare_outcomes_take_little_of_the_confidence() {
+        let mut est = BayesianEstimator::new(default_criterion());
+        let mut counts: BTreeMap<u64, u32> = (2..100).map(|k| (k, 1)).collect();
+        counts.extend([(0, 1_600), (1, 1_600)]);
+        est.update(&counts);
         assert!(est.is_converged());
     }
 }

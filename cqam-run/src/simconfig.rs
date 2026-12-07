@@ -90,7 +90,8 @@ pub enum BackendChoice {
         device: Option<String>,
         /// Total shot budget ceiling for the entire program.
         shot_budget: u32,
-        /// Bayesian estimator confidence level (0.0 to 1.0).
+        /// The probability that every outcome's estimated probability is
+        /// within the error at once (0.0 to 1.0).
         confidence: f64,
     },
 }

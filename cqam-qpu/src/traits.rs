@@ -298,7 +298,8 @@ impl ConnectivityGraph {
 /// Bayesian convergence criterion for shot management.
 #[derive(Debug, Clone)]
 pub struct ConvergenceCriterion {
-    /// Minimum confidence level (0.0 to 1.0).
+    /// The probability, by the posterior, that every outcome's probability
+    /// lies within `max_error` of its estimate at once (0.0 to 1.0).
     pub confidence: f64,
     /// The largest error allowed in each outcome's probability: the
     /// half-width of its credible interval at `confidence`. It is absolute:

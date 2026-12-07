@@ -80,7 +80,7 @@ struct RunArgs {
     )]
     qpu_shots: Option<u32>,
 
-    /// Bayesian confidence level, 0.0-1.0 [default: 0.95]
+    /// Probability that all estimates are within the error at once, 0.0-1.0 [default: 0.95]
     #[arg(long, value_name = "F", value_parser = parse_confidence)]
     qpu_confidence: Option<f64>,
 

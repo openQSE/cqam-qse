@@ -241,7 +241,7 @@ has no effect.
 | `--qpu-device <NAME>` | string | `ibm_torino` | Target device name |
 | `--ibm-optimization-level <N>` | u8, 0-3 | `1` | Qiskit transpiler optimization level |
 | `--qpu-shots <N>` | u32 | `4096` | Total shot budget for the execution |
-| `--qpu-confidence <F>` | f64, 0.0-1.0 | `0.95` | Bayesian convergence confidence level |
+| `--qpu-confidence <F>` | f64, 0.0-1.0 | `0.95` | Probability that every outcome's estimate is within the error at once |
 | `--qpu-timeout <secs>` | u64 | `1800` | Job polling timeout in seconds |
 
 Values passed to `--ibm-optimization-level` greater than 3 are clamped to 3
@@ -755,7 +755,7 @@ adaptive shot loop terminates early:
 
 | Field | Default | Description |
 |---|---|---|
-| `confidence` | 0.95 | Bayesian confidence level for convergence (from `--qpu-confidence`) |
+| `confidence` | 0.95 | Probability that every outcome's estimate lies within `max_error` at once (from `--qpu-confidence`) |
 | `max_error` | 0.02 | Largest half-width of each outcome probability's credible interval (absolute: +-0.02) |
 | `min_batch_size` | 100 | Minimum shots per REST submission |
 
