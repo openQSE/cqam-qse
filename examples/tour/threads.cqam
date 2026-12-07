@@ -1,0 +1,94 @@
+# examples/tour/threads.cqam
+# Threads: hfork, itid and iccfg, and an atomic section per thread.
+#
+# hfork starts the configured number of threads (#! threads, --threads),
+# each with its own registers and its own copy of memory; itid gives a
+# thread its number and iccfg the count. Thread k of n sums the squares
+# of its share of 1..N. Memory in .shared is read-only outside an atomic
+# section; inside, between hatms and hatme, each thread runs in its turn,
+# in thread-ID order, and sees what the threads before it wrote. Here
+# each thread, in its turn, prints its share and adds it to the total.
+# After hmerge only thread 0 runs, and it checks the total against
+# N(N+1)(2N+1)/6.
+#
+# threads: any (iccfg); runs on: simulator, qpu (no quantum instructions)
+# expect: thread 0 of 4: 1..250, sum of squares 5239625
+# expect: thread 3 of 4: 751..1000, sum of squares 192927125
+# expect: total 333833500 (exact 333833500)
+# expect: check: ok
+# also: --threads 3
+# also: --threads 1
+# also: --backend mock
+#! threads 4
+
+.equ n_max, 1000
+
+.shared
+    .org 4000                   # past .data: the two may not overlap
+total:
+    .i64 0
+
+.data
+share_fmt:
+    .ascii "thread %d of %d: %d..%d, sum of squares %d\n"
+total_fmt:
+    .ascii "total %d (exact %d)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    hfork
+    itid r2                    # r2 = k
+    iccfg r3                   # r3 = n
+
+# Thread k takes k N/n + 1 .. (k + 1) N/n.
+    ildi r9, @n_max
+    imul r4, r2, r9
+    idiv r4, r4, r3
+    iinc r4                    # r4 = first
+    iinc r5, r2
+    imul r5, r5, r9
+    idiv r5, r5, r3            # r5 = last
+    ildi r6, 0                 # r6 = the share's sum
+    imov r7, r4
+squares:
+    imul r8, r7, r7
+    iadd r6, r6, r8
+    iinc r7
+    icmp r7, r5
+    jle squares
+
+    hatms                      # each thread in turn, thread 0 first
+    ildi r0, @share_fmt
+    ildi r1, @share_fmt.strlen
+    ecall print_str
+    ildm r8, @total
+    iadd r8, r8, r6
+    istr r8, @total
+    hatme
+    hmerge
+
+# Only thread 0 goes on: total against N(N+1)(2N+1)/6
+    ildm r2, @total
+    ildi r9, @n_max
+    iinc r4, r9
+    imul r3, r9, r4
+    iadd r4, r9, r9
+    iinc r4
+    imul r3, r3, r4
+    ildi r4, 6
+    idiv r3, r3, r4
+    ildi r0, @total_fmt
+    ildi r1, @total_fmt.strlen
+    ecall print_str
+    ieq r9, r2, r3
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt

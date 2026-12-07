@@ -982,7 +982,7 @@ and diagonal Hamiltonian simulation.
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
 
-### `examples/threaded/` (3 programs)
+### `examples/threaded/` (2 programs)
 
 Programs using `hfork`/`hmerge` for multi-threaded quantum state preparation and
 classical accumulation:
@@ -991,7 +991,6 @@ classical accumulation:
 |---------|-------------|
 | `parallel_quantum_prep.cqam` | Parallel preparation of independent quantum registers |
 | `parallel_accumulate.cqam` | Parallel classical accumulation with shared memory |
-| `thread_identity.cqam` | Thread ID and count introspection via `itid`/`iccfg` |
 
 Run any example:
 
