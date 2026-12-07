@@ -60,11 +60,11 @@ Suggested smoke-test files:
 
 | File | Exercises |
 |---|---|
-| `deutsch_jozsa.cqam` | comments, pragmas, sections, `.org`/`.ascii`, labels, `@label.len`, `ecall print_str`, quantum+classical opcodes, `hreduce realp/modev` |
+| `deutsch_jozsa.cqam` | comments, pragmas, sections, `.org`/`.ascii`, labels, `@label.strlen`, `ecall print_str`, quantum+classical opcodes, `hreduce realp/modev` |
 | `bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg` |
-| `qft_16q.cqam` | 16-qubit `qkernel qfft/qift/phsh` pipeline |
+| `qft_16q.cqam` | 16-qubit `qkernel entg/qfft` pipeline |
 | `ecall_hello.cqam` | minimal `.ascii` + `ecall print_str` |
-| `../intermediate/grover_16q.cqam` | `diff/grov/ctlu` kernels, `hreduce argmx`, `jif/jmp/jmpf` |
+| `../intermediate/grover_16q.cqam` | `grov` kernel, `hreduce argmx/meant/modev/varnc`, `jif` |
 
 ## Out of scope
 
@@ -75,6 +75,8 @@ source of syntactic validation — this extension just colors tokens.
 ## Ground truth
 
 Grammar scopes are derived from the lexer/parser in
-`cqam-core/src/parser/text.rs` and the `Instruction`, `KernelId`,
-`ReduceFn`, and `ProcId` enums in `cqam-core/src/instruction.rs`.
+`cqam-core/src/parser/text.rs` (instructions) and
+`cqam-core/src/parser/sections.rs` (sections and directives), and the
+`Instruction`, `KernelId`, `ReduceFn`, and `ProcId` enums in
+`cqam-core/src/instruction.rs`.
 Keep this extension in sync with those files when the ISA changes.
