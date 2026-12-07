@@ -123,7 +123,7 @@ pub struct ThreadBarrier {
 struct BarrierState {
     arrived: u16,
     generation: u64,
-    /// The thread elected leader during the current gathering phase.
+    /// The lowest thread ID to arrive during the current gathering phase.
     elected: Option<u16>,
     /// The resolved leader ID, set by the last arriver for woken threads.
     /// Each generation writes this before notify_all, and woken threads
@@ -188,9 +188,11 @@ impl ThreadBarrier {
 
     /// Wait at the barrier. Returns whether this thread is the elected leader.
     ///
-    /// The first thread to arrive is elected leader. All threads block until
-    /// the last thread arrives. Each thread then checks whether it was the
-    /// elected leader. Fails with the reason if the barrier is broken.
+    /// The thread with the lowest ID is elected leader, whatever the order
+    /// of arrival: every thread takes part, so it is thread 0. All threads
+    /// block until the last thread arrives. Each thread then checks whether
+    /// it was the elected leader. Fails with the reason if the barrier is
+    /// broken.
     pub fn wait(&self, thread_id: u16) -> Result<BarrierWaitResult, String> {
         let mut state = sync::lock(&self.inner);
         if let Some(reason) = &state.broken {
@@ -199,9 +201,7 @@ impl ThreadBarrier {
         let my_generation = state.generation;
 
         state.arrived += 1;
-        if state.arrived == 1 {
-            state.elected = Some(thread_id);
-        }
+        state.elected = Some(state.elected.map_or(thread_id, |tid| tid.min(thread_id)));
 
         if state.arrived == self.thread_count {
             // Last to arrive: resolve leader, reset for next generation
@@ -245,6 +245,24 @@ mod tests {
         assert!(barrier.wait(0).unwrap().is_leader);
         barrier.break_with("left".to_string());
         assert_eq!(barrier.wait(0).err().as_deref(), Some("left"));
+    }
+
+    #[test]
+    fn the_lowest_thread_leads_whoever_arrives_first() {
+        let barrier = ThreadBarrier::new(3);
+        let waiting = |n| {
+            while barrier.arrived() < n {
+                std::thread::yield_now();
+            }
+        };
+        std::thread::scope(|scope| {
+            let two = scope.spawn(|| barrier.wait(2).unwrap().is_leader);
+            waiting(1);
+            let one = scope.spawn(|| barrier.wait(1).unwrap().is_leader);
+            waiting(2);
+            assert!(barrier.wait(0).unwrap().is_leader, "thread 0 arrived last");
+            assert!(!one.join().unwrap() && !two.join().unwrap());
+        });
     }
 
     #[test]

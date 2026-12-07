@@ -220,7 +220,7 @@ channel proportional to `(1 - bell_pair_fidelity)` on the transferred state.
 |----------|----------|-----------|----------|
 | `hfork` | — | Spawn N-1 worker threads (SPMD model); requires no live Q register; workers start with empty Q registers and QMEM (quantum state is thread-local); creates SharedMemory, ThreadBarrier; sets PSW.forked | N |
 | `hmerge` | — | Requires no live Q register in the thread (nor QMEM state, in workers); breaks the barrier; join all worker threads; write back shared memory; sets PSW.merged | N |
-| `hatms` | — | Hybrid Atomic Section Start: full barrier across all threads; elect one leader; set PSW.AF on leader | N |
+| `hatms` | — | Hybrid Atomic Section Start: full barrier across all threads; elect the lowest thread ID (thread 0) leader; set PSW.AF on leader | N |
 | `hatme` | — | Hybrid Atomic Section End: leader commits shared memory snapshot; full barrier resumes all threads; clear PSW.AF | N |
 | `hreduce` | func_mnem, src, dst | Reduce H[src] to classical value; write to R, F, or Z register | HR |
 

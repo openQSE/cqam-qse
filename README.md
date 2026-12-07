@@ -383,7 +383,8 @@ reproducible.
 runs the code after it with its own copy of the classical registers, its own
 quantum registers and its own random-number stream, until `hmerge`, after
 which thread 0 goes on alone. `hatms`/`hatme` delimit an atomic section: all
-threads wait for each other there, and the first to arrive executes it.
+threads wait for each other there, and thread 0, the lowest thread ID, executes
+it.
 
 Quantum registers are thread-local, so no state may cross the region's
 boundaries:
