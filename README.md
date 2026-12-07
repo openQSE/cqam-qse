@@ -276,8 +276,10 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--version` | Show version |
 | `--help` | Show help message |
 
-The simulator configuration file (TOML) supports all of the above settings plus
-additional tuning parameters:
+The simulator configuration file (TOML) takes the simulation settings above
+and a few more; the report options, `--backend` and the QPU options are
+command-line only (credentials are never read from a file). An unknown key is
+an error:
 
 ```toml
 fidelity_threshold  = 0.95   # minimum purity before QuantumError interrupt (0 = off)
@@ -291,12 +293,14 @@ shots               = 1000   # shot count (equivalent to --shots 1000)
 noise_model         = "superconducting"  # built-in noise modality
 noise_method        = "density-matrix"  # noise simulation method
 idle_noise          = false  # idle qubits decay during each gate (gates run one at a time)
-engine              = "cpu"  # simulation engine: "cpu" or "wgpu" (GPU, f32)
+engine              = "cpu"  # simulation engine: "cpu" or "wgpu" (GPU)
+# precision         = "f32"  # wgpu arithmetic: "f32" (default), "df64" or "f64"; not with "cpu"
 bell_pair_budget    = 256    # Bell pairs available for QSTORE/QLOAD teleportation; 0 = unlimited
 max_density_matrix_gib = 8   # largest density matrix, in GiB; 0 = unlimited
 ```
 
-Keys left out of the file take the defaults shown here; in particular, omitting
+Keys left out of the file keep their defaults (no shots, no noise, a random
+seed, and the command-line options' defaults); in particular, omitting
 `fidelity_threshold` keeps the check at 0.95 rather than turning it off.
 
 Programs may also embed a qubit hint via the `#! qubits N` pragma on the first
