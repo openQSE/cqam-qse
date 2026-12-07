@@ -2,8 +2,8 @@
 
 ## Overview
 
-The CQAM virtual machine provides three environment calls for producing human-readable
-output: `ecall print_str` for formatted text output from classical memory,
+This reference covers three of the seven environment calls in detail:
+`ecall print_str` for formatted text output from classical memory,
 `ecall print_hist` for structured display of hybrid register contents, and
 `ecall print_cmpx` for printing a complex number held in a Z-register.  All three are
 invoked through the `ecall` instruction using their procedure ID names.  None of these
@@ -14,10 +14,10 @@ The full set of `ecall` procedure IDs is:
 | ID | Name          | Description                                          |
 |----|---------------|------------------------------------------------------|
 |  0 | `print_int`   | Print `r0` as a signed decimal integer, with newline   |
-|  1 | `print_float` | Print `f0` as a floating-point number, with newline    |
+|  1 | `print_float` | Print `f0` in Rust's `{}` form, with newline           |
 |  2 | `print_str`   | Print a formatted string from CMEM                  |
 |  3 | `print_char`  | Print `r0` as a single ASCII character (no newline)    |
-|  4 | `dump_regs`   | Dump all non-zero registers to stderr (debug)        |
+|  4 | `dump_regs`   | Dump the non-zero R and F registers to stderr (debug) |
 |  5 | `print_hist`  | Display the contents of an H register               |
 |  6 | `print_cmpx`  | Print Z[r0] as a complex number in `a + ib` form    |
 
@@ -357,8 +357,9 @@ printed by the formatter are computed as `count / total_shots * 100`.
 ### Binary State Labels
 
 All state labels are zero-padded to `num_qubits` binary digits.  The qubit count is
-taken from `ctx.config.default_qubits`, which is set by the `#! qubits N` pragma or
-the `--qubits N` command-line flag.  A 3-qubit program labels states as `|000>`
+taken from `ctx.config.default_qubits`, which is set by the `--qubits N` command-line
+flag, the `#! qubits N` pragma or the config file's `default_qubits`, in that order
+of precedence.  A 3-qubit program labels states as `|000>`
 through `|111>`; a 16-qubit program labels them as `|0000000000000000>` through
 `|1111111111111111>`.
 
