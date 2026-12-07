@@ -953,7 +953,7 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 4 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Grover, the QFT |
+| `examples/algorithms/` | 5 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Grover, the QFT, phase estimation |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
@@ -970,13 +970,13 @@ Foundational algorithms and ISA feature demonstrations:
 | `error_detection.cqam` | Quantum error detection circuit |
 | `reversible_adder.cqam` | Reversible classical adder |
 
-### `examples/intermediate/` (27 programs)
+### `examples/intermediate/` (24 programs)
 
 Complete quantum algorithms with classical control loops:
 
 Shor's algorithm
-(period finding and modular multiplication), quantum phase estimation
-(general, iterative, eigenvalue, and amplitude estimation), quantum counting
+(period finding and modular multiplication), iterative phase estimation,
+amplitude estimation, quantum counting
 (exact, general and approximate), VQE and ADAPT-VQE variational loops, QAOA
 (simplified cost and MaxCut), HHL linear system solver, quantum walks (coined
 and permutation-based), Simon's algorithm, Durr-Hoyer minimum finding, a
@@ -984,7 +984,7 @@ bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (9 programs)
+### `examples/advanced_nothreads/` (8 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.

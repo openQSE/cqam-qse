@@ -64,18 +64,6 @@ fn test_e2e_qaoa() {
 }
 
 #[test]
-fn test_e2e_phase_estimation() {
-    let parsed = load_program(&example_path("intermediate/phase_estimation.cqam")).unwrap();
-    let result = run_program_with_config(parsed.instructions, &test_config()).unwrap();
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt");
-    // F4 = mean phase index, should be finite
-    let mean = ctx.fregs.get(4).unwrap();
-    assert!(mean.is_finite(), "Mean phase index should be finite");
-}
-
-#[test]
 fn test_e2e_vqe_loop() {
     let parsed = load_program(&example_path("intermediate/vqe_loop.cqam")).unwrap();
     let result = run_program_with_config(parsed.instructions, &test_config()).unwrap();

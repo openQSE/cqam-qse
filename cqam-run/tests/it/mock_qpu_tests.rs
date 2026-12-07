@@ -151,21 +151,6 @@ fn test_mock_vqe() {
     assert!(iters > 0, "VQE should complete at least 1 iteration; got R2={}", iters);
 }
 
-/// Phase estimation: QPE on 16 qubits, observe phase distribution.
-///
-/// F4 = mean phase index; must be finite.
-#[test]
-fn test_mock_phase_estimation() {
-    let result = run_mock("intermediate/phase_estimation.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // F4 = mean phase index
-    let mean_phase = ctx.fregs.get(4).unwrap();
-    assert!(mean_phase.is_finite(), "Mean phase F4 should be finite; got {}", mean_phase);
-}
-
 // =============================================================================
 // Tier 3: Smoke tests (just verify no crash)
 // =============================================================================

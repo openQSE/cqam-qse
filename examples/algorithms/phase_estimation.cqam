@@ -1,0 +1,328 @@
+# examples/algorithms/phase_estimation.cqam
+# Quantum phase estimation: the eigenphase of a unitary, to m bits.
+#
+# U|u> = e^(2 pi i phi)|u>. With m counting qubits in |+> and the target in
+# |u>, U^(2^k) controlled by counting qubit m-1-k kicks the phase
+# e^(2 pi i phi 2^k) back onto that qubit, so the counting register holds
+# sum_c e^(2 pi i phi c)|c>/sqrt(2^m), which is QFT|b> when phi = b/2^m.
+# The inverse QFT on the counting qubits alone then gives b. When phi is
+# not a multiple of 1/2^m, the nearest b = round(phi 2^m) comes out with
+#   P(b) = sin^2(pi 2^m d) / (2^(2m) sin^2(pi d)),  d = phi - b/2^m,
+# at least 4/pi^2 = 0.405: each counting qubit adds a bit of precision.
+#
+# Here U is diagonal on two target qubits, diag(1, e^(2 pi i 0.3),
+# e^(2 pi i 0.75), 1), and each controlled U^(2^k) is one ctlu kernel with
+# that diagonal as its sub-kernel. Its eigenstates are |01> (phi = 0.3)
+# and |10> (phi = 0.75). The program
+#   1. estimates phi = 0.3 with m = 2, 3, ... counting qubits, each in a
+#      register of m + 2 qubits from qprepn, and prints the error;
+#   2. estimates phi = 0.75, which m bits hold exactly: P(b) = 1;
+#   3. starts the target in (|01> + |10>)/sqrt(2), not an eigenstate: the
+#      measurement finds 0.3 or 0.75, each half the time, and leaves the
+#      target in the eigenstate it found.
+# An outcome is 4b + j: the counting bits b, then the target's bits j.
+#
+# qubits: 4..14 (iqcfg; m up to n - 2 counting qubits); runs on: simulator, qpu
+# expect: phi = 0.3, |u> = |01>
+# expect: m = 2: b = 1, estimate 0.250000, error 0.050000 <= 1/2^(m+1) = 0.125000; P(b) = 0.8824 (exact 0.8824)
+# expect: m = 8: b = 77, estimate 0.300781, error 0.000781 <= 1/2^(m+1) = 0.001953; P(b) = 0.8751 (exact 0.8751)
+# expect: phi = 0.75, |u> = |10>, m = 8: b = 192, estimate 0.750000; P(b) = 1.0000
+# expect: P(found 0.3) = 0.5000, P(found 0.75) = 0.5000
+# expect: check: ok
+# also: --qubits 4
+# also: --qubits 14
+# also: --backend mock --qubits 7
+#! qubits 10
+
+.equ found_03, 4096             # 1 on the outcomes whose target bits are 01
+.equ found_075, 20480           # 1 on the outcomes whose target bits are 10
+
+.data
+phases:                         # U = diag(e^(2 pi i phi_j)): (re, im) per j
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+phi:                            # phi_j, j = 0..3
+    .f64 0, 0.3, 0.75, 0
+block:                          # ctlu: the sub-kernel, diag (9),
+    .i64 9
+power:                          # k, for U^(2^k),
+    .i64 0
+u_address:                      # the address of U's diagonal, an unused cell,
+    .i64 0, 0
+    .i64 2                      # and 2 target qubits: the last two
+tolerance:                      # on a probability (a QPU estimates it from shots)
+    .f64 0.04
+sweep_msg:
+    .ascii "phi = 0.3, |u> = |01>\n"
+m_fmt:
+    .ascii "  m = %d: b = %d, estimate %.6f, error %.6f <= 1/2^(m+1) = %.6f; "
+p_fmt:
+    .ascii "P(b) = %.4f (exact %.4f)\n"
+exact_fmt:
+    .ascii "phi = 0.75, |u> = |10>, m = %d: b = %d, estimate %.6f; P(b) = %.4f\n"
+mixed_msg:
+    .ascii "|u> = (|01> + |10>)/sqrt(2), not an eigenstate:\n"
+mixed_fmt:
+    .ascii "  P(found 0.3) = %.4f, P(found 0.75) = %.4f; the most frequent outcomes:\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f4, 8
+    fmul f10, f10, f4          # f10 = 2 pi
+
+# U's diagonal from the phases: (cos 2 pi phi_j, sin 2 pi phi_j)
+    ildi r4, 0
+    ildi r5, @phases
+make_u:
+    ildi r9, @phi
+    iadd r9, r9, r4
+    fldx f4, r9
+    fmul f4, f4, f10
+    fcos f5, f4
+    fstrx f5, r5
+    iinc r5
+    fsin f5, f4
+    fstrx f5, r5
+    iinc r5
+    iinc r4
+    icmpi r4, 4
+    jlt make_u
+    ildi r9, @phases
+    istr r9, @u_address
+
+    iqcfg r12
+    ildi r9, 2
+    isub r12, r12, r9          # r12 = the largest m, n - 2
+
+# === 1. phi = 0.3 with m = 2 .. n - 2 counting qubits ===
+    ildi r0, @sweep_msg
+    ildi r1, @sweep_msg.strlen
+    ecall print_str
+    ildi r3, 2                 # r3 = m
+sweep:
+    ildi r8, 1                 # the target |01>
+    ildi r7, 0
+    call nearest               # r2 = b, f11 = 2^m, f12 = phi
+    call qpe
+    ishl r9, r2, 2
+    iadd r9, r9, r8            # the outcome 4b + j
+    qobserve h0, q0, prob, r9
+    hreduce realp, h0, f13     # f13 = P(b)
+# the estimate, its error, the bound, and the exact P(b)
+    cvtif f1, r2
+    fdiv f1, f1, f11           # b/2^m
+    fsub f2, f1, f12
+    fmul f2, f2, f2
+    fsqrt f2, f2               # |b/2^m - phi|
+    fldi f3, 1
+    fdiv f3, f3, f11
+    fldi f4, 2
+    fdiv f3, f3, f4            # 1/2^(m+1)
+    fgt r9, f2, f3
+    iadd r6, r6, r9
+    imov r9, r2
+    imov r2, r3
+    imov r3, r9
+    ildi r0, @m_fmt
+    ildi r1, @m_fmt.strlen
+    ecall print_str
+    imov r9, r2                # back: r3 = m, r2 = b
+    imov r2, r3
+    imov r3, r9
+    fsub f4, f12, f1           # d = phi - b/2^m
+    fldi f5, 2
+    fdiv f5, f10, f5           # pi
+    fmul f4, f4, f5            # pi d
+    fmul f5, f4, f11           # pi 2^m d
+    fsin f5, f5
+    fmul f5, f5, f5
+    fsin f4, f4
+    fmul f4, f4, f11
+    fmul f4, f4, f4
+    fdiv f2, f5, f4            # exact P(b)
+    fmov f1, f13
+    ildi r0, @p_fmt
+    ildi r1, @p_fmt.strlen
+    ecall print_str
+    call compare
+    iinc r3
+    icmp r3, r12
+    jle sweep
+
+# === 2. phi = 0.75: exact in m bits ===
+    imov r3, r12
+    ildi r8, 2                 # the target |10>
+    ildi r7, 0
+    call nearest
+    call qpe
+    ishl r9, r2, 2
+    iadd r9, r9, r8
+    qobserve h0, q0, prob, r9
+    hreduce realp, h0, f2      # P(b)
+    cvtif f1, r2
+    fdiv f1, f1, f11
+    fmov f13, f2
+    imov r9, r2
+    imov r2, r3
+    imov r3, r9
+    ildi r0, @exact_fmt
+    ildi r1, @exact_fmt.strlen
+    ecall print_str
+    imov r3, r12
+    fmov f1, f13
+    fldi f2, 1
+    call compare
+
+# === 3. A superposition of the two eigenstates ===
+    ildi r0, @mixed_msg
+    ildi r1, @mixed_msg.strlen
+    ecall print_str
+    imov r4, r3
+    iinc r4
+    iinc r4
+    call pow2                  # r5 = 2^(m+2), the outcomes
+    ildi r4, 0
+make_tables:
+    ildi r9, 3
+    iand r9, r4, r9            # the target bits j
+    ieq r7, r9, r11
+    cvtif f4, r7
+    ildi r1, @found_03
+    iadd r1, r1, r4
+    fstrx f4, r1
+    ildi r7, 2
+    ieq r7, r9, r7
+    cvtif f4, r7
+    ildi r1, @found_075
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r5
+    jlt make_tables
+    ildi r8, 1
+    ildi r7, 1                 # (|01> + |10>)/sqrt(2)
+    call qpe
+    qobserve h0, q0
+    ildi r1, @found_03
+    hreduce expct, h0, f1
+    ildi r2, @found_075
+    hreduce expct, h0, f2
+    fmov f13, f1
+    fmov f14, f2
+    ildi r0, @mixed_fmt
+    ildi r1, @mixed_fmt.strlen
+    ecall print_str
+    ildi r0, 0
+    ildi r1, 3                 # print_hist mode 3: the top k
+    ildi r2, 4
+    ecall print_hist
+    fldi f2, 1
+    fldi f3, 2
+    fdiv f2, f2, f3
+    fmov f1, f13
+    call compare
+    fmov f1, f14
+    call compare
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# nearest: for m = r3 and phi_j, j = r8: f11 = 2^m, f12 = phi,
+# r2 = b = round(phi 2^m) mod 2^m
+nearest:
+    imov r4, r3
+    call pow2
+    cvtif f11, r5
+    ildi r9, @phi
+    iadd r9, r9, r8
+    fldx f12, r9
+    fmul f4, f12, f11
+    fldi f5, 1
+    fldi f9, 2
+    fdiv f5, f5, f9
+    fadd f4, f4, f5
+    cvtfi r2, f4
+    idec r5
+    iand r2, r2, r5
+    ret
+
+# qpe: q0 = phase estimation with m = r3 counting qubits; the target is
+# |j>, j = r8, or (|01> + |10>)/sqrt(2) if r7 = 1
+qpe:
+    imov r4, r3
+    iinc r4
+    iinc r4
+    qprepn q0, zero, r4        # m + 2 qubits
+    idec r4
+    call pow2                  # r5 = 2^(m+1): qubit m + 1, the target's last bit
+    ishr r9, r5, 1             # qubit m, its first bit
+    jif r7, qpe_mixed
+    ieq r1, r8, r11
+    jif r1, qpe_last
+    qflip q0, q0, r9           # |10>
+    jmp qpe_counting
+qpe_last:
+    qflip q0, q0, r5           # |01>
+    jmp qpe_counting
+qpe_mixed:
+    qflip q0, q0, r5           # |01>
+    qhadm q0, q0, r9           # (|01> + |11>)/sqrt(2)
+    imov r1, r3
+    iinc r4, r3
+    qcnot q0, q0, r1, r4       # CNOT m -> m + 1: (|01> + |10>)/sqrt(2)
+qpe_counting:
+    imov r4, r3
+    call pow2
+    idec r5
+    qhadm q0, q0, r5           # H on the counting qubits 0 .. m-1
+    ildi r4, 0                 # r4 = k
+    ildi r1, @block
+qpe_power:
+    istr r4, @power
+    isub r9, r3, r4
+    idec r9                    # control m-1-k
+    qkernel ctlu, q0, q0, r9, r1
+    iinc r4
+    icmp r4, r3
+    jlt qpe_power
+    qkernel qift, q0, q0, r10, r3   # the counting qubits only: m from qubit 0
+    ret
+
+# pow2: r5 = 2^r4
+pow2:
+    ildi r5, 1
+    imov r9, r4
+pow2_loop:
+    icmpi r9, 0
+    jle pow2_done
+    iadd r5, r5, r5
+    idec r9
+    jmp pow2_loop
+pow2_done:
+    ret
+
+# compare: count a failure in r6 unless |f1 - f2| is within the tolerance
+compare:
+    fsub f4, f1, f2
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    flt r9, f4, f5
+    jif r9, compare_done
+    iinc r6
+compare_done:
+    ret
