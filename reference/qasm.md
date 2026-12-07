@@ -174,6 +174,7 @@ register size, before the body:
 
 ```qasm
 def cx_at(qubit[2] q, int[64] a, int[64] b) {
+    if (a < 0 || a >= 2 || b < 0 || b >= 2 || a == b) { end; }
     if (a == 0 && b == 1) { cx q[0], q[1]; }
     if (a == 1 && b == 0) { cx q[1], q[0]; }
 }
@@ -186,7 +187,10 @@ def h_mask(qubit[2] q, int[64] m) {
 A fragment calls them, and the program it is embedded in defines them
 (`emit_gate_definitions` with a standalone configuration gives the
 definitions). An index the VM refuses, out of range or the same qubit twice,
-matches no case: the QASM does nothing where the VM stops with an error. A
+stops the VM with an error that no handler can catch; the subroutine ends
+the program there (`end;`), so nothing after it runs either, though QASM
+has no way to report the error. Masks have no such check: the VM accepts
+any mask, and bits past the register select nothing. A
 gate whose destination register differs from its source (`qcnot q1, q0,
 ...`) moves the state in the VM; the QASM applies it to the destination in
 place, and lists the instruction as unsupported.

@@ -17,9 +17,19 @@
 //! }
 //! ```
 //!
-//! Indices the VM refuses, out of range or equal for a two-qubit gate,
-//! match no case: there the QASM does nothing, where the VM stops with an
-//! error.
+//! An index the VM refuses, out of range or equal for a two-qubit gate,
+//! stops the VM with an error, which no handler can catch. The subroutine
+//! first ends the program on such an index (`end;`, which "immediately
+//! terminates the program, no matter what scope it is called from"),
+//! so nothing after it runs either; the QASM cannot report an error. The VM
+//! accepts any mask: bits past the register select nothing.
+//!
+//! ```text
+//! def cx_at(qubit[2] q, int[64] a, int[64] b) {
+//!     if (a < 0 || a >= 2 || b < 0 || b >= 2 || a == b) { end; }
+//!     ...
+//! }
+//! ```
 
 use cqam_core::instruction::{Instruction, RotAxis};
 
@@ -78,7 +88,10 @@ impl Indexed {
     /// The subroutine's definition for registers of `qubits` qubits.
     pub(super) fn definition(self, qubits: u8) -> Vec<String> {
         let all = 0..qubits;
-        let (params, cases): (&str, Vec<String>) = match self {
+        let out_of_range = |i: &str| format!("{i} < 0 || {i} >= {qubits}");
+        let end_unless_valid = |refused: String| format!("    if ({refused}) {{ end; }}");
+        // The parameters, the indices the VM refuses, and the cases.
+        let (params, refused, cases): (&str, Option<String>, Vec<String>) = match self {
             Indexed::Cx | Indexed::Cz | Indexed::Swap => {
                 let gate = &self.name()[..self.name().len() - 3];
                 let cases = all
@@ -87,20 +100,24 @@ impl Indexed {
                     .filter(|(a, b)| a != b)
                     .map(|(a, b)| format!("if (a == {a} && b == {b}) {{ {gate} q[{a}], q[{b}]; }}"))
                     .collect();
-                ("int[64] a, int[64] b", cases)
+                let refused = format!("{} || {} || a == b", out_of_range("a"), out_of_range("b"));
+                ("int[64] a, int[64] b", Some(refused), cases)
             }
             Indexed::Rx | Indexed::Ry | Indexed::Rz => {
                 let gate = &self.name()[..2];
                 let cases =
                     all.map(|i| format!("if (i == {i}) {{ {gate}(theta) q[{i}]; }}")).collect();
-                ("int[64] i, float[64] theta", cases)
+                ("int[64] i, float[64] theta", Some(out_of_range("i")), cases)
             }
             Indexed::Reset => {
-                ("int[64] i", all.map(|i| format!("if (i == {i}) {{ reset q[{i}]; }}")).collect())
+                let cases = all.map(|i| format!("if (i == {i}) {{ reset q[{i}]; }}")).collect();
+                ("int[64] i", Some(out_of_range("i")), cases)
             }
             Indexed::Measure => {
-                let mut lines =
-                    vec![format!("def measure_at(qubit[{qubits}] q, int[64] i) -> bit {{")];
+                let mut lines = vec![
+                    format!("def measure_at(qubit[{qubits}] q, int[64] i) -> bit {{"),
+                    end_unless_valid(out_of_range("i")),
+                ];
                 lines.push("    bit b;".to_string());
                 lines.extend(all.map(|i| format!("    if (i == {i}) {{ b = measure q[{i}]; }}")));
                 lines.push("    return b;".to_string());
@@ -114,10 +131,11 @@ impl Indexed {
                 let cases = (0..qubits.min(64))
                     .map(|i| format!("if (((m >> {i}) & 1) == 1) {{ {gate} q[{i}]; }}"))
                     .collect();
-                ("int[64] m", cases)
+                ("int[64] m", None, cases)
             }
         };
         let mut lines = vec![format!("def {}(qubit[{}] q, {}) {{", self.name(), qubits, params)];
+        lines.extend(refused.map(end_unless_valid));
         lines.extend(cases.into_iter().map(|case| format!("    {}", case)));
         lines.push("}".to_string());
         lines

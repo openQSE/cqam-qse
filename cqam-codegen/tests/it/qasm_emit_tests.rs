@@ -1390,6 +1390,8 @@ fn test_indexed_gates_are_calls() {
 
 /// Each subroutine compares its registers with every valid constant index:
 /// two distinct qubits for two-qubit gates, one bit of the mask per qubit.
+/// An index the VM refuses, out of range or the same qubit twice, ends the
+/// program, as it stops the VM; a mask the VM accepts whatever its bits.
 /// A standalone program defines each once; a fragment defines none.
 #[test]
 fn test_gate_subroutines() {
@@ -1407,13 +1409,18 @@ fn test_gate_subroutines() {
             cx_cases.push(format!("    if (a == {a} && b == {b}) {{ cx q[{a}], q[{b}]; }}"));
         }
     }
-    let expected_cx =
-        format!("def cx_at(qubit[3] q, int[64] a, int[64] b) {{\n{}\n}}", cx_cases.join("\n"));
+    let expected_cx = format!(
+        "def cx_at(qubit[3] q, int[64] a, int[64] b) {{\n{}\n{}\n}}",
+        "    if (a < 0 || a >= 3 || b < 0 || b >= 3 || a == b) { end; }",
+        cx_cases.join("\n")
+    );
     assert!(definitions.contains(&expected_cx), "{definitions}");
     assert_eq!(definitions.matches("def cx_at").count(), 1);
     assert!(definitions.contains(
-        "def measure_at(qubit[3] q, int[64] i) -> bit {\n    bit b;\n    if (i == 0) { b = measure q[0]; }"
+        "def measure_at(qubit[3] q, int[64] i) -> bit {\n    if (i < 0 || i >= 3) { end; }\n    bit b;\n    if (i == 0) { b = measure q[0]; }"
     ));
+    let x_mask = &definitions[definitions.find("def x_mask").unwrap()..];
+    assert!(!x_mask.contains("end;"), "{x_mask}");
     assert!(definitions.contains("    if (((m >> 2) & 1) == 1) { x q[2]; }\n}"), "{definitions}");
     assert!(!definitions.contains("cz_at") && !definitions.contains("h_mask"));
     assert_eq!(emit_gate_definitions(&program, &EmitConfig::fragment()), "");
