@@ -35,6 +35,52 @@ fn load_and_build(path: &str) -> (DebuggerEngine, ParsedProgram) {
     (engine, parsed)
 }
 
+/// Build a DebuggerEngine for a program given as source text.
+fn build_from_source(source: &str) -> DebuggerEngine {
+    let parsed = cqam_core::parser::parse_program(source).unwrap();
+    let config = SimConfig { max_cycles: Some(500_000), ..SimConfig::default() };
+    DebuggerEngine::from_parsed(parsed, PathBuf::from("inline.cqam"), config).unwrap()
+}
+
+/// Step until the breakpoint `id` stops execution.
+fn run_to_breakpoint(engine: &mut DebuggerEngine, id: usize) {
+    loop {
+        match engine.step_one().stopped_reason {
+            None => continue,
+            Some(StopReason::Breakpoint(hit)) if hit == id => break,
+            Some(other) => panic!("Unexpected stop before breakpoint: {:?}", other),
+        }
+    }
+}
+
+/// The address of the first `qprep q0, ghzs`.
+fn ghz_prep_pc(engine: &DebuggerEngine) -> usize {
+    engine
+        .ctx()
+        .program
+        .iter()
+        .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
+        .expect("the program prepares a GHZ state in q0")
+}
+
+/// A GHZ state on 4 qubits: the program branches on EF after the
+/// preparation, storing 1 in CMEM[0] if it is set, then measures.
+const GHZ_SOURCE: &str = "\
+#! qubits 4
+    qprep q0, ghzs
+    jmpf ef, entangled
+    halt
+entangled:
+    ildi r1, 1
+    istr r1, 0
+    qobserve h0, q0
+    hreduce modev, h0, r2
+    qprep q1, zero
+    qkernel unit, q1, q1, r0, r0
+    qobserve h1, q1
+    halt
+";
+
 /// Run an engine to completion (halt or end-of-program).
 /// Panics on runtime errors or exceeding max cycles.
 fn run_to_completion(engine: &mut DebuggerEngine) {
@@ -224,12 +270,12 @@ fn quantum_teleportation() {
 // ===================================================================
 #[test]
 fn test_ef_flag_ghz() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/ghz_verify.cqam"));
+    let mut engine = build_from_source(GHZ_SOURCE);
     run_to_completion(&mut engine);
 
     // With intent-based flag semantics, SF/EF/IF reflect the *last* quantum
-    // operation's intent, not the dynamic state.  The GHZ-verify program ends
-    // with QOBSERVE (measurement), which clears SF, EF, and IF because
+    // operation's intent, not the dynamic state.  The program ends with
+    // QOBSERVE (measurement), which clears SF, EF, and IF because
     // observation is not a superposition/entanglement/interference operation.
     assert!(
         !engine.ctx().psw.ef,
@@ -238,13 +284,10 @@ fn test_ef_flag_ghz() {
     assert!(!engine.ctx().psw.sf, "SF should be false after QOBSERVE");
     assert!(!engine.ctx().psw.inf, "IF should be false after QOBSERVE");
 
-    // The program itself verified entanglement mid-execution via JMPF on
-    // the EF flag and stored the result in CMEM[4].  That should be 1.
-    let entangled = engine.ctx().cmem.load(4);
-    assert_eq!(
-        entangled, 1,
-        "Program's own entanglement verification (CMEM[4]) should confirm entanglement"
-    );
+    // The program saw EF set after `qprep ghzs`, branched on it with JMPF
+    // and stored 1 in CMEM[0].
+    let entangled = engine.ctx().cmem.load(0);
+    assert_eq!(entangled, 1, "JMPF EF after QPREP GHZS should have branched");
 }
 
 // ===================================================================
@@ -253,28 +296,11 @@ fn test_ef_flag_ghz() {
 // This test uses breakpoints to stop at key points and inspect the quantum state.
 #[test]
 fn ghz_stepping_with_breakpoints() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/ghz_verify.cqam"));
-
-    // Find the QPREP Q0, GHZS instruction (GHZ preparation).
-    let qprep_pc = engine
-        .ctx()
-        .program
-        .iter()
-        .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
-        .expect("Should find QPREP Q0, GHZS in GHZ program");
+    let mut engine = build_from_source(GHZ_SOURCE);
 
     // Set a breakpoint right after QPREP (to inspect the freshly prepared GHZ state).
-    let bp_id = engine.breakpoints.add_address(qprep_pc + 1);
-
-    // Run until the breakpoint.
-    loop {
-        let result = engine.step_one();
-        match result.stopped_reason {
-            None => continue,
-            Some(StopReason::Breakpoint(id)) if id == bp_id => break,
-            Some(other) => panic!("Unexpected stop: {:?}", other),
-        }
-    }
+    let bp_id = engine.breakpoints.add_address(ghz_prep_pc(&engine) + 1);
+    run_to_breakpoint(&mut engine, bp_id);
 
     // At this point, Q0 should contain the GHZ state.
     // Verify Q0 is allocated and is a pure state via the backend.
@@ -297,6 +323,7 @@ fn ghz_stepping_with_breakpoints() {
         "GHZ mid-step: n={}, P(|0..0>)={:.6}, P(|1..1>)={:.6}, P(others)={:.6}",
         n, p_zero, p_ones, p_others
     );
+    assert_eq!(n, 4, "the qubits pragma sizes the register");
 
     assert!((p_zero - 0.5).abs() < 1e-10, "P(|0...0>) should be exactly 0.5, got {}", p_zero);
     assert!((p_ones - 0.5).abs() < 1e-10, "P(|1...1>) should be exactly 0.5, got {}", p_ones);
@@ -383,28 +410,11 @@ fn test_df_cf_after_observe() {
 /// run to completion where QOBSERVE sets DF=true.
 #[test]
 fn test_df_sticky_across_kernels() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/ghz_verify.cqam"));
-
-    // Find the first QPREP Q0, GHZS (GHZ preparation) instruction.
-    let qprep_pc = engine
-        .ctx()
-        .program
-        .iter()
-        .position(|i| matches!(i, Instruction::QPrep { dst: 0, dist: DistId::Ghz }))
-        .expect("Should find QPREP Q0, GHZS in GHZ program");
+    let mut engine = build_from_source(GHZ_SOURCE);
 
     // Set a breakpoint right after QPREP (to inspect flags post-preparation).
-    let bp_id = engine.breakpoints.add_address(qprep_pc + 1);
-
-    // Run until the breakpoint.
-    loop {
-        let result = engine.step_one();
-        match result.stopped_reason {
-            None => continue,
-            Some(StopReason::Breakpoint(id)) if id == bp_id => break,
-            Some(other) => panic!("Unexpected stop before breakpoint: {:?}", other),
-        }
-    }
+    let bp_id = engine.breakpoints.add_address(ghz_prep_pc(&engine) + 1);
+    run_to_breakpoint(&mut engine, bp_id);
 
     // At the breakpoint (right after QPREP), DF should be false because
     // QPREP calls clear_decoherence().
@@ -414,9 +424,8 @@ fn test_df_sticky_across_kernels() {
     );
     assert!(!engine.ctx().psw.cf, "CF should be false right after QPREP");
 
-    // Continue to completion. The GHZ program performs QOBSERVE, which
-    // sets DF=true and it should remain set through subsequent operations
-    // (QKERNEL may clear CF but DF is sticky).
+    // Continue to completion. The program performs QOBSERVE, which sets
+    // DF=true; a later QPREP clears it, and the final QOBSERVE sets it again.
     // Resume from the breakpoint: it must not fire again.
     loop {
         let result = engine.step_one();
@@ -427,28 +436,28 @@ fn test_df_sticky_across_kernels() {
         }
     }
 
-    // After QOBSERVE has run, DF must be true (sticky).
-    // Note: the GHZ program runs further QPREPs after the first QOBSERVE
-    // (for Q1, Q3 etc.) which clear DF. However, there is a final QOBSERVE
-    // on Q3 (line 135) after HMERGE, so DF should be true at the end.
+    // After the final QOBSERVE (with no QPREP after it), DF must be true.
     assert!(
         engine.ctx().psw.df,
         "DF should be true after program completion (final QOBSERVE sets it)"
     );
 }
 
-/// Verify FK and MG flags through the GHZ program's HFORK/HMERGE block.
+/// Verify FK and MG flags through an HFORK/HMERGE block.
 /// After HMERGE completes and the program reaches HALT, FK should be
 /// false and MG should be true (HMERGE sets MG and clears FK).
 /// However, note that any subsequent HFORK after HMERGE would clear MG.
-/// The GHZ program has: HFORK ... HMERGE ... QOBSERVE ... HALT
+/// The program has: HFORK ... HMERGE ... QOBSERVE ... HALT
 /// So at HALT: FK=false, MG=true (no subsequent HFORK after HMERGE).
 #[test]
 fn test_fk_mg_with_hfork_hmerge() {
-    let (mut engine, _) = load_and_build(&example_path("examples/basic/ghz_verify.cqam"));
+    let mut engine = build_from_source(
+        "#! qubits 2\n#! threads 2\n    hfork\n    itid r1\n    hmerge\n    \
+         qprep q0, bell\n    qobserve h0, q0\n    halt\n",
+    );
     run_to_completion(&mut engine);
 
-    // The GHZ program executes HFORK then HMERGE. After HMERGE:
+    // The program executes HFORK then HMERGE. After HMERGE:
     //   FK (forked) = false  (HMERGE clears it)
     //   MG (merged) = true   (HMERGE sets it)
     // No subsequent HFORK occurs before HALT, so these values persist.
