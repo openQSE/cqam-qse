@@ -953,14 +953,14 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 2 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani |
+| `examples/algorithms/` | 3 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Grover |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
 The four folders below predate those conventions and are being rewritten
 into topic folders.
 
-### `examples/basic/` (5 programs)
+### `examples/basic/` (4 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
@@ -970,13 +970,12 @@ Foundational algorithms and ISA feature demonstrations:
 | `error_detection.cqam` | Quantum error detection circuit |
 | `qft_16q.cqam` | 16-qubit Quantum Fourier Transform |
 | `reversible_adder.cqam` | Reversible classical adder |
-| `test_diagonal.cqam` | Diagonal unitary kernel test |
 
-### `examples/intermediate/` (29 programs)
+### `examples/intermediate/` (27 programs)
 
 Complete quantum algorithms with classical control loops:
 
-Grover variants (including a multi-target phase oracle), Shor's algorithm
+Shor's algorithm
 (period finding and modular multiplication), quantum phase estimation
 (general, iterative, eigenvalue, and amplitude estimation), quantum counting
 (exact, general and approximate), VQE and ADAPT-VQE variational loops, QAOA
@@ -986,7 +985,7 @@ bit-flip repetition code, quantum state tomography, quantum feature map,
 quantum singular value transformation (QSVT), Trotter Hamiltonian simulation,
 and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (10 programs)
+### `examples/advanced_nothreads/` (9 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.

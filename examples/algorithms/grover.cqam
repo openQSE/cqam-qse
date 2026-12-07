@@ -1,0 +1,323 @@
+# examples/algorithms/grover.cqam
+# Grover search: a marked item among N in about sqrt(N) queries.
+#
+# Classically, finding the one x with f(x) = 1 among N = 2^n takes N/2
+# queries on average. Grover's algorithm starts from the uniform state and
+# repeats an iteration: the oracle flips the sign of the marked amplitudes,
+# and the diffusion 2|s><s| - I reflects about the uniform state |s>. With
+# M marked items and sin(theta) = sqrt(M/N), after k iterations
+#   P(marked) = sin^2((2k + 1) theta),
+# largest at k = round(pi/(4 theta) - 1/2), about (pi/4) sqrt(N/M) queries.
+# Iterating further overshoots: the probability falls again.
+#
+# 1. One target t, by the grov kernel (oracle and diffusion in one): P(t)
+#    for k from 0 to twice the best k, each from a fresh run, then a
+#    measurement at the best k, which f (classically, x == t) confirms.
+# 2. Many targets from a predicate, the x with exactly two bits set: the
+#    oracle is a diag kernel with -1 where the predicate holds, followed by
+#    the diff kernel. P(a target) by expct on a table of the targets, and
+#    a sample checked against the predicate.
+#
+# qubits: 2..12 (iqcfg; the tables have 3 2^n cells); runs on: simulator, qpu
+# expect: 8 qubits, N = 256
+# expect: one target t = 10110111; the best k is 12
+# expect: k = 0: P(t) = 0.0039 (exact 0.0039)
+# expect: k = 12: P(t) = 0.9999 (exact 0.9999)
+# expect: k = 24: P(t) = 0.0059 (exact 0.0059)
+# expect: try 1: measured 10110111, which is t
+# expect: 28 targets, the x with two bits set; the best k is 2
+# expect: P(a target) = 0.9869 (exact 0.9869)
+# expect: check: ok
+# also: --qubits 2
+# also: --qubits 11
+# also: --shots 1000
+# also: --backend mock --qubits 4
+#! qubits 8
+
+.equ oracle, 16384              # 2^n (re, im) pairs: -1 on the targets of part 2
+.equ marked, 28672              # 2^n cells: 1 on the targets of part 2
+.equ tries, 3
+
+.data
+target:                         # taken mod 2^n
+    .i64 183
+tolerance:                      # on a probability (a QPU estimates it from shots)
+    .f64 0.05
+size_fmt:
+    .ascii "%d qubits, N = %d\n"
+one_msg:
+    .ascii "one target t = "
+best_fmt:
+    .ascii "; the best k is %d\n"
+k_fmt:
+    .ascii "  k = %d: P(t) = %.4f (exact %.4f)\n"
+try_fmt:
+    .ascii "  try %d: measured "
+is_t_msg:
+    .ascii ", which is t\n"
+not_t_msg:
+    .ascii ", which is not t\n"
+classical_fmt:
+    .ascii "  (grov queried %d times; classically %d on average)\n"
+many_fmt:
+    .ascii "%d targets, the x with two bits set; the best k is %d\n"
+many_p_fmt:
+    .ascii "  P(a target) = %.4f (exact %.4f); a sample: "
+two_msg:
+    .ascii ", which has two bits set\n"
+not_two_msg:
+    .ascii ", which does not have two bits set\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    iqcfg r12                  # r12 = n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # r14 = N = 2^n
+    idec r15, r14              # r15 = N - 1
+    imov r2, r12
+    imov r3, r14
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    fldi f10, 1
+    fatan2 f10, f10, f10       # f10 = pi/4
+    ildi r6, 0                 # r6 = checks failed
+
+# === 1. One target, by grov ===
+    ildm r13, @target
+    iand r13, r13, r15         # r13 = t
+    ildi r0, @one_msg
+    ildi r1, @one_msg.strlen
+    ecall print_str
+    imov r4, r13
+    call binary
+    imov r8, r11               # M = 1
+    call best_k                # r7 = best k, f11 = theta
+    imov r2, r7
+    ildi r0, @best_fmt
+    ildi r1, @best_fmt.strlen
+    ecall print_str
+
+# P(t) for k = best_k * j / 3, j = 0..6, each k once
+    istr r7, 0                 # CMEM[0] = best k
+    ildi r3, 0                 # r3 = j
+    ildi r5, -1                # r5 = the k printed last
+sweep:
+    ildm r7, 0
+    imul r2, r7, r3
+    ildi r9, 3
+    idiv r2, r2, r9            # r2 = k
+    ieq r9, r2, r5
+    jif r9, next_k
+    imov r5, r2
+    call grover_one            # q0 = k iterations toward t
+    qobserve h0, q0, prob, r13
+    hreduce realp, h0, f1
+    call exact                 # f2 = sin^2((2k + 1) theta)
+    ildi r0, @k_fmt
+    ildi r1, @k_fmt.strlen
+    ecall print_str
+    call compare
+next_k:
+    iinc r3
+    icmpi r3, 7
+    jlt sweep
+
+# A measurement at the best k, checked by f; tried again if it misses
+    ildi r3, 0                 # r3 = try
+measure_t:
+    iinc r3
+    ildm r2, 0
+    call grover_one
+    qobserve h0, q0, sample
+    hreduce modev, h0, r4      # one outcome (the most frequent, with shots)
+    imov r2, r3
+    ildi r0, @try_fmt
+    ildi r1, @try_fmt.strlen
+    ecall print_str
+    call binary
+    ieq r9, r4, r13            # f(x): is x the target?
+    ildi r0, @is_t_msg
+    ildi r1, @is_t_msg.strlen
+    jif r9, found_t
+    ildi r0, @not_t_msg
+    ildi r1, @not_t_msg.strlen
+    ecall print_str
+    icmpi r3, @tries
+    jlt measure_t
+    iinc r6                    # not found in any try
+    jmp classical
+found_t:
+    ecall print_str
+classical:
+    ildm r2, 0
+    ishr r3, r14, 1
+    ildi r0, @classical_fmt
+    ildi r1, @classical_fmt.strlen
+    ecall print_str
+
+# === 2. The targets of a predicate: two bits set ===
+    ildi r8, 0                 # r8 = M
+    ildi r4, 0                 # r4 = x
+    ildi r7, @oracle
+    ildi r3, @marked
+mark:
+    call popcount              # r5 = bits set in x
+    ildi r9, 2
+    ieq r9, r5, r9             # r9 = the predicate
+    iadd r8, r8, r9
+    cvtif f4, r9
+    fstrx f4, r3               # marked[x]
+    iinc r3
+    fldi f5, 1
+    fadd f4, f4, f4
+    fsub f4, f5, f4            # 1 - 2 predicate: -1 on a target
+    fstrx f4, r7
+    iinc r7
+    fldi f4, 0
+    fstrx f4, r7
+    iinc r7
+    iinc r4
+    icmp r4, r14
+    jlt mark
+    call best_k                # r7 = best k for M = r8
+    imov r2, r8
+    imov r3, r7
+    ildi r0, @many_fmt
+    ildi r1, @many_fmt.strlen
+    ecall print_str
+    imov r2, r7
+    istr r7, 0
+    call grover_many
+    qobserve h0, q0
+    ildi r1, @marked
+    hreduce expct, h0, f1      # P(a target) = sum of p_x over the targets
+    call exact
+    ildi r0, @many_p_fmt
+    ildi r1, @many_p_fmt.strlen
+    ecall print_str
+    call compare
+    ildm r2, 0
+    call grover_many
+    qobserve h0, q0, sample
+    hreduce modev, h0, r4
+    call binary
+    call popcount
+    ildi r9, 2
+    ieq r9, r5, r9
+    ildi r0, @two_msg
+    ildi r1, @two_msg.strlen
+    jif r9, two_bits
+    iinc r6
+    ildi r0, @not_two_msg
+    ildi r1, @not_two_msg.strlen
+two_bits:
+    ecall print_str
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# best_k: for M = r8 targets, f11 = theta = asin(sqrt(M/N)) and
+# r7 = round(pi/(4 theta) - 1/2) = trunc(pi/(4 theta))
+best_k:
+    cvtif f4, r8
+    cvtif f5, r14
+    fdiv f4, f4, f5
+    fldi f5, 1
+    fsub f5, f5, f4
+    fsqrt f4, f4
+    fsqrt f5, f5
+    fatan2 f11, f4, f5
+    fdiv f4, f10, f11
+    cvtfi r7, f4
+    ret
+
+# grover_one: q0 = r2 grov iterations toward r13 from the uniform state
+grover_one:
+    qprep q0, unif
+    imov r9, r2
+grover_one_loop:
+    icmpi r9, 0
+    jle grover_one_done
+    qkernel grov, q0, q0, r13, r10
+    idec r9
+    jmp grover_one_loop
+grover_one_done:
+    ret
+
+# grover_many: q0 = r2 iterations of the diag oracle and diff
+grover_many:
+    qprep q0, unif
+    imov r9, r2
+    ildi r1, @oracle
+grover_many_loop:
+    icmpi r9, 0
+    jle grover_many_done
+    qkernel diag, q0, q0, r1, r14
+    qkernel diff, q0, q0, r10, r10
+    idec r9
+    jmp grover_many_loop
+grover_many_done:
+    ret
+
+# exact: f2 = sin^2((2k + 1) theta) for k = r2, theta = f11
+exact:
+    iadd r9, r2, r2
+    iinc r9
+    cvtif f2, r9
+    fmul f2, f2, f11
+    fsin f2, f2
+    fmul f2, f2, f2
+    ret
+
+# compare: count a failure in r6 unless |f1 - f2| is within the tolerance
+compare:
+    fsub f4, f1, f2
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    flt r9, f4, f5
+    jif r9, compare_done
+    iinc r6
+compare_done:
+    ret
+
+# popcount: r5 = the bits set in r4
+popcount:
+    ildi r5, 0
+    imov r9, r4
+popcount_bit:
+    iand r1, r9, r11
+    iadd r5, r5, r1
+    ishr r9, r9, 1
+    jnz popcount_bit
+    ret
+
+# binary: print r4 as n binary digits, qubit 0 (the top bit) first
+binary:
+    ishr r1, r14, 1            # r1 = the bit of qubit 0
+binary_digit:
+    iand r0, r4, r1
+    igt r0, r0, r10
+    ildi r9, 48
+    iadd r0, r0, r9
+    ecall print_char
+    ishr r1, r1, 1
+    jnz binary_digit
+    ret

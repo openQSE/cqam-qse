@@ -64,7 +64,7 @@ Suggested smoke-test files:
 | `../algorithms/bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg`, `ecall print_char`, subroutines |
 | `qft_16q.cqam` | 16-qubit `qkernel entg/qfft` pipeline |
 | `../tour/hello.cqam` | `.equ`, `.ascii`, a loop, `ecall print_str`/`print_char`, `%.3c` |
-| `../intermediate/grover_16q.cqam` | `grov` kernel, `hreduce argmx/meant/modev/varnc`, `jif` |
+| `../algorithms/grover.cqam` | `grov`, `diag` and `diff` kernels, `hreduce expct/modev/realp`, `.equ`, subroutines |
 
 ## Out of scope
 

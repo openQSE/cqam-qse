@@ -11,7 +11,7 @@
 #   2. @label.len resolves to the number of complex ENTRIES, not cells
 #   3. Scientific notation parses correctly
 #   4. Edge cases: pure real, pure imaginary, negative both parts, lowercase j
-#   5. Results match the existing test_diagonal.cqam (which uses manual fstr)
+#   5. Results match a diagonal written cell by cell with fstr
 #
 # For 2 qubits (4 states), the diagonal unitary flips phase of |1>:
 #   d = [(1,0), (-1,0), (1,0), (1,0)]

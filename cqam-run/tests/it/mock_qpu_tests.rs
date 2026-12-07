@@ -116,33 +116,6 @@ fn test_mock_reversible_adder() {
     assert_eq!(passes, 4, "All 4 reversible adder tests should pass; got R14={}", passes);
 }
 
-/// Diagonal unitary: phase-oracle Grover search for state |5>.
-///
-/// Two Grover iterations on 4 qubits amplify state 5. Check halt + R2 >= 0.
-/// (The argmax register should be a valid state index in [0, 15].)
-#[test]
-fn test_mock_test_diagonal() {
-    let result = run_mock("basic/test_diagonal.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // R2 = argmax of final distribution (should be state 5 after Grover amplification)
-    let argmax = ctx.iregs.get(2).unwrap();
-    assert!(
-        (0..=15).contains(&argmax),
-        "Argmax should be a valid 4-qubit state in [0,15]; got R2={}",
-        argmax
-    );
-    // With 2 Grover iterations on 4 qubits, state 5 should dominate.
-    // Generous assertion: just check it is 5 (deterministic for ideal oracle).
-    assert_eq!(
-        argmax, 5,
-        "After 2 Grover iterations, marked state 5 should be the argmax; got {}",
-        argmax
-    );
-}
-
 // =============================================================================
 // Tier 2: Statistical assertions
 // =============================================================================
@@ -176,29 +149,6 @@ fn test_mock_vqe() {
     // R2 = iteration counter
     let iters = ctx.iregs.get(2).unwrap();
     assert!(iters > 0, "VQE should complete at least 1 iteration; got R2={}", iters);
-}
-
-/// Grover's search on 16 qubits: parametric amplification.
-///
-/// The program computes ~201 Grover iterations at runtime for N=16 qubits.
-/// Each QKERNEL GROV accumulates in the circuit buffer, so the final circuit
-/// submitted to the mock QPU is enormous (201 Grover rounds × O(n) gates).
-/// Compilation and mock statevector simulation of that circuit is prohibitively
-/// slow for a unit test.  Ignored by default; run with `--ignored` to check it
-/// manually after performance improvements.
-#[test]
-#[ignore = "16-qubit Grover: ~201-round circuit is too slow for CI (takes 5+ minutes)"]
-fn test_mock_grover_16q() {
-    let result = run_mock("intermediate/grover_16q.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // R1 = found flag (the program stores 1 if found, 0 if not)
-    // With 16 qubits and mock QPU statistical noise, this may not always be 1.
-    // Just assert the register contains a valid boolean (0 or 1).
-    let found = ctx.iregs.get(1).unwrap();
-    assert!(found == 0 || found == 1, "Found flag R1 should be 0 or 1; got {}", found);
 }
 
 /// Phase estimation: QPE on 16 qubits, observe phase distribution.
