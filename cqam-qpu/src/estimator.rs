@@ -167,7 +167,7 @@ impl BayesianEstimator {
             .map(|p| (self.effective_shots_needed(p) - have).ceil())
             .fold(0.0, f64::max);
         // A float above u32::MAX converts to u32::MAX.
-        (needed as u32).clamp(min, 10 * min)
+        (needed as u32).clamp(min, min.saturating_mul(10))
     }
 
     /// Return the accumulated counts, ready for use as `RawResults::counts`.
@@ -368,6 +368,20 @@ mod tests {
         // Below the centre the approximation is odd-symmetric.
         assert!((inverse_normal(0.025) + 1.959963985).abs() < 1e-8);
         assert!((inverse_normal(0.001) + 3.090232306).abs() < 1e-8);
+    }
+
+    /// The largest batch is ten times the smallest: past u32::MAX / 10 that
+    /// product overflowed (a panic in debug builds; in release a wrapped
+    /// bound below the minimum made `clamp` panic).
+    #[test]
+    fn test_a_huge_minimum_batch_does_not_overflow() {
+        let min = u32::MAX / 5;
+        // Confidence 1: every outcome needs unboundedly many shots, so the
+        // suggestion is the largest batch, which saturates.
+        let mut est = BayesianEstimator::new(criterion_with(1.0, 0.05, min));
+        assert_eq!(est.suggest_batch_size(), min);
+        est.update(&[(0, 1), (1, 1)].into());
+        assert_eq!(est.suggest_batch_size(), u32::MAX);
     }
 
     /// A confidence of 1 asks for an interval no number of shots narrows:
