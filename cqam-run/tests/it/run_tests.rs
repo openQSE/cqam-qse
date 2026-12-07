@@ -224,7 +224,7 @@ fn test_max_cycles_allows_short_programs() {
 
 #[test]
 fn test_run_program_with_default_config() {
-    // run_program uses default config (max_cycles=1000)
+    // run_program uses the default config
     let program = vec![Instruction::ILdi { dst: 0, imm: 100 }, Instruction::Halt];
 
     let result = run_program(program).unwrap();

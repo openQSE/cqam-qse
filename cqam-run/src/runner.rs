@@ -2,7 +2,7 @@
 //!
 //! Provides two public entry points:
 //!
-//! - [`run_program`] — execute with default [`SimConfig`] (max 1000 cycles,
+//! - [`run_program`] — execute with default [`SimConfig`] (max 1,000,000 cycles,
 //!   interrupts enabled, fidelity threshold 0.95).
 //! - [`run_program_with_config`] — execute with a caller-supplied
 //!   [`SimConfig`] for full control over cycle limits, interrupt masking, and
@@ -589,7 +589,7 @@ fn cycle_limit_or(error: CqamError, fork_mgr: &mut ForkManager) -> Result<EarlyS
 
 /// Run a complete CQAM program to termination with default configuration.
 ///
-/// Convenience wrapper that uses [`SimConfig::default`] (max 1000 cycles,
+/// Convenience wrapper that uses [`SimConfig::default`] (max 1,000,000 cycles,
 /// interrupts enabled, fidelity threshold 0.95).
 ///
 /// # Errors

@@ -10,7 +10,7 @@
 //!
 //! ```toml
 //! fidelity_threshold = 0.95
-//! max_cycles         = 1000
+//! max_cycles         = 1000000
 //! enable_interrupts  = true
 //! default_qubits     = 2
 //! ```
@@ -101,8 +101,9 @@ pub enum BackendChoice {
 /// Default minimum purity before a QuantumError trap.
 pub const DEFAULT_FIDELITY_THRESHOLD: f64 = 0.95;
 
-/// Default instruction-cycle limit.
-pub const DEFAULT_MAX_CYCLES: usize = 1000;
+/// Default instruction-cycle limit: enough for a variational loop or a
+/// grid search, and about a second of a runaway classical loop.
+pub const DEFAULT_MAX_CYCLES: usize = 1_000_000;
 
 /// Default shot budget of a run on a QPU provider (`--qpu-shots`).
 pub const DEFAULT_QPU_SHOTS: u32 = 4096;
@@ -137,7 +138,8 @@ pub struct SimConfig {
 
     /// Maximum number of instructions to execute before forcing a halt.
     ///
-    /// Prevents infinite loops in untrusted programs. Default: `1000`.
+    /// Prevents infinite loops in untrusted programs. Default:
+    /// [`DEFAULT_MAX_CYCLES`].
     pub max_cycles: Option<usize>,
 
     /// Whether maskable interrupts (Arithmetic, QuantumError, SyncFailure) are
@@ -266,7 +268,7 @@ impl Default for SimConfig {
     fn default() -> Self {
         SimConfig {
             fidelity_threshold: Some(0.95),
-            max_cycles: Some(1000),
+            max_cycles: Some(DEFAULT_MAX_CYCLES),
             enable_interrupts: Some(true),
             default_qubits: None, // use VM default (2 qubits)
             file_qubits: None,

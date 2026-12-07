@@ -262,7 +262,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 |--------|-------------|
 | `--config <path>` | Path to TOML simulator configuration file |
 | `--qubits <n>` | Default qubits per quantum register (1-16, overrides config) |
-| `--max-cycles <n>` | Instruction cycles each thread may execute (default 1000); reaching it stops the run with exit status 4 |
+| `--max-cycles <n>` | Instruction cycles each thread may execute (default 1,000,000); reaching it stops the run with exit status 4 |
 | `--density-matrix` | Force density-matrix backend for all quantum registers |
 | `--max-dm-gib <n>` | Largest density matrix allowed, in GiB (default 8, i.e. up to 14 qubits; 0 = unlimited) |
 | `--threads <n>` | Default thread count for `hfork` parallelism (1-256) |
@@ -288,7 +288,7 @@ is an error:
 
 ```toml
 fidelity_threshold  = 0.95   # minimum purity before QuantumError interrupt (0 = off)
-max_cycles          = 1000   # instruction cycle limit
+max_cycles          = 1000000 # instruction cycle limit
 enable_interrupts   = true   # enable maskable interrupt dispatch
 default_qubits      = 2      # default qubits per QPREP
 force_density_matrix = false # force density-matrix backend globally
@@ -636,7 +636,7 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 |--------|-------------|
 | `--config <path>` | TOML config (same keys as `cqam-run`; the debugger runs once, so `shots` only chooses the automatic noise method, and `engine` and `precision` are ignored) |
 | `--qubits <n>` | Default qubits per quantum register (overrides `#! qubits`) |
-| `--max-cycles <n>` | Cycle limit (default 1000, as in `cqam-run`) |
+| `--max-cycles <n>` | Cycle limit (default 1,000,000, as in `cqam-run`) |
 | `--density-matrix` | Represent quantum registers as density matrices |
 | `--noise <model\|path>` | Built-in noise profile or `.toml` file (see Noise Models) |
 | `--noise-method <m>` | `density-matrix` or `trajectory`; auto-selected from the register size if omitted |
