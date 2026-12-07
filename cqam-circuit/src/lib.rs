@@ -1164,7 +1164,8 @@ mod tests {
             confidence: 0.99,
             max_error: 1e-9,
             min_batch_size: 4000,
-            target: None,
+            max_batch_size: 4000,
+            ..ConvergenceCriterion::default()
         };
         let mut cb = CircuitBackend::new(qpu, every_shot, 4000);
         let ry = |t: f64| {

@@ -218,11 +218,12 @@ impl BayesianEstimator {
     ///
     /// Returns the fewest further shots after which the estimates would
     /// have converged, had the outcomes kept their frequencies, clamped to
-    /// `[min_batch_size, 10 * min_batch_size]`: the largest batch if not
-    /// even that would do.
+    /// `[min_batch_size, max_batch_size]`: the largest batch if not even
+    /// that would do. A maximum below the minimum (which
+    /// [`ConvergenceCriterion::validate`] refuses) counts as the minimum.
     pub fn suggest_batch_size(&self) -> u32 {
         let min = self.criterion.min_batch_size;
-        let max = min.saturating_mul(10);
+        let max = self.criterion.max_batch_size.max(min);
         if self.total == 0 {
             return min;
         }
@@ -271,7 +272,9 @@ mod tests {
         max_error: f64,
         min_batch_size: u32,
     ) -> ConvergenceCriterion {
-        ConvergenceCriterion { confidence, max_error, min_batch_size, target: None }
+        // The largest batch ten times the smallest, as the default's.
+        let max_batch_size = min_batch_size.saturating_mul(10);
+        ConvergenceCriterion { confidence, max_error, min_batch_size, max_batch_size, target: None }
     }
 
     #[test]
@@ -495,16 +498,31 @@ mod tests {
         }
     }
 
-    /// The largest batch is ten times the smallest: past u32::MAX / 10 that
-    /// product overflowed (a panic in debug builds; in release a wrapped
-    /// bound below the minimum made `clamp` panic).
+    /// Suggestions stay within [min_batch_size, max_batch_size]; a maximum
+    /// below the minimum counts as the minimum (`clamp` would panic).
     #[test]
-    fn test_a_huge_minimum_batch_does_not_overflow() {
-        let min = u32::MAX / 5;
-        // Confidence 1: every outcome needs unboundedly many shots, so the
-        // suggestion is the largest batch, which saturates.
-        let mut est = BayesianEstimator::new(criterion_with(1.0, 0.05, min));
-        assert_eq!(est.suggest_batch_size(), min);
+    fn test_batches_stay_within_their_bounds() {
+        let bounded = ConvergenceCriterion {
+            min_batch_size: 100,
+            max_batch_size: 300,
+            ..default_criterion()
+        };
+        let mut est = BayesianEstimator::new(bounded.clone());
+        assert_eq!(est.suggest_batch_size(), 100);
+        est.update(&[(0, 50), (1, 50)].into());
+        assert_eq!(est.suggest_batch_size(), 300);
+        let mut est =
+            BayesianEstimator::new(ConvergenceCriterion { max_batch_size: 10, ..bounded });
+        est.update(&[(0, 50), (1, 50)].into());
+        assert_eq!(est.suggest_batch_size(), 100);
+        // The largest batch may be all of u32.
+        let huge = ConvergenceCriterion {
+            confidence: 1.0,
+            min_batch_size: u32::MAX / 5,
+            max_batch_size: u32::MAX,
+            ..default_criterion()
+        };
+        let mut est = BayesianEstimator::new(huge);
         est.update(&[(0, 1), (1, 1)].into());
         assert_eq!(est.suggest_batch_size(), u32::MAX);
     }

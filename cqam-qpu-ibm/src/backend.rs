@@ -407,7 +407,7 @@ mod tests {
             confidence: 0.99,
             max_error: 0.01,
             min_batch_size: 200,
-            target: None,
+            ..ConvergenceCriterion::default()
         };
         assert!((c.confidence - 0.99).abs() < 1e-10);
         assert_eq!(c.min_batch_size, 200);

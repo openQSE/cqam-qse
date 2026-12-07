@@ -667,7 +667,7 @@ mod tests {
             confidence: 0.95,
             max_error: 0.02,
             min_batch_size: 100,
-            target: None,
+            ..ConvergenceCriterion::default()
         }
     }
 
@@ -883,7 +883,7 @@ mod tests {
             confidence: 0.95,
             max_error: 0.02,
             min_batch_size: 200,
-            target: None,
+            ..ConvergenceCriterion::default()
         };
         let result = backend.submit(&circuit, &conv, 5000).unwrap();
         let total = result.total_shots as f64;

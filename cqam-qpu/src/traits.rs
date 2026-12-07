@@ -305,8 +305,10 @@ pub struct ConvergenceCriterion {
     /// half-width of its credible interval at `confidence`. It is absolute:
     /// 0.02 means each probability is known to within +-0.02.
     pub max_error: f64,
-    /// Minimum batch size per submission.
+    /// The fewest shots one job asks for, and the first job's.
     pub min_batch_size: u32,
+    /// The most shots one job asks for.
+    pub max_batch_size: u32,
     /// The one probability that must converge, if only one is wanted; by
     /// default, every outcome's.
     pub target: Option<TargetOutcome>,
@@ -314,7 +316,13 @@ pub struct ConvergenceCriterion {
 
 impl Default for ConvergenceCriterion {
     fn default() -> Self {
-        Self { confidence: 0.95, max_error: 0.02, min_batch_size: 100, target: None }
+        Self {
+            confidence: 0.95,
+            max_error: 0.02,
+            min_batch_size: 100,
+            max_batch_size: 1000,
+            target: None,
+        }
     }
 }
 
@@ -344,8 +352,8 @@ impl ConvergenceCriterion {
     /// # Errors
     ///
     /// `ConfigError` if the confidence is not in [0, 1], the error is not
-    /// positive and finite, or min_batch_size is 0 (no batch would
-    /// take a shot).
+    /// positive and finite, min_batch_size is 0 (no batch would take a
+    /// shot), or max_batch_size is below min_batch_size.
     pub fn validate(&self) -> Result<(), CqamError> {
         let problem = if !(0.0..=1.0).contains(&self.confidence) {
             format!("confidence must be between 0 and 1, got {}", self.confidence)
@@ -353,6 +361,11 @@ impl ConvergenceCriterion {
             format!("max_error must be positive, got {}", self.max_error)
         } else if self.min_batch_size == 0 {
             "min_batch_size must be at least 1".to_string()
+        } else if self.max_batch_size < self.min_batch_size {
+            format!(
+                "max_batch_size must be at least min_batch_size ({}), got {}",
+                self.min_batch_size, self.max_batch_size
+            )
         } else {
             return Ok(());
         };
@@ -480,6 +493,7 @@ mod tests {
         assert!(ok.validate().is_ok());
         assert!(ConvergenceCriterion { confidence: 0.0, ..ok.clone() }.validate().is_ok());
         assert!(ConvergenceCriterion { confidence: 1.0, ..ok.clone() }.validate().is_ok());
+        assert!(ConvergenceCriterion { max_batch_size: 100, ..ok.clone() }.validate().is_ok());
         for (bad, what) in [
             (ConvergenceCriterion { confidence: 1.5, ..ok.clone() }, "confidence"),
             (ConvergenceCriterion { confidence: f64::NAN, ..ok.clone() }, "confidence"),
@@ -487,6 +501,7 @@ mod tests {
             (ConvergenceCriterion { max_error: -0.1, ..ok.clone() }, "max_error"),
             (ConvergenceCriterion { max_error: f64::NAN, ..ok.clone() }, "max_error"),
             (ConvergenceCriterion { min_batch_size: 0, ..ok.clone() }, "min_batch_size"),
+            (ConvergenceCriterion { max_batch_size: 99, ..ok.clone() }, "max_batch_size"),
         ] {
             let err = bad.validate().unwrap_err().to_string();
             assert!(err.contains(what), "{bad:?}: {err}");
@@ -628,6 +643,7 @@ mod tests {
         assert!((c.confidence - 0.95).abs() < 1e-10);
         assert!((c.max_error - 0.02).abs() < 1e-10);
         assert_eq!(c.min_batch_size, 100);
+        assert_eq!(c.max_batch_size, 1000);
     }
 
     #[test]

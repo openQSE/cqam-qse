@@ -757,7 +757,8 @@ adaptive shot loop terminates early:
 |---|---|---|
 | `confidence` | 0.95 | Probability that every outcome's estimate lies within `max_error` at once (from `--qpu-confidence`) |
 | `max_error` | 0.02 | Largest half-width of each outcome probability's credible interval (absolute: +-0.02) |
-| `min_batch_size` | 100 | Minimum shots per REST submission |
+| `min_batch_size` | 100 | Minimum shots per REST submission, and the first submission's |
+| `max_batch_size` | 1000 | Maximum shots per REST submission |
 | `target` | none | The one outcome probability that must converge, set for `qobserve ... prob`; none means every outcome's |
 
 The `confidence` field is set from `--qpu-confidence`. If the shot budget is

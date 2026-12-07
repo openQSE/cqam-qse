@@ -64,7 +64,7 @@ fn make_circuit_backend(shot_budget: u32) -> CircuitBackend<MockQpuBackend> {
         confidence: 0.99,
         max_error: 0.005,
         min_batch_size: 200,
-        target: None,
+        ..ConvergenceCriterion::default()
     };
     CircuitBackend::new(qpu, convergence, shot_budget)
 }
