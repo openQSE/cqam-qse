@@ -57,7 +57,7 @@ pub fn render(frame: &mut Frame, area: Rect, app: &AppState) {
             // No quantum register allocated.
             lines.push(note(format!("Q{}: not allocated", qreg_idx)));
         }
-        Some(Some(handle)) => match app.quantum_view(handle) {
+        Some(Some(handle)) => match app.quantum_view_now(handle) {
             Err(e) => lines.push(note(format!("Q{}: {}", qreg_idx, e))),
             Ok(view) => {
                 // Top-K results, computed once per machine state.

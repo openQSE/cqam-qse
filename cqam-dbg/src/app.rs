@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::io;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -58,10 +59,24 @@ pub enum RunGoal {
 /// state: reading a large density matrix on every redraw is expensive.
 #[derive(Debug, Clone)]
 pub struct QuantumView {
-    /// State version, register, top-K, threshold, thread, worker version.
-    key: (u64, u64, usize, u64, u16, u64),
+    key: ViewKey,
     pub result: TopKResult,
     pub coherence: Option<CoherenceSummary>,
+}
+
+/// State version, register, top-K, threshold, thread, worker version.
+type ViewKey = (u64, u64, usize, u64, u16, u64);
+
+/// A worker thread's [`QuantumView`] data.
+type ViewData = (TopKResult, Option<CoherenceSummary>);
+
+/// A request for a worker thread's [`QuantumView`] data, which the worker
+/// computes on its own thread (it holds its own backend).
+struct ViewRequest {
+    key: ViewKey,
+    /// The worker's answer to come; `None` once the worker has dropped the
+    /// request without answering (its region ended).
+    answer: Option<Receiver<ViewData>>,
 }
 
 /// Display settings for the QUANTUM pane.
@@ -125,6 +140,8 @@ pub struct AppState {
     pub quantum_scroll_max: Cell<usize>,
     /// Cached QUANTUM pane data (see [`QuantumView`]).
     quantum_view: RefCell<Option<QuantumView>>,
+    /// The request to a worker for QUANTUM pane data, while it is out.
+    view_request: RefCell<Option<ViewRequest>>,
 }
 
 impl AppState {
@@ -151,15 +168,35 @@ impl AppState {
             state_scroll_max: Cell::new(0),
             quantum_scroll_max: Cell::new(0),
             quantum_view: RefCell::new(None),
+            view_request: RefCell::new(None),
         }
     }
 
     /// The QUANTUM pane's data for `handle`, recomputed only when the
-    /// machine state or the display settings changed.
+    /// machine state or the display settings changed. For commands: a
+    /// worker thread's data is waited for, up to 2 s.
     ///
     /// For a worker thread (`thread N`) the state is read on the worker's
     /// own thread, which must be paused: each thread has its own backend.
     pub fn quantum_view(&self, handle: QRegHandle) -> Result<QuantumView, String> {
+        self.quantum_view_waiting(handle, Some(Duration::from_secs(2)))
+    }
+
+    /// [`quantum_view`](Self::quantum_view) for drawing, which never
+    /// waits: a worker thread is asked for its data, which the event loop
+    /// collects ([`collect_quantum_answer`](Self::collect_quantum_answer)),
+    /// and meanwhile the error says the pane is waiting for it.
+    pub fn quantum_view_now(&self, handle: QRegHandle) -> Result<QuantumView, String> {
+        self.quantum_view_waiting(handle, None)
+    }
+
+    /// [`quantum_view`](Self::quantum_view), waiting at most `wait` for a
+    /// worker's answer; `None` only asks.
+    fn quantum_view_waiting(
+        &self,
+        handle: QRegHandle,
+        wait: Option<Duration>,
+    ) -> Result<QuantumView, String> {
         let thread = self.engine.selected_thread;
         let key = (
             self.engine.state_version,
@@ -169,17 +206,26 @@ impl AppState {
             thread,
             self.engine.worker_view().map_or(0, |v| v.status.version),
         );
-        let mut cache = self.quantum_view.borrow_mut();
-        if let Some(view) = cache.as_ref().filter(|v| v.key == key) {
+        if let Some(view) = self.quantum_view.borrow().as_ref().filter(|v| v.key == key) {
             return Ok(view.clone());
         }
         let (topk, threshold) = (self.display.topk, self.display.threshold);
-        let (result, coherence) = if thread == 0 {
+        if thread == 0 {
             let backend = &self.engine.backend;
-            (extract_top_k(backend, handle, topk, threshold), coherence_summary(backend, handle))
-        } else {
+            let view = QuantumView {
+                key,
+                result: extract_top_k(backend, handle, topk, threshold),
+                coherence: coherence_summary(backend, handle),
+            };
+            *self.quantum_view.borrow_mut() = Some(view.clone());
+            return Ok(view);
+        }
+
+        // A worker thread: ask it, unless it was asked for this view.
+        let asked = self.view_request.borrow().as_ref().is_some_and(|r| r.key == key);
+        if !asked {
             let (tx, rx) = std::sync::mpsc::channel();
-            let asked = self.engine.inspect_worker(
+            let sent = self.engine.inspect_worker(
                 thread,
                 Box::new(move |_, backend| {
                     let _ = tx.send((
@@ -188,7 +234,7 @@ impl AppState {
                     ));
                 }),
             );
-            if !asked {
+            if !sent {
                 let state = self
                     .engine
                     .worker_view()
@@ -198,12 +244,49 @@ impl AppState {
                     thread, state
                 ));
             }
-            rx.recv_timeout(Duration::from_secs(2))
-                .map_err(|_| format!("thread {} did not answer", thread))?
+            *self.view_request.borrow_mut() = Some(ViewRequest { key, answer: Some(rx) });
+        }
+        if let Some(wait) = wait {
+            self.collect_quantum_answer(wait);
+        }
+        if let Some(view) = self.quantum_view.borrow().as_ref().filter(|v| v.key == key) {
+            return Ok(view.clone());
+        }
+        let dropped = self.view_request.borrow().as_ref().is_some_and(|r| r.answer.is_none());
+        Err(if dropped {
+            format!("thread {} did not answer", thread)
+        } else {
+            format!("waiting for thread {} to read its quantum state", thread)
+        })
+    }
+
+    /// Take the answer to the request for a worker's QUANTUM pane data,
+    /// waiting for it at most `wait`. Whether the request was settled
+    /// since the last call (answered, or dropped by the worker), so that
+    /// the pane must be drawn again.
+    pub fn collect_quantum_answer(&self, wait: Duration) -> bool {
+        let mut request = self.view_request.borrow_mut();
+        let Some(req) = request.as_mut() else { return false };
+        let Some(answer) = &req.answer else { return false };
+        let received = if wait.is_zero() {
+            answer.try_recv().map_err(|e| e == TryRecvError::Disconnected)
+        } else {
+            answer.recv_timeout(wait).map_err(|e| e == RecvTimeoutError::Disconnected)
         };
-        let view = QuantumView { key, result, coherence };
-        *cache = Some(view.clone());
-        Ok(view)
+        match received {
+            Ok((result, coherence)) => {
+                *self.quantum_view.borrow_mut() =
+                    Some(QuantumView { key: req.key, result, coherence });
+                *request = None;
+                true
+            }
+            Err(dropped) => {
+                if dropped {
+                    req.answer = None;
+                }
+                dropped
+            }
+        }
     }
 
     /// Append a line to the OUTPUT pane. If the user has scrolled back, the
@@ -770,6 +853,9 @@ impl AppState {
                     Event::Resize(..) => dirty = true,
                     _ => {}
                 }
+            } else if self.collect_quantum_answer(Duration::ZERO) {
+                // A worker answered the QUANTUM pane's request.
+                dirty = true;
             }
         }
     }

@@ -371,6 +371,26 @@ fn a_paused_worker_shows_its_own_quantum_registers() {
     assert!(output(&app).contains("** Program halted **"), "{}", output(&app));
 }
 
+// Drawing never waits for a worker: the first draw asks the paused thread
+// for its quantum state and shows that it is waiting; the event loop
+// collects the answer and draws again.
+#[test]
+fn drawing_a_workers_quantum_state_does_not_wait_for_it() {
+    let src = "#! qubits 1\nhfork\nildi r1, 1\nqprep q0, zero\nqhadm q0, q0, r1\nhmerge\nhalt\n";
+    let config = SimConfig { default_threads: Some(2), ..SimConfig::default() };
+    let mut app = app_for("worker-draw", src, config);
+    app.run_command("step");
+    app.run_command("thread 1");
+    app.run_command("step 3");
+
+    let text = screen(&app, 160, 48);
+    assert!(text.contains("Q0: waiting for thread 1"), "{}", text);
+    assert!(app.collect_quantum_answer(std::time::Duration::from_secs(5)));
+    let text = screen(&app, 160, 48);
+    assert!(text.contains("0.5000"), "{}", text);
+    assert!(!app.collect_quantum_answer(std::time::Duration::ZERO), "nothing more to collect");
+}
+
 // A breakpoint on a barrier stops each thread there once: thread 0 does not
 // stop again while it waits for the others.
 #[test]
