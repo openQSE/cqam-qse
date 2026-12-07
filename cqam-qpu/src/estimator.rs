@@ -5,7 +5,7 @@
 //! converged to within the requested credible interval.
 
 use crate::traits::ConvergenceCriterion;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // =============================================================================
 // z-score
@@ -71,11 +71,111 @@ fn inverse_normal(p: f64) -> f64 {
 }
 
 // =============================================================================
+// Beta distribution
+// =============================================================================
+
+/// ln Gamma(x) for x >= 0.5, by Lanczos's approximation (g = 7, 9 terms;
+/// relative error near 1e-15).
+#[allow(clippy::excessive_precision)]
+fn ln_gamma(x: f64) -> f64 {
+    const G: f64 = 7.0;
+    const P: [f64; 9] = [
+        0.999_999_999_999_809_93,
+        676.520_368_121_885_1,
+        -1_259.139_216_722_402_8,
+        771.323_428_777_653_13,
+        -176.615_029_162_140_59,
+        12.507_343_278_686_905,
+        -0.138_571_095_265_720_12,
+        9.984_369_578_019_571_6e-6,
+        1.505_632_735_149_311_6e-7,
+    ];
+    // Gamma(z + 1) = sqrt(2 pi) t^(z + 1/2) e^-t (P0 + sum_i Pi / (z + i)).
+    let z = x - 1.0;
+    let t = z + G + 0.5;
+    let series = (1..P.len()).fold(P[0], |acc, i| acc + P[i] / (z + i as f64));
+    0.5 * (2.0 * std::f64::consts::PI).ln() + (z + 0.5) * t.ln() - t + series.ln()
+}
+
+/// ln Gamma(x) - ((x - 1/2) ln x - x + ln(2 pi) / 2), the error of
+/// Stirling's formula, about 1 / (12 x): from its series past 15, where the
+/// next term is below 3e-14.
+fn stirling_correction(x: f64) -> f64 {
+    if x < 15.0 {
+        ln_gamma(x) - ((x - 0.5) * x.ln() - x + 0.5 * (2.0 * std::f64::consts::PI).ln())
+    } else {
+        let r = 1.0 / (x * x);
+        (1.0 / 12.0 - r * (1.0 / 360.0 - r * (1.0 / 1260.0 - r / 1680.0))) / x
+    }
+}
+
+/// I_x(a, b), the regularized incomplete beta function: the probability
+/// that a Beta(a, b) variable is at most x. For a, b >= 0.5.
+fn beta_cdf(x: f64, a: f64, b: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    // ln(x^a (1 - x)^b / B(a, b)), written around the mean p: from the
+    // ln Gammas directly, terms near 1e11 cancelled at a, b near 6e9 and
+    // lost 1e-5 of the result.
+    let (p, q) = (a / (a + b), b / (a + b));
+    let ln_front = a * ((x - p) / p).ln_1p()
+        + b * ((p - x) / q).ln_1p()
+        + 0.5 * (a * b / (2.0 * std::f64::consts::PI * (a + b))).ln()
+        + stirling_correction(a + b)
+        - stirling_correction(a)
+        - stirling_correction(b);
+    // The continued fraction converges fast below the mean; above it,
+    // I_x(a, b) = 1 - I_{1-x}(b, a).
+    let below = x < (a + 1.0) / (a + b + 2.0);
+    // Past e^-745 the front is 0 in f64: the tail is empty.
+    let tail = if ln_front < -745.0 {
+        0.0
+    } else if below {
+        ln_front.exp() * beta_fraction(x, a, b) / a
+    } else {
+        ln_front.exp() * beta_fraction(1.0 - x, b, a) / b
+    };
+    if below { tail } else { 1.0 - tail }
+}
+
+/// The continued fraction of I_x(a, b), for x below the mean, by the
+/// modified Lentz method (Numerical Recipes, 3rd ed., 6.4). It takes
+/// about sqrt(max(a, b)) terms at worst.
+fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
+    const TINY: f64 = 1e-300;
+    // A term this close to 1 changes nothing in f64.
+    const DONE: f64 = 1e-15;
+    let away_from_zero = |v: f64| if v.abs() < TINY { TINY } else { v };
+    let terms = 100 + 10 * (a.max(b).sqrt() as u64);
+    let mut c = 1.0;
+    let mut d = 1.0 / away_from_zero(1.0 - (a + b) * x / (a + 1.0));
+    let mut h = d;
+    for m in 1..=terms {
+        let m = m as f64;
+        let even = m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m));
+        let odd = -(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0));
+        for coefficient in [even, odd] {
+            d = 1.0 / away_from_zero(1.0 + coefficient * d);
+            c = away_from_zero(1.0 + coefficient / c);
+            h *= d * c;
+        }
+        if (d * c - 1.0).abs() < DONE {
+            break;
+        }
+    }
+    h
+}
+
+// =============================================================================
 // BayesianEstimator
 // =============================================================================
 
-/// Tracks accumulated shot counts and decides convergence using a
-/// Dirichlet-Multinomial Bayesian model.
+/// Tracks accumulated shot counts and decides convergence from each
+/// outcome's Bayesian posterior.
 ///
 /// The estimator is used by `QpuBackend::submit()` implementations to
 /// adaptively schedule shot batches: submit, update, check convergence,
@@ -102,36 +202,41 @@ impl BayesianEstimator {
         }
     }
 
-    /// The posterior means p = (c + 1) / (N + K) (uniform Dirichlet prior)
-    /// of the observed outcomes.
-    fn estimates(&self) -> impl Iterator<Item = f64> + '_ {
-        let n = self.total as f64;
-        let k = self.counts.len() as f64;
-        self.counts.values().map(move |&c| (c as f64 + 1.0) / (n + k))
+    /// The posterior of the probability of an outcome seen `c` times in
+    /// the `total` shots: Beta(c + 1/2, total - c + 1/2), from Jeffreys's
+    /// prior Beta(1/2, 1/2). It depends on that outcome's count alone.
+    fn posterior(&self, c: u64) -> (f64, f64) {
+        (c as f64 + 0.5, (self.total - c) as f64 + 0.5)
     }
 
-    /// N + K + 1 for which an estimate with posterior mean `p` reaches the
-    /// requested error: its Beta posterior's half-width
-    /// z * sqrt(p (1 - p) / (N + K + 1)) is then max_error. A 50/50 split
-    /// needs the most: z^2 / (4 max_error^2).
-    fn effective_shots_needed(&self, p: f64) -> f64 {
+    /// Whether the probability of an outcome seen `c` times lies within
+    /// max_error of its estimate, the posterior mean, with posterior
+    /// probability at least the confidence.
+    fn outcome_converged(&self, c: u64) -> bool {
+        let (a, b) = self.posterior(c);
+        let p = a / (a + b);
+        let e = self.criterion.max_error;
+        beta_cdf(p + e, a, b) - beta_cdf(p - e, a, b) >= self.criterion.confidence
+    }
+
+    /// The shots, N + 2, for which an outcome with posterior mean `p`
+    /// reaches max_error by the normal approximation: its posterior's
+    /// standard deviation sqrt(p (1 - p) / (N + 2)) times z is max_error.
+    /// A 50/50 split needs the most: z^2 / (4 max_error^2).
+    fn shots_needed(&self, p: f64) -> f64 {
         let z = z_score(self.criterion.confidence);
         let max_error = self.criterion.max_error;
         z * z * p * (1.0 - p) / (max_error * max_error)
     }
 
-    /// N + K + 1, the effective sample size of the posterior.
-    fn effective_shots(&self) -> f64 {
-        (self.total + self.counts.len() as u64 + 1) as f64
-    }
-
     /// Check whether the current estimates have converged to within the
     /// requested credible interval.
     ///
-    /// Uses the Beta(c_k + 1, N - c_k + K - 1) marginal posterior (uniform
-    /// Dirichlet prior over the K observed outcomes) of each observed
-    /// outcome k. Convergence requires each one's half-width to be at most
-    /// max_error.
+    /// Each observed outcome's probability has the posterior
+    /// Beta(c + 1/2, N - c + 1/2) (Jeffreys's prior), whatever the other
+    /// outcomes; convergence requires each to lie within max_error of its
+    /// posterior mean with probability at least the confidence, computed
+    /// exactly. A confidence of 1 is never reached.
     pub fn is_converged(&self) -> bool {
         if self.total == 0 {
             return false;
@@ -140,25 +245,33 @@ impl BayesianEstimator {
         if self.counts.len() == 1 {
             return self.total >= u64::from(self.criterion.min_batch_size);
         }
-        let have = self.effective_shots();
-        self.estimates().all(|p| have >= self.effective_shots_needed(p))
+        if self.criterion.confidence >= 1.0 {
+            return false;
+        }
+        // Outcomes seen equally often have the same posterior.
+        let counts: BTreeSet<u64> = self.counts.values().copied().collect();
+        counts.into_iter().all(|c| self.outcome_converged(c))
     }
 
     /// Suggest the next batch size based on current convergence status.
     ///
     /// Returns the number of further shots that would bring the outcome
-    /// furthest from convergence ([`Self::is_converged`]'s outcomes and
-    /// bound) within max_error, if its estimate stayed
-    /// where it is. Clamped to `[min_batch_size, 10 * min_batch_size]`.
+    /// furthest from convergence within max_error, if its estimate stayed
+    /// where it is, by the normal approximation to its posterior. Clamped
+    /// to `[min_batch_size, 10 * min_batch_size]`.
     pub fn suggest_batch_size(&self) -> u32 {
         let min = self.criterion.min_batch_size;
         if self.total == 0 {
             return min;
         }
-        let have = self.effective_shots();
+        let have = self.total as f64 + 2.0;
         let needed = self
-            .estimates()
-            .map(|p| (self.effective_shots_needed(p) - have).ceil())
+            .counts
+            .values()
+            .map(|&c| {
+                let (a, b) = self.posterior(c);
+                (self.shots_needed(a / (a + b)) - have).ceil()
+            })
             .fold(0.0, f64::max);
         // A float above u32::MAX converts to u32::MAX.
         (needed as u32).clamp(min, min.saturating_mul(10))
@@ -312,10 +425,9 @@ mod tests {
         assert_eq!(est.suggest_batch_size(), 100);
     }
 
-    /// is_converged and suggest_batch_size judge the outcomes by the same
-    /// rule: a converged estimator asks for no more than the minimum batch.
-    /// An outcome at 1 in 15000 once made suggest_batch_size, which judged
-    /// it by a different rule, ask for the maximum batch.
+    /// A converged estimator asks for no more than the minimum batch. An
+    /// outcome at 1 in 15000 once made suggest_batch_size, which judged it
+    /// by a different rule than is_converged, ask for the maximum batch.
     #[test]
     fn test_converged_estimator_asks_for_the_minimum_batch() {
         let mut est = BayesianEstimator::new(criterion_with(0.95, 0.05, 100));
@@ -337,6 +449,76 @@ mod tests {
         let more = more + more / 50;
         est.update(&[(0, 3 * more / 4), (1, more / 4)].into());
         assert!(est.is_converged(), "after {more} more shots");
+    }
+
+    /// ln Gamma against factorials, sqrt(pi) and Stirling's series.
+    #[test]
+    fn test_ln_gamma() {
+        let close = |got: f64, want: f64| (got - want).abs() <= 1e-13 * want.abs().max(1.0);
+        assert!(close(ln_gamma(0.5), 0.5 * std::f64::consts::PI.ln()));
+        assert!(close(ln_gamma(1.0), 0.0) && close(ln_gamma(2.0), 0.0));
+        let mut ln_factorial = 0.0;
+        for n in 1..=170u32 {
+            ln_factorial += f64::from(n).ln();
+            let got = ln_gamma(f64::from(n) + 1.0);
+            assert!(close(got, ln_factorial), "ln Gamma({}) = {got}, want {ln_factorial}", n + 1);
+        }
+        let x = 1e10_f64;
+        let stirling =
+            (x - 0.5) * x.ln() - x + 0.5 * (2.0 * std::f64::consts::PI).ln() + 1.0 / (12.0 * x);
+        assert!(close(ln_gamma(x), stirling), "{} vs {stirling}", ln_gamma(x));
+    }
+
+    /// I_x(a, b) against closed forms: x for Beta(1, 1), (2 / pi) asin(sqrt x)
+    /// for Beta(1/2, 1/2), and for whole a, b the binomial tail
+    /// P(Bin(a + b - 1, x) >= a).
+    #[test]
+    fn test_beta_cdf_closed_forms() {
+        for x in [0.001, 0.1, 0.3, 0.5, 0.77, 0.999] {
+            assert!((beta_cdf(x, 1.0, 1.0) - x).abs() < 1e-14);
+            let arcsine = 2.0 / std::f64::consts::PI * x.sqrt().asin();
+            assert!((beta_cdf(x, 0.5, 0.5) - arcsine).abs() < 1e-13, "{x}");
+        }
+        for (a, b, x) in [(3u32, 5u32, 0.3_f64), (10, 20, 0.4), (50, 50, 0.45), (2, 90, 0.05)] {
+            let n = a + b - 1;
+            let mut tail = 0.0;
+            for j in a..=n {
+                let ln_choose = ln_gamma(f64::from(n) + 1.0)
+                    - ln_gamma(f64::from(j) + 1.0)
+                    - ln_gamma(f64::from(n - j) + 1.0);
+                tail += (ln_choose + f64::from(j) * x.ln() + f64::from(n - j) * (-x).ln_1p()).exp();
+            }
+            let got = beta_cdf(x, f64::from(a), f64::from(b));
+            assert!((got - tail).abs() < 1e-12, "I_{x}({a}, {b}) = {got}, want {tail}");
+            let mirrored = 1.0 - beta_cdf(1.0 - x, f64::from(b), f64::from(a));
+            assert!((got - mirrored).abs() < 1e-12);
+        }
+        // Far past u32 the median stays at 1/2, and the tails vanish.
+        let a = 6e9 + 0.5;
+        assert!((beta_cdf(0.5, a, a) - 0.5).abs() < 1e-9, "{}", beta_cdf(0.5, a, a));
+        assert_eq!((beta_cdf(0.49, a, a), beta_cdf(0.51, a, a)), (0.0, 1.0));
+    }
+
+    /// The posterior mass within 0.02 of the estimate, against the Beta
+    /// density integrated numerically (midpoint rule, 200000 steps).
+    #[test]
+    fn test_posterior_mass_against_integration() {
+        for (c, n, mass) in [
+            (1150, 2300, 0.945055),
+            (1200, 2400, 0.950072),
+            (900, 2200, 0.943735),
+            (300, 400, 0.644766),
+            (1, 100, 0.930511),
+            (3, 10, 0.110309),
+            (2, 200, 0.977903),
+        ] {
+            let mut est = BayesianEstimator::new(default_criterion());
+            est.update(&[(0, c), (1, n - c)].into());
+            let (a, b) = est.posterior(u64::from(c));
+            let p = a / (a + b);
+            let got = beta_cdf(p + 0.02, a, b) - beta_cdf(p - 0.02, a, b);
+            assert!((got - mass).abs() < 2e-6, "{c} of {n}: {got}, want {mass}");
+        }
     }
 
     /// z-scores against Phi^{-1} to 9 digits, including confidences the
@@ -398,9 +580,23 @@ mod tests {
         assert!(est.is_converged());
     }
 
+    /// Outcomes seen once add nothing to what is known of the others. The
+    /// old prior, uniform over the K outcomes observed, counted each as a
+    /// further shot and pulled every estimate toward 1/K: with 400 of them
+    /// it took 900 of 2200 shots (0.409 +- 0.0205 at 95%) as converged.
+    #[test]
+    fn test_singletons_do_not_add_certainty() {
+        let mut est = BayesianEstimator::new(default_criterion());
+        let mut counts: BTreeMap<u64, u32> = (2..402).map(|k| (k, 1)).collect();
+        counts.extend([(0, 900), (1, 900)]);
+        est.update(&counts);
+        assert!(!est.is_converged());
+    }
+
     /// No distribution needs more shots than a 50/50 split: at the default
-    /// +-0.02 and 95% confidence, z^2 / (4 * 0.02^2) = 2401 effective shots
-    /// (N + K + 1), within the hardware budget's default of 4096.
+    /// +-0.02 and 95% confidence, about z^2 / (4 * 0.02^2) = 2401, within
+    /// the hardware budget's default of 4096. (Exactly: the posterior mass
+    /// within 0.02 is 0.94506 at 2300 shots, 0.95007 at 2400.)
     #[test]
     fn test_an_even_split_needs_about_2400_shots() {
         let mut est = BayesianEstimator::new(default_criterion());
