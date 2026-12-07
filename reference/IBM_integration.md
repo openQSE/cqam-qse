@@ -323,7 +323,7 @@ since the register's `qprep` and runs it as one or more IBM jobs (Step 11).
 **Step 1 — VM execution of classical and quantum instructions.**
 
 The CQAM VM (`cqam-vm`) executes instructions normally. Classical registers
-(R, F, Z, H) and CMEM operate identically to simulation mode. Quantum
+(r, f, z, h) and CMEM operate identically to simulation mode. Quantum
 instructions (`qprep`, `qhadm`, `qcnot`, `qrot`, `qprepsm`, etc.) are
 intercepted by the `CircuitBackend` rather than being executed against a
 statevector or density matrix.
@@ -522,7 +522,7 @@ A QPU never produces a `Hist`. The CQAM program resumes execution from the instr
 
 ---
 
-## 6. New Instructions for Hardware Compatibility
+## 6. Product-State Preparation
 
 ### 6.1 `qpreps` — Register-Direct Product State Preparation
 
@@ -530,7 +530,7 @@ A QPU never produces a `Hist`. The CQAM program resumes execution from the instr
 qpreps qdst, z_start, count
 ```
 
-Prepares `count` qubits of register `Qdst` in an arbitrary product state. Each
+Prepares `count` qubits of register `qdst` in an arbitrary product state. Each
 qubit `i` is independently placed in state `alpha_i|0> + beta_i|1>` by reading
 the complex amplitudes `(alpha_i, beta_i)` from Z-register pairs:
 
@@ -540,16 +540,18 @@ the complex amplitudes `(alpha_i, beta_i)` from Z-register pairs:
 Maximum 4 qubits (consumes 8 Z-registers; `z0–z7`). Requires a prior
 `qprep qdst, zero`.
 
-**Gate cost:** O(n) — one U3(theta, phi, lambda) per qubit, where:
+**Gate cost:** O(n) — one U3(theta, phi, lambda) per qubit, with a global
+phase of arg(alpha), where:
 - `theta = 2 * arccos(|alpha|)`
-- `phi = arg(beta)`
-- `lambda = -arg(alpha)`
+- `phi = arg(beta) - arg(alpha)`
+- `lambda = 0`
 
 Each U3 decomposes to 5 native gates (Rz, SX, Rz, SX, Rz).
 
-**PSW flags:** `sf` = any beta nonzero; `norm_warn` set if any amplitude pair
-required normalization (auto-corrected); `trap_arith` set and execution halts
-if any (alpha, beta) = (0, 0).
+**PSW flags:** SF is set when some qubit has a nonzero beta; NW (`norm_warn`)
+is set if any amplitude pair required normalization (auto-corrected); a pair
+(alpha, beta) = (0, 0) sets `trap_arith` and the instruction fails with an
+error, which stops the program.
 
 ### 6.2 `qprepsm` — CMEM-Indirect Product State Preparation
 
@@ -557,9 +559,9 @@ if any (alpha, beta) = (0, 0).
 qprepsm qdst, rbase, rcount
 ```
 
-Prepares `R[Rcount]` qubits of register `Qdst` from amplitude data stored in
+Prepares `R[rcount]` qubits of register `qdst` from amplitude data stored in
 classical memory. For each qubit `i`, reads four CMEM cells starting at
-`R[Rbase] + 4*i`:
+`R[rbase] + 4*i`:
 
 - CMEM[base + 4*i + 0] = re(alpha_i) as f64::to_bits() stored in i64
 - CMEM[base + 4*i + 1] = im(alpha_i)
@@ -586,13 +588,12 @@ Each `.qstate` line produces 4 consecutive CMEM cells in the format expected by
 `qprepsm`. The assembler validates normalization at assembly time and emits an
 error if `|alpha|^2 + |beta|^2` deviates from 1.0 by more than 1e-10.
 
-### 6.4 `qencode` Deprecation
+### 6.4 `qencode` on QPUs
 
-`qencode` remains in the ISA and continues to work on `SimulationBackend`.
-The `CircuitBackend` rejects it with `QpuUnsupportedOperation` because arbitrary
-statevector preparation has O(2^n) gate cost and cannot be efficiently executed
-on hardware. New code targeting hardware compatibility should use `qpreps` or
-`qprepsm` instead. ISA documentation marks `qencode` as simulation-only.
+`qencode` works on the simulator. The `CircuitBackend` rejects it with
+`QpuUnsupportedOperation` because arbitrary statevector preparation has O(2^n)
+gate cost and cannot be efficiently executed on hardware. Programs meant to
+run on hardware use `qpreps` or `qprepsm` instead.
 
 ### 6.5 Reference Program
 
@@ -614,7 +615,8 @@ amps:
     halt
 ```
 
-Expected: outcomes 4 (`|100>`) and 5 (`|101>`) each at approximately 50%.
+Expected: outcomes 1 (`|001>`) and 5 (`|101>`) each at approximately 50%
+(qubit 0 is the most significant bit).
 
 ---
 
