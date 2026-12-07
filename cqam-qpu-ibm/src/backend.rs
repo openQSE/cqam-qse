@@ -9,7 +9,7 @@
 
 use cqam_core::error::CqamError;
 use cqam_core::native_ir::{self, NativeGateSet};
-use cqam_qpu::estimator::BayesianEstimator;
+use cqam_qpu::adaptive::{self, Batch};
 use cqam_qpu::traits::{
     CalibrationData, ConnectivityGraph, ConvergenceCriterion, QpuBackend, QpuMetrics, RawResults,
 };
@@ -234,46 +234,24 @@ impl QpuBackend for IbmQpuBackend {
         // Generate QASM once; reuse across all batches (transpilation is expensive).
         let qasm = self.to_qasm(circuit).map_err(CqamError::from)?;
 
-        let mut estimator = BayesianEstimator::new(convergence.clone());
-        let mut total_shots = 0u32;
-        let mut remaining_budget = shot_budget;
-        let mut batches = 0u32;
+        let rest = &self.rest;
+        let run = adaptive::run(convergence, shot_budget, |shots| {
+            let job_id = rest.submit_job(&qasm, shots).map_err(CqamError::from)?;
+            let result = rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
+            let (counts, taken) = result_to_counts(&result);
+            Ok(Batch { counts, shots: taken })
+        })?;
+        let total_shots = run.shots;
 
-        loop {
-            // The first batch is min_batch_size; then as many shots as the
-            // estimator expects convergence to need, within its bounds.
-            let batch_size = estimator.suggest_batch_size().min(remaining_budget);
-            if batch_size == 0 {
-                break;
-            }
-
-            let job_id = self.rest.submit_job(&qasm, batch_size).map_err(CqamError::from)?;
-            let result = self.rest.poll_until_done(&job_id, None, None).map_err(CqamError::from)?;
-
-            let (batch_counts, batch_shots) = result_to_counts(&result);
-            // As IonQ's: the total stops at u32::MAX rather than overflow.
-            total_shots = total_shots.saturating_add(batch_shots);
-            // The budget pays for the shots asked for (batch_size is at most
-            // what is left). Charging the samples returned instead never
-            // ended the loop when jobs returned none.
-            remaining_budget -= batch_size;
-            estimator.update(&batch_counts);
-
-            batches += 1;
-
-            if estimator.is_converged() {
-                break;
-            }
-
-            if remaining_budget == 0 {
-                break;
-            }
-        }
-
-        tracing::debug!(batches, total_shots, "adaptive shot loop complete");
+        tracing::debug!(
+            batches = run.batches,
+            total_shots,
+            converged = run.converged,
+            "adaptive shot loop complete"
+        );
 
         Ok(RawResults {
-            counts: estimator.finalize(),
+            counts: run.counts,
             total_shots,
             metrics: QpuMetrics {
                 shots_used: total_shots,
