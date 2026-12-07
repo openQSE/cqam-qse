@@ -273,8 +273,15 @@ use cqam_core::quantum_backend::{
 const BACKEND_BUG: &str = "backend bug in prep";
 
 /// A backend whose `prep` panics; the programs below use no other operation.
-#[derive(Clone)]
+/// HFORK may copy it only for a worker ([`QuantumBackend::fork_thread`]): a
+/// whole copy, which would copy every state, panics too.
 struct PanickingBackend;
+
+impl Clone for PanickingBackend {
+    fn clone(&self) -> Self {
+        panic!("the whole backend was copied")
+    }
+}
 
 type QOp = Result<(QRegHandle, QOpResult), CqamError>;
 
@@ -342,6 +349,9 @@ impl QuantumBackend for PanickingBackend {
         16
     }
     fn set_rng_seed(&mut self, _: u64) {}
+    fn fork_thread(&self, _: u16) -> Self {
+        PanickingBackend
+    }
     fn purity(&self, _: QRegHandle) -> Result<f64, CqamError> {
         unreachable!()
     }
@@ -412,6 +422,12 @@ fn a_panicking_worker_breaks_the_barrier_instead_of_hanging() {
     let err = run_panicking(WORKER_PANICS_BEFORE_BARRIER).unwrap_err();
     assert!(err.contains("HATMS: thread 1 failed"), "{}", err);
     assert!(err.contains(&format!("thread 1 panicked: {}", BACKEND_BUG)), "{}", err);
+}
+
+#[test]
+fn hfork_copies_the_backend_only_for_its_workers() {
+    // A whole copy would panic in thread 0.
+    assert_eq!(run_panicking("hfork\nhmerge\nhalt\n"), Ok(()));
 }
 
 // Thread 0 goes straight to HMERGE: the join reports the worker's panic.

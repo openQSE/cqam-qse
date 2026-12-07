@@ -214,7 +214,7 @@ fn run_simulation<E>(
     (data, shared): (Option<&DataSection>, &SharedSection),
 ) -> Result<RunResult, CqamError>
 where
-    E: StateEngine + Clone + 'static,
+    E: StateEngine + 'static,
     E::State: 'static,
 {
     let seed = config.seed_or_random();

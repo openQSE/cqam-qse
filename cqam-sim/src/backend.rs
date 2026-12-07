@@ -505,20 +505,15 @@ impl Default for SimulationBackend {
     }
 }
 
-impl<E: StateEngine + Clone> Clone for SimulationBackend<E> {
-    fn clone(&self) -> Self {
-        let states = self
-            .states
-            .iter()
-            .map(|(&id, state)| {
-                (id, self.engine.duplicate(state).expect("the engine could not copy a state"))
-            })
-            .collect();
+impl<E: StateEngine> SimulationBackend<E> {
+    /// This backend with none of its states: the same engine, settings and
+    /// random stream.
+    fn without_states(&self) -> Self {
         Self {
             engine: self.engine.clone(),
             capabilities: self.capabilities.clone(),
-            states,
-            purities: self.purities.clone(),
+            states: HashMap::new(),
+            purities: HashMap::new(),
             next_id: self.next_id,
             rng: self.rng.clone(),
             force_density_matrix: self.force_density_matrix,
@@ -527,6 +522,21 @@ impl<E: StateEngine + Clone> Clone for SimulationBackend<E> {
             idle_noise: self.idle_noise,
             density_matrix_limit: self.density_matrix_limit,
         }
+    }
+}
+
+impl<E: StateEngine> Clone for SimulationBackend<E> {
+    fn clone(&self) -> Self {
+        let mut copy = self.without_states();
+        copy.states = self
+            .states
+            .iter()
+            .map(|(&id, state)| {
+                (id, self.engine.duplicate(state).expect("the engine could not copy a state"))
+            })
+            .collect();
+        copy.purities = self.purities.clone();
+        copy
     }
 }
 
@@ -868,6 +878,12 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         derive.fill_bytes(&mut key);
         self.rng = ChaCha8Rng::from_seed(key);
         self.rng.set_stream(thread_id as u64);
+    }
+
+    fn fork_thread(&self, thread_id: u16) -> Self {
+        let mut copy = self.without_states();
+        copy.fork_rng(thread_id);
+        copy
     }
 
     fn set_rng_seed(&mut self, seed: u64) {

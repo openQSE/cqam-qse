@@ -28,9 +28,26 @@ fn seeded(seed: u64) -> SimulationBackend {
 }
 
 fn forked(parent: &SimulationBackend, thread_id: u16) -> SimulationBackend {
-    let mut copy = parent.clone();
-    copy.fork_rng(thread_id);
-    copy
+    parent.fork_thread(thread_id)
+}
+
+#[test]
+fn a_threads_backend_keeps_the_settings_and_stream_but_no_state() {
+    let mut parent = seeded(11);
+    parent.set_density_matrix_limit(Some(density_matrix_bytes(3)));
+    let (stored, _) = parent.prep(DistId::Zero, 2, false).unwrap();
+
+    let mut worker = forked(&parent, 1);
+    assert!(worker.purity(stored).is_err(), "the worker copied a state");
+    assert!(parent.purity(stored).is_ok());
+    assert!(matches!(
+        worker.prep(DistId::Zero, 4, true),
+        Err(CqamError::DensityMatrixTooLarge { qubits: 4, .. })
+    ));
+    // The stream is the one a whole copy would get.
+    let mut whole = parent.clone();
+    whole.fork_rng(1);
+    assert_eq!(draw_bits(&mut forked(&parent, 1)), draw_bits(&mut whole));
 }
 
 #[test]

@@ -463,11 +463,28 @@ pub trait QuantumBackend: Send {
     fn set_rng_seed(&mut self, seed: u64);
 
     /// Give this copy of the backend the random stream of SPMD thread
-    /// `thread_id` in a new HFORK region. Called on every thread's copy
-    /// (thread 0's included), all of which start from the same state, so
-    /// threads draw independent numbers and a seeded run stays
-    /// reproducible. Backends without local randomness ignore it.
+    /// `thread_id` in a new HFORK region. Called on thread 0's backend, and
+    /// on each worker's copy by [`fork_thread`](Self::fork_thread), all of
+    /// which start from the same state, so threads draw independent numbers
+    /// and a seeded run stays reproducible. Backends without local
+    /// randomness ignore it.
     fn fork_rng(&mut self, _thread_id: u16) {}
+
+    /// A backend for worker thread `thread_id` of a new HFORK region, made
+    /// from thread 0's before its own [`fork_rng`](Self::fork_rng): the same
+    /// configuration, on the thread's random stream, but none of the quantum
+    /// states. A worker starts with no Q registers and an empty QMEM, so it
+    /// could never reach them, and a copy of a state costs as much memory as
+    /// the state. Default: a clone, then `fork_rng(thread_id)`; a backend
+    /// that holds states overrides it.
+    fn fork_thread(&self, thread_id: u16) -> Self
+    where
+        Self: Clone,
+    {
+        let mut copy = self.clone();
+        copy.fork_rng(thread_id);
+        copy
+    }
 
     // =========================================================================
     // State inspection (for debugger / reporting)

@@ -23,7 +23,10 @@ pub use cqam_core::quantum_backend::{Capabilities, Precision};
 /// uniform draw `r` in [0, 1) use it exactly as documented, so that every
 /// engine turns the same draws into the same outcomes (up to rounding of
 /// the probabilities they compare against).
-pub trait StateEngine: Send + Sync {
+///
+/// A copy of an engine is another handle on the same engine, for HFORK's
+/// threads; it copies no state.
+pub trait StateEngine: Clone + Send + Sync {
     /// A state held by the engine.
     type State: Send + Sync;
 

@@ -107,9 +107,8 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 let b = Arc::clone(&barrier);
                 let exit_barrier = Arc::clone(&barrier);
                 // Each thread draws its own random numbers (measurements,
-                // noise trajectories); a plain clone would replay thread 0's.
-                let mut worker_backend = backend.clone();
-                worker_backend.fork_rng(tid);
+                // noise trajectories), and holds none of thread 0's states.
+                let mut worker_backend = backend.fork_thread(tid);
                 let worker_monitor = monitor.clone();
 
                 let handle = std::thread::Builder::new()
