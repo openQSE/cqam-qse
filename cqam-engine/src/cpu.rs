@@ -138,14 +138,20 @@ impl Layout {
         self.fixed_bits = self.target_bits.iter().chain(&self.control_bits).copied().collect();
         self.fixed_bits.sort_unstable();
         self.control_mask = self.control_bits.iter().fold(0, |m, &b| m | 1 << b);
-        let k = self.target_bits.len();
-        self.offsets = (0..1usize << k)
-            .map(|s| {
-                (0..k)
-                    .filter(|&i| (s >> (k - 1 - i)) & 1 == 1)
-                    .fold(0, |o, i| o | 1 << self.target_bits[i])
-            })
-            .collect();
+        // offsets[s] sets target i's bit where s has bit k - 1 - i. Each
+        // target, the last first, doubles the table: the new half adds its
+        // bit, the most significant of s so far. That is O(2^k); a loop
+        // over the targets for each entry, O(2^k k), took four fifths of a
+        // whole-register diffusion's time.
+        let mut offsets = Vec::with_capacity(1 << self.target_bits.len());
+        offsets.push(0usize);
+        for &b in self.target_bits.iter().rev() {
+            for s in 0..offsets.len() {
+                let offset = offsets[s] | 1 << b;
+                offsets.push(offset);
+            }
+        }
+        self.offsets = offsets;
     }
 
     fn num_blocks(&self) -> usize {
