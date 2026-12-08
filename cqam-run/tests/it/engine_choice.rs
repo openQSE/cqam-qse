@@ -111,8 +111,9 @@ fn the_gpu_engine_needs_the_gpu_feature() {
     assert!(matches!(&err, CqamError::ConfigError(m) if m.contains("--features gpu")), "{:?}", err);
 }
 
-/// Every basic example gives the same classical registers on both engines
-/// with one seed: integers exactly, floats to f32 rounding.
+/// Every program of the examples' tour gives the same classical registers
+/// on both engines with one seed: integers exactly, floats to f32
+/// rounding.
 #[cfg(feature = "gpu")]
 #[test]
 fn examples_run_alike_on_both_engines() {
@@ -120,13 +121,11 @@ fn examples_run_alike_on_both_engines() {
         eprintln!("skipped: {}", e);
         return;
     }
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/basic");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/tour");
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "cqam"))
-        // Written for QPU backends.
-        .filter(|p| !p.to_string_lossy().contains("_ionq"))
         .collect();
     paths.sort();
     assert!(paths.len() > 10);
