@@ -7,7 +7,8 @@ protocols put a few qubits to work, the algorithms solve problems, the
 hybrid programs let measurements steer the computation, the variational
 ones tune a quantum state with a classical optimizer, the simulation ones
 evolve a state under a Hamiltonian, the error-correction ones protect a
-state from errors, and the qpu folder runs on hardware.
+state from errors, the noise ones measure noise and mitigate it, and the
+qpu folder runs on hardware.
 
 Run a program with cqam-run:
 
@@ -127,6 +128,14 @@ classically, and checks that the two agree.
 | `bitflip_code.cqam` | a qubit spread over three: parity checks find a flip without reading the state, and undo it; two flips defeat the code |
 | `phaseflip_code.cqam` | the bit-flip code through Hadamards corrects phase flips; a small rotation is digitized and corrected; an X slips through as a logical Z |
 | `syndrome_rounds.cqam` | a logical bit kept through rounds of flips and misread syndromes: a decoder that waits for a syndrome to repeat beats one that trusts each round, and gains from a larger code |
+
+## noise/: errors measured and mitigated
+
+These run with a noise model (`--noise`), or on a QPU, which brings its own.
+
+| Program | What it shows |
+|---------|---------------|
+| `readout_mitigation.cqam` | each qubit's misread rates from two calibration runs; a GHZ state's populations and correlation corrected by the inverse confusion matrix, as one reduction each |
 
 ## qpu/: programs for hardware
 

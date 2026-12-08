@@ -957,6 +957,7 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/variational/` | 4 | quantum states in classical optimization and learning: VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
 | `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
 | `examples/error_correction/` | 3 | codes that find and undo errors without looking at the state: the three-qubit bit-flip and phase-flip codes, a memory experiment decoded round by round |
+| `examples/noise/` | 1 | noise measured and mitigated: readout error mitigation |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 

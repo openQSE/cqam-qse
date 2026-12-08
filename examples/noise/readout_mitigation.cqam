@@ -1,0 +1,339 @@
+# examples/noise/readout_mitigation.cqam
+# Readout error mitigation: measure how often each qubit is misread, and
+# undo the misreadings in the statistics, not in the qubits.
+#
+# A readout that reports 1 for a 0 with probability e0, and 0 for a 1
+# with probability e1, turns the distribution P of the outcomes into
+# M P, M the tensor product of the qubits' 2x2 confusion matrices
+#   M_q = [[1 - e0, e1], [e0, 1 - e1]].
+# Two calibration runs measure them, one with every qubit prepared 0 and
+# one with every qubit 1: a qubit's misread rate is the mean of its bit
+# over the histogram, one expct reduction. M^-1 then undoes the
+# confusion. The mitigated probability of an outcome x is
+#   P(x) = sum_k M^-1[x, k] P_read(k),
+# an expectation over the read histogram of the table
+#   k -> M^-1[x, k] = prod_q M_q^-1[x_q, k_q],
+# so mitigation is one more expct reduction, with a table computed
+# classically; the same holds for any diagonal observable, such as
+# Z_0 Z_n-1. The program mitigates a GHZ state's populations (1/2 each)
+# and its correlation <Z_0 Z_n-1> (1).
+#
+# The price: M^-1 has negative entries, and stretches differences
+# between distributions by up to gamma = prod_q (1 + |e0 - e1|)/(1 - e0
+# - e1), its 1-norm. Estimated from shots, a mitigated value scatters up
+# to gamma times more, and gamma grows exponentially with the qubits.
+#
+# Calibration also absorbs errors that act like misreadings: under the
+# superconducting profile the thermal excitation after a prep flips each
+# qubit with probability 0.01, which with readout errors of 0.01 and 0.02
+# gives e0 = 0.0197 and e1 = 0.0300. What it cannot tell from a
+# misreading it corrects as one: the X gates of the all-1 run err too,
+# the GHZ prep has none, and P(1..1) comes out 0.001 high. The
+# noise leaves the registers mixed, which the program expects: its
+# handler for the quantum_error trap (purity below fidelity_threshold)
+# just returns.
+#
+# qubits: 2..10 (iqcfg); runs on: simulator (with --noise), qpu
+# args: --noise superconducting
+# expect: qubit 0: P(read 1 | 0) = 0.0197, P(read 0 | 1) = 0.0300
+# expect: P(0..0)      = 0.4437, mitigated 0.5000 (exact 0.5)
+# expect: P(1..1)      = 0.4173, mitigated 0.5010 (exact 0.5)
+# expect: <Z_0 Z_n-1>  = 0.9037, mitigated 1.0006 (exact 1)
+# expect: gamma = 1.4439: shot noise in mitigated values grows up to that much
+# expect: check: ok
+# also: --noise trapped-ion
+# also: --noise superconducting --shots 4000
+# also: --qubits 10 --noise superconducting
+# also: --backend mock
+#! qubits 6
+
+.equ misread0, 2048             # e0 of each qubit
+.equ misread1, 2064             # e1
+.equ inverse, 2080              # M_q^-1: [x][b], 4 cells a qubit
+.equ table, 4096                # a reduction's table: N cells
+
+.data
+tolerance:                      # on a mitigated value (exact, or from 4000 shots)
+    .f64 0.03
+size_fmt:
+    .ascii "n = %d qubits; calibration from all 0 and all 1:\n"
+qubit_fmt:
+    .ascii "  qubit %d: P(read 1 | 0) = %.4f, P(read 0 | 1) = %.4f\n"
+ghz_msg:
+    .ascii "GHZ state (|0..0> + |1..1>)/sqrt(2), read and mitigated:\n"
+zeros_fmt:
+    .ascii "  P(0..0)      = %.4f, mitigated %.4f (exact 0.5)\n"
+ones_fmt:
+    .ascii "  P(1..1)      = %.4f, mitigated %.4f (exact 0.5)\n"
+z_fmt:
+    .ascii "  <Z_0 Z_n-1>  = %.4f, mitigated %.4f (exact 1)\n"
+gamma_fmt:
+    .ascii "gamma = %.4f: shot noise in mitigated values grows up to that much\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, on_mixed
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    imov r2, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+# === calibration ===
+    qprep q0, zero
+    qobserve h0, q0
+    qprep q1, zero
+    ildi r9, -1
+    qflip q1, q1, r9           # every qubit 1
+    qobserve h1, q1
+    ildi r13, 0                # q
+    ishr r7, r14, 1            # 2^(n-1-q): qubit q's bit of k
+    fldi f14, 1                # gamma
+calibrate:
+    ildi r4, 0
+calibrate_k:
+    idiv r9, r4, r7
+    iand r9, r9, r11
+    cvtif f4, r9
+    ildi r1, @table
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r14
+    jlt calibrate_k
+    ildi r1, @table
+    ildi r2, @table
+    hreduce expct, h0, f1      # e0 = P(read 1 | 0): its table at r1
+    hreduce expct, h1, f2      # P(read 1 | 1)
+    fldi f4, 1
+    fsub f2, f4, f2            # e1
+    ildi r1, @misread0
+    iadd r1, r1, r13
+    fstrx f1, r1
+    ildi r1, @misread1
+    iadd r1, r1, r13
+    fstrx f2, r1
+    fsub f5, f4, f1
+    fsub f5, f5, f2            # det = 1 - e0 - e1
+    fsub f6, f4, f2
+    fdiv f6, f6, f5            # M^-1[0][0] = (1 - e1)/det
+    fldi f7, 0
+    fsub f7, f7, f2
+    fdiv f7, f7, f5            # [0][1] = -e1/det
+    fldi f8, 0
+    fsub f8, f8, f1
+    fdiv f8, f8, f5            # [1][0] = -e0/det
+    fsub f9, f4, f1
+    fdiv f9, f9, f5            # [1][1] = (1 - e0)/det
+    iadd r1, r13, r13
+    iadd r1, r1, r1
+    ildi r9, @inverse
+    iadd r1, r1, r9
+    fstrx f6, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    fstrx f8, r1
+    iinc r1
+    fstrx f9, r1
+    fsub f6, f1, f2            # gamma's factor: (1 + |e0 - e1|)/det
+    fmul f6, f6, f6
+    fsqrt f6, f6
+    fadd f6, f6, f4
+    fdiv f6, f6, f5
+    fmul f14, f14, f6
+    imov r2, r13
+    ildi r0, @qubit_fmt
+    ildi r1, @qubit_fmt.strlen
+    ecall print_str
+    ishr r7, r7, 1
+    iinc r13
+    icmp r13, r12
+    jlt calibrate
+
+# === the GHZ state ===
+    ildi r0, @ghz_msg
+    ildi r1, @ghz_msg.strlen
+    ecall print_str
+    qprep q2, ghzs
+    qobserve h2, q2
+    ildi r8, 0                 # P(0..0)
+    ildi r5, 0
+    call indicator
+    hreduce expct, h2, f1
+    call mitigation
+    hreduce expct, h2, f2
+    ildi r0, @zeros_fmt
+    ildi r1, @zeros_fmt.strlen
+    ecall print_str
+    call population
+    ildi r8, 2                 # P(1..1)
+    idec r5, r14
+    call indicator
+    hreduce expct, h2, f1
+    call mitigation
+    hreduce expct, h2, f2
+    ildi r0, @ones_fmt
+    ildi r1, @ones_fmt.strlen
+    ecall print_str
+    call population
+    ildi r8, 0
+    call correlation           # <Z_0 Z_n-1>
+    ildi r1, @table
+    hreduce expct, h2, f1
+    ildi r8, 1
+    call correlation
+    ildi r2, @table
+    hreduce expct, h2, f2
+    ildi r0, @z_fmt
+    ildi r1, @z_fmt.strlen
+    ecall print_str
+    fldi f4, 1
+    fsub f4, f2, f4
+    call within
+    fmov f1, f14
+    ildi r0, @gamma_fmt
+    ildi r1, @gamma_fmt.strlen
+    ecall print_str
+    fsub f4, f13, f12          # mitigation recovers population
+    fldi f5, 0
+    flt r9, f4, f5
+    iadd r6, r6, r9
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# population: f1 read, f2 mitigated, of a population whose exact value
+# is 1/2; their sums kept in f12 and f13
+population:
+    fadd f12, f12, f1
+    fadd f13, f13, f2
+    fldi f4, 1
+    fldi f5, 2
+    fdiv f4, f4, f5
+    fsub f4, f2, f4
+# within: count a failure unless |f4| is within the tolerance
+within:
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    ret
+
+# indicator: the table of k = r5 at @table, in r1
+indicator:
+    ildi r4, 0
+indicator_k:
+    ieq r9, r4, r5
+    cvtif f4, r9
+    ildi r1, @table
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r14
+    jlt indicator_k
+    ildi r1, @table
+    ildi r2, @table
+    ret
+
+# mitigation: the table k -> prod_q M_q^-1[x_q, k_q] at @table, in r2;
+# x every bit 0 (r8 = 0) or 1 (r8 = 2)
+mitigation:
+    ildi r4, 0                 # k
+mitigation_k:
+    fldi f4, 1
+    imov r3, r4                # k, qubit n - 1's bit first
+    idec r13, r12              # q
+mitigation_q:
+    iand r9, r3, r11           # k_q
+    ishr r3, r3, 1
+    iadd r1, r13, r13
+    iadd r1, r1, r1
+    iadd r1, r1, r8
+    iadd r1, r1, r9            # 4q + 2x + k_q
+    ildi r9, @inverse
+    iadd r1, r1, r9
+    fldx f5, r1
+    fmul f4, f4, f5
+    idec r13
+    icmp r13, r10
+    jge mitigation_q
+    ildi r1, @table
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r14
+    jlt mitigation_k
+    ildi r2, @table
+    ret
+
+# correlation: the table of Z_0 Z_n-1 at @table: read (r8 = 0), or its
+# mitigated form (r8 = 1), c_0(k_0) c_n-1(k_n-1) with
+# c_q(b) = M_q^-1[0][b] - M_q^-1[1][b]
+correlation:
+    ishr r7, r14, 1
+    idec r13, r12              # qubit n - 1's cells
+    iadd r13, r13, r13
+    iadd r13, r13, r13
+    ildi r9, @inverse
+    iadd r13, r13, r9
+    ildi r4, 0
+correlation_k:
+    idiv r2, r4, r7            # k_0
+    iand r3, r4, r11           # k_n-1
+    jif r8, correlation_mitigated
+    iadd r9, r2, r2
+    isub r9, r11, r9
+    cvtif f4, r9
+    iadd r9, r3, r3
+    isub r9, r11, r9
+    cvtif f5, r9
+    fmul f4, f4, f5
+    jmp correlation_store
+correlation_mitigated:
+    ildi r1, @inverse
+    iadd r1, r1, r2
+    fldx f4, r1
+    iinc r1
+    iinc r1
+    fldx f5, r1
+    fsub f4, f4, f5            # c_0(k_0)
+    iadd r1, r13, r3
+    fldx f5, r1
+    iinc r1
+    iinc r1
+    fldx f6, r1
+    fsub f5, f5, f6            # c_n-1(k_n-1)
+    fmul f4, f4, f5
+correlation_store:
+    ildi r1, @table
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r14
+    jlt correlation_k
+    ret
+
+# on_mixed: a register's purity fell below fidelity_threshold: expected
+on_mixed:
+    reti
