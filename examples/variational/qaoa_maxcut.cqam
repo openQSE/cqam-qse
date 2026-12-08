@@ -23,8 +23,18 @@
 #      trying all 2^n partitions;
 #   2. evaluates <C> on a 16 x 16 grid of angles, then on a 9 x 9 grid
 #      around the best point at an eighth of the spacing;
-#   3. compares <C> and P(a maximum cut) with a random partition's;
+#   3. compares <C> and P(a maximum cut) with a random partition's, and
+#      <C> with its closed form;
 #   4. samples 200 partitions at the best angles: the practical output.
+#
+# At one layer <C> has a closed form (Wang, Hadfield, Jiang and Rieffel,
+# Phys. Rev. A 97, 022304, 2018): an edge (u, v) contributes
+#   1/2 + sin(4 beta) sin(gamma) (cos^du(gamma) + cos^dv(gamma))/4
+#       - sin^2(2 beta) cos^(du + dv - 2 l)(gamma) (1 - cos^l(2 gamma))/4,
+# du and dv the other neighbours of u and v, l the triangles on the edge.
+# An edge's term depends on its neighbourhood only: one layer sees no
+# farther. The check holds the state's <C> at the best angles to it,
+# within 0.1 (a QPU estimates <C> from shots).
 #
 # qubits: 4..9 (iqcfg); runs on: simulator, qpu
 # expect: a graph on 8 vertices with 15 edges: (0,2) (0,3) (0,5) (0,6) (1,2) (1,4) (1,5) (1,6) (2,3) (2,4) (2,6) (3,5) (3,7) (4,7) (6,7)
@@ -32,6 +42,7 @@
 # expect: 16 x 16 grid: <C> = 9.4568 at gamma = 0.5890, beta = 0.2945
 # expect: 9 x 9 grid around it: <C> = 9.5362 at gamma = 0.5154, beta = 0.3436
 # expect: <C>/max = 0.7947 (random: 0.6250); P(a maximum cut) = 0.0730 (random: 0.0078)
+# expect: <C> at those angles: 9.536165 from the closed form, 9.536165 from the state
 # expect: check: ok
 # also: --qubits 4
 # also: --qubits 9
@@ -41,6 +52,7 @@
 .equ samples, 200               # P(a maximum cut) >= 0.048 here: all miss with P < 0.0001
 .equ masks, 1024                # each vertex's bit of k: N/2 for vertex 0
 .equ edges, 1040                # (i, j) pairs
+.equ adjacent, 1200             # each vertex's neighbours: their bits of k
 .equ cost_phase, 2048           # exp(-i gamma C(k)): 2N cells
 .equ cuts, 4096                 # C(k)
 .equ best, 5120                 # 1 where C(k) is the maximum
@@ -70,6 +82,8 @@ fine_fmt:
     .ascii "9 x 9 grid around it: <C> = %.4f at gamma = %.4f, beta = %.4f\n"
 ratio_fmt:
     .ascii "  <C>/max = %.4f (random: %.4f); P(a maximum cut) = %.4f (random: %.4f)\n"
+closed_fmt:
+    .ascii "<C> at those angles: %.6f from the closed form, %.6f from the state\n"
 samples_fmt:
     .ascii "%d samples: %d maximum cuts; the best cuts %d edges\n"
 ok_msg:
@@ -159,6 +173,8 @@ mask_v:
     ildi r3, @best
     qobserve h0, q0
     hreduce expct, h0, f3      # P(a maximum cut): the indicator at r3
+    ildi r9, @cuts
+    hreduce expct, h0, f9      # <C>: the table of C at r9
     cvtif f4, r7
     fdiv f1, f12, f4           # <C>/max
     fdiv f2, f11, f4           # random: |E|/2 / max
@@ -174,6 +190,114 @@ mask_v:
     fgt r9, f3, f4
     ieq r9, r9, r10
     iadd r6, r6, r9            # and P(a maximum cut)
+
+# <C> from the closed form: each vertex's neighbours as a mask of their
+# bits, then each edge's term from its ends' masks
+    ildi r1, @adjacent
+    ildi r4, 0
+adj_zero:
+    istrx r10, r1
+    iinc r1
+    iinc r4
+    icmp r4, r12
+    jlt adj_zero
+    ildi r13, @edges
+    ildm r15, @edge_count
+adj_edge:
+    ildx r2, r13               # i
+    iinc r13
+    ildx r3, r13               # j
+    iinc r13
+    ildi r1, @masks
+    iadd r1, r1, r3
+    ildx r4, r1
+    ildi r1, @adjacent
+    iadd r1, r1, r2
+    ildx r5, r1
+    ior r5, r5, r4
+    istrx r5, r1               # j among i's neighbours
+    ildi r1, @masks
+    iadd r1, r1, r2
+    ildx r4, r1
+    ildi r1, @adjacent
+    iadd r1, r1, r3
+    ildx r5, r1
+    ior r5, r5, r4
+    istrx r5, r1               # and i among j's
+    idec r15
+    jnz adj_edge
+    fcos f1, f13               # cos(gamma)
+    fadd f2, f13, f13
+    fcos f2, f2                # cos(2 gamma)
+    fsin f3, f13
+    fadd f5, f15, f15
+    fsin f6, f5
+    fmul f6, f6, f6            # sin^2(2 beta)
+    fadd f5, f5, f5
+    fsin f5, f5
+    fmul f3, f3, f5            # sin(4 beta) sin(gamma)
+    fldi f7, 0                 # the sum over edges of 4 (term - 1/2)
+    ildi r13, @edges
+    ildm r15, @edge_count
+closed_edge:
+    ildx r2, r13
+    iinc r13
+    ildx r3, r13
+    iinc r13
+    ildi r1, @adjacent
+    iadd r1, r1, r2
+    ildx r2, r1                # u's neighbours
+    ildi r1, @adjacent
+    iadd r1, r1, r3
+    ildx r3, r1                # v's
+    imov r1, r2
+    call ones
+    idec r5                    # du
+    imov r8, r5
+    imov r4, r5
+    fmov f4, f1
+    call power
+    fmov f8, f5                # cos^du(gamma)
+    imov r1, r3
+    call ones
+    idec r5                    # dv
+    iadd r8, r8, r5            # du + dv
+    imov r4, r5
+    call power
+    fadd f8, f8, f5
+    fmul f8, f8, f3            # sin(4 beta) sin(gamma) (cos^du + cos^dv)
+    iand r1, r2, r3
+    call ones                  # l: the neighbours u and v share
+    isub r8, r8, r5
+    isub r8, r8, r5            # du + dv - 2 l
+    imov r4, r5
+    fmov f4, f2
+    call power
+    fldi f12, 1
+    fsub f12, f12, f5          # 1 - cos^l(2 gamma)
+    imov r4, r8
+    fmov f4, f1
+    call power
+    fmul f5, f5, f12
+    fmul f5, f5, f6            # sin^2(2 beta) cos^(du+dv-2l)(gamma) (1 - cos^l(2 gamma))
+    fsub f8, f8, f5
+    fadd f7, f7, f8
+    idec r15
+    jnz closed_edge
+    fldi f12, 4
+    fdiv f7, f7, f12
+    fadd f1, f11, f7           # |E|/2 plus the sum: the closed form's <C>
+    fmov f2, f9
+    ildi r0, @closed_fmt
+    ildi r1, @closed_fmt.strlen
+    ecall print_str
+    fsub f4, f1, f2
+    fmul f4, f4, f4
+    fldi f5, 100
+    fldi f12, 1
+    fdiv f5, f12, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9            # the two within 0.1
 
 # === 4. samples ===
     ildi r13, @samples
@@ -466,4 +590,26 @@ prepare:
     qhadm q0, q0, r9
     qkernel diag, q0, q0, r2, r14
     qhadm q0, q0, r9
+    ret
+
+# ones: r5 = the bits set in r1 (r1 is consumed)
+ones:
+    ildi r5, 0
+ones_bit:
+    iand r9, r1, r11
+    iadd r5, r5, r9
+    ishr r1, r1, 1
+    jnz ones_bit
+    ret
+
+# power: f5 = f4^r4, r4 >= 0 (r4 is consumed)
+power:
+    fldi f5, 1
+power_loop:
+    icmpi r4, 0
+    jle power_done
+    fmul f5, f5, f4
+    idec r4
+    jmp power_loop
+power_done:
     ret
