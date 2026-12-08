@@ -101,8 +101,9 @@ unimplemented = "warn"
 # artifacts: a separate test profile made switching between them rebuild
 # the whole workspace and every dependency. Dependencies are built once,
 # optimized and without debug info (smaller, faster-linking test
-# binaries). The workspace keeps full debug info, and its two hot
-# simulation crates are optimized so the suite stays fast.
+# binaries). The workspace keeps full debug info, and its hot crates
+# (cqam-sim's kernels, cqam-engine, which applies them, and cqam-micro's
+# decompositions) are optimized so the suite stays fast.
 [profile.dev.package."*"]
 opt-level = 1
 debug = false
@@ -111,4 +112,7 @@ debug = false
 opt-level = 1
 
 [profile.dev.package.cqam-micro]
+opt-level = 1
+
+[profile.dev.package.cqam-engine]
 opt-level = 1
