@@ -117,6 +117,7 @@ classically, and checks that the two agree.
 | Program | What it shows |
 |---------|---------------|
 | `trotter.cqam` | exp(-iHt) from steps of its two parts: the first-order error halves when the steps double, the second-order error quarters |
+| `spectroscopy.cqam` | a molecule's vibrational levels from the Fourier transform of a signal the Hadamard test measures |
 
 ## qpu/: programs for hardware
 

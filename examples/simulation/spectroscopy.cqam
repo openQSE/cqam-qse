@@ -1,0 +1,398 @@
+# examples/simulation/spectroscopy.cqam
+# Spectroscopy on a quantum computer: the energy levels of a Hamiltonian
+# read from a signal in time, as an NMR or optical spectrometer reads a
+# molecule's.
+#
+# A state |psi> = sum_n c_n |n> of eigenstates evolves as exp(-iHt)|psi>,
+# and the signal
+#   g(t) = <psi| exp(-iHt) |psi> = sum_n |c_n|^2 exp(-i E_n t)
+# oscillates at the energies: its Fourier transform has a line at each
+# E_n, of weight |c_n|^2. The Hadamard test measures g(t): an ancilla in
+# |+> controls exp(-iHt) on the system, and H on the ancilla leaves
+# <Z> = Re g(t); S-dagger before the H gives Im g(t). Sampled at t_k =
+# k dt, k = 0..63, the signal gives the spectrum
+#   S(E) = |(1/64) sum_k g(t_k) exp(i E t_k)|^2,
+# whose peaks are the levels, resolved to 2 pi/(64 dt). dt is short enough
+# that no level aliases onto another (Nyquist); the energies are measured
+# from the middle of the band, which halves the frequencies to sample.
+#
+# The Hamiltonian: the vibrational levels of an anharmonic (Morse)
+# oscillator, E_n = (n + 1/2) - chi (n + 1/2)^2 with chi = 1/(4M), on M =
+# 2^(n-1) levels: the lines draw closer as n grows. exp(-iHt) is diagonal,
+# one table a time; controlled, it is one ctlu kernel with the diagonal
+# as its sub-kernel. |psi> is the uniform superposition of the levels
+# (H on the system qubits). The program prints every peak of S above a
+# quarter of a line's height and the level it matches.
+#
+# qubits: 3..5 (iqcfg: an ancilla and n - 1 system qubits); runs on: simulator, qpu
+# expect: M = 8 levels, E_n = (n + 1/2) - (n + 1/2)^2/(4M), from 0.4922 to 5.7422; dt = 0.9048, resolution 0.1085
+# expect: g(t) at t = 0, dt, 2 dt: (1.0000, 0.0000), (0.1374, -0.1098), (-0.1621, 0.0185)
+# expect: line at E = 0.4959: level 0, E = 0.4922
+# expect: line at E = 5.7585: level 7, E = 5.7422
+# expect: 8 lines for 8 levels, each within 0.0543
+# expect: check: ok
+# also: --qubits 3
+# also: --qubits 5
+# also: --shots 1000
+# also: --backend mock
+#! qubits 4
+
+.equ samples, 64
+.equ energies, 1024             # E_n, M values
+.equ propagator, 1100           # exp(-i (E_n - mid) t): 2M cells
+.equ signal, 2048               # g(t_k): (re, im), 64 pairs
+.equ s_dagger, 2304             # S-dagger on the ancilla: 2N cells
+.equ z_ancilla, 2560            # Z of the ancilla on each |k>: N values
+.equ matched, 2700              # the levels a peak has matched
+
+.data
+block:                          # ctlu: diag (9), power 0,
+    .i64 9, 0
+    .i64 @propagator, 0         # the propagator, (unused),
+targets:                        # and the system qubits
+    .i64 0
+levels_fmt:
+    .ascii "M = %d levels, E_n = (n + 1/2) - (n + 1/2)^2/(4M), from %.4f to %.4f; dt = %.4f, resolution %.4f\n"
+signal_fmt:
+    .ascii "g(t) at t = 0, dt, 2 dt: (%.4f, %.4f), (%.4f, %.4f), (%.4f, %.4f)\n"
+threshold:                      # a quarter of a line's height
+    .f64 0
+peak_fmt:
+    .ascii "  line at E = %.4f: level %d, E = %.4f\n"
+lines_fmt:
+    .ascii "%d lines for %d levels, each within %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    ishr r13, r14, 1           # M = N/2 levels
+    idec r9, r12
+    istr r9, @targets          # the n - 1 system qubits
+
+# the levels; the band's middle; dt and the resolution
+    cvtif f4, r13
+    fldi f5, 4
+    fmul f4, f4, f5
+    fldi f5, 1
+    fdiv f7, f5, f4            # chi = 1/(4M)
+    ildi r4, 0
+    ildi r1, @energies
+levels:
+    cvtif f4, r4
+    fldi f5, 2
+    fldi f6, 1
+    fdiv f5, f6, f5
+    fadd f4, f4, f5            # n + 1/2
+    fmul f5, f4, f4
+    fmul f5, f5, f7
+    fsub f4, f4, f5
+    fstrx f4, r1
+    iinc r1
+    iinc r4
+    icmp r4, r13
+    jlt levels
+    fldm f2, @energies         # E_0
+    idec r1
+    fldx f3, r1                # E_M-1
+    fadd f10, f2, f3
+    fldi f4, 2
+    fdiv f10, f10, f4          # mid
+    fsub f4, f3, f2
+    fldi f5, 1
+    fadd f4, f4, f5
+    fldi f5, 2
+    fdiv f4, f4, f5            # (E_M-1 - E_0)/2 + 1/2: the largest |E - mid|, and a margin
+    fldi f14, 1
+    fatan2 f14, f14, f14
+    fldi f5, 4
+    fmul f14, f14, f5          # pi
+    fldi f5, 9
+    fmul f11, f14, f5
+    fldi f5, 10
+    fdiv f11, f11, f5
+    fdiv f11, f11, f4          # dt = 0.9 pi/that: below the Nyquist limit
+    fadd f12, f14, f14
+    ildi r9, @samples
+    cvtif f5, r9
+    fmul f5, f5, f11
+    fdiv f12, f12, f5          # resolution 2 pi/(64 dt)
+    imov r2, r13
+    fmov f1, f2
+    fmov f2, f3
+    fmov f3, f11
+    fmov f4, f12
+    ildi r0, @levels_fmt
+    ildi r1, @levels_fmt.strlen
+    ecall print_str
+
+# S-dagger on the ancilla, and its Z, over the whole register
+    ildi r4, 0
+    ildi r1, @s_dagger
+    ildi r2, @z_ancilla
+ancilla_k:
+    fldi f4, 1
+    fldi f5, 0
+    fldi f6, 1
+    icmp r4, r13
+    jlt ancilla_store
+    fldi f4, 0
+    fldi f5, -1                # -i where the ancilla is 1
+    fldi f6, -1
+ancilla_store:
+    fstrx f4, r1
+    iinc r1
+    fstrx f5, r1
+    iinc r1
+    fstrx f6, r2
+    iinc r2
+    iinc r4
+    icmp r4, r14
+    jlt ancilla_k
+
+# === the signal ===
+    ildi r15, 0                # k
+sample:
+    cvtif f4, r15
+    fmul f13, f4, f11          # t_k
+    ildi r4, 0
+    ildi r1, @energies
+    ildi r2, @propagator
+propagate:
+    fldx f4, r1
+    fsub f4, f4, f10
+    fmul f4, f4, f13
+    fldi f5, 0
+    fsub f4, f5, f4            # -(E_n - mid) t
+    fcos f5, f4
+    fstrx f5, r2
+    iinc r2
+    fsin f5, f4
+    fstrx f5, r2
+    iinc r2
+    iinc r1
+    iinc r4
+    icmp r4, r13
+    jlt propagate
+    ildi r8, 0
+    call hadamard_test         # f1 = Re g
+    fmov f8, f1
+    ildi r8, 1
+    call hadamard_test         # Im g
+    ildi r9, @signal
+    iadd r9, r9, r15
+    iadd r9, r9, r15
+    fstrx f8, r9
+    iinc r9
+    fstrx f1, r9
+    iinc r15
+    ildi r9, @samples
+    icmp r15, r9
+    jlt sample
+    ildi r9, @signal
+    fldx f1, r9
+    iinc r9
+    fldx f2, r9
+    iinc r9
+    fldx f3, r9
+    iinc r9
+    fldx f4, r9
+    iinc r9
+    fldx f5, r9
+    iinc r9
+    fldx f6, r9
+    ildi r0, @signal_fmt
+    ildi r1, @signal_fmt.strlen
+    ecall print_str
+
+# === the spectrum, on a grid of a quarter of the resolution ===
+    fldi f4, 4
+    fdiv f9, f12, f4           # the grid step
+    fldm f8, @energies
+    fldi f4, 1
+    fsub f8, f8, f4            # from E_0 - 1
+    ildi r9, @energies
+    iadd r9, r9, r13
+    idec r9
+    fldx f15, r9
+    fadd f15, f15, f4          # to E_M-1 + 1
+    cvtif f4, r13
+    fmul f4, f4, f4
+    fldi f5, 1
+    fdiv f4, f5, f4
+    fldi f5, 4
+    fdiv f4, f4, f5
+    fstr f4, @threshold        # a quarter of a line's height, 1/M^2
+    fldi f2, 0                 # S two points back
+    fldi f3, 0                 # S one point back
+    ildi r7, 0                 # lines
+spectrum:
+    call power                 # f1 = S(f8)
+    flt r9, f2, f3
+    jif r9, spectrum_rising
+    jmp spectrum_next
+spectrum_rising:
+    flt r9, f3, f1
+    jif r9, spectrum_next
+    fldm f4, @threshold
+    flt r9, f3, f4
+    jif r9, spectrum_next
+    fsub f4, f8, f9            # a peak, one point back
+    call match
+spectrum_next:
+    fmov f2, f3
+    fmov f3, f1
+    fadd f8, f8, f9
+    flt r9, f8, f15
+    jif r9, spectrum
+
+    imov r2, r7
+    imov r3, r13
+    fldi f4, 2
+    fdiv f1, f12, f4
+    ildi r0, @lines_fmt
+    ildi r1, @lines_fmt.strlen
+    ecall print_str
+    ieq r9, r7, r13
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # a line for each level
+    ildi r4, 0
+check_levels:
+    ildi r9, @matched
+    iadd r9, r9, r4
+    ildx r9, r9
+    ieq r9, r9, r11
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # each level matched once
+    iinc r4
+    icmp r4, r13
+    jlt check_levels
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# hadamard_test: f1 = <Z> of the ancilla after |+>, controlled
+# exp(-iHt), S-dagger if r8, H
+hadamard_test:
+    qprep q0, zero
+    idec r9, r14
+    qhadm q0, q0, r9           # the ancilla |+>, the levels uniform
+    ildi r1, @block
+    qkernel ctlu, q0, q0, r10, r1
+    jif r8, hadamard_s
+    jmp hadamard_h
+hadamard_s:
+    ildi r1, @s_dagger
+    qkernel diag, q0, q0, r1, r14
+hadamard_h:
+    qhadm q0, q0, r11
+    ildi r1, @z_ancilla
+    qobserve h0, q0
+    hreduce expct, h0, f1      # its table at r1
+    ret
+
+# power: f1 = S(f8) = |(1/64) sum_k g(t_k) exp(i (f8 - mid) t_k)|^2;
+# changes f0, f4, f5, f7, f13, f14
+power:
+    fsub f4, f8, f10
+    fmul f4, f4, f11           # the phase step
+    fldi f5, 0                 # the phase
+    fldi f13, 0                # the sum, real part
+    fldi f14, 0                # imaginary part
+    ildi r9, @signal
+    ildi r4, @samples
+power_k:
+    fcos f1, f5
+    fsin f7, f5
+    fldx f0, r9                # Re g
+    fmul f0, f0, f1
+    fadd f13, f13, f0
+    fldx f0, r9
+    fmul f0, f0, f7
+    fadd f14, f14, f0
+    iinc r9
+    fldx f0, r9                # Im g
+    fmul f0, f0, f7
+    fsub f13, f13, f0
+    fldx f0, r9
+    fmul f0, f0, f1
+    fadd f14, f14, f0
+    iinc r9
+    fadd f5, f5, f4
+    idec r4
+    jnz power_k
+    fmul f13, f13, f13
+    fmul f14, f14, f14
+    fadd f1, f13, f14
+    ildi r9, @samples
+    cvtif f4, r9
+    fmul f4, f4, f4
+    fdiv f1, f1, f4
+    ret
+
+# match: the peak at f4 against the nearest level; printed, counted in
+# r7, its level marked; a failure if farther than half the resolution
+match:
+    iinc r7
+    ildi r4, 0
+    ildi r5, 0                 # the nearest level
+    fldi f5, 1000              # its distance
+match_n:
+    ildi r9, @energies
+    iadd r9, r9, r4
+    fldx f6, r9
+    fsub f6, f6, f4
+    fmul f6, f6, f6
+    fsqrt f6, f6
+    flt r9, f6, f5
+    jif r9, match_nearer
+    jmp match_next
+match_nearer:
+    fmov f5, f6
+    imov r5, r4
+match_next:
+    iinc r4
+    icmp r4, r13
+    jlt match_n
+    ildi r9, @matched
+    iadd r9, r9, r5
+    ildx r4, r9
+    iinc r4
+    istrx r4, r9
+    fmov f0, f1
+    fmov f6, f2
+    fmov f13, f3
+    fmov f1, f4
+    ildi r9, @energies
+    iadd r9, r9, r5
+    fldx f2, r9
+    imov r2, r5
+    ildi r0, @peak_fmt
+    ildi r1, @peak_fmt.strlen
+    ecall print_str
+    fldi f4, 2
+    fdiv f4, f12, f4
+    fgt r9, f5, f4
+    iadd r6, r6, r9            # within half the resolution
+    fmov f1, f0
+    fmov f2, f6
+    fmov f3, f13
+    ret

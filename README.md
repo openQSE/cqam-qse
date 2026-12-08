@@ -955,7 +955,7 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/algorithms/` | 13 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography |
 | `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
 | `examples/variational/` | 4 | quantum states in classical optimization and learning: VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
-| `examples/simulation/` | 1 | time evolution under a Hamiltonian: product formulas of first and second order |
+| `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
@@ -970,12 +970,12 @@ Foundational algorithms and ISA feature demonstrations:
 |---------|-------------|
 | `error_detection.cqam` | Quantum error detection circuit |
 
-### `examples/intermediate/` (5 programs)
+### `examples/intermediate/` (4 programs)
 
 Complete quantum algorithms with classical control loops:
 
-ADAPT-VQE, HHL linear system solver, a bit-flip repetition code, quantum
-singular value transformation (QSVT), and diagonal Hamiltonian simulation.
+ADAPT-VQE, HHL linear system solver, a bit-flip repetition code, and
+quantum singular value transformation (QSVT).
 
 ### `examples/advanced_nothreads/` (1 program)
 
