@@ -958,6 +958,7 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
 | `examples/error_correction/` | 3 | codes that find and undo errors without looking at the state: the three-qubit bit-flip and phase-flip codes, a memory experiment decoded round by round |
 | `examples/noise/` | 3 | noise measured and mitigated: readout error mitigation, zero-noise extrapolation, randomized benchmarking |
+| `examples/parallel/` | 1 | threads in hybrid workflows: shots split over threads and merged |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
@@ -971,14 +972,10 @@ Complete quantum algorithms with classical control loops:
 ADAPT-VQE, HHL linear system solver, and quantum singular value
 transformation (QSVT).
 
-### `examples/threaded/` (2 programs)
-
-Programs using `hfork`/`hmerge` for multi-threaded quantum state preparation and
-classical accumulation:
+### `examples/threaded/` (1 program)
 
 | Program | Description |
 |---------|-------------|
-| `parallel_quantum_prep.cqam` | Parallel preparation of independent quantum registers |
 | `parallel_accumulate.cqam` | Parallel classical accumulation with shared memory |
 
 Run any example:
@@ -988,7 +985,7 @@ cargo run --bin cqam-run -- examples/tour/qrng.cqam --print-final-state
 cargo run --bin cqam-run -- examples/protocols/chsh.cqam --shots 4000
 cargo run --bin cqam-run -- examples/variational/vqe.cqam --resources
 cargo run --bin cqam-run -- examples/algorithms/grover.cqam --density-matrix
-cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threads 4
+cargo run --bin cqam-run -- examples/parallel/parallel_shots.cqam --threads 8
 ```
 
 ## Register Architecture

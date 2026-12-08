@@ -7,8 +7,9 @@ protocols put a few qubits to work, the algorithms solve problems, the
 hybrid programs let measurements steer the computation, the variational
 ones tune a quantum state with a classical optimizer, the simulation ones
 evolve a state under a Hamiltonian, the error-correction ones protect a
-state from errors, the noise ones measure noise and mitigate it, and the
-qpu folder runs on hardware.
+state from errors, the noise ones measure noise and mitigate it, the
+parallel ones split hybrid work over threads, and the qpu folder runs on
+hardware.
 
 Run a program with cqam-run:
 
@@ -138,6 +139,15 @@ These run with a noise model (`--noise`), or on a QPU, which brings its own.
 | `readout_mitigation.cqam` | each qubit's misread rates from two calibration runs; a GHZ state's populations and correlation corrected by the inverse confusion matrix, as one reduction each |
 | `zero_noise_extrapolation.cqam` | a circuit folded to 3 and 5 times its noise, extrapolated back to none: linear, Richardson and exponential fits, and the noise that decides between them |
 | `depth_decay.cqam` | randomized benchmarking: random Clifford layers and their inverse decay as A p^m + 1/2; p, the gates' error, does not change when the preparation errs |
+
+## parallel/: hybrid work split over threads
+
+Each program adapts to the thread count (`--threads N`, read with `iccfg`)
+and checks its result whatever the count.
+
+| Program | What it shows |
+|---------|---------------|
+| `parallel_shots.cqam` | 4000 shots split over the threads, each with its own random stream, merged into one histogram checked against the binomial |
 
 ## qpu/: programs for hardware
 
