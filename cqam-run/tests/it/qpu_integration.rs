@@ -265,6 +265,73 @@ fn test_bell_state_mock_qpu() {
     }
 }
 
+/// The qubits `qptrace` drops are never read, but their ops stay: H on
+/// qubit 1, then CNOT 1 -> 0, and qubit 0 alone reads 0 or 1 at even odds.
+/// Without the H, on a wire the kept register does not hold, it would
+/// read 0 every time.
+#[test]
+fn test_partial_trace_mock_qpu() {
+    let program = vec![
+        Instruction::QPrep { dst: 0, dist: DistId::Zero },
+        Instruction::ILdi { dst: 1, imm: 2 },
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 1 },
+        Instruction::ILdi { dst: 2, imm: 1 },
+        Instruction::ILdi { dst: 3, imm: 0 },
+        Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 2, tgt_qubit_reg: 3 },
+        Instruction::ILdi { dst: 4, imm: 1 },
+        Instruction::QPtrace { dst: 1, src: 0, num_qubits_a_reg: 4 },
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
+        Instruction::Halt,
+    ];
+
+    let result = run_program_with_config(program, &mock_qpu_config()).unwrap();
+    let ctx = result.ctx();
+    assert!(ctx.psw.trap_halt, "Program should halt");
+    let HybridValue::Dist(entries) = ctx.hregs.get(0).unwrap() else {
+        panic!("H0 should be a Dist after QPU observe");
+    };
+    assert!(
+        entries.iter().all(|(bs, _)| *bs < 2),
+        "one qubit kept: outcomes 0 and 1; got {entries:?}"
+    );
+    let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
+    assert!(p0 > 0.45 && p0 < 0.55, "the kept qubit is maximally mixed: P(0) = {p0}");
+}
+
+/// A traced-out qubit's ops wait for the register that kept the rest, even
+/// when another register is observed first.
+#[test]
+fn test_partial_trace_outlives_other_observation_mock_qpu() {
+    let program = vec![
+        Instruction::QPrep { dst: 0, dist: DistId::Zero },
+        Instruction::ILdi { dst: 1, imm: 2 },
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 1 },
+        Instruction::ILdi { dst: 2, imm: 1 },
+        Instruction::ILdi { dst: 3, imm: 0 },
+        Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 2, tgt_qubit_reg: 3 },
+        Instruction::ILdi { dst: 4, imm: 1 },
+        Instruction::QPtrace { dst: 1, src: 0, num_qubits_a_reg: 4 },
+        Instruction::QPrep { dst: 2, dist: DistId::Zero },
+        Instruction::QObserve { dst_h: 1, src_q: 2, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
+        Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
+        Instruction::Halt,
+    ];
+
+    let result = run_program_with_config(program, &mock_qpu_config()).unwrap();
+    let ctx = result.ctx();
+    assert!(ctx.psw.trap_halt, "Program should halt");
+    let HybridValue::Dist(other) = ctx.hregs.get(1).unwrap() else {
+        panic!("H1 should be a Dist after QPU observe");
+    };
+    let other0: f64 = other.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
+    assert!(other0 > 0.99, "the other register stays |00>: P = {other0}");
+    let HybridValue::Dist(entries) = ctx.hregs.get(0).unwrap() else {
+        panic!("H0 should be a Dist after QPU observe");
+    };
+    let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
+    assert!(p0 > 0.45 && p0 < 0.55, "the kept qubit is maximally mixed: P(0) = {p0}");
+}
+
 /// Multi-section: two independent QPREP→QOBSERVE blocks.
 ///
 /// Each block creates its own circuit submission. Both H registers must

@@ -610,8 +610,9 @@ An empty environment variable or token file counts as unset.
 `--seed` fixes the mock's shots, so a seeded mock run repeats. A QPU cannot do
 everything the simulator does:
 
-- `qencode`, `qmixed` and `qptrace` fail with an error, as do `qstore` and
-  `qload` of a state a gate has changed;
+- `qencode` and `qmixed` fail with an error, as do `qstore` and `qload` of a
+  state a gate has changed (`qptrace` works: the qubits it drops are never
+  measured);
 - `qmeas` always gives 0 (there is no mid-circuit feedback), so a program
   that branches on it does not run as it does on the simulator;
 - there is no state to inspect, so the fidelity check never fires;

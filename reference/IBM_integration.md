@@ -929,14 +929,16 @@ and samples the result, so a program can be tried there first.
 
 ## 11. Hardware-Compatible Patterns
 
-`CircuitBackend` rejects `qencode`, `qmixed`, `qptrace` and state inspection
-with `QpuUnsupportedOperation`, and a mid-circuit `qmeas` always returns 0.
+`CircuitBackend` rejects `qencode`, `qmixed` and state inspection with
+`QpuUnsupportedOperation`, and a mid-circuit `qmeas` always returns 0.
 Programs meant for hardware use these patterns instead:
 
 - **`qprepsm` instead of `qencode`**: product-state preparation for states
   with product structure (e.g., |+>, |0>, |1> per qubit), Section 6.
-- **Whole-register observation instead of `qptrace`**: observe the full
-  register and reduce the result classically.
+- **`qptrace` to read part of a register**: the qubits it drops stay in the
+  circuit, unmeasured, so observing the rest gives their marginal
+  distribution, whose mode no reduction of the whole register's outcomes
+  gives.
 - **`qobserve` in `dist` or `prob` mode, then `hreduce`**: extract classical
   quantities (mean, mode, expectation values) from measured frequencies.
 

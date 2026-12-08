@@ -7,7 +7,8 @@
 //!   does not support classical feedback. Programs that branch on QMEAS results
 //!   will behave incorrectly. This is deferred to Phase 5 (dynamic circuits).
 //! - `ObserveMode::Prob` is approximated from shot counts.
-//! - Partial trace is unsupported.
+//! - A partial trace (`qptrace`) leaves the dropped qubits in the circuit,
+//!   unmeasured: their ops stay part of the kept register's history.
 //! - State inspection methods (purity, diagonal_probs, etc.) are unsupported.
 
 use std::collections::{HashMap, HashSet};
@@ -197,6 +198,10 @@ pub struct CircuitBackend<Q: QpuBackend> {
     buffer: Option<MicroProgram>,
     wire_allocator: WireAllocator,
     handle_wires: HashMap<u64, Vec<QWire>>,
+    /// The wires traced out of a register (`qptrace`): none is a qubit of
+    /// it, but their ops are its history, so its observation's circuit
+    /// takes them along and leaves them unmeasured.
+    handle_traced: HashMap<u64, Vec<QWire>>,
     handle_num_qubits: HashMap<u64, u8>,
     /// Distribution used for initial prep (for clone_state duplication).
     handle_dist: HashMap<u64, DistId>,
@@ -241,6 +246,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             buffer: None,
             wire_allocator: WireAllocator::new(),
             handle_wires: HashMap::new(),
+            handle_traced: HashMap::new(),
             handle_num_qubits: HashMap::new(),
             handle_dist: HashMap::new(),
             next_handle: 0,
@@ -306,14 +312,18 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         self.buffer.as_mut().unwrap()
     }
 
-    /// Give `new_id` the wires of `old`: the state `old` evolves into after
-    /// a gate, kernel, measurement or reset. Both are marked evolved, so
-    /// neither can be cloned by re-preparing its distribution.
+    /// Give `new_id` the wires of `old`, traced-out ones included: the state
+    /// `old` evolves into after a gate, kernel, measurement or reset. Both
+    /// are marked evolved, so neither can be cloned by re-preparing its
+    /// distribution.
     fn derive_handle(&mut self, old: QRegHandle, new_id: u64) {
         if let Some(wires) = self.handle_wires.get(&old.0).cloned() {
             let nq = self.handle_num_qubits[&old.0];
             self.handle_wires.insert(new_id, wires);
             self.handle_num_qubits.insert(new_id, nq);
+        }
+        if let Some(traced) = self.handle_traced.get(&old.0).cloned() {
+            self.handle_traced.insert(new_id, traced);
         }
         self.mark_evolved(old);
         self.mark_evolved(QRegHandle(new_id));
@@ -358,11 +368,13 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
     }
 
-    /// Take the ops on `wires` (the observed register's) out of the buffer,
-    /// as a circuit of their own in which the register's qubit i is wire i.
+    /// Take the ops on `wires` (the observed register's, its traced-out
+    /// wires after its qubits) out of the buffer, as a circuit of their own
+    /// in which the register's qubit i is wire i.
     ///
-    /// Each live register has wires of its own and no op spans two, so the
-    /// other live registers' ops stay buffered for their own observations.
+    /// Each live register has wires of its own, traced-out ones included,
+    /// and no op spans two, so the other live registers' ops stay buffered
+    /// for their own observations.
     /// Ops on wires no live register holds (a register released before it
     /// was observed) are dropped. Wires are numbered afresh once nothing is
     /// left buffered.
@@ -372,9 +384,9 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         let observed: HashSet<QWire> = wires.iter().copied().collect();
         let live: HashSet<QWire> = self
             .handle_wires
-            .values()
-            .filter(|ws| !ws.iter().any(|w| observed.contains(w)))
-            .flatten()
+            .iter()
+            .filter(|(_, ws)| !ws.iter().any(|w| observed.contains(w)))
+            .flat_map(|(id, ws)| ws.iter().chain(self.handle_traced.get(id).into_iter().flatten()))
             .copied()
             .collect();
 
@@ -592,8 +604,12 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
 
         let wires = self.validate_handle(handle)?.clone();
-        self.ensure_buffer().push(Op::Measure(Observe { wires: wires.clone(), mode, ctx0, ctx1 }));
-        let buffer = self.take_register_circuit(&wires);
+        // The circuit takes the traced-out wires' ops along; only the
+        // register's own qubits are measured.
+        let mut history = wires.clone();
+        history.extend(self.handle_traced.get(&handle.0).into_iter().flatten());
+        self.ensure_buffer().push(Op::Measure(Observe { wires, mode, ctx0, ctx1 }));
+        let buffer = self.take_register_circuit(&history);
 
         // Obtain calibration (best-effort)
         let calib_box = self.qpu.calibration().ok();
@@ -665,6 +681,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         // Clean up handle
         self.handle_wires.remove(&handle.0);
+        self.handle_traced.remove(&handle.0);
         self.handle_num_qubits.remove(&handle.0);
         self.handle_dist.remove(&handle.0);
         self.evolved_handles.remove(&handle.0);
@@ -713,6 +730,8 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let mut merged_wires = wires_a;
         merged_wires.extend(wires_b);
         let num_qubits = nq_a + nq_b;
+        let mut traced = self.handle_traced.remove(&handle_a.0).unwrap_or_default();
+        traced.extend(self.handle_traced.remove(&handle_b.0).unwrap_or_default());
 
         // Invalidate consumed source handles
         self.handle_wires.remove(&handle_a.0);
@@ -726,20 +745,43 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         // No circuit op is pushed -- tensor product is wire-level bookkeeping.
         let handle = self.alloc_handle(merged_wires, num_qubits);
+        if !traced.is_empty() {
+            self.handle_traced.insert(handle.0, traced);
+        }
         // Mark as evolved since the composite register should not be cloned
         self.evolved_handles.insert(handle.0);
         Ok((handle, QOpResult { purity: 1.0, num_qubits }))
     }
 
+    /// The register's first `num_qubits_a` qubits; the others are traced
+    /// out. On hardware that is not an op but a measurement left out: the
+    /// dropped qubits' ops stay in the circuit, entangling as they did, and
+    /// the register's observation measures only the qubits kept, so it
+    /// gives their marginal distribution.
     fn partial_trace(
         &mut self,
-        _handle: QRegHandle,
-        _num_qubits_a: u8,
+        handle: QRegHandle,
+        num_qubits_a: u8,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
-        Err(CqamError::QpuUnsupportedOperation {
-            operation: "QPTRACE".to_string(),
-            detail: "partial trace not supported in circuit mode".to_string(),
-        })
+        let wires = self.validate_handle(handle)?.clone();
+        let keep = num_qubits_a as usize;
+        if keep == 0 || keep > wires.len() {
+            return Err(CqamError::QuantumIndexOutOfRange {
+                instruction: "QPTRACE".to_string(),
+                index: keep,
+                limit: wires.len(),
+            });
+        }
+        let mut traced = self.handle_traced.get(&handle.0).cloned().unwrap_or_default();
+        traced.extend_from_slice(&wires[keep..]);
+
+        let new_id = self.next_handle;
+        self.next_handle += 1;
+        self.derive_handle(handle, new_id);
+        self.handle_wires.insert(new_id, wires[..keep].to_vec());
+        self.handle_num_qubits.insert(new_id, num_qubits_a);
+        self.handle_traced.insert(new_id, traced);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits: num_qubits_a }))
     }
 
     fn reset_qubit(
@@ -796,12 +838,16 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError> {
         self.validate_handle(dst)?;
         let wires = self.validate_handle(src)?.clone();
+        let traced = self.handle_traced.get(&src.0).cloned();
         let num_qubits = self.handle_num_qubits[&src.0];
         let dist = self.handle_dist.get(&src.0).copied();
         let evolved = self.evolved_handles.contains(&src.0);
         self.release(src);
         self.release(dst);
         self.handle_wires.insert(dst.0, wires);
+        if let Some(traced) = traced {
+            self.handle_traced.insert(dst.0, traced);
+        }
         self.handle_num_qubits.insert(dst.0, num_qubits);
         if let Some(dist) = dist {
             self.handle_dist.insert(dst.0, dist);
@@ -814,6 +860,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
     fn release(&mut self, handle: QRegHandle) {
         self.handle_wires.remove(&handle.0);
+        self.handle_traced.remove(&handle.0);
         self.handle_num_qubits.remove(&handle.0);
         self.handle_dist.remove(&handle.0);
         self.evolved_handles.remove(&handle.0);
@@ -888,6 +935,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         copy.buffer = None;
         copy.wire_allocator.reset();
         copy.handle_wires.clear();
+        copy.handle_traced.clear();
         copy.handle_num_qubits.clear();
         copy.handle_dist.clear();
         copy.evolved_handles.clear();
@@ -947,6 +995,7 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
             buffer: self.buffer.clone(),
             wire_allocator: self.wire_allocator.clone(),
             handle_wires: self.handle_wires.clone(),
+            handle_traced: self.handle_traced.clone(),
             handle_num_qubits: self.handle_num_qubits.clone(),
             handle_dist: self.handle_dist.clone(),
             next_handle: self.next_handle,
@@ -1372,14 +1421,6 @@ mod tests {
         let mut cb = make_backend();
         let amps = [C64(1.0, 0.0)];
         let err = cb.prep_mixed(&[(1.0, &amps)]);
-        assert!(err.is_err());
-    }
-
-    #[test]
-    fn test_partial_trace_unsupported() {
-        let mut cb = make_backend();
-        let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
-        let err = cb.partial_trace(h, 1);
         assert!(err.is_err());
     }
 

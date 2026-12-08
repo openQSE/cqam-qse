@@ -437,25 +437,24 @@ fn test_prep_from_amplitudes_unsupported() {
 }
 
 // =============================================================================
-// Test 12: partial_trace unsupported (QPTRACE)
+// Test 12: partial_trace keeps 1 to n qubits (QPTRACE)
 // =============================================================================
 
-/// `CircuitBackend::partial_trace()` returns
-/// `CqamError::QpuUnsupportedOperation { operation: "QPTRACE", .. }`.
-///
-/// Partial trace requires density-matrix operations that are not available
-/// in the circuit IR. Tracing out subsystems is not expressible as a gate.
+/// `CircuitBackend::partial_trace()` keeps at least one qubit and at most
+/// the register's: anything else is `CqamError::QuantumIndexOutOfRange`.
 #[test]
-fn test_partial_trace_unsupported() {
+fn test_partial_trace_out_of_range() {
     let mut cb = make_test_backend(8);
     let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
-    let err = cb.partial_trace(h, 1);
-    assert!(
-        matches!(err, Err(CqamError::QpuUnsupportedOperation { ref operation, .. })
-            if operation == "QPTRACE"),
-        "Expected QpuUnsupportedOperation(QPTRACE); got: {:?}",
-        err
-    );
+    for keep in [0, 3] {
+        let err = cb.partial_trace(h, keep);
+        assert!(
+            matches!(err, Err(CqamError::QuantumIndexOutOfRange { ref instruction, index, limit: 2 })
+                if instruction == "QPTRACE" && index == keep as usize),
+            "keeping {keep} of 2 qubits: expected QuantumIndexOutOfRange; got: {:?}",
+            err
+        );
+    }
 }
 
 // =============================================================================
