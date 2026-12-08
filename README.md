@@ -777,7 +777,7 @@ Example:
 
 ```bash
 cargo run --bin cqam2qasm -- examples/qpu/ghz.cqam -o ghz.qasm --expand
-cargo run --bin cqam2qasm -- examples/basic/swap_test.cqam --fragment
+cargo run --bin cqam2qasm -- examples/qpu/teleportation.cqam --fragment
 ```
 
 ## Assembly Language
@@ -953,20 +953,19 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 10 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk |
+| `examples/algorithms/` | 11 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
 The four folders below predate those conventions and are being rewritten
 into topic folders.
 
-### `examples/basic/` (3 programs)
+### `examples/basic/` (2 programs)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
-| `swap_test.cqam` | SWAP test for state comparison |
 | `error_detection.cqam` | Quantum error detection circuit |
 | `reversible_adder.cqam` | Reversible classical adder |
 

@@ -34,7 +34,7 @@ cargo run --bin cqam2qasm -- examples/qpu/ghz.cqam -o ghz.qasm --expand
 Emit only the circuit body for embedding in a larger QASM program:
 
 ```bash
-cargo run --bin cqam2qasm -- examples/basic/swap_test.cqam --fragment
+cargo run --bin cqam2qasm -- examples/qpu/teleportation.cqam --fragment
 ```
 
 Print output to stdout:

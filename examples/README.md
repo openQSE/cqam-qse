@@ -88,6 +88,7 @@ classically, and checks that the two agree.
 | `amplitude_estimation.cqam` | pi from a quarter disc without the QFT: the error falls like 1/queries, Monte Carlo's like 1/sqrt |
 | `shor.cqam` | 15 and 21 factored: order finding, continued fractions, gcd, and the cases that need another try |
 | `quantum_walk.cqam` | a coined walk spreads like t, a random walk like sqrt(t): variance/t^2 tends to 1 - 1/sqrt(2) |
+| `swap_test.cqam` | the overlap of two states from one ancilla, where measuring the states themselves cannot tell them apart |
 
 ## qpu/: programs for hardware
 

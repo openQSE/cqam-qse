@@ -1,0 +1,243 @@
+# examples/algorithms/swap_test.cqam
+# The swap test: the overlap |<A|B>|^2 of two states, from one qubit.
+#
+# An ancilla in |+> controls a SWAP of the two states; H on the ancilla
+# again, and
+#   P(ancilla = 0) = (1 + |<A|B>|^2)/2,
+# so 2 P(0) - 1 estimates the overlap without learning either state. The
+# test is how a quantum computer compares states it cannot copy, as in
+# fingerprinting and in quantum kernels for machine learning.
+#
+# Here A and B have k qubits each, product states with qubit i of A
+#   cos(theta_i/2)|0> + e^(i phi_i) sin(theta_i/2)|1>,
+# and B the same but for a phase delta added to each phi_i. Measured
+# qubit by qubit, A and B give the same outcomes with the same
+# probabilities: only the phases differ. The swap test sees them:
+#   |<A|B>|^2 = prod_i (1 - sin^2(theta_i) sin^2(delta/2)).
+# The program sweeps delta from 0 to pi.
+#
+# Qubit 0 is the ancilla, qubits 1..k hold A, k+1..2k hold B; one qprepsm
+# loads all three from a table of amplitudes, and the controlled SWAP of
+# the two k-qubit states is one perm kernel.
+#
+# qubits: 3..14 (iqcfg; k = (n - 1)/2 qubits per state); runs on: simulator, qpu
+# expect: k = 4 qubits per state, 9 in all; A and B differ only in the phases of their qubits' |1>
+# expect: delta = 0.00 pi: P(ancilla 0) = 1.0000, overlap 2P - 1 = 1.0000 (exact 1.0000)
+# expect: delta = 0.25 pi: P(ancilla 0) = 0.8302, overlap 2P - 1 = 0.6604 (exact 0.6604)
+# expect: delta = 0.50 pi: P(ancilla 0) = 0.5899, overlap 2P - 1 = 0.1798 (exact 0.1798)
+# expect: delta = 1.00 pi: P(ancilla 0) = 0.5000, overlap 2P - 1 = 0.0000 (exact 0.0000)
+# expect: check: ok
+# also: --qubits 3
+# also: --qubits 14
+# also: --backend mock --qubits 5
+#! qubits 9
+
+.equ amplitudes, 512            # qprepsm's table: 4 cells per qubit
+.equ cswap, 1024                # the controlled SWAP's permutation, 2^n entries
+.equ ancilla_zero, 17408        # 1 on the outcomes with the ancilla 0, else 0
+
+.data
+tolerance:                      # on P(0) (a QPU estimates it from shots)
+    .f64 0.04
+theta_first:                    # theta_i = 0.5 + 0.35 i
+    .f64 0.5
+theta_step:
+    .f64 0.35
+phi_step:                       # phi_i = 0.8 i
+    .f64 0.8
+size_fmt:
+    .ascii "k = %d qubits per state, %d in all; A and B differ only in the phases of their qubits' |1>\n"
+delta_fmt:
+    .ascii "  delta = %.2f pi: P(ancilla 0) = %.4f, overlap 2P - 1 = %.4f (exact %.4f)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f4, 4
+    fmul f10, f10, f4          # f10 = pi
+    iqcfg r12
+    idec r12
+    ishr r12, r12, 1           # k
+    ishl r13, r12, 1
+    iinc r13                   # n = 2k + 1
+    imov r4, r12
+    call pow2
+    imov r14, r5               # K = 2^k
+    imul r15, r14, r14
+    iadd r15, r15, r15         # N = 2^n
+
+# The controlled SWAP: with the ancilla 1, the outcome K^2 + a K + b
+# goes to K^2 + b K + a; and the table of the ancilla's 0
+    ildi r4, 0
+cswap_table:
+    idiv r1, r4, r14
+    imod r1, r1, r14           # a
+    imod r2, r4, r14           # b
+    imul r3, r14, r14          # K^2: the ancilla's bit
+    ilt r9, r4, r3
+    jif r9, cswap_same
+    imul r5, r2, r14
+    iadd r5, r5, r1
+    iadd r5, r5, r3            # K^2 + b K + a
+    jmp cswap_store
+cswap_same:
+    imov r5, r4
+cswap_store:
+    ildi r9, @cswap
+    iadd r9, r9, r4
+    istrx r5, r9
+    ilt r9, r4, r3
+    cvtif f1, r9               # 1 below K^2 (the ancilla 0), else 0
+    ildi r9, @ancilla_zero
+    iadd r9, r9, r4
+    fstrx f1, r9
+    iinc r4
+    icmp r4, r15
+    jlt cswap_table
+
+    imov r2, r12
+    imov r3, r13
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+# delta = 0, pi/4, ..., pi
+    ildi r7, 0
+sweep:
+    cvtif f11, r7
+    fldi f4, 4
+    fdiv f11, f11, f4          # delta/pi
+    fmul f12, f11, f10         # delta
+    call states                # the table, and f13 = the exact overlap
+    qprepn q0, zero, r13       # n = 2k + 1 qubits (iqcfg may give one more)
+    ildi r1, @amplitudes
+    qprepsm q0, r1, r13        # ancilla |0>, A, B
+    qhadm q0, q0, r11          # H on the ancilla
+    ildi r1, @cswap
+    qkernel perm, q0, q0, r1, r10   # SWAP A and B if the ancilla is 1
+    qhadm q0, q0, r11
+    qobserve h0, q0
+    ildi r9, @ancilla_zero
+    hreduce expct, h0, f9      # P(ancilla 0)
+    fmov f2, f9
+    fadd f3, f2, f2
+    fldi f4, 1
+    fsub f3, f3, f4            # 2P - 1
+    fmov f1, f11
+    fmov f4, f13
+    fmov f14, f2
+    ildi r0, @delta_fmt
+    ildi r1, @delta_fmt.strlen
+    ecall print_str
+    fldi f5, 1
+    fadd f5, f5, f13
+    fldi f4, 2
+    fdiv f5, f5, f4            # (1 + overlap)/2
+    fsub f5, f5, f14
+    fmul f5, f5, f5
+    fldm f4, @tolerance
+    fmul f4, f4, f4
+    fgt r9, f5, f4
+    iadd r6, r6, r9
+    iinc r7
+    icmpi r7, 4
+    jle sweep
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# states: the amplitude table for delta = f12, and f13 = the exact
+# overlap. Qubit i of A: theta_i = 0.5 + 0.35 i, phi_i = 0.8 i; B adds
+# delta to phi_i.
+states:
+    ildi r1, @amplitudes
+    fldi f4, 1
+    fstrx f4, r1               # the ancilla: |0>
+    iinc r1
+    fldi f4, 0
+    fstrx f4, r1
+    iinc r1
+    fstrx f4, r1
+    iinc r1
+    fstrx f4, r1
+    iinc r1
+    fldi f13, 1
+    ildi r2, 0                 # 0: A, 1: B
+st_state:
+    ildi r3, 0                 # i
+st_qubit:
+    cvtif f5, r3
+    fldm f6, @theta_step
+    fmul f6, f6, f5
+    fldm f7, @theta_first
+    fadd f6, f6, f7            # theta_i
+    fldm f7, @phi_step
+    fmul f7, f7, f5            # phi_i
+    jif r2, st_b
+    jmp st_store
+st_b:
+    fadd f7, f7, f12           # + delta
+st_store:
+    fldi f8, 2
+    fdiv f8, f6, f8
+    fcos f9, f8
+    fstrx f9, r1               # re alpha = cos(theta/2)
+    iinc r1
+    fldi f9, 0
+    fstrx f9, r1
+    iinc r1
+    fsin f8, f8
+    fcos f9, f7
+    fmul f9, f9, f8
+    fstrx f9, r1               # re beta = sin(theta/2) cos phi
+    iinc r1
+    fsin f9, f7
+    fmul f9, f9, f8
+    fstrx f9, r1               # im beta
+    iinc r1
+    jif r2, st_next
+    fsin f8, f6                # A only: the overlap's factor
+    fmul f8, f8, f8
+    fldi f9, 2
+    fdiv f9, f12, f9
+    fsin f9, f9
+    fmul f9, f9, f9
+    fmul f8, f8, f9
+    fldi f9, 1
+    fsub f8, f9, f8
+    fmul f13, f13, f8
+st_next:
+    iinc r3
+    icmp r3, r12
+    jlt st_qubit
+    iinc r2
+    icmpi r2, 1
+    jle st_state
+    ret
+
+# pow2: r5 = 2^r4
+pow2:
+    ildi r5, 1
+    imov r9, r4
+pow2_loop:
+    icmpi r9, 0
+    jle pow2_done
+    iadd r5, r5, r5
+    idec r9
+    jmp pow2_loop
+pow2_done:
+    ret
