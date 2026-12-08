@@ -954,20 +954,13 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
 | `examples/algorithms/` | 15 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography, HHL for a linear system, quantum signal processing and fixed-point search |
 | `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
-| `examples/variational/` | 4 | quantum states in classical optimization and learning: VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
+| `examples/variational/` | 5 | quantum states in classical optimization and learning: VQE, ADAPT-VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
 | `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
 | `examples/error_correction/` | 3 | codes that find and undo errors without looking at the state: the three-qubit bit-flip and phase-flip codes, a memory experiment decoded round by round |
 | `examples/noise/` | 3 | noise measured and mitigated: readout error mitigation, zero-noise extrapolation, randomized benchmarking |
 | `examples/parallel/` | 3 | threads in hybrid workflows: shots split over threads and merged, the hydrogen molecule's binding curve scanned in parallel, QAOA optimized from many starts at once |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
-
-The folder below predates those conventions and is being rewritten into
-topic folders.
-
-### `examples/intermediate/` (1 program)
-
-Complete quantum algorithms with classical control loops: ADAPT-VQE.
 
 Run any example:
 

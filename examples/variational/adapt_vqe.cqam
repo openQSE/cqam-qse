@@ -1,0 +1,683 @@
+# examples/variational/adapt_vqe.cqam
+# ADAPT-VQE: an ansatz grown one operator at a time, each the one the
+# energy's gradient asks for.
+#
+# vqe.cqam fixes its family of states in advance: the Hamiltonian
+# variational ansatz, built from the problem's own terms. ADAPT-VQE
+# (Grimsley et al., 2019) builds the family instead. From a reference
+# state and a pool of generators G, each iteration
+#   1. measures, for every G in the pool, dE/dtheta at theta = 0 of
+#      appending exp(-i theta G) to the current state;
+#   2. appends the G with the largest |gradient|, its angle 0;
+#   3. minimizes the energy over all the angles so far;
+# and the growth stops when every gradient is below 1e-4.
+#
+# The problem is vqe.cqam's: H = -sum Z_i Z_i+1 - h sum X_i on a ring of
+# n qubits, h = 0.5, with the exact E0 from free fermions. Two symmetries
+# choose the pool. H is real, and so is its ground state; at a real state
+# the gradient of a real generator vanishes (E(theta) is even), so each
+# generator has one Y: Y_i Z_i+1 and Z_i Y_i+1 on each bond, 2n operators.
+# Each commutes with the parity prod X_i, as H does, so the reference must
+# have the ground state's parity. |+..+> has it; |0..0> is half even, half
+# odd, and from it no ansatz of this pool gets below (E0 + E0_odd)/2,
+# -4.253813 at n = 4, where E0 = -4.271558.
+#
+# Each operator is a Pauli rotation, so its gradient is exactly
+# E(pi/4) - E(-pi/4), and the energy along one angle is a sinusoid that
+# three energies fix: Rotosolve sets each angle to its sinusoid's minimum
+# in turn, sweeping until the energy stops falling (by 1e-10).
+# Register-level: exp(-i theta Y_a Z_b) is a diag kernel of
+# exp(-i theta z_a z_b) between the basis change S H on qubit a (S a diag
+# kernel, H a masked Hadamard) and its inverse; an angle's table is
+# rebuilt only when the angle changes. The energy is two expct
+# reductions: sum Z_i Z_i+1 as measured, sum X_i after Hadamards on every
+# qubit.
+#
+# The price is measurement: each iteration takes 2 energies per pool
+# operator for the gradients, and the optimizer more; on a QPU each
+# energy is two settings of many shots. The program counts the energies.
+# The simulator's are exact. At 5 qubits ADAPT takes 11 operators and
+# about 4000 energies, and the run --max-cycles 6000000.
+#
+# qubits: 3..5 (iqcfg); runs on: simulator
+# expect: n = 4 qubits in a ring, h = 0.5; exact E0 = -4.271558
+# expect: pool: Y_i Z_i+1 and Z_i Y_i+1 on each bond, 8 operators; reference |+..+>, E = -2.000000
+# expect: + Y0 Z1, gradient 2.0000: E = -2.414214, E - E0 = 1.857345 with 1 in the ansatz (2 sweeps)
+# expect: + Z1 Y2, gradient 2.5928: E = -4.143390, E - E0 = 0.128168 with 4 in the ansatz (10 sweeps)
+# expect: + Y0 Z1, gradient 0.9572: E = -4.271558, E - E0 = 0.000000 with 6 in the ansatz (6 sweeps)
+# expect: every gradient below 1e-4 (the largest 0.000001): 6 operators, E - E0 = 0.000000000, 407 energies measured
+# expect: check: ok
+# also: --qubits 3
+# also: --qubits 5 --max-cycles 6000000
+#! qubits 4
+
+.equ ztab, 4096                 # sum_i z_i z_i+1 per basis state: N cells
+.equ xtab, 4160                 # sum_i z_i
+.equ stab, 4224                 # S on qubit q: 2N cells per qubit
+.equ sdtab, 5000                # S^dagger
+.equ bplus, 5800                # exp(-i pi/4 z_b z_b+1) per bond: 2N cells each
+.equ bminus, 6600               # exp(+i pi/4 z_b z_b+1)
+.equ atab, 7400                 # the ansatz's operators: exp(-i theta_k z_a z_b), 2N cells each
+
+.data
+field:                          # h
+    .f64 0.5
+quarter:                        # pi/4
+    .f64 0.7853981633974483
+pi:
+    .f64 3.141592653589793
+grad_tol:
+    .f64 1e-4
+sweep_tol:
+    .f64 1e-10
+max_ops:
+    .i64 24
+max_sweeps:
+    .i64 60
+count:                          # operators in the ansatz
+    .i64 0
+op_y:                           # operator k: the Y qubit,
+    .i64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+op_z:                           # the Z qubit,
+    .i64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+theta:                          # and its angle
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+qmask:                          # 1 << q, for qhadm
+    .i64 0, 0, 0, 0, 0, 0
+qbit:                           # 2^(n-1-q), qubit q's bit of a basis state
+    .i64 0, 0, 0, 0, 0, 0
+extra:                          # energy: the pool operator appended (-1: none),
+    .i64 0
+extra_sign:                     # at +pi/4 (0) or -pi/4 (1)
+    .i64 0
+ezz:
+    .f64 0
+e_cur:                          # the energy of the current ansatz
+    .f64 0
+e0:                             # exact
+    .f64 0
+energies:                       # energies measured
+    .i64 0
+sweeps:
+    .i64 0
+best:                           # the pool operator with the largest gradient
+    .i64 0
+below:                          # 1 if an energy fell below E0
+    .i64 0
+start_fmt:
+    .ascii "n = %d qubits in a ring, h = 0.5; exact E0 = %.6f\n"
+pool_fmt:
+    .ascii "pool: Y_i Z_i+1 and Z_i Y_i+1 on each bond, %d operators; reference |+..+>, E = %.6f\n"
+yz_fmt:
+    .ascii "  + Y%d Z%d"
+zy_fmt:
+    .ascii "  + Z%d Y%d"
+step_fmt:
+    .ascii ", gradient %.4f: E = %.6f, E - E0 = %.6f with %d in the ansatz (%d sweeps)\n"
+stop_fmt:
+    .ascii "every gradient below 1e-4 (the largest %.6f): %d operators, E - E0 = %.9f, %d energies measured\n"
+cap_msg:
+    .ascii "the ansatz reached its 24 operators before the gradients fell\n"
+size_msg:
+    .ascii "adapt_vqe here takes 3 to 5 qubits\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    fldi f0, 0
+    fldi f15, 1
+    ildi r6, 0                  # r6 = checks failed
+    iqcfg r12                   # n
+    ildi r9, 3
+    icmp r12, r9
+    jlt size_bad
+    ildi r9, 5
+    icmp r12, r9
+    jle size_ok
+size_bad:
+    ildi r0, @size_msg
+    ildi r1, @size_msg.strlen
+    ecall print_str
+    iinc r6
+    jmp verdict
+size_ok:
+    call setup
+    call exact
+    imov r2, r12
+    fldm f1, @e0
+    ildi r0, @start_fmt
+    ildi r1, @start_fmt.strlen
+    ecall print_str
+    ildi r1, -1
+    call energy                 # the reference's
+    fstr f1, @e_cur
+    iadd r2, r12, r12
+    ildi r0, @pool_fmt
+    ildi r1, @pool_fmt.strlen
+    ecall print_str
+
+grow:
+    call gradients              # f8 = the largest |gradient|, at best
+    fldm f1, @grad_tol
+    flt r9, f8, f1
+    jif r9, grown
+    ildm r1, @count
+    ildm r9, @max_ops
+    icmp r1, r9
+    jlt grow_append
+    ildi r0, @cap_msg
+    ildi r1, @cap_msg.strlen
+    ecall print_str
+    iinc r6
+    jmp verdict
+grow_append:
+    ildm r2, @best
+    call pool_op                # r3 = Y qubit, r4 = Z qubit
+    ildm r1, @count
+    ildi r9, @op_y
+    iadd r9, r9, r1
+    istrx r3, r9
+    ildi r9, @op_z
+    iadd r9, r9, r1
+    istrx r4, r9
+    ildi r9, @theta
+    iadd r9, r9, r1
+    fstrx f0, r9
+    iinc r1
+    istr r1, @count
+    idec r7, r1
+    fmov f1, f0
+    call rebuild                # the identity, at angle 0
+    call optimize
+    ildm r2, @best              # the operator's name
+    imov r9, r2
+    call pool_op
+    icmp r9, r12
+    jge grow_zy
+    imov r2, r3
+    imov r3, r4
+    ildi r0, @yz_fmt
+    ildi r1, @yz_fmt.strlen
+    ecall print_str
+    jmp grow_line
+grow_zy:
+    imov r2, r4
+    ildi r0, @zy_fmt
+    ildi r1, @zy_fmt.strlen
+    ecall print_str
+grow_line:
+    fmov f1, f8
+    ildm r2, @count
+    fldm f2, @e_cur
+    fldm f3, @e0
+    fsub f3, f2, f3
+    ildm r3, @sweeps
+    ildi r0, @step_fmt
+    ildi r1, @step_fmt.strlen
+    ecall print_str
+    jmp grow
+
+grown:
+    fmov f1, f8
+    ildm r2, @count
+    fldm f2, @e_cur
+    fldm f3, @e0
+    fsub f2, f2, f3
+    ildm r3, @energies
+    ildi r0, @stop_fmt
+    ildi r1, @stop_fmt.strlen
+    ecall print_str
+    fmul f2, f2, f2             # within 1e-6 of E0
+    fldi f3, 1000
+    fdiv f3, f15, f3
+    fmul f3, f3, f3
+    fmul f3, f3, f3
+    flt r9, f2, f3
+    jif r9, grown_close
+    iinc r6
+grown_close:
+    ildm r9, @below             # never below E0
+    icmp r9, r10
+    jeq verdict
+    iinc r6
+
+verdict:
+    icmp r6, r10
+    jne failed
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    ecall print_str
+    halt
+failed:
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+    ecall print_str
+    halt
+
+# exact: E0 = -sum_m sqrt(1 + h^2 - 2h cos((2m + 1) pi/n))
+exact:
+    fmov f6, f0
+    ildi r1, 0
+exact_m:
+    iadd r2, r1, r1
+    iinc r2
+    cvtif f1, r2
+    fldm f2, @pi
+    fmul f1, f1, f2
+    cvtif f2, r12
+    fdiv f1, f1, f2
+    fcos f1, f1
+    fldm f2, @field
+    fmul f1, f1, f2
+    fadd f1, f1, f1             # 2h cos
+    fmul f3, f2, f2
+    fadd f3, f3, f15
+    fsub f3, f3, f1
+    fsqrt f3, f3
+    fadd f6, f6, f3
+    iinc r1
+    icmp r1, r12
+    jlt exact_m
+    fsub f6, f0, f6
+    fstr f6, @e0
+    ret
+
+# setup: N, the masks, and the fixed tables
+setup:
+    ildi r13, 1                 # N = 2^n
+    ildi r1, 0
+setup_pow:
+    iadd r13, r13, r13
+    iinc r1
+    icmp r1, r12
+    jlt setup_pow
+    iadd r14, r13, r13          # 2N, a diag table's cells
+    idec r15, r13               # every qubit
+    ildi r1, 0                  # qmask[q] = 1 << q; qbit[q] = 2^(n-1-q)
+    ildi r2, 1
+    ishr r3, r13, 1
+setup_q:
+    ildi r9, @qmask
+    iadd r9, r9, r1
+    istrx r2, r9
+    ildi r9, @qbit
+    iadd r9, r9, r1
+    istrx r3, r9
+    iadd r2, r2, r2
+    ishr r3, r3, 1
+    iinc r1
+    icmp r1, r12
+    jlt setup_q
+    ildi r4, 0                  # ztab, xtab
+setup_k:
+    fmov f1, f0                 # sum z_i z_i+1
+    fmov f2, f0                 # sum z_i
+    ildi r1, 0
+setup_i:
+    imov r2, r1
+    call zval                   # f3 = z_i
+    fadd f2, f2, f3
+    fmov f4, f3
+    iinc r2, r1
+    icmp r2, r12
+    jlt setup_next
+    ildi r2, 0
+setup_next:
+    call zval
+    fmul f4, f4, f3
+    fadd f1, f1, f4
+    iinc r1
+    icmp r1, r12
+    jlt setup_i
+    ildi r9, @ztab
+    iadd r9, r9, r4
+    fstrx f1, r9
+    ildi r9, @xtab
+    iadd r9, r9, r4
+    fstrx f2, r9
+    iinc r4
+    icmp r4, r13
+    jlt setup_k
+    ildi r1, 0                  # S, S^dagger on each qubit
+    ildi r2, @stab
+    ildi r3, @sdtab
+setup_s:
+    ildi r9, @qbit
+    iadd r9, r9, r1
+    ildx r5, r9
+    ildi r4, 0
+setup_sk:
+    iand r9, r4, r5
+    icmp r9, r10
+    jeq setup_s0
+    fstrx f0, r2                # i
+    iinc r2
+    fstrx f15, r2
+    iinc r2
+    fstrx f0, r3                # -i
+    iinc r3
+    fsub f1, f0, f15
+    fstrx f1, r3
+    iinc r3
+    jmp setup_snext
+setup_s0:
+    fstrx f15, r2
+    iinc r2
+    fstrx f0, r2
+    iinc r2
+    fstrx f15, r3
+    iinc r3
+    fstrx f0, r3
+    iinc r3
+setup_snext:
+    iinc r4
+    icmp r4, r13
+    jlt setup_sk
+    iinc r1
+    icmp r1, r12
+    jlt setup_s
+    ildi r7, 0                  # exp(-+i pi/4 z_b z_b+1) per bond
+setup_b:
+    imov r1, r7
+    iinc r2, r7
+    icmp r2, r12
+    jlt setup_b2
+    ildi r2, 0
+setup_b2:
+    imul r3, r7, r14
+    ildi r9, @bplus
+    iadd r3, r3, r9
+    fldm f1, @quarter
+    call build_zz
+    imov r1, r7
+    iinc r2, r7
+    icmp r2, r12
+    jlt setup_b3
+    ildi r2, 0
+setup_b3:
+    imul r3, r7, r14
+    ildi r9, @bminus
+    iadd r3, r3, r9
+    fldm f1, @quarter
+    fsub f1, f0, f1
+    call build_zz
+    iinc r7
+    icmp r7, r12
+    jlt setup_b
+    ret
+
+# zval: f3 = z = +1 or -1, qubit r2 of basis state r4
+zval:
+    ildi r9, @qbit
+    iadd r9, r9, r2
+    ildx r9, r9
+    iand r9, r4, r9
+    fmov f3, f15
+    icmp r9, r10
+    jeq zval_done
+    fsub f3, f0, f15
+zval_done:
+    ret
+
+# build_zz: at r3, the diag table of exp(-i f1 z_a z_b), a = r1, b = r2
+build_zz:
+    ildi r9, @qbit
+    iadd r9, r9, r1
+    ildx r1, r9
+    ildi r9, @qbit
+    iadd r9, r9, r2
+    ildx r2, r9
+    fcos f2, f1
+    fsin f3, f1
+    fsub f4, f0, f3
+    ildi r4, 0
+build_zz_k:
+    iand r5, r4, r1
+    ieq r5, r5, r10
+    iand r8, r4, r2
+    ieq r8, r8, r10
+    fstrx f2, r3
+    iinc r3
+    icmp r5, r8
+    jne build_zz_odd
+    fstrx f4, r3                # z_a z_b = 1: exp(-i theta)
+    jmp build_zz_next
+build_zz_odd:
+    fstrx f3, r3                # -1: exp(i theta)
+build_zz_next:
+    iinc r3
+    iinc r4
+    icmp r4, r13
+    jlt build_zz_k
+    ret
+
+# rebuild: operator r7's table at angle f1, which is stored
+rebuild:
+    ildi r9, @theta
+    iadd r9, r9, r7
+    fstrx f1, r9
+    ildi r9, @op_y
+    iadd r9, r9, r7
+    ildx r1, r9
+    ildi r9, @op_z
+    iadd r9, r9, r7
+    ildx r2, r9
+    imul r3, r7, r14
+    ildi r9, @atab
+    iadd r3, r3, r9
+    call build_zz
+    ret
+
+# pool_op: pool operator r2 (Y_j Z_j+1 for j < n, then Z_j Y_j+1):
+# r3 = its Y qubit, r4 = its Z qubit, r5 = its bond
+pool_op:
+    imov r5, r2
+    icmp r5, r12
+    jlt pool_yz
+    isub r5, r5, r12
+pool_yz:
+    imov r3, r5
+    iinc r4, r5
+    icmp r4, r12
+    jlt pool_kind
+    ildi r4, 0
+pool_kind:
+    icmp r2, r12
+    jlt pool_done
+    imov r8, r3                 # Z Y: the Y on the bond's second qubit
+    imov r3, r4
+    imov r4, r8
+pool_done:
+    ret
+
+# apply: exp(-i theta Y_a Z_b) on q0, a = r3, its z_a z_b table at r4:
+# S^dagger and H on qubit a, the table, H and S
+apply:
+    imul r5, r3, r14
+    ildi r9, @sdtab
+    iadd r5, r5, r9
+    qkernel diag, q0, q0, r5, r13
+    ildi r9, @qmask
+    iadd r9, r9, r3
+    ildx r8, r9
+    qhadm q0, q0, r8
+    qkernel diag, q0, q0, r4, r13
+    qhadm q0, q0, r8
+    imul r5, r3, r14
+    ildi r9, @stab
+    iadd r5, r5, r9
+    qkernel diag, q0, q0, r5, r13
+    ret
+
+# prep: q0 = the ansatz on |+..+>, then the pool operator in extra, if
+# any, at +-pi/4
+prep:
+    qprep q0, unif
+    ildi r1, 0
+prep_k:
+    ildm r2, @count
+    icmp r1, r2
+    jge prep_extra
+    ildi r9, @op_y
+    iadd r9, r9, r1
+    ildx r3, r9
+    imul r4, r1, r14
+    ildi r9, @atab
+    iadd r4, r4, r9
+    call apply
+    iinc r1
+    jmp prep_k
+prep_extra:
+    ildm r2, @extra
+    icmp r2, r10
+    jlt prep_done
+    call pool_op
+    imul r4, r5, r14
+    ildi r9, @bplus
+    ildm r8, @extra_sign
+    icmp r8, r10
+    jeq prep_table
+    ildi r9, @bminus
+prep_table:
+    iadd r4, r4, r9
+    call apply
+prep_done:
+    ret
+
+# energy: f1 = <H>, with pool operator r1 appended (-1: none) at
+# +pi/4 (r2 = 0) or -pi/4 (r2 = 1)
+energy:
+    istr r1, @extra
+    istr r2, @extra_sign
+    call prep
+    qobserve h0, q0
+    ildi r4, @ztab              # expct's table, for f4
+    hreduce expct, h0, f4
+    fstr f4, @ezz
+    call prep
+    qhadm q0, q0, r15
+    qobserve h0, q0
+    ildi r4, @xtab
+    hreduce expct, h0, f4
+    fldm f1, @field
+    fmul f4, f4, f1
+    fldm f1, @ezz
+    fadd f1, f1, f4
+    fsub f1, f0, f1
+    ildm r9, @energies
+    iinc r9
+    istr r9, @energies
+    fldm f2, @e0                # below E0 (less a rounding margin)?
+    fsub f2, f1, f2
+    fldm f3, @sweep_tol
+    fadd f2, f2, f3
+    flt r9, f2, f0
+    jif r9, energy_below
+    ret
+energy_below:
+    istr r11, @below
+    ret
+
+# gradients: f8 = the largest |E(pi/4) - E(-pi/4)| over the pool, at
+# pool operator best
+gradients:
+    fmov f8, f0
+    ildi r7, 0
+gradients_j:
+    imov r1, r7
+    ildi r2, 0
+    call energy
+    fmov f9, f1
+    imov r1, r7
+    ildi r2, 1
+    call energy
+    fsub f1, f9, f1
+    flt r9, f1, f0
+    jif r9, gradients_neg
+    jmp gradients_cmp
+gradients_neg:
+    fsub f1, f0, f1
+gradients_cmp:
+    fgt r9, f1, f8
+    jif r9, gradients_new
+    jmp gradients_next
+gradients_new:
+    fmov f8, f1
+    istr r7, @best
+gradients_next:
+    iinc r7
+    iadd r9, r12, r12
+    icmp r7, r9
+    jlt gradients_j
+    ret
+
+# optimize: Rotosolve sweeps over every angle until the energy falls by
+# less than 1e-10 in a sweep
+optimize:
+    istr r10, @sweeps
+optimize_sweep:
+    fldm f9, @e_cur
+    ildi r7, 0
+optimize_k:
+    call rotate
+    iinc r7
+    ildm r9, @count
+    icmp r7, r9
+    jlt optimize_k
+    ildm r9, @sweeps
+    iinc r9
+    istr r9, @sweeps
+    ildm r8, @max_sweeps
+    icmp r9, r8
+    jge optimize_done
+    fldm f1, @e_cur
+    fsub f1, f9, f1
+    fldm f2, @sweep_tol
+    fgt r9, f1, f2
+    jif r9, optimize_sweep
+optimize_done:
+    ret
+
+# rotate: angle r7 to the minimum of E(theta) = A + B cos 2(theta -
+# theta0) + C sin 2(theta - theta0), from E(theta0) (the current energy)
+# and E(theta0 +- pi/4): A = (E+ + E-)/2, C = (E+ - E-)/2, B = E - A
+rotate:
+    ildi r9, @theta
+    iadd r9, r9, r7
+    fldx f10, r9                # theta0
+    fldm f11, @quarter
+    fadd f1, f10, f11
+    call rebuild
+    ildi r1, -1
+    call energy
+    fmov f12, f1                # E+
+    fsub f1, f10, f11
+    call rebuild
+    ildi r1, -1
+    call energy
+    fmov f13, f1                # E-
+    fadd f14, f12, f13
+    fldi f1, 2
+    fdiv f14, f14, f1           # A
+    fsub f12, f12, f13
+    fdiv f12, f12, f1           # C
+    fldm f13, @e_cur
+    fsub f13, f13, f14          # B
+    fsub f1, f0, f12
+    fsub f2, f0, f13
+    fatan2 f1, f1, f2           # 2(theta - theta0)
+    fldi f2, 2
+    fdiv f1, f1, f2
+    fadd f1, f10, f1
+    call rebuild
+    fmul f12, f12, f12
+    fmul f13, f13, f13
+    fadd f12, f12, f13
+    fsqrt f12, f12
+    fsub f14, f14, f12          # the minimum
+    fstr f14, @e_cur
+    ret

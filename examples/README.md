@@ -113,6 +113,7 @@ classically, and checks that the two agree.
 | Program | What it shows |
 |---------|---------------|
 | `vqe.cqam` | the ground-state energy of the Ising ring from above: the energy measured in two settings, gradient descent on the ansatz's angles |
+| `adapt_vqe.cqam` | the same ground state with an ansatz grown by gradients: a pool chosen by the symmetries, exact gradients from parameter shifts, Rotosolve, and the energies it costs |
 | `qaoa_maxcut.cqam` | QAOA at one layer on a random graph: a grid search of its two angles, <C> and P(a maximum cut) against random partitions, and samples |
 | `quantum_kernel.cqam` | data mapped to states, their overlap measured by compute-uncompute, and test points classified by it |
 | `variational_classifier.cqam` | XOR learned by a two-qubit circuit trained with parameter-shift gradients; without the entangling CZ it cannot be |
@@ -159,12 +160,6 @@ and checks its result whatever the count.
 |---------|---------------|
 | `ghz.cqam` | a GHZ state and its population: the first program to run on a new QPU |
 | `teleportation.cqam` | teleportation with deferred measurement, which a QPU can run |
-
-## Still to be rewritten
-
-The programs in `intermediate/` predate these conventions: they do not
-all check their results. They are being rewritten into the topic folders
-and deleted as their replacements land.
 
 ## noise_profiles/
 
