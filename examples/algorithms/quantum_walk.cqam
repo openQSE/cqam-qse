@@ -1,0 +1,198 @@
+# examples/algorithms/quantum_walk.cqam
+# A quantum walk spreads like t; a random walk like sqrt(t).
+#
+# A walker on a line flips a coin each step and moves left on |0>,
+# right on |1>. Flipped classically, after t steps it is about sqrt(t)
+# from the start: the variance of its position is t. The quantum walk
+# keeps the coin a qubit: each step is H on the coin, then the shift
+# |c>|x> -> |c>|x - 1 + 2c>, and the paths that reach a position
+# interfere. The walker is then most likely near x0 +- t/sqrt(2), and
+# the variance grows like (1 - 1/sqrt(2)) t^2 = 0.2929 t^2: ballistic
+# spreading, which quantum walk algorithms use to search graphs faster
+# than random walks can.
+#
+# Qubit 0 is the coin; qubits 1 .. n-1 hold the position x on a cycle of
+# P = 2^(n-1) positions, from x0 = P/2. The shift is one perm kernel,
+# and the walk stops before it could wrap around (t < x0). The coin
+# starts in (|0> + i|1>)/sqrt(2), which makes the walk symmetric (from
+# |0> it drifts left). The mean and variance of x are each one hreduce
+# of the distribution against a table of x - x0 or (x - x0)^2.
+#
+# qubits: 4..14 (iqcfg); runs on: simulator, qpu
+# expect: a walk on 512 positions from x0 = 256, the coin starting in (|0> + i|1>)/sqrt(2):
+# expect: t = 1: mean 0.0000, variance 1.0000 (a random walk's: 1), variance/t^2 = 1.0000; likeliest |x - x0| = 1
+# expect: t = 4: mean 0.0000, variance 5.0000 (a random walk's: 4), variance/t^2 = 0.3125; likeliest |x - x0| = 2
+# expect: t = 128: mean 0.0000, variance 4799.2574 (a random walk's: 128), variance/t^2 = 0.2929; likeliest |x - x0| = 88
+# expect: variance/t^2 tends to 1 - 1/sqrt(2) = 0.2929; the likeliest |x - x0| to t/sqrt(2) = 90.5
+# expect: check: ok
+# also: --qubits 4
+# also: --qubits 12
+# also: --backend mock --qubits 6
+#! qubits 10
+
+.equ shift, 4096                # the shift's permutation, 2^n entries
+.equ moves, 20480               # x - x0 for each outcome; (x - x0)^2 follows
+
+.data
+walk_fmt:
+    .ascii "a walk on %d positions from x0 = %d, the coin starting in (|0> + i|1>)/sqrt(2):\n"
+t_fmt:
+    .ascii "  t = %d: mean %.4f, variance %.4f (a random walk's: %d), variance/t^2 = %.4f; likeliest |x - x0| = %d\n"
+limit_fmt:
+    .ascii "variance/t^2 tends to 1 - 1/sqrt(2) = %.4f; the likeliest |x - x0| to t/sqrt(2) = %.1f\n"
+symmetry:                       # mean^2 <= this times the variance: |mean| <= sigma/10
+    .f64 0.01
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f4, 4
+    fmul f10, f10, f4          # f10 = pi
+    iqcfg r12
+    imov r4, r12
+    call pow2
+    imov r15, r5               # N = 2^n outcomes
+    ishr r13, r15, 1           # P = 2^(n-1) positions
+    ishr r14, r13, 1           # x0 = P/2
+
+# The shift, and the tables of x - x0 and (x - x0)^2
+    ildi r4, 0                 # the outcome k = c P + x
+tables:
+    imod r5, r4, r13           # x
+    ilt r9, r4, r13
+    jif r9, left               # c = 0
+    iinc r1, r5
+    jmp wrap
+left:
+    idec r1, r5
+wrap:
+    iadd r1, r1, r13
+    imod r1, r1, r13           # x -+ 1 mod P
+    isub r9, r4, r5
+    iadd r1, r1, r9            # c P + x -+ 1
+    ildi r9, @shift
+    iadd r9, r9, r4
+    istrx r1, r9
+    isub r1, r5, r14
+    cvtif f1, r1
+    ildi r9, @moves
+    iadd r9, r9, r4
+    fstrx f1, r9
+    fmul f1, f1, f1
+    iadd r9, r9, r15
+    fstrx f1, r9
+    iinc r4
+    icmp r4, r15
+    jlt tables
+
+    imov r2, r13
+    imov r3, r14
+    ildi r0, @walk_fmt
+    ildi r1, @walk_fmt.strlen
+    ecall print_str
+
+# t = 1, 2, 4, ... while t < x0
+    ildi r7, 1
+checkpoint:
+    call walk
+    qobserve h0, q0
+    ildi r9, @moves
+    hreduce expct, h0, f9
+    fmov f1, f9                # the mean of x - x0
+    iadd r9, r9, r15
+    hreduce expct, h0, f9      # the mean of (x - x0)^2
+    fmul f2, f1, f1
+    fsub f2, f9, f2            # the variance
+    cvtif f4, r7
+    fmul f4, f4, f4
+    fdiv f3, f2, f4            # variance/t^2
+    hreduce modev, h0, r8      # the likeliest outcome
+    imod r8, r8, r13
+    isub r8, r8, r14
+    imul r9, r8, r8
+    cvtif f4, r9
+    fsqrt f4, f4
+    cvtfi r4, f4               # |x - x0|
+    imov r2, r7
+    imov r3, r7
+    ildi r0, @t_fmt
+    ildi r1, @t_fmt.strlen
+    ecall print_str
+    fmul f4, f1, f1            # the walk is symmetric: the mean is 0 (a QPU
+    fldm f5, @symmetry         # estimates it from shots, so within sigma/10)
+    fmul f5, f5, f2
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    fmov f11, f3               # the last variance/t^2
+    iadd r7, r7, r7
+    icmp r7, r14
+    jlt checkpoint
+
+    fldi f1, 1
+    fldi f4, 2
+    fsqrt f4, f4
+    fdiv f4, f1, f4
+    fsub f1, f1, f4            # 1 - 1/sqrt(2)
+    ishr r7, r7, 1
+    cvtif f2, r7
+    fmul f2, f2, f4            # t/sqrt(2)
+    ildi r0, @limit_fmt
+    ildi r1, @limit_fmt.strlen
+    ecall print_str
+    fsub f4, f11, f1           # within 1/t of the limit at the last t
+    fmul f4, f4, f4
+    cvtif f5, r7
+    fmul f5, f5, f5
+    fldi f6, 1
+    fdiv f5, f6, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# walk: q0 = the walk after t = r7 steps
+walk:
+    qprep q0, zero
+    ildi r9, 2
+    qflip q0, q0, r9           # x0: qubit 1, the position's top bit
+    fldi f4, 0
+    fldi f5, 2
+    fdiv f5, f10, f5
+    fsub f4, f4, f5
+    qrot q0, q0, r10, x, f4    # Rx(-pi/2) on the coin: (|0> + i|1>)/sqrt(2)
+    imov r5, r7
+    ildi r1, @shift
+walk_step:
+    qhadm q0, q0, r11          # H on the coin (qubit 0, mask 1)
+    qkernel perm, q0, q0, r1, r10   # the shift
+    idec r5
+    jnz walk_step
+    ret
+
+# pow2: r5 = 2^r4
+pow2:
+    ildi r5, 1
+    imov r9, r4
+pow2_loop:
+    icmpi r9, 0
+    jle pow2_done
+    iadd r5, r5, r5
+    idec r9
+    jmp pow2_loop
+pow2_done:
+    ret

@@ -953,7 +953,7 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 9 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor |
+| `examples/algorithms/` | 10 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
@@ -970,18 +970,17 @@ Foundational algorithms and ISA feature demonstrations:
 | `error_detection.cqam` | Quantum error detection circuit |
 | `reversible_adder.cqam` | Reversible classical adder |
 
-### `examples/intermediate/` (16 programs)
+### `examples/intermediate/` (13 programs)
 
 Complete quantum algorithms with classical control loops:
 
 Iterative phase estimation, VQE and ADAPT-VQE variational loops, QAOA
-(simplified cost and MaxCut), HHL linear system solver, quantum walks (coined
-and permutation-based), Durr-Hoyer minimum finding, a bit-flip repetition
-code, quantum state tomography, quantum feature map, quantum singular value
-transformation (QSVT), Trotter Hamiltonian simulation, and diagonal
-Hamiltonian simulation.
+(simplified cost and MaxCut), HHL linear system solver, Durr-Hoyer minimum
+finding, a bit-flip repetition code, quantum state tomography, quantum
+feature map, quantum singular value transformation (QSVT), Trotter
+Hamiltonian simulation, and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (5 programs)
+### `examples/advanced_nothreads/` (4 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
