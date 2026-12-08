@@ -1,0 +1,439 @@
+# examples/variational/vqe.cqam
+# The variational quantum eigensolver: the ground-state energy of the
+# transverse-field Ising ring from a parametrized state, a measured
+# energy, and a classical optimizer that adjusts the parameters.
+#
+#   H = -sum_i Z_i Z_i+1 - h sum_i X_i     (n qubits in a ring, h = 0.5)
+#
+# For any state, <H> >= E0, the ground-state energy: minimizing <H> over
+# a family of states |psi(theta)> approaches E0 from above, as closely as
+# the family allows. The energy is measured in two settings: sum Z_i Z_i+1
+# is diagonal in the computational basis, and sum X_i becomes diagonal
+# after H on every qubit; each is one expct reduction against a table of
+# its values. A QPU estimates both from shots; the simulator gives them
+# exactly.
+#
+# The family: the Hamiltonian variational ansatz, p = n/2 layers of
+#   exp(-i gamma_l sum Z_i Z_i+1), then exp(-i beta_l sum X_i)
+# applied to |+..+>, the ground state at h large. The first layer is one
+# diag kernel; the second is H on every qubit, a diag kernel, and H. With
+# these p layers the family contains the ground state itself.
+# The optimizer: gradient descent; each derivative from a central
+# difference (a layer's generator has many eigenvalues, so the two-term
+# parameter-shift rule does not apply), the step doubled after each
+# success and halved until the energy falls. It starts from a ramp, gamma
+# rising and beta falling through the layers, as a slow change from the
+# field to the coupling would. A layer's diagonal is rebuilt only when
+# its parameter changes.
+#
+# The exact E0 = -sum_m sqrt(1 + h^2 - 2h cos((2m + 1) pi/n)), m = 0..n-1,
+# comes from mapping the spins to free fermions (Jordan-Wigner).
+#
+# The program runs on the simulator, whose energies are exact. On a QPU
+# each energy comes from shots, a difference of two noisy energies over
+# 0.002 is mostly noise, and a noisy energy can fall below E0: hardware
+# needs wider differences, many shots, or a stochastic optimizer, and a
+# tolerance on the result.
+#
+# qubits: 3..6 (iqcfg); runs on: simulator
+# expect: n = 4 qubits in a ring, h = 0.5; 2 layers, 4 parameters; exact E0 = -4.271558
+# expect: iteration 0: E = -3.762381, E - E0 = 0.509177
+# expect: iteration 5: E = -4.271331, E - E0 = 0.000227
+# expect: after 23 iterations: E = -4.271558, relative error 0.000000; steps with E < E0: 0
+# expect: check: ok
+# also: --qubits 3
+# also: --qubits 6
+#! qubits 4
+
+.equ iterations, 30
+.equ tzz, 2048                  # sum Z_i Z_i+1 on |k>: N values
+.equ tx, 2176                   # sum Z_i on |k>: sum X_i, after H on every qubit
+.equ ezz, 2304                  # the energy's coupling part, -tzz
+.equ ex, 2432                   # its field part, -h tx
+.equ layers, 4096               # a diagonal per parameter, 256 cells apart
+.equ scratch, 6144              # the diagonal of a shifted parameter
+
+.data
+field:                          # h
+    .f64 0.5
+ramp:                           # the starting angles' scale
+    .f64 0.8
+epsilon:                        # the central difference's half-width
+    .f64 0.001
+step:                           # the gradient step, adapted
+    .f64 0.1
+params:                         # gamma_0, beta_0, gamma_1, beta_1, ...
+    .f64 0, 0, 0, 0, 0, 0
+grad:
+    .f64 0, 0, 0, 0, 0, 0
+addr:                           # the diagonal each parameter's kernel reads
+    .i64 0, 0, 0, 0, 0, 0
+size_fmt:
+    .ascii "n = %d qubits in a ring, h = 0.5; %d layers, %d parameters; exact E0 = %.6f\n"
+iter_fmt:
+    .ascii "  iteration %d: E = %.6f, E - E0 = %.6f\n"
+final_fmt:
+    .ascii "after %d iterations: E = %.6f, relative error %.6f; steps with E < E0: %d\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    ishr r15, r12, 1
+    iadd r15, r15, r15         # 2p parameters, p = n/2
+    call observables
+    call exact_energy          # f13 = E0
+    ishr r3, r15, 1
+    imov r2, r12
+    imov r4, r15
+    fmov f1, f13
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    call start                 # the ramp, and its diagonals
+    call energy
+    fmov f12, f1               # E
+    ildi r8, 0                 # the iteration
+    ildi r7, 0                 # steps with E < E0, but for rounding
+    call report
+
+iterate:
+    iinc r8
+# the gradient, a parameter at a time, its diagonal shifted in scratch
+    ildi r13, 0
+gradient:
+    ildi r9, @addr
+    iadd r9, r9, r13
+    ildi r1, @scratch
+    istrx r1, r9
+    ildi r9, @params
+    iadd r9, r9, r13
+    fldx f10, r9               # theta_j
+    fldm f11, @epsilon
+    fadd f1, f10, f11
+    imov r1, r13
+    ildi r2, @scratch
+    call build
+    call energy
+    fmov f9, f1                # E(theta_j + eps)
+    fsub f1, f10, f11
+    imov r1, r13
+    ildi r2, @scratch
+    call build
+    call energy
+    fsub f9, f9, f1
+    fadd f11, f11, f11
+    fdiv f9, f9, f11
+    ildi r9, @grad
+    iadd r9, r9, r13
+    fstrx f9, r9
+    imov r1, r13
+    call layer_address
+    ildi r9, @addr
+    iadd r9, r9, r13
+    istrx r2, r9               # back to its own diagonal
+    iinc r13
+    icmp r13, r15
+    jlt gradient
+
+# the step: doubled, then halved until the energy falls
+    fldm f11, @step
+    fadd f11, f11, f11
+line:
+    ildi r13, 0
+line_build:
+    ildi r9, @params
+    iadd r9, r9, r13
+    fldx f1, r9
+    ildi r9, @grad
+    iadd r9, r9, r13
+    fldx f4, r9
+    fmul f4, f4, f11
+    fsub f1, f1, f4            # theta_j - step g_j
+    imov r1, r13
+    call layer_address
+    call build
+    iinc r13
+    icmp r13, r15
+    jlt line_build
+    call energy
+    flt r9, f1, f12
+    jif r9, accept
+    fldi f4, 2
+    fdiv f11, f11, f4
+    fldi f4, 0
+    fldi f5, 1
+    fldi f6, 1000
+    fdiv f5, f5, f6
+    fdiv f5, f5, f6            # 1e-6
+    fgt r9, f11, f5
+    jif r9, line
+    jmp finish                 # no step lowers E: a minimum
+accept:
+    fmov f12, f1
+    fstr f11, @step
+    ildi r13, 0
+accept_params:
+    ildi r9, @params
+    iadd r9, r9, r13
+    fldx f1, r9
+    ildi r1, @grad
+    iadd r1, r1, r13
+    fldx f4, r1
+    fmul f4, f4, f11
+    fsub f1, f1, f4
+    fstrx f1, r9
+    iinc r13
+    icmp r13, r15
+    jlt accept_params
+    fldi f4, 1
+    fldi f5, 1000
+    fdiv f4, f4, f5
+    fdiv f4, f4, f5
+    fdiv f4, f4, f5            # 1e-9
+    fsub f4, f13, f4
+    flt r9, f12, f4
+    iadd r7, r7, r9            # below E0: never, by the variational principle
+    ildi r9, 5
+    imod r9, r8, r9
+    jif r9, no_report
+    call report
+no_report:
+    ildi r9, @iterations
+    icmp r8, r9
+    jlt iterate
+
+finish:
+    imov r2, r8
+    fmov f1, f12
+    fsub f2, f12, f13
+    fdiv f2, f2, f13
+    fldi f4, 0
+    fsub f2, f4, f2            # (E - E0)/|E0|
+    imov r3, r7
+    ildi r0, @final_fmt
+    ildi r1, @final_fmt.strlen
+    ecall print_str
+    iadd r6, r6, r7            # the variational principle held
+    fldi f4, 1
+    fldi f5, 1000
+    fdiv f4, f4, f5
+    fgt r9, f2, f4
+    iadd r6, r6, r9            # within 0.1% of E0
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# report: iteration r8, E = f12
+report:
+    imov r2, r8
+    fmov f1, f12
+    fsub f2, f12, f13
+    ildi r0, @iter_fmt
+    ildi r1, @iter_fmt.strlen
+    ecall print_str
+    ret
+
+# observables: the tables of sum Z_i Z_i+1 and sum Z_i on each |k>, and
+# the energy's parts
+observables:
+    ildi r4, 0                 # k
+    fldm f6, @field
+obs_k:
+    ildi r3, 0                 # sum Z_i Z_i+1
+    ildi r5, 0                 # sum Z_i
+    ishr r1, r14, 1            # qubit i's bit of k, qubit 0 the highest
+obs_bit:
+    ishr r2, r1, 1             # qubit i+1's
+    jnz obs_pair
+    ishr r2, r14, 1            # around the ring: qubit 0's
+obs_pair:
+    iand r9, r4, r1
+    ieq r9, r9, r10            # 1 - b_i
+    iand r0, r4, r2
+    ieq r0, r0, r10            # 1 - b_i+1
+    ieq r0, r0, r9             # 1 if Z_i Z_i+1 = 1
+    iadd r0, r0, r0
+    isub r0, r0, r11
+    iadd r3, r3, r0
+    iadd r9, r9, r9
+    isub r9, r9, r11
+    iadd r5, r5, r9            # Z_i = 1 - 2 b_i
+    ishr r1, r1, 1
+    jnz obs_bit
+    cvtif f4, r3
+    ildi r9, @tzz
+    iadd r9, r9, r4
+    fstrx f4, r9
+    ildi r9, @ezz
+    iadd r9, r9, r4
+    fldi f5, 0
+    fsub f4, f5, f4
+    fstrx f4, r9               # -sum Z_i Z_i+1
+    cvtif f4, r5
+    ildi r9, @tx
+    iadd r9, r9, r4
+    fstrx f4, r9
+    ildi r9, @ex
+    iadd r9, r9, r4
+    fmul f4, f4, f6
+    fsub f4, f5, f4
+    fstrx f4, r9               # -h sum X_i
+    iinc r4
+    icmp r4, r14
+    jlt obs_k
+    ret
+
+# exact_energy: f13 = -sum_m sqrt(1 + h^2 - 2h cos((2m + 1) pi/n))
+exact_energy:
+    fldi f13, 0
+    fldm f6, @field
+    fldi f4, 1
+    fatan2 f7, f4, f4
+    fldi f4, 4
+    fmul f7, f7, f4            # pi
+    cvtif f4, r12
+    fdiv f7, f7, f4            # pi/n
+    ildi r4, 0
+exact_m:
+    iadd r9, r4, r4
+    iinc r9
+    cvtif f4, r9
+    fmul f4, f4, f7
+    fcos f4, f4
+    fmul f4, f4, f6
+    fadd f4, f4, f4            # 2h cos
+    fmul f5, f6, f6
+    fldi f8, 1
+    fadd f5, f5, f8
+    fsub f5, f5, f4
+    fsqrt f5, f5
+    fsub f13, f13, f5
+    iinc r4
+    icmp r4, r12
+    jlt exact_m
+    ret
+
+# start: gamma_l = f delta, beta_l = (1 - f) delta, f = (l + 1)/(p + 1);
+# each parameter's diagonal at its own address
+start:
+    ishr r9, r15, 1
+    iinc r9
+    cvtif f7, r9               # p + 1
+    fldm f8, @ramp
+    ildi r13, 0
+start_j:
+    ishr r9, r13, 1
+    iinc r9
+    cvtif f4, r9
+    fdiv f4, f4, f7            # f
+    iand r9, r13, r11
+    jif r9, start_beta
+    jmp start_angle
+start_beta:
+    fldi f5, 1
+    fsub f4, f5, f4            # 1 - f
+start_angle:
+    fmul f1, f4, f8
+    ildi r9, @params
+    iadd r9, r9, r13
+    fstrx f1, r9
+    imov r1, r13
+    call layer_address
+    ildi r9, @addr
+    iadd r9, r9, r13
+    istrx r2, r9
+    call build
+    iinc r13
+    icmp r13, r15
+    jlt start_j
+    ret
+
+# layer_address: r2 = the diagonal of parameter r1
+layer_address:
+    ishl r2, r1, 8
+    ildi r3, @layers
+    iadd r2, r2, r3
+    ret
+
+# build: the diagonal exp(-i f1 T(k)) at r2, T the coupling sum for an
+# even parameter r1, the field sum (in the H basis) for an odd one
+build:
+    ildi r3, @tzz
+    iand r9, r1, r11
+    jif r9, build_field
+    jmp build_start
+build_field:
+    ildi r3, @tx
+build_start:
+    fldi f4, 0
+    fsub f5, f4, f1            # -theta
+    ildi r4, 0
+build_k:
+    fldx f4, r3
+    fmul f4, f4, f5
+    fcos f6, f4
+    fstrx f6, r2
+    iinc r2
+    fsin f6, f4
+    fstrx f6, r2
+    iinc r2
+    iinc r3
+    iinc r4
+    icmp r4, r14
+    jlt build_k
+    ret
+
+# energy: f1 = <H> in the state of the current diagonals
+energy:
+    call prepare
+    ildi r2, @ezz
+    qobserve h0, q0
+    hreduce expct, h0, f2      # the coupling part: its table at r2
+    call prepare
+    idec r9, r14
+    qhadm q0, q0, r9           # X becomes Z
+    ildi r3, @ex
+    qobserve h0, q0
+    hreduce expct, h0, f3      # the field part: its table at r3
+    fadd f1, f2, f3
+    ret
+
+# prepare: q0 = the p layers on |+..+>
+prepare:
+    qprep q0, unif
+    idec r4, r14               # every qubit
+    ildi r3, 0
+prepare_layer:
+    ildi r9, @addr
+    iadd r9, r9, r3
+    ildx r2, r9
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r4
+    iinc r9
+    ildx r2, r9
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r4
+    iinc r3
+    iinc r3
+    icmp r3, r15
+    jlt prepare_layer
+    ret

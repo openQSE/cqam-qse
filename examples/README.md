@@ -4,7 +4,8 @@ Each program here does one thing a reader can name, prints what it found
 next to the exact value, and ends with `check: ok` or `check: failed`.
 The folders are in reading order: the tour introduces the machine, the
 protocols put a few qubits to work, the algorithms solve problems, the
-hybrid programs let measurements steer the computation, and the qpu folder
+hybrid programs let measurements steer the computation, the variational
+ones tune a quantum state with a classical optimizer, and the qpu folder
 runs on hardware.
 
 Run a program with cqam-run:
@@ -102,6 +103,12 @@ classically, and checks that the two agree.
 | `durr_hoyer.cqam` | the minimum of N values by searches for something smaller: about ln N improvements, about 11 sqrt(N) queries |
 | `repeat_until_success.cqam` | an exact rotation by arccos(3/5) from a circuit that fails 3 times in 8, knows it, and undoes the failure |
 
+## variational/: a quantum state tuned by a classical optimizer
+
+| Program | What it shows |
+|---------|---------------|
+| `vqe.cqam` | the ground-state energy of the Ising ring from above: the energy measured in two settings, gradient descent on the ansatz's angles |
+
 ## qpu/: programs for hardware
 
 | Program | What it shows |
@@ -113,9 +120,9 @@ classically, and checks that the two agree.
 
 The programs in `basic/`, `intermediate/`, `advanced_nothreads/` and
 `threaded/` predate these conventions: they do not all check their
-results. They are being rewritten into topic folders (`hybrid/`,
-`variational/`, `simulation/`, `error_correction/`, `noise/` and
-`parallel/`) and deleted as their replacements land.
+results. They are being rewritten into topic folders (`variational/`,
+`simulation/`, `error_correction/`, `noise/` and `parallel/`) and deleted
+as their replacements land.
 
 ## noise_profiles/
 

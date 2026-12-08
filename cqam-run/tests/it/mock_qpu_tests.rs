@@ -118,18 +118,3 @@ fn test_mock_qaoa() {
     let cost = ctx.fregs.get(7).unwrap();
     assert!(cost.is_finite(), "Expected cost F7 should be finite; got {}", cost);
 }
-
-/// VQE loop: variational eigensolver with classical optimization.
-///
-/// R2 = iteration count; must be > 0 (at least one VQE iteration ran).
-#[test]
-fn test_mock_vqe() {
-    let result = run_mock("intermediate/vqe_loop.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // R2 = iteration counter
-    let iters = ctx.iregs.get(2).unwrap();
-    assert!(iters > 0, "VQE should complete at least 1 iteration; got R2={}", iters);
-}
