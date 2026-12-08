@@ -15,7 +15,7 @@
 # +-d gives g_i and H_ii; with two angles moved by +d, H_ij), a step s
 # with (mu I - H) s = g, and mu raised until a step raises <C>, lowered
 # after one does. Far from a maximum the steps follow the gradient; near
-# one they are Newton's, and each start arrives in 6 to 30 of them.
+# one they are Newton's, and each start arrives in 5 to 30 of them.
 #
 # Register-level: a cost layer is one diag kernel of exp(-i g C(k)), a
 # mixer layer the same of exp(-i b (n - 2w(k))) between H on every qubit;
@@ -43,7 +43,7 @@
 # more shots, or a stochastic optimizer, and accepts a looser maximum.
 # The program runs on the simulator. A start's cycles double with each
 # qubit: up to 6 qubits one thread runs all 12 starts within the default
-# limit, at 7 it takes 2 threads, at 8 4 (or --max-cycles).
+# limit, at 7 it takes 2 threads, at 8 3 (or --max-cycles).
 #
 # qubits: 4..8 (iqcfg); threads: any (iccfg) up to 6 qubits; runs on: simulator
 # expect: a graph on 5 vertices with 6 edges: (0,2) (0,3) (1,2) (1,3) (2,3) (3,4)
