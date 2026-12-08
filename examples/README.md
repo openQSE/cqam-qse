@@ -158,10 +158,9 @@ and checks its result whatever the count.
 
 ## Still to be rewritten
 
-The programs in `intermediate/` and `threaded/` predate these
-conventions: they do not all check their results. They are being
-rewritten into topic folders (`error_correction/`, `noise/`, `parallel/`
-and the existing ones) and deleted as their replacements land.
+The programs in `intermediate/` predate these conventions: they do not
+all check their results. They are being rewritten into the topic folders
+and deleted as their replacements land.
 
 ## noise_profiles/
 

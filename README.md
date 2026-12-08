@@ -962,8 +962,8 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
-The two folders below predate those conventions and are being rewritten
-into topic folders.
+The folder below predates those conventions and is being rewritten into
+topic folders.
 
 ### `examples/intermediate/` (3 programs)
 
@@ -971,12 +971,6 @@ Complete quantum algorithms with classical control loops:
 
 ADAPT-VQE, HHL linear system solver, and quantum singular value
 transformation (QSVT).
-
-### `examples/threaded/` (1 program)
-
-| Program | Description |
-|---------|-------------|
-| `parallel_accumulate.cqam` | Parallel classical accumulation with shared memory |
 
 Run any example:
 
