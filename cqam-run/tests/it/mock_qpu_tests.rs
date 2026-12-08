@@ -2,11 +2,8 @@
 //!
 //! Each test loads a `.cqam` example file, runs it via `run_program_with_data()`
 //! with `BackendChoice::Qpu { provider: "mock", .. }`, and asserts correctness.
-//!
-//! Tests are organized into three tiers:
-//!   - Tier 1: Deterministic outcomes — exact register assertions.
-//!   - Tier 2: Statistical outcomes — structural correctness (finite, non-zero, etc.)
-//!   - Tier 3: Smoke tests — just verify no crash and halt flag is set.
+//! Programs that check themselves run on the mock through their `# also:`
+//! lines (`examples_run`) instead.
 
 use cqam_qpu::traits::ConvergenceCriterion;
 use cqam_run::loader::load_program;
@@ -77,7 +74,7 @@ fn run_mock(name: &str) -> cqam_run::shot::RunResult {
 }
 
 // =============================================================================
-// Tier 1: Deterministic assertions
+// Deterministic assertions
 // =============================================================================
 
 /// Error detection: inject a bit-flip on qubit 1, detect, correct, verify.
@@ -97,24 +94,4 @@ fn test_mock_error_detection() {
     // Due to mock QPU statistical sampling, the mode should still be 0.
     let success = ctx.iregs.get(12).unwrap();
     assert_eq!(success, 1, "Error correction should succeed (R12==1); got {}", success);
-}
-
-// =============================================================================
-// Tier 2: Statistical assertions
-// =============================================================================
-
-/// QAOA: alternating cost/mixer unitaries, observe distribution, compute cost.
-///
-/// F7 = expected cost (mean of distribution) must be finite.
-/// The program runs 3 QAOA rounds then measures.
-#[test]
-fn test_mock_qaoa() {
-    let result = run_mock("intermediate/qaoa.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // F7 = expected cost (mean), should be finite
-    let cost = ctx.fregs.get(7).unwrap();
-    assert!(cost.is_finite(), "Expected cost F7 should be finite; got {}", cost);
 }

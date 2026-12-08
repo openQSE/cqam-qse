@@ -1,0 +1,469 @@
+# examples/variational/qaoa_maxcut.cqam
+# QAOA for MaxCut: the quantum approximate optimization algorithm at one
+# layer, its two angles found by a classical search, and partitions of a
+# graph sampled from the state it prepares.
+#
+# MaxCut: split the vertices of a graph in two so that as many edges as
+# possible join the two sides. A partition is a bit string z, and the
+# number of edges it cuts is C(z) = sum over edges (i, j) of [z_i != z_j].
+# QAOA prepares
+#   |gamma, beta> = exp(-i beta B) exp(-i gamma C) |+..+>,  B = sum_i X_i,
+# where the first factor puts the phase -gamma C(z) on each z and the
+# second mixes neighbouring strings; measuring gives partitions that cut
+# more edges than random ones. <C> is periodic: gamma in [0, pi) and beta
+# in [0, pi/2) cover every value, by C's integer values, the symmetry
+# z -> not z, and complex conjugation.
+#
+# Register-level: exp(-i gamma C) is one diag kernel built from the table
+# of C, exp(-i beta B) is H on every qubit, a diag kernel, and H; <C> and
+# P(a maximum cut) are expct reductions against the table of C and an
+# indicator of the best partitions. The program
+#   1. draws a graph on n vertices (each edge with probability 1/2, from a
+#      fixed linear congruential sequence) and finds its maximum cut by
+#      trying all 2^n partitions;
+#   2. evaluates <C> on a 16 x 16 grid of angles, then on a 9 x 9 grid
+#      around the best point at an eighth of the spacing;
+#   3. compares <C> and P(a maximum cut) with a random partition's;
+#   4. samples 100 partitions at the best angles: the practical output.
+#
+# qubits: 4..9 (iqcfg); runs on: simulator, qpu
+# expect: a graph on 8 vertices with 15 edges: (0,2) (0,3) (0,5) (0,6) (1,2) (1,4) (1,5) (1,6) (2,3) (2,4) (2,6) (3,5) (3,7) (4,7) (6,7)
+# expect: maximum cut, over all 256 partitions: 12 edges, by 2 of them; a random partition cuts 7.50 on average
+# expect: 16 x 16 grid: <C> = 9.4568 at gamma = 0.5890, beta = 0.2945
+# expect: 9 x 9 grid around it: <C> = 9.5362 at gamma = 0.5154, beta = 0.3436
+# expect: <C>/max = 0.7947 (random: 0.6250); P(a maximum cut) = 0.0730 (random: 0.0078)
+# expect: check: ok
+# also: --qubits 4
+# also: --qubits 9
+# also: --backend mock --qubits 4
+#! qubits 8
+
+.equ samples, 100               # P(a maximum cut) >= 0.05 here: all miss with P < 0.006
+.equ masks, 1024                # each vertex's bit of k: N/2 for vertex 0
+.equ edges, 1040                # (i, j) pairs
+.equ cost_phase, 2048           # exp(-i gamma C(k)): 2N cells
+.equ cuts, 4096                 # C(k)
+.equ best, 5120                 # 1 where C(k) is the maximum
+.equ fields, 6144               # n - 2 w(k): sum Z_i, which is B after H
+.equ mixers, 16384              # exp(-i beta (n - 2w)) for 16 betas, 2N cells each
+
+.data
+lcg:                            # x <- (a x + c) mod 2^31, from 2: a connected
+    .i64 2                      # graph with an odd cycle for each n here
+lcg_a:
+    .i64 1103515245
+lcg_m:
+    .i64 2147483647
+edge_count:
+    .i64 0
+graph_fmt:
+    .ascii "a graph on %d vertices with %d edges:"
+edge_fmt:
+    .ascii " (%d,%d)"
+newline:
+    .ascii "\n"
+max_fmt:
+    .ascii "maximum cut, over all %d partitions: %d edges, by %d of them; a random partition cuts %.2f on average\n"
+grid_fmt:
+    .ascii "16 x 16 grid: <C> = %.4f at gamma = %.4f, beta = %.4f\n"
+fine_fmt:
+    .ascii "9 x 9 grid around it: <C> = %.4f at gamma = %.4f, beta = %.4f\n"
+ratio_fmt:
+    .ascii "  <C>/max = %.4f (random: %.4f); P(a maximum cut) = %.4f (random: %.4f)\n"
+samples_fmt:
+    .ascii "%d samples: %d maximum cuts; the best cuts %d edges\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    fldi f14, 1
+    fatan2 f14, f14, f14
+    fldi f4, 4
+    fmul f14, f14, f4          # pi
+
+# === 1. the graph, and its maximum cut by brute force ===
+    ishr r2, r14, 1
+    ildi r1, @masks
+    ildi r4, 0
+mask_v:
+    istrx r2, r1
+    iinc r1
+    ishr r2, r2, 1
+    iinc r4
+    icmp r4, r12
+    jlt mask_v
+    call graph
+    call tables                # C(k), its maximum r7 and count r8
+    imov r2, r14
+    imov r3, r7
+    imov r4, r8
+    ildm r9, @edge_count
+    cvtif f1, r9
+    fldi f4, 2
+    fdiv f1, f1, f4            # |E|/2
+    fmov f11, f1
+    ildi r0, @max_fmt
+    ildi r1, @max_fmt.strlen
+    ecall print_str
+
+# === 2. <C> on a grid of angles ===
+    ildi r9, 32
+    cvtif f4, r9
+    fdiv f10, f14, f4          # the beta spacing, pi/32
+    fadd f9, f10, f10          # the gamma spacing, pi/16
+    fldi f13, 0                # the gammas from 0
+    fldi f15, 0                # the betas from 0
+    call search
+    fmov f1, f12
+    fmov f2, f13
+    fmov f3, f15
+    ildi r0, @grid_fmt
+    ildi r1, @grid_fmt.strlen
+    ecall print_str
+    fldi f4, 8
+    fdiv f9, f9, f4
+    fdiv f10, f10, f4          # an eighth of the spacing
+    fldi f4, 4
+    fmul f5, f9, f4
+    fsub f13, f13, f5          # 4 steps below the best gamma
+    fmul f5, f10, f4
+    fsub f15, f15, f5
+    call search
+    fmov f1, f12
+    fmov f2, f13
+    fmov f3, f15
+    ildi r0, @fine_fmt
+    ildi r1, @fine_fmt.strlen
+    ecall print_str
+
+# === 3. against a random partition ===
+    fmov f1, f13
+    call cost_table
+    fmov f1, f15
+    ildi r2, @mixers
+    call mixer_table
+    ildi r2, @mixers
+    call prepare
+    ildi r3, @best
+    qobserve h0, q0
+    hreduce expct, h0, f3      # P(a maximum cut): the indicator at r3
+    cvtif f4, r7
+    fdiv f1, f12, f4           # <C>/max
+    fdiv f2, f11, f4           # random: |E|/2 / max
+    cvtif f5, r8
+    cvtif f6, r14
+    fdiv f4, f5, f6            # random: the best partitions' share
+    ildi r0, @ratio_fmt
+    ildi r1, @ratio_fmt.strlen
+    ecall print_str
+    fgt r9, f1, f2
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # <C> above a random partition's
+    fgt r9, f3, f4
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # and P(a maximum cut)
+
+# === 4. samples ===
+    ildi r13, @samples
+    ildi r15, 0                # maximum cuts
+    ildi r3, 0                 # the best cut
+sample:
+    ildi r2, @mixers
+    call prepare
+    qobserve h0, q0, sample
+    hreduce round, h0, r1
+    ildi r9, @cuts
+    iadd r9, r9, r1
+    fldx f4, r9
+    cvtfi r4, f4               # C(z)
+    icmp r4, r3
+    jlt sample_tally
+    imov r3, r4
+sample_tally:
+    ieq r9, r4, r7
+    iadd r15, r15, r9
+    idec r13
+    jnz sample
+    ildi r2, @samples
+    imov r4, r3
+    imov r3, r15
+    ildi r0, @samples_fmt
+    ildi r1, @samples_fmt.strlen
+    ecall print_str
+    ieq r9, r4, r7
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # a sample found a maximum cut
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# graph: each pair i < j an edge with probability 1/2, printed
+graph:
+    imov r2, r12
+    ildi r0, @graph_fmt
+    ildi r1, @graph_fmt.strlen
+    ildi r3, 0
+    istr r3, @edge_count
+    ildi r13, @edges
+    ildi r2, 0                 # i
+graph_i:
+    iinc r3, r2                # j
+graph_j:
+    icmp r3, r12
+    jge graph_next_i
+    ildm r4, @lcg
+    ildm r5, @lcg_a
+    imul r4, r4, r5
+    ildi r5, 12345
+    iadd r4, r4, r5
+    ildm r5, @lcg_m
+    iand r4, r4, r5
+    istr r4, @lcg
+    ishr r4, r4, 16
+    iand r4, r4, r11           # a middle bit: an edge or not
+    jif r4, graph_edge
+    jmp graph_next_j
+graph_edge:
+    istrx r2, r13
+    iinc r13
+    istrx r3, r13
+    iinc r13
+    ildm r4, @edge_count
+    iinc r4
+    istr r4, @edge_count
+graph_next_j:
+    iinc r3
+    jmp graph_j
+graph_next_i:
+    iinc r2
+    icmp r2, r12
+    jlt graph_i
+    imov r2, r12
+    ildm r3, @edge_count
+    ildi r0, @graph_fmt
+    ildi r1, @graph_fmt.strlen
+    ecall print_str
+    ildi r13, @edges
+    ildm r4, @edge_count
+graph_print:
+    ildx r2, r13
+    iinc r13
+    ildx r3, r13
+    iinc r13
+    ildi r0, @edge_fmt
+    ildi r1, @edge_fmt.strlen
+    ecall print_str
+    idec r4
+    jnz graph_print
+    ildi r0, @newline
+    ildi r1, @newline.strlen
+    ecall print_str
+    ret
+
+# tables: C(k), n - 2 w(k), the maximum r7 of C, the partitions r8 that
+# reach it, and their indicator; then the 16 mixer diagonals
+tables:
+    ildi r7, 0
+    ildi r4, 0                 # k
+tables_k:
+    ildi r3, 0                 # C(k)
+    ildi r13, @edges
+    ildm r15, @edge_count
+tables_edge:
+    ildx r9, r13
+    ildi r1, @masks
+    iadd r1, r1, r9
+    ildx r1, r1
+    iand r1, r1, r4
+    ieq r1, r1, r10            # 1 - z_i
+    iinc r13
+    ildx r9, r13
+    ildi r2, @masks
+    iadd r2, r2, r9
+    ildx r2, r2
+    iand r2, r2, r4
+    ieq r2, r2, r10            # 1 - z_j
+    iinc r13
+    ieq r1, r1, r2
+    ieq r1, r1, r10            # cut
+    iadd r3, r3, r1
+    idec r15
+    jnz tables_edge
+    ildi r9, @cuts
+    iadd r9, r9, r4
+    cvtif f4, r3
+    fstrx f4, r9
+    icmp r3, r7
+    jlt tables_w
+    imov r7, r3
+tables_w:
+    imov r5, r12               # n - 2w
+    ishr r2, r14, 1
+tables_bit:
+    iand r1, r4, r2
+    jif r1, tables_one
+    jmp tables_shift
+tables_one:
+    idec r5
+    idec r5
+tables_shift:
+    ishr r2, r2, 1
+    jnz tables_bit
+    ildi r9, @fields
+    iadd r9, r9, r4
+    cvtif f4, r5
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r14
+    jlt tables_k
+    ildi r8, 0                 # the indicator of the maximum
+    ildi r4, 0
+tables_best:
+    ildi r9, @cuts
+    iadd r9, r9, r4
+    fldx f4, r9
+    cvtfi r3, f4
+    ieq r3, r3, r7
+    iadd r8, r8, r3
+    cvtif f4, r3
+    ildi r9, @best
+    iadd r9, r9, r4
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r14
+    jlt tables_best
+    ret
+
+# search: <C> on the 9 x 9 or 16 x 16 grid gamma = f13 + a f9,
+# beta = f15 + b f10 (16 if f13 = 0, the first grid); f12 = the best <C>,
+# f13 and f15 its angles
+search:
+    ildi r13, 16
+    fldi f4, 0
+    feq r9, f13, f4
+    jif r9, search_size
+    ildi r13, 9
+search_size:
+    fmov f7, f13               # the first gamma
+    fmov f8, f15               # the first beta
+    fldi f12, -1
+    ildi r2, @mixers           # the mixers, one per beta
+    ildi r3, 0
+search_mixers:
+    cvtif f4, r3
+    fmul f1, f4, f10
+    fadd f1, f1, f8
+    call mixer_table
+    iadd r2, r2, r14
+    iadd r2, r2, r14           # the next mixer's place
+    iinc r3
+    icmp r3, r13
+    jlt search_mixers
+    ildi r15, 0                # a
+search_gamma:
+    cvtif f4, r15
+    fmul f1, f4, f9
+    fadd f1, f1, f7
+    call cost_table
+    ildi r3, 0                 # b
+    ildi r2, @mixers
+search_beta:
+    call prepare
+    ildi r1, @cuts
+    qobserve h0, q0
+    hreduce expct, h0, f1      # <C>: its table at r1
+    fgt r9, f1, f12
+    jif r9, search_better
+    jmp search_next
+search_better:
+    fmov f12, f1
+    cvtif f4, r15
+    fmul f13, f4, f9
+    fadd f13, f13, f7
+    cvtif f4, r3
+    fmul f15, f4, f10
+    fadd f15, f15, f8
+search_next:
+    iadd r2, r2, r14
+    iadd r2, r2, r14           # the next mixer
+    iinc r3
+    icmp r3, r13
+    jlt search_beta
+    iinc r15
+    icmp r15, r13
+    jlt search_gamma
+    ret
+
+# cost_table: exp(-i f1 C(k)) at cost_phase
+cost_table:
+    ildi r4, @cuts
+    ildi r5, @cost_phase
+    fldi f4, 0
+    fsub f5, f4, f1
+    ildi r9, 0
+cost_k:
+    fldx f4, r4
+    fmul f4, f4, f5
+    fcos f6, f4
+    fstrx f6, r5
+    iinc r5
+    fsin f6, f4
+    fstrx f6, r5
+    iinc r5
+    iinc r4
+    iinc r9
+    icmp r9, r14
+    jlt cost_k
+    ret
+
+# mixer_table: exp(-i f1 (n - 2 w(k))) at r2; r2 unchanged
+mixer_table:
+    ildi r4, @fields
+    imov r5, r2
+    fldi f4, 0
+    fsub f5, f4, f1
+    ildi r9, 0
+mixer_k:
+    fldx f4, r4
+    fmul f4, f4, f5
+    fcos f6, f4
+    fstrx f6, r5
+    iinc r5
+    fsin f6, f4
+    fstrx f6, r5
+    iinc r5
+    iinc r4
+    iinc r9
+    icmp r9, r14
+    jlt mixer_k
+    ret
+
+# prepare: q0 = exp(-i beta B) exp(-i gamma C)|+..+>, the mixer at r2
+prepare:
+    qprep q0, unif
+    ildi r1, @cost_phase
+    qkernel diag, q0, q0, r1, r14
+    idec r9, r14
+    qhadm q0, q0, r9
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r9
+    ret

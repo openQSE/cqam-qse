@@ -108,6 +108,7 @@ classically, and checks that the two agree.
 | Program | What it shows |
 |---------|---------------|
 | `vqe.cqam` | the ground-state energy of the Ising ring from above: the energy measured in two settings, gradient descent on the ansatz's angles |
+| `qaoa_maxcut.cqam` | QAOA at one layer on a random graph: a grid search of its two angles, <C> and P(a maximum cut) against random partitions, and samples |
 
 ## qpu/: programs for hardware
 
