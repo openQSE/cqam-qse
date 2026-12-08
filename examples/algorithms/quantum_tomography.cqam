@@ -1,0 +1,294 @@
+# examples/algorithms/quantum_tomography.cqam
+# State tomography: each qubit's Bloch vector from three measurement
+# settings, and what it says about entanglement.
+#
+# A qubit's state is rho = (I + x X + y Y + z Z)/2, with (x, y, z) =
+# (<X>, <Y>, <Z>) its Bloch vector, |r| <= 1, and purity tr(rho^2) =
+# (1 + |r|^2)/2: 1 for a pure state, 1/2 for the maximally mixed one.
+# A measurement in the computational basis gives <Z>; H first turns X
+# into Z, and S-dagger then H turns Y into Z. Three settings, each
+# measuring every qubit at once, give every qubit's vector.
+#
+# Two states of n qubits:
+#   - a product state, qubit i at theta_i = 0.4 + 0.5 i, phi_i = 1.1 i
+#     (loaded by one qprepsm): each qubit is pure, |r| = 1;
+#   - the GHZ state (|0..0> + |1..1>)/sqrt(2), pure as a whole, but each
+#     qubit alone has r = 0 and purity 1/2: a qubit entangled with
+#     others is in a mixed state by itself.
+# H on every qubit is one qhadm; S-dagger on every qubit is one diag
+# kernel, (-i)^w for an outcome with w ones; <Z_i> is one hreduce of the
+# distribution against a table of +-1. Without --shots the simulator's
+# distribution is exact, and so are the vectors; with --shots 1000, or on
+# a QPU, each comes from samples and is off by about 0.03.
+#
+# qubits: 2..12 (iqcfg); runs on: simulator, qpu
+# expect: 4 qubits; each Bloch vector from three settings: Z as measured, X after H, Y after S-dagger and H
+# expect: qubit 1: (x, y, z) = (0.3553, 0.6981, 0.6216), exact (0.3553, 0.6981, 0.6216); purity 1.0000
+# expect: the GHZ state (|0..0> + |1..1>)/sqrt(2):
+# expect: qubit 0: (x, y, z) = (0.0000, 0.0000, 0.0000), exact (0.0000, 0.0000, 0.0000); purity 0.5000
+# expect: check: ok
+# also: --qubits 2
+# also: --qubits 12
+# also: --shots 1000
+# also: --backend mock --qubits 4
+#! qubits 4
+
+.equ estimates, 1024            # (x, y, z) of each qubit: estimates[3i + axis]
+.equ s_dagger, 2048             # diag((-i)^w): (re, im) per outcome
+.equ signs, 10240               # 1 - 2 bit_i(k) for qubit i: N entries per qubit
+
+.data
+theta_first:                    # theta_i = 0.4 + 0.5 i
+    .f64 0.4
+theta_step:
+    .f64 0.5
+phi_step:                       # phi_i = 1.1 i
+    .f64 1.1
+tolerance:                      # on a component (estimated from shots: about 0.03)
+    .f64 0.12
+amplitudes:                     # qprepsm's table: 4 cells per qubit, 12 qubits
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+size_fmt:
+    .ascii "%d qubits; each Bloch vector from three settings: Z as measured, X after H, Y after S-dagger and H\n"
+product_msg:
+    .ascii "a product state, qubit i at theta = 0.4 + 0.5 i, phi = 1.1 i:\n"
+ghz_msg:
+    .ascii "the GHZ state (|0..0> + |1..1>)/sqrt(2):\n"
+qubit_fmt:
+    .ascii "  qubit %d: (x, y, z) = (%.4f, %.4f, %.4f), exact (%.4f, %.4f, %.4f); purity %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+pow2:
+    iadd r14, r14, r14
+    idec r9
+    jnz pow2                   # N = 2^n
+
+# The S-dagger diagonal and the sign tables, from each outcome's bits
+    ildi r4, 0                 # k
+tables:
+    ildi r3, 0                 # w, its ones
+    ishr r5, r14, 1            # qubit 0's bit
+    ildi r7, @signs
+    iadd r7, r7, r4            # qubit 0's sign table, entry k
+bit:
+    iand r9, r4, r5
+    jif r9, bit_one
+    fldi f1, 1
+    jmp bit_store
+bit_one:
+    iinc r3
+    fldi f1, -1
+bit_store:
+    fstrx f1, r7
+    iadd r7, r7, r14           # the next qubit's table
+    ishr r5, r5, 1
+    jnz bit
+    ildi r9, 3
+    iand r3, r3, r9            # w mod 4: (-i)^w = 1, -i, -1, i
+    fldi f1, 1
+    fldi f2, 0
+    icmpi r3, 1
+    jlt s_store
+    fldi f1, 0
+    fldi f2, -1
+    icmpi r3, 2
+    jlt s_store
+    fldi f1, -1
+    fldi f2, 0
+    icmpi r3, 3
+    jlt s_store
+    fldi f1, 0
+    fldi f2, 1
+s_store:
+    ildi r9, @s_dagger
+    iadd r9, r9, r4
+    iadd r9, r9, r4
+    fstrx f1, r9
+    iinc r9
+    fstrx f2, r9
+    iinc r4
+    icmp r4, r14
+    jlt tables
+    call product_table
+
+    imov r2, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    ildi r0, @product_msg
+    ildi r1, @product_msg.strlen
+    ecall print_str
+    ildi r13, 0                # the product state
+    call tomography
+    ildi r0, @ghz_msg
+    ildi r1, @ghz_msg.strlen
+    ecall print_str
+    ildi r13, 1                # GHZ
+    call tomography
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# tomography: the state r13 (0: product, 1: GHZ) in each setting, each
+# qubit's vector printed next to the exact one
+tomography:
+    ildi r15, 0                # the setting: 0 X, 1 Y, 2 Z
+setting:
+    jif r13, prep_ghz
+    qprep q0, zero
+    ildi r1, @amplitudes
+    qprepsm q0, r1, r12
+    jmp rotate
+prep_ghz:
+    qprep q0, ghzs
+rotate:
+    imov r9, r14
+    idec r9                    # every qubit
+    icmpi r15, 1
+    jlt measure_x
+    jgt observe                # Z: as it is
+    ildi r1, @s_dagger
+    qkernel diag, q0, q0, r1, r14   # Y: S-dagger on every qubit, then H
+measure_x:
+    qhadm q0, q0, r9
+observe:
+    qobserve h0, q0
+    ildi r4, 0                 # qubit i
+    ildi r9, @signs
+expect:
+    hreduce expct, h0, f9      # <sigma> of qubit i: its sign table at r9
+    iadd r1, r4, r4
+    iadd r1, r1, r4            # 3i
+    iadd r1, r1, r15
+    ildi r5, @estimates
+    iadd r1, r1, r5
+    fstrx f9, r1
+    iadd r9, r9, r14
+    iinc r4
+    icmp r4, r12
+    jlt expect
+    iinc r15
+    icmpi r15, 3
+    jlt setting
+
+# print each qubit, and compare
+    ildi r7, 0
+report:
+    ildi r1, @estimates
+    iadd r1, r1, r7
+    iadd r1, r1, r7
+    iadd r1, r1, r7
+    fldx f1, r1
+    iinc r1
+    fldx f2, r1
+    iinc r1
+    fldx f3, r1
+    call exact                 # f4, f5, f6
+    fmul f7, f1, f1
+    fmul f8, f2, f2
+    fadd f7, f7, f8
+    fmul f8, f3, f3
+    fadd f7, f7, f8
+    fldi f8, 1
+    fadd f7, f7, f8
+    fldi f8, 2
+    fdiv f7, f7, f8            # purity (1 + |r|^2)/2
+    imov r2, r7
+    ildi r0, @qubit_fmt
+    ildi r1, @qubit_fmt.strlen
+    ecall print_str
+    fsub f8, f1, f4
+    call compare
+    fsub f8, f2, f5
+    call compare
+    fsub f8, f3, f6
+    call compare
+    iinc r7
+    icmp r7, r12
+    jlt report
+    ret
+
+# exact: f4, f5, f6 = qubit r7's exact vector: (sin t cos p, sin t sin p,
+# cos t) in the product state, 0 in the GHZ state
+exact:
+    fldi f4, 0
+    fldi f5, 0
+    fldi f6, 0
+    jif r13, exact_done
+    call angles                # f8 = theta, f9 = phi
+    fsin f4, f8
+    fcos f6, f8
+    fsin f5, f9
+    fmul f5, f5, f4
+    fcos f9, f9
+    fmul f4, f4, f9
+exact_done:
+    ret
+
+# angles: f8 = theta_i, f9 = phi_i for i = r7
+angles:
+    cvtif f9, r7
+    fldm f8, @theta_step
+    fmul f8, f8, f9
+    fldm f0, @theta_first
+    fadd f8, f8, f0
+    fldm f0, @phi_step
+    fmul f9, f9, f0
+    ret
+
+# product_table: qubit i = cos(theta/2)|0> + e^(i phi) sin(theta/2)|1>
+product_table:
+    ildi r7, 0
+    ildi r1, @amplitudes
+pt_qubit:
+    call angles
+    fldi f0, 2
+    fdiv f8, f8, f0
+    fcos f0, f8
+    fstrx f0, r1
+    iinc r1
+    fldi f0, 0
+    fstrx f0, r1
+    iinc r1
+    fsin f8, f8
+    fcos f0, f9
+    fmul f0, f0, f8
+    fstrx f0, r1
+    iinc r1
+    fsin f0, f9
+    fmul f0, f0, f8
+    fstrx f0, r1
+    iinc r1
+    iinc r7
+    icmp r7, r12
+    jlt pt_qubit
+    ret
+
+# compare: count a failure unless |f8| is within the tolerance
+compare:
+    fmul f8, f8, f8
+    fldm f0, @tolerance
+    fmul f0, f0, f0
+    flt r9, f8, f0
+    jif r9, compare_done
+    iinc r6
+compare_done:
+    ret

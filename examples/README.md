@@ -90,6 +90,7 @@ classically, and checks that the two agree.
 | `quantum_walk.cqam` | a coined walk spreads like t, a random walk like sqrt(t): variance/t^2 tends to 1 - 1/sqrt(2) |
 | `swap_test.cqam` | the overlap of two states from one ancilla, where measuring the states themselves cannot tell them apart |
 | `reversible_adder.cqam` | addition as a permutation: sums of basis states, of a superposition, and the subtractor that undoes it |
+| `quantum_tomography.cqam` | each qubit's Bloch vector from three measurement settings; a qubit of a GHZ state alone is mixed |
 
 ## qpu/: programs for hardware
 
