@@ -954,7 +954,7 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
 | `examples/algorithms/` | 13 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography |
 | `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
-| `examples/variational/` | 2 | a quantum state tuned by a classical optimizer: VQE, QAOA for MaxCut |
+| `examples/variational/` | 3 | quantum states in classical optimization and learning: VQE, QAOA for MaxCut, a quantum kernel |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
@@ -969,13 +969,13 @@ Foundational algorithms and ISA feature demonstrations:
 |---------|-------------|
 | `error_detection.cqam` | Quantum error detection circuit |
 
-### `examples/intermediate/` (7 programs)
+### `examples/intermediate/` (6 programs)
 
 Complete quantum algorithms with classical control loops:
 
 ADAPT-VQE, HHL linear system solver, a bit-flip repetition code, quantum
-feature map, quantum singular value transformation (QSVT), Trotter
-Hamiltonian simulation, and diagonal Hamiltonian simulation.
+singular value transformation (QSVT), Trotter Hamiltonian simulation, and
+diagonal Hamiltonian simulation.
 
 ### `examples/advanced_nothreads/` (1 program)
 

@@ -103,12 +103,13 @@ classically, and checks that the two agree.
 | `durr_hoyer.cqam` | the minimum of N values by searches for something smaller: about ln N improvements, about 11 sqrt(N) queries |
 | `repeat_until_success.cqam` | an exact rotation by arccos(3/5) from a circuit that fails 3 times in 8, knows it, and undoes the failure |
 
-## variational/: a quantum state tuned by a classical optimizer
+## variational/: quantum states in classical optimization and learning
 
 | Program | What it shows |
 |---------|---------------|
 | `vqe.cqam` | the ground-state energy of the Ising ring from above: the energy measured in two settings, gradient descent on the ansatz's angles |
 | `qaoa_maxcut.cqam` | QAOA at one layer on a random graph: a grid search of its two angles, <C> and P(a maximum cut) against random partitions, and samples |
+| `quantum_kernel.cqam` | data mapped to states, their overlap measured by compute-uncompute, and test points classified by it |
 
 ## qpu/: programs for hardware
 

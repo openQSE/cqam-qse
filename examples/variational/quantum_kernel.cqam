@@ -1,0 +1,459 @@
+# examples/variational/quantum_kernel.cqam
+# A quantum kernel: data points mapped to quantum states, their
+# similarity the overlap of the states, measured by compute-uncompute,
+# and used to classify new points.
+#
+# A feature map takes x in R^n to a state |phi(x)> of n qubits. The kernel
+# k(x, x') = |<phi(x')|phi(x)>|^2 is an inner product in a space of
+# dimension 2^n, and any kernel method (support vector machines, kernel
+# ridge regression, ...) can use it without ever writing |phi(x)> down.
+# A circuit measures it: prepare |phi(x)> = U(x)|0..0>, apply U(x')^-1,
+# and k(x, x') is the probability of reading 0..0.
+#
+# The map of Havlicek et al. (2019): U(x) = D(x) H D(x) H, with D(x) the
+# diagonal exp(i theta(x, z)) on |z>,
+#   theta(x, z) = sum_i x_i s_i + sum_(i<j) (pi - x_i)(pi - x_j) s_i s_j,
+# s_i = 1 - 2 z_i. Each D(x) is one diag kernel, its table built from x;
+# U(x)^-1 = H D(x)* H D(x)*, with the conjugate table. (The pair sum is
+# ((sum_i c_i s_i)^2 - sum_i c_i^2)/2 with c_i = pi - x_i: n steps an
+# entry, not n^2.)
+#
+# Two clusters in R^n, A around (2, .., 2) and B around (4, .., 4), each
+# coordinate off by up to 0.15; 4 points of each train, 4 of each test.
+# The program
+#   1. prints the kernel matrix of the training points: 1 on the diagonal
+#      (U(x)^-1 undoes U(x)), symmetric, large within a cluster;
+#   2. classifies each test point by its mean kernel with each cluster's
+#      training points: the nearest centroid in the feature space;
+#   3. prints k(a, a + t (b - a)) along the line from a training point of
+#      A to one of B: not a function of the distance, as a kernel need
+#      not be. With more qubits the same clusters give smaller kernel
+#      values, the map's sensitivity growing with n: a quantum kernel
+#      needs its scale tuned to the data, or its values concentrate.
+#
+# qubits: 2..6 (iqcfg); runs on: simulator, qpu
+# expect: kernel matrix of the training points (A1..A4, B1..B4):
+# expect: 1.000 0.839 0.410 0.731  0.014 0.011 0.010 0.016
+# expect: 0.016 0.008 0.132 0.010  0.833 0.774 0.773 1.000
+# expect: test point 1: mean kernel with A 0.8009, with B 0.0150: from A, classified A
+# expect: test point 8: mean kernel with A 0.0425, with B 0.8893: from B, classified B
+# expect: along the line from A1 to B1, k(A1, A1 + t (B1 - A1)), t = 0, 1/4, .., 1: 1.0000 0.1339 0.3179 0.4372 0.0136
+# expect: check: ok
+# also: --qubits 2
+# also: --qubits 6
+# also: --shots 1000
+# also: --backend mock
+#! qubits 4
+
+.equ points, 1024               # 17 points, 8 cells each: train A 0-3, test A 4-7,
+                                # train B 8-11, test B 12-15, the line's point 16
+.equ shifted, 1200              # pi - x_i of the point being mapped
+.equ row, 1216                  # a row of the kernel matrix
+.equ tables, 4096               # per point, 4N cells: D(x), then D(x)*
+
+.data
+lcg:
+    .i64 7
+lcg_a:
+    .i64 1103515245
+lcg_m:
+    .i64 2147483647
+tolerance:                      # on a kernel value (a QPU estimates it from shots)
+    .f64 0.05
+size_fmt:
+    .ascii "n = %d features and qubits; clusters A around 2, B around 4, each coordinate off by up to 0.15\n"
+matrix_msg:
+    .ascii "kernel matrix of the training points (A1..A4, B1..B4):\n"
+row_fmt:
+    .ascii "  %.3f %.3f %.3f %.3f  %.3f %.3f %.3f %.3f\n"
+test_fmt:
+    .ascii "  test point %d: mean kernel with A %.4f, with B %.4f: "
+from_a:
+    .ascii "from A, classified A\n"
+from_b:
+    .ascii "from B, classified B\n"
+wrong:
+    .ascii "misclassified\n"
+line_fmt:
+    .ascii "along the line from A1 to B1, k(A1, A1 + t (B1 - A1)), t = 0, 1/4, .., 1: %.4f %.4f %.4f %.4f %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    fldi f14, 1
+    fatan2 f14, f14, f14
+    fldi f4, 4
+    fmul f14, f14, f4          # pi
+    imov r2, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+# the points, and each one's diagonals
+    ildi r13, 0                # point p
+make_point:
+    fldi f7, 2                 # A's centre
+    icmpi r13, 8
+    jlt make_centre
+    fldi f7, 4                 # B's
+make_centre:
+    ishl r7, r13, 3
+    ildi r9, @points
+    iadd r7, r7, r9
+    ildi r8, 0
+make_coord:
+    call uniform               # f4 in [0, 1]
+    fldi f5, 3
+    fldi f6, 10
+    fdiv f5, f5, f6
+    fmul f4, f4, f5
+    fldi f5, 15
+    fldi f6, 100
+    fdiv f5, f5, f6
+    fsub f4, f4, f5            # off by up to 0.15
+    fadd f4, f4, f7
+    fstrx f4, r7
+    iinc r7
+    iinc r8
+    icmp r8, r12
+    jlt make_coord
+    imov r1, r13
+    call map
+    iinc r13
+    icmpi r13, 16
+    jlt make_point
+
+# === 1. the kernel matrix of the training points ===
+    ildi r0, @matrix_msg
+    ildi r1, @matrix_msg.strlen
+    ecall print_str
+    ildi r13, 0                # row i
+matrix_row:
+    call train_index
+    imov r15, r1               # point of row i
+    ildi r8, 0                 # column j
+matrix_col:
+    imov r9, r13
+    imov r13, r8
+    call train_index
+    imov r13, r9
+    imov r2, r1                # point of column j
+    imov r1, r15
+    call kernel                # f1 = k(row, column)
+    ildi r9, @row
+    iadd r9, r9, r8
+    fstrx f1, r9
+    icmp r8, r13
+    jne matrix_symmetry
+    fldi f4, 1
+    fsub f4, f1, f4
+    call within                # 1 on the diagonal
+    jmp matrix_next
+matrix_symmetry:
+    imov r1, r2
+    imov r2, r15
+    fmov f8, f1
+    call kernel                # k(column, row)
+    fsub f4, f1, f8
+    call within                # symmetric
+matrix_next:
+    iinc r8
+    icmpi r8, 8
+    jlt matrix_col
+    ildi r9, @row
+    fldx f1, r9
+    iinc r9
+    fldx f2, r9
+    iinc r9
+    fldx f3, r9
+    iinc r9
+    fldx f4, r9
+    iinc r9
+    fldx f5, r9
+    iinc r9
+    fldx f6, r9
+    iinc r9
+    fldx f7, r9
+    iinc r9
+    fldx f8, r9
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    iinc r13
+    icmpi r13, 8
+    jlt matrix_row
+
+# === 2. the test points ===
+    ildi r13, 0
+test_point:
+    ildi r15, 4                # test A: points 4..7, test B: 12..15
+    icmpi r13, 4
+    jlt test_index
+    ildi r15, 8
+test_index:
+    iadd r15, r15, r13         # the test point
+    fldi f2, 0                 # sum of k with A
+    fldi f3, 0                 # with B
+    ildi r8, 0
+test_train:
+    imov r9, r13
+    imov r13, r8
+    call train_index
+    imov r13, r9
+    imov r2, r1
+    imov r1, r15
+    fmov f9, f2
+    fmov f10, f3
+    call kernel
+    fmov f2, f9
+    fmov f3, f10
+    icmpi r8, 4
+    jge test_b
+    fadd f2, f2, f1
+    jmp test_next
+test_b:
+    fadd f3, f3, f1
+test_next:
+    iinc r8
+    icmpi r8, 8
+    jlt test_train
+    fldi f4, 4
+    fdiv f1, f2, f4
+    fdiv f2, f3, f4
+    iinc r2, r13
+    ildi r0, @test_fmt
+    ildi r1, @test_fmt.strlen
+    ecall print_str
+    fgt r9, f1, f2             # classified A
+    icmpi r13, 4
+    jge test_from_b
+    jif r9, test_right_a
+    jmp test_wrong
+test_from_b:
+    jif r9, test_wrong
+    ildi r0, @from_b
+    ildi r1, @from_b.strlen
+    jmp test_print
+test_right_a:
+    ildi r0, @from_a
+    ildi r1, @from_a.strlen
+    jmp test_print
+test_wrong:
+    iinc r6
+    ildi r0, @wrong
+    ildi r1, @wrong.strlen
+test_print:
+    ecall print_str
+    iinc r13
+    icmpi r13, 8
+    jlt test_point
+
+# === 3. along a line ===
+    ildi r13, 0                # t = r13/4
+line_t:
+    cvtif f4, r13
+    fldi f5, 4
+    fdiv f4, f4, f5
+    ildi r7, @points           # A1
+    ildi r8, @points
+    ildi r9, 64
+    iadd r8, r8, r9            # B1, point 8
+    ildi r5, @points
+    ildi r9, 128
+    iadd r5, r5, r9            # point 16
+    ildi r4, 0
+line_coord:
+    fldx f5, r7
+    fldx f6, r8
+    fsub f6, f6, f5
+    fmul f6, f6, f4
+    fadd f6, f6, f5
+    fstrx f6, r5
+    iinc r5
+    iinc r7
+    iinc r8
+    iinc r4
+    icmp r4, r12
+    jlt line_coord
+    ildi r1, 16
+    call map
+    ildi r1, 0
+    ildi r2, 16
+    call kernel
+    ildi r9, @row
+    iadd r9, r9, r13
+    fstrx f1, r9
+    iinc r13
+    icmpi r13, 5
+    jlt line_t
+    ildi r9, @row
+    fldx f1, r9
+    iinc r9
+    fldx f2, r9
+    iinc r9
+    fldx f3, r9
+    iinc r9
+    fldx f4, r9
+    iinc r9
+    fldx f5, r9
+    ildi r0, @line_fmt
+    ildi r1, @line_fmt.strlen
+    ecall print_str
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# train_index: r1 = the training point of row r13 (0-3: A, 4-7: B)
+train_index:
+    imov r1, r13
+    icmpi r13, 4
+    jlt train_done
+    iadd r1, r1, r11
+    iadd r1, r1, r11
+    iadd r1, r1, r11
+    iadd r1, r1, r11           # B's train at 8..11
+train_done:
+    ret
+
+# uniform: f4 in [0, 1], from the linear congruential sequence
+uniform:
+    ildm r4, @lcg
+    ildm r5, @lcg_a
+    imul r4, r4, r5
+    ildi r5, 12345
+    iadd r4, r4, r5
+    ildm r5, @lcg_m
+    iand r4, r4, r5
+    istr r4, @lcg
+    ishr r4, r4, 16
+    ildi r5, 1023
+    iand r4, r4, r5
+    cvtif f4, r4
+    cvtif f5, r5
+    fdiv f4, f4, f5
+    ret
+
+# map: point r1's diagonals D(x) and D(x)*
+map:
+    ishl r3, r1, 3
+    ildi r9, @points
+    iadd r3, r3, r9            # x
+    ishl r5, r1, 2
+    imul r5, r5, r14
+    ildi r9, @tables
+    iadd r5, r5, r9            # D(x)
+    imov r4, r5
+    iadd r4, r4, r14
+    iadd r4, r4, r14           # D(x)*
+    fldi f10, 0                # sum c_i^2
+    ildi r2, 0
+    ildi r9, @shifted
+map_shift:
+    fldx f4, r3
+    fsub f4, f14, f4           # c_i = pi - x_i
+    fstrx f4, r9
+    fmul f4, f4, f4
+    fadd f10, f10, f4
+    iinc r3
+    iinc r9
+    iinc r2
+    icmp r2, r12
+    jlt map_shift
+    isub r3, r3, r12           # x again
+    ildi r2, 0                 # z
+map_z:
+    fldi f11, 0                # sum x_i s_i
+    fldi f12, 0                # sum c_i s_i
+    ishr r1, r14, 1            # qubit i's bit, qubit 0 the highest
+    imov r7, r3
+    ildi r8, @shifted
+map_bit:
+    fldx f4, r7
+    fldx f5, r8
+    iand r9, r2, r1
+    jif r9, map_minus
+    fadd f11, f11, f4
+    fadd f12, f12, f5
+    jmp map_next_bit
+map_minus:
+    fsub f11, f11, f4
+    fsub f12, f12, f5
+map_next_bit:
+    iinc r7
+    iinc r8
+    ishr r1, r1, 1
+    jnz map_bit
+    fmul f12, f12, f12
+    fsub f12, f12, f10
+    fldi f4, 2
+    fdiv f12, f12, f4
+    fadd f11, f11, f12         # theta(x, z)
+    fcos f4, f11
+    fsin f5, f11
+    fstrx f4, r5
+    fstrx f4, r4
+    iinc r5
+    iinc r4
+    fstrx f5, r5
+    fldi f6, 0
+    fsub f5, f6, f5
+    fstrx f5, r4
+    iinc r5
+    iinc r4
+    iinc r2
+    icmp r2, r14
+    jlt map_z
+    ret
+
+# kernel: f1 = k(x_r1, x_r2) = P(0..0) after U(x_r1), then U(x_r2)^-1
+kernel:
+    ishl r3, r1, 2
+    imul r3, r3, r14
+    ildi r9, @tables
+    iadd r3, r3, r9            # D(x)
+    ishl r4, r2, 2
+    imul r4, r4, r14
+    iadd r4, r4, r9
+    iadd r4, r4, r14
+    iadd r4, r4, r14           # D(x')*
+    idec r9, r14               # every qubit
+    qprep q0, zero
+    qhadm q0, q0, r9
+    qkernel diag, q0, q0, r3, r14
+    qhadm q0, q0, r9
+    qkernel diag, q0, q0, r3, r14
+    qkernel diag, q0, q0, r4, r14
+    qhadm q0, q0, r9
+    qkernel diag, q0, q0, r4, r14
+    qhadm q0, q0, r9
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    ret
+
+# within: count a failure unless |f4| is within the tolerance
+within:
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    ret
