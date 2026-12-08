@@ -133,15 +133,3 @@ fn test_mock_vqe() {
     let iters = ctx.iregs.get(2).unwrap();
     assert!(iters > 0, "VQE should complete at least 1 iteration; got R2={}", iters);
 }
-
-// =============================================================================
-// Tier 3: Smoke tests (just verify no crash)
-// =============================================================================
-
-/// Adaptive Grover: uses JMPF CF flag after QOBSERVE, 4 qubits.
-#[test]
-fn test_mock_adaptive_grover() {
-    let result = run_mock("advanced_nothreads/adaptive_grover.cqam");
-    let ctx = result.ctx();
-    assert!(ctx.psw.trap_halt, "adaptive_grover should halt cleanly");
-}

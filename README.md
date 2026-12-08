@@ -954,7 +954,7 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
 | `examples/algorithms/` | 13 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography |
-| `examples/hybrid/` | 1 | measurements that steer the computation: iterative phase estimation |
+| `examples/hybrid/` | 2 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
@@ -978,7 +978,7 @@ HHL linear system solver, Durr-Hoyer minimum finding, a bit-flip repetition
 code, quantum feature map, quantum singular value transformation (QSVT),
 Trotter Hamiltonian simulation, and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (3 programs)
+### `examples/advanced_nothreads/` (2 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
@@ -999,7 +999,7 @@ Run any example:
 cargo run --bin cqam-run -- examples/tour/qrng.cqam --print-final-state
 cargo run --bin cqam-run -- examples/protocols/chsh.cqam --shots 4000
 cargo run --bin cqam-run -- examples/intermediate/vqe_loop.cqam --resources --verbose
-cargo run --bin cqam-run -- examples/advanced_nothreads/adaptive_grover.cqam --density-matrix
+cargo run --bin cqam-run -- examples/algorithms/grover.cqam --density-matrix
 cargo run --bin cqam-run -- examples/threaded/parallel_quantum_prep.cqam --threads 4
 ```
 

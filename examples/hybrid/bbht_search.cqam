@@ -1,0 +1,261 @@
+# examples/hybrid/bbht_search.cqam
+# Grover search when the number of solutions is unknown (Boyer, Brassard,
+# Hoyer and Tapp): random iteration counts from a growing range, each
+# outcome checked classically, until one is a solution.
+#
+# Grover's algorithm needs the number M of marked items among N: k
+# iterations find one with probability sin^2((2k + 1) theta), sin^2 theta
+# = M/N, best near k = pi/(4 theta), and past it the probability falls
+# again. Without M there is no right k. BBHT picks k at random:
+#   m = 1; repeat:
+#     draw k uniformly from 0 .. ceil(m) - 1;
+#     k iterations from the uniform state, measure x;
+#     if x is marked, stop; else m = min(6m/5, sqrt(N)).
+# Once m passes m0 = 1/sin(2 theta), which is at most sqrt(N/M) for
+# M <= 3N/4, a round succeeds with probability at least 1/4. The rounds
+# before cost fewer than 3 m0 iterations in all, the rounds after fewer
+# than 6 m0 on average: fewer than 9 sqrt(N/M), against about N/M guesses
+# classically. With no solution the search would go on forever; it stops
+# after 16 rounds at m = sqrt(N), where a solution, if there were one,
+# would have been missed with probability at most (3/4)^16 = 0.01.
+#
+# The marked items: x with (37 x + 11) mod N < M, for M = 1, 3, 10 and 0;
+# the oracle is one diag kernel with -1 on them, followed by the diff
+# kernel. The random k comes from qubits too: a uniform state measured
+# gives n fair bits (tour/qrng.cqam), and draws past the range are
+# rejected. Each M is searched 100 times; the program prints the average
+# cost against the bound, Grover knowing M, and guessing classically.
+#
+# qubits: 4..12 (iqcfg); runs on: simulator, qpu
+# expect: N = 256 (8 qubits); x is marked if (37 x + 11) mod N < M; 100 searches for each M
+# expect: M = 1: 100 of 100 searches found a solution, after 16.36 iterations and 10.81 measurements on average
+# expect: bound 9 sqrt(N/M) = 144.00; knowing M, Grover needs 12 iterations; guessing, 128.50 tries on average
+# expect: M = 10: 100 of 100 searches found a solution, after 2.64 iterations and 4.71 measurements on average
+# expect: M = 0: no solution found after 148 iterations in 32 rounds, the last 16 at m = sqrt(N)
+# expect: check: ok
+# also: --qubits 4
+# also: --qubits 12
+# also: --backend mock --qubits 4
+#! qubits 8
+
+.equ searches, 100
+.equ oracle, 4096               # 2^n (re, im) pairs: -1 on the marked items
+.equ marked, 16384              # 1 on the marked items, 0 elsewhere
+
+.data
+counts:                         # the numbers of solutions searched for
+    .i64 1, 3, 10, 0
+growth:                         # m grows by 6/5 a round
+    .f64 1.2
+size_fmt:
+    .ascii "N = %d (%d qubits); x is marked if (37 x + 11) mod N < M; %d searches for each M\n"
+found_fmt:
+    .ascii "M = %d: %d of %d searches found a solution, after %.2f iterations and %.2f measurements on average\n"
+compare_fmt:
+    .ascii "       bound 9 sqrt(N/M) = %.2f; knowing M, Grover needs %d iterations; guessing, %.2f tries on average\n"
+none_fmt:
+    .ascii "M = 0: no solution found after %d iterations in %d rounds, the last 16 at m = sqrt(N)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    cvtif f14, r14
+    fsqrt f14, f14             # the cap on m, sqrt(N)
+    imov r2, r14
+    imov r3, r12
+    ildi r4, @searches
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+    ildi r13, 0                # which M
+each_m:
+    ildi r9, @counts
+    iadd r9, r9, r13
+    ildx r15, r9               # M
+    call tables
+    icmpi r15, 0
+    jeq no_solution
+
+    ildi r8, @searches         # searches to go
+    fldi f15, 0                # searches that found a solution
+    fldi f12, 0                # iterations in all
+    fldi f10, 0                # measurements in all
+each_search:
+    call search
+    cvtif f4, r4
+    fadd f15, f15, f4
+    cvtif f4, r2
+    fadd f12, f12, f4
+    cvtif f4, r3
+    fadd f10, f10, f4
+    idec r8
+    jnz each_search
+    ildi r9, @searches
+    cvtif f4, r9
+    fdiv f1, f12, f4
+    fdiv f2, f10, f4
+    imov r2, r15
+    cvtfi r3, f15
+    ildi r4, @searches
+    ildi r0, @found_fmt
+    ildi r1, @found_fmt.strlen
+    ecall print_str
+    ieq r9, r3, r4
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # every search found one
+    fmov f11, f1               # the average cost
+
+    cvtif f4, r14
+    cvtif f5, r15
+    fdiv f1, f4, f5
+    fsqrt f1, f1
+    fldi f6, 9
+    fmul f1, f1, f6            # 9 sqrt(N/M)
+    fgt r9, f11, f1
+    iadd r6, r6, r9            # the average within it
+    fsub f6, f4, f5
+    fsqrt f6, f6
+    fsqrt f7, f5
+    fatan2 f6, f7, f6          # theta
+    fldi f7, 1
+    fatan2 f7, f7, f7          # pi/4
+    fdiv f7, f7, f6
+    cvtfi r2, f7               # floor(pi/(4 theta))
+    fldi f7, 1
+    fadd f3, f4, f7
+    fadd f5, f5, f7
+    fdiv f2, f3, f5            # (N + 1)/(M + 1)
+    ildi r0, @compare_fmt
+    ildi r1, @compare_fmt.strlen
+    ecall print_str
+    jmp next_m
+
+no_solution:
+    call search
+    ieq r9, r4, r10
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # nothing found
+    ildi r0, @none_fmt
+    ildi r1, @none_fmt.strlen
+    ecall print_str
+
+next_m:
+    iinc r13
+    icmpi r13, 4
+    jlt each_m
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# tables: the oracle's diagonal and the marked flags for M = r15
+tables:
+    ildi r4, 0                 # x
+    idec r5, r14               # N - 1
+tables_x:
+    ildi r9, 37
+    imul r9, r9, r4
+    ildi r1, 11
+    iadd r9, r9, r1
+    iand r9, r9, r5            # (37 x + 11) mod N
+    icmp r9, r15
+    ildi r9, 0
+    fldi f4, 1
+    jge tables_store
+    ildi r9, 1
+    fldi f4, -1
+tables_store:
+    ildi r1, @marked
+    iadd r1, r1, r4
+    istrx r9, r1
+    ildi r1, @oracle
+    iadd r1, r1, r4
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r1
+    fldi f4, 0
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r14
+    jlt tables_x
+    ret
+
+# search: BBHT until a marked x is measured, or 16 rounds at the cap;
+# r4 = 1 if found, r2 = iterations, r3 = measurements (rounds)
+search:
+    fldi f13, 1                # m
+    ildi r2, 0
+    ildi r3, 0
+    ildi r5, 0                 # rounds at the cap
+search_round:
+    fmov f4, f13
+    cvtfi r7, f4
+    cvtif f5, r7
+    flt r9, f5, f4
+    iadd r7, r7, r9            # ceil(m)
+    ildi r9, 1
+search_bits:
+    icmp r9, r7
+    jge search_draw
+    iadd r9, r9, r9
+    jmp search_bits            # r9 = 2^b >= ceil(m)
+search_draw:
+    idec r9
+    qprep q0, unif
+    qobserve h0, q0, sample
+    hreduce round, h0, r1
+    iand r1, r1, r9            # b fair bits
+    icmp r1, r7
+    jge search_draw            # past the range: draw again
+    iadd r2, r2, r1
+    iinc r3
+    qprep q0, unif
+    ildi r9, @oracle
+search_iterate:
+    icmpi r1, 0
+    jle search_measure
+    qkernel diag, q0, q0, r9, r14
+    qkernel diff, q0, q0, r10, r10
+    idec r1
+    jmp search_iterate
+search_measure:
+    qobserve h0, q0, sample
+    hreduce round, h0, r1
+    ildi r9, @marked
+    iadd r9, r9, r1
+    ildx r4, r9
+    jif r4, search_done        # checked classically: a solution
+    flt r9, f13, f14
+    jif r9, search_grow
+    iinc r5
+    icmpi r5, 16
+    jlt search_round
+    ret                        # r4 = 0: none
+search_grow:
+    fldm f4, @growth
+    fmul f13, f13, f4
+    flt r9, f13, f14
+    jif r9, search_round
+    fmov f13, f14
+    jmp search_round
+search_done:
+    ret
