@@ -917,10 +917,11 @@ hardware execution. Remove `--noise` when using `--backend ibm`.
 ## 10. Examples on Hardware
 
 The example programs run on a QPU backend as on the simulator, except for the
-operations a QPU cannot perform (Section 11). The programs in
-`examples/basic/` compile to shallow circuits. The deep 16-qubit circuits in
-`examples/intermediate/` execute and return counts, but on current devices
-noise dominates their results. `--backend mock`, a noiseless sampler that
+operations a QPU cannot perform (Section 11); each program's header says
+where it runs (`runs on:`). The programs in `examples/qpu/` are written for
+hardware and compile to shallow circuits. Deep circuits, such as the
+16-qubit ones in `examples/intermediate/`, execute and return counts, but on
+current devices noise dominates their results. `--backend mock`, a noiseless sampler that
 needs no account, compiles a program through the same pipeline (for an
 all-to-all device of 27 qubits) and samples the result, so a program can be
 tried there first.

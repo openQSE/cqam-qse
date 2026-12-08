@@ -6,7 +6,8 @@ The folders are in reading order: the tour introduces the machine, the
 protocols put a few qubits to work, the algorithms solve problems, the
 hybrid programs let measurements steer the computation, the variational
 ones tune a quantum state with a classical optimizer, the simulation ones
-evolve a state under a Hamiltonian, and the qpu folder runs on hardware.
+evolve a state under a Hamiltonian, the error-correction ones protect a
+state from errors, and the qpu folder runs on hardware.
 
 Run a program with cqam-run:
 
@@ -119,6 +120,12 @@ classically, and checks that the two agree.
 | `trotter.cqam` | exp(-iHt) from steps of its two parts: the first-order error halves when the steps double, the second-order error quarters |
 | `spectroscopy.cqam` | a molecule's vibrational levels from the Fourier transform of a signal the Hadamard test measures |
 
+## error_correction/: errors found and undone
+
+| Program | What it shows |
+|---------|---------------|
+| `bitflip_code.cqam` | a qubit spread over three: parity checks find a flip without reading the state, and undo it; two flips defeat the code |
+
 ## qpu/: programs for hardware
 
 | Program | What it shows |
@@ -128,11 +135,10 @@ classically, and checks that the two agree.
 
 ## Still to be rewritten
 
-The programs in `basic/`, `intermediate/`, `advanced_nothreads/` and
-`threaded/` predate these conventions: they do not all check their
-results. They are being rewritten into topic folders (`simulation/`,
-`error_correction/`, `noise/` and `parallel/`) and deleted as their
-replacements land.
+The programs in `intermediate/` and `threaded/` predate these
+conventions: they do not all check their results. They are being
+rewritten into topic folders (`error_correction/`, `noise/`, `parallel/`
+and the existing ones) and deleted as their replacements land.
 
 ## noise_profiles/
 

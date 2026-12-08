@@ -361,7 +361,7 @@ independent noise realizations under the trajectory method.
 
 ```bash
 # 1000-shot run with superconducting noise on the trajectory method
-cargo run --bin cqam-run -- examples/basic/error_detection.cqam \
+cargo run --bin cqam-run -- examples/error_correction/bitflip_code.cqam \
     --shots 1000 --noise superconducting --noise-method trajectory
 
 # 500-shot run using the density-matrix noise method (deterministic per shot)
@@ -477,9 +477,9 @@ label: on_fidelity
 
 ```bash
 # Purity drops below 0.95 at the first noisy gate: halts with exit status 3
-cargo run --bin cqam-run -- examples/basic/error_detection.cqam --noise superconducting
+cargo run --bin cqam-run -- examples/error_correction/bitflip_code.cqam --noise superconducting
 # Same run with the check off
-cargo run --bin cqam-run -- examples/basic/error_detection.cqam --noise superconducting \
+cargo run --bin cqam-run -- examples/error_correction/bitflip_code.cqam --noise superconducting \
     --config <(echo 'fidelity_threshold = 0.0')
 ```
 
@@ -956,30 +956,19 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
 | `examples/variational/` | 4 | quantum states in classical optimization and learning: VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
 | `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
+| `examples/error_correction/` | 1 | codes that find and undo errors without looking at the state: the three-qubit bit-flip code |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
-The four folders below predate those conventions and are being rewritten
+The two folders below predate those conventions and are being rewritten
 into topic folders.
 
-### `examples/basic/` (1 program)
-
-Foundational algorithms and ISA feature demonstrations:
-
-| Program | Description |
-|---------|-------------|
-| `error_detection.cqam` | Quantum error detection circuit |
-
-### `examples/intermediate/` (4 programs)
+### `examples/intermediate/` (3 programs)
 
 Complete quantum algorithms with classical control loops:
 
-ADAPT-VQE, HHL linear system solver, a bit-flip repetition code, and
-quantum singular value transformation (QSVT).
-
-### `examples/advanced_nothreads/` (1 program)
-
-A bit-flip repetition code, using a single thread.
+ADAPT-VQE, HHL linear system solver, and quantum singular value
+transformation (QSVT).
 
 ### `examples/threaded/` (2 programs)
 

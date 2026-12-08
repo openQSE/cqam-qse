@@ -10,7 +10,7 @@ use cqam_dbg::engine::{DebuggerEngine, StopReason};
 use cqam_dbg::simconfig::SimConfig;
 
 /// The example directories written before programs checked themselves.
-const LEGACY: [&str; 4] = ["basic", "intermediate", "advanced_nothreads", "threaded"];
+const LEGACY: [&str; 2] = ["intermediate", "threaded"];
 
 /// The `.cqam` files under `dir`, recursively, but for the legacy
 /// directories at its top.

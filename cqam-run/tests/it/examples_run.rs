@@ -8,7 +8,7 @@ use crate::program_checks::{check_all, header, programs};
 
 /// The example directories written before `# expect:` lines: their
 /// programs need none. They empty as their programs are rewritten.
-const LEGACY: [&str; 4] = ["basic", "intermediate", "advanced_nothreads", "threaded"];
+const LEGACY: [&str; 2] = ["intermediate", "threaded"];
 
 /// The programs under `root` that say nothing of their output, but for
 /// those in the `exempt` directories.

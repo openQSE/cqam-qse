@@ -52,19 +52,19 @@ code --install-extension cqam-syntax-0.1.0.vsix
 
 ## Verifying the grammar
 
-Open any file under `../../examples/basic/` and run
+Open any file under `../../examples/` and run
 *Developer: Inspect Editor Tokens and Scopes* (`Cmd+Shift+P`). Hover
 tokens and confirm the scope chain contains `source.cqam`.
 
-Suggested smoke-test files:
+Suggested smoke-test files, under `../../examples/`:
 
 | File | Exercises |
 |---|---|
-| `../algorithms/deutsch_jozsa.cqam` | comments, pragmas, `.equ`, sections, `.ascii`, labels, `@label.strlen`, `ecall print_str`, quantum+classical opcodes, `qkernel diag`, `hreduce realp` |
-| `../algorithms/bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg`, `ecall print_char`, subroutines |
-| `../algorithms/qft.cqam` | `qkernelf drot`, `qkernel qift`, `.f64`/`.i64` tables, `%.1f` |
-| `../tour/hello.cqam` | `.equ`, `.ascii`, a loop, `ecall print_str`/`print_char`, `%.3c` |
-| `../algorithms/grover.cqam` | `grov`, `diag` and `diff` kernels, `hreduce expct/modev/realp`, `.equ`, subroutines |
+| `algorithms/deutsch_jozsa.cqam` | comments, pragmas, `.equ`, sections, `.ascii`, labels, `@label.strlen`, `ecall print_str`, quantum+classical opcodes, `qkernel diag`, `hreduce realp` |
+| `algorithms/bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg`, `ecall print_char`, subroutines |
+| `algorithms/qft.cqam` | `qkernelf drot`, `qkernel qift`, `.f64`/`.i64` tables, `%.1f` |
+| `tour/hello.cqam` | `.equ`, `.ascii`, a loop, `ecall print_str`/`print_char`, `%.3c` |
+| `algorithms/grover.cqam` | `grov`, `diag` and `diff` kernels, `hreduce expct/modev/realp`, `.equ`, subroutines |
 
 ## Out of scope
 
