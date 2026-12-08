@@ -89,6 +89,7 @@ classically, and checks that the two agree.
 | `shor.cqam` | 15 and 21 factored: order finding, continued fractions, gcd, and the cases that need another try |
 | `quantum_walk.cqam` | a coined walk spreads like t, a random walk like sqrt(t): variance/t^2 tends to 1 - 1/sqrt(2) |
 | `swap_test.cqam` | the overlap of two states from one ancilla, where measuring the states themselves cannot tell them apart |
+| `reversible_adder.cqam` | addition as a permutation: sums of basis states, of a superposition, and the subtractor that undoes it |
 
 ## qpu/: programs for hardware
 

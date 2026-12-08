@@ -99,23 +99,6 @@ fn test_mock_error_detection() {
     assert_eq!(success, 1, "Error correction should succeed (R12==1); got {}", success);
 }
 
-/// Reversible adder: PERMUTATION kernel on basis states.
-///
-/// Four tests exercise: basis state adder, modular addition, superposition
-/// adder, and add-then-subtract identity. Expect at least 3 of 4 pass
-/// (generous due to statistical sampling in the superposition test).
-#[test]
-fn test_mock_reversible_adder() {
-    let result = run_mock("basic/reversible_adder.cqam");
-    let ctx = result.ctx();
-
-    assert!(ctx.psw.trap_halt, "Program should halt cleanly");
-
-    // R14 = pass counter (counts how many of 4 tests passed)
-    let passes = ctx.iregs.get(14).unwrap();
-    assert_eq!(passes, 4, "All 4 reversible adder tests should pass; got R14={}", passes);
-}
-
 // =============================================================================
 // Tier 2: Statistical assertions
 // =============================================================================

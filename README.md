@@ -953,21 +953,20 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 11 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test |
+| `examples/algorithms/` | 12 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
 The four folders below predate those conventions and are being rewritten
 into topic folders.
 
-### `examples/basic/` (2 programs)
+### `examples/basic/` (1 program)
 
 Foundational algorithms and ISA feature demonstrations:
 
 | Program | Description |
 |---------|-------------|
 | `error_detection.cqam` | Quantum error detection circuit |
-| `reversible_adder.cqam` | Reversible classical adder |
 
 ### `examples/intermediate/` (13 programs)
 
@@ -979,7 +978,7 @@ finding, a bit-flip repetition code, quantum state tomography, quantum
 feature map, quantum singular value transformation (QSVT), Trotter
 Hamiltonian simulation, and diagonal Hamiltonian simulation.
 
-### `examples/advanced_nothreads/` (4 programs)
+### `examples/advanced_nothreads/` (3 programs)
 
 Algorithms emphasizing ISR-driven control, multi-kernel pipelines, expectation
 value computation, and adaptive circuits, all using a single thread.
