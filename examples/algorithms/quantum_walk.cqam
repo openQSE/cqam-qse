@@ -16,16 +16,19 @@
 # and the walk stops before it could wrap around (t < x0). The coin
 # starts in (|0> + i|1>)/sqrt(2), which makes the walk symmetric (from
 # |0> it drifts left). The mean and variance of x are each one hreduce
-# of the distribution against a table of x - x0 or (x - x0)^2.
+# of the distribution against a table of x - x0 or (x - x0)^2. The check
+# at the last t: variance/t^2 within 1/t of 1 - 1/sqrt(2), and 10% above
+# a random walk's 1/t. (Up to t = 2 the two walks spread alike, so it
+# takes 5 qubits, a walk to t = 4.)
 #
-# qubits: 4..14 (iqcfg); runs on: simulator, qpu
+# qubits: 5..14 (iqcfg); runs on: simulator, qpu
 # expect: a walk on 512 positions from x0 = 256, the coin starting in (|0> + i|1>)/sqrt(2):
 # expect: t = 1: mean 0.0000, variance 1.0000 (a random walk's: 1), variance/t^2 = 1.0000; likeliest |x - x0| = 1
 # expect: t = 4: mean 0.0000, variance 5.0000 (a random walk's: 4), variance/t^2 = 0.3125; likeliest |x - x0| = 2
 # expect: t = 128: mean 0.0000, variance 4799.2574 (a random walk's: 128), variance/t^2 = 0.2929; likeliest |x - x0| = 88
 # expect: variance/t^2 tends to 1 - 1/sqrt(2) = 0.2929; the likeliest |x - x0| to t/sqrt(2) = 90.5
 # expect: check: ok
-# also: --qubits 4
+# also: --qubits 5
 # also: --qubits 12
 # also: --backend mock --qubits 6
 #! qubits 10
@@ -153,6 +156,14 @@ checkpoint:
     fldi f6, 1
     fdiv f5, f6, f5
     fgt r9, f4, f5
+    iadd r6, r6, r9
+    cvtif f5, r7
+    fldi f7, 10
+    fmul f5, f5, f7
+    fldi f7, 11
+    fdiv f5, f7, f5            # 1.1/t: 10% above a random walk's variance/t^2
+    fgt r9, f11, f5
+    isub r9, r11, r9           # not above it: no faster than a random walk
     iadd r6, r6, r9
 
     ieq r9, r6, r10
