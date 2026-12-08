@@ -99,6 +99,7 @@ classically, and checks that the two agree.
 |---------|---------------|
 | `iterative_qpe.cqam` | phase estimation with one ancilla: each bit measured corrects the next round; without the corrections it fails |
 | `bbht_search.cqam` | Grover search without knowing how many items are marked: random iteration counts, each outcome checked, and when to give up |
+| `durr_hoyer.cqam` | the minimum of N values by searches for something smaller: about ln N improvements, about 11 sqrt(N) queries |
 
 ## qpu/: programs for hardware
 

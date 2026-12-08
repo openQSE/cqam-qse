@@ -1,0 +1,342 @@
+# examples/hybrid/durr_hoyer.cqam
+# Minimum finding (Durr and Hoyer): the smallest of N values in about
+# sqrt(N) oracle queries, by Grover searches for something smaller.
+#
+# Keep a threshold y, at first a random x's value. Each round searches for
+# an x with f(x) < y; Grover's search does not know how many there are,
+# so it is the BBHT search of hybrid/bbht_search.cqam. If it finds one, y
+# = f(x), and the next round searches below it; if it gives up (16 rounds
+# at m = sqrt(N) without one), y is the minimum, wrong with probability at
+# most 0.01. A Grover search returns each smaller value with the same
+# probability, so each round halves the candidates on average: from a
+# random start, H(N-1) - 1 + 1/N rounds improve y on average (H the
+# harmonic numbers), about ln N. Most of the queries go to the last
+# search, which checks that nothing is smaller: the rounds that grow m to
+# sqrt(N) cost about 3 sqrt(N) iterations, the 16 at sqrt(N) about
+# 8 sqrt(N). In all about 11 sqrt(N), against N evaluations of f
+# classically: fewer from N = 128 up, and ever fewer as N grows.
+#
+# f(x) = 40503 (x + 1) mod 65536: distinct values without a visible
+# order. The oracle of a round is one diag kernel with -1 where f(x) < y;
+# the program fills it from a table of f, which costs N steps a round
+# here, where a QPU would compare f(x) with y in the circuit. Random
+# starting points and iteration counts come from measured uniform states.
+# One run is traced; then min(100, 8192/N) runs give the averages.
+#
+# qubits: 4..10 (iqcfg); runs on: simulator, qpu
+# expect: N = 256 (8 qubits), f(x) = 40503 (x + 1) mod 65536; classically, 256 evaluations find the minimum f(232) = 15
+# expect: one run: start at x = 103, y = f(x) = 18008
+# expect: improvement 6: f(232) = 15, found after 4 iterations
+# expect: nothing smaller after 185 more iterations: f(232) = 15 is the minimum, after 197 iterations in all
+# expect: 32 runs: 32 found the minimum
+# expect: on average 5.38 improvements (H(N-1) - 1 + 1/N = 5.12) and 174.69 iterations = 10.92 sqrt(N)
+# expect: check: ok
+# also: --qubits 4
+# also: --qubits 10
+# also: --backend mock --qubits 4
+#! qubits 8
+
+.equ oracle, 4096               # 2^n (re, im) pairs: -1 where f(x) < y
+.equ values, 16384              # f(x)
+
+.data
+multiplier:                     # f(x) = 40503 (x + 1) mod 65536
+    .i64 40503
+low_bits:
+    .i64 65535
+growth:                         # m grows by 6/5 a round
+    .f64 1.2
+trace:                          # 1: print each improvement
+    .i64 1
+left:                           # runs to go
+    .i64 0
+size_fmt:
+    .ascii "N = %d (%d qubits), f(x) = 40503 (x + 1) mod 65536; classically, %d evaluations find the minimum f(%d) = %d\n"
+start_fmt:
+    .ascii "one run: start at x = %d, y = f(x) = %d\n"
+step_fmt:
+    .ascii "  improvement %d: f(%d) = %d, found after %d iterations\n"
+end_fmt:
+    .ascii "  nothing smaller after %d more iterations: f(%d) = %d is the minimum, after %d iterations in all\n"
+runs_fmt:
+    .ascii "%d runs: %d found the minimum\n"
+mean_fmt:
+    .ascii "  on average %.2f improvements (H(N-1) - 1 + 1/N = %.2f) and %.2f iterations = %.2f sqrt(N)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    cvtif f14, r14
+    fsqrt f14, f14             # the cap on m, sqrt(N)
+
+# f in a table, and its minimum classically: N evaluations
+    ildi r4, 0
+    ildi r13, 0                # the argmin
+    ildm r5, @low_bits
+    ildm r7, @multiplier
+    ildi r1, @values
+values_x:
+    iinc r9, r4
+    imul r9, r9, r7
+    iand r9, r9, r5            # f(x)
+    istrx r9, r1
+    ildi r3, @values
+    iadd r3, r3, r13
+    ildx r3, r3
+    icmp r9, r3
+    jge values_next
+    imov r13, r4
+values_next:
+    iinc r1
+    iinc r4
+    icmp r4, r14
+    jlt values_x
+    imov r2, r14
+    imov r3, r12
+    imov r4, r14
+    imov r5, r13
+    ildi r9, @values
+    iadd r9, r9, r13
+    ildx r6, r9
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    ildi r6, 0
+
+# === one run, traced ===
+    call minimum
+    ieq r9, r8, r13
+    ieq r9, r9, r10
+    iadd r6, r6, r9
+
+# === min(100, 8192/N) runs ===
+    ildi r9, 0
+    istr r9, @trace
+    ildi r9, 8192
+    idiv r9, r9, r14
+    ildi r1, 100
+    icmp r9, r1
+    jlt runs_set
+    imov r9, r1
+runs_set:
+    istr r9, @left
+    cvtif f7, r9               # the number of runs
+    fldi f8, 0                 # found the minimum
+    fldi f9, 0                 # improvements
+    fldi f10, 0                # iterations
+each_run:
+    call minimum
+    ieq r9, r8, r13
+    cvtif f4, r9
+    fadd f8, f8, f4
+    cvtif f4, r15
+    fadd f9, f9, f4
+    fadd f10, f10, f12
+    ildm r9, @left
+    idec r9
+    istr r9, @left
+    jnz each_run
+    cvtfi r2, f7
+    cvtfi r3, f8
+    ildi r0, @runs_fmt
+    ildi r1, @runs_fmt.strlen
+    ecall print_str
+    ieq r9, r2, r3
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # every run found it
+
+    fdiv f1, f9, f7            # improvements
+    fldi f2, 0                 # H(N-1) - 1 + 1/N
+    ildi r4, 1
+harmonic:
+    icmp r4, r14
+    jge harmonic_done
+    cvtif f4, r4
+    fldi f5, 1
+    fdiv f4, f5, f4
+    fadd f2, f2, f4
+    iinc r4
+    jmp harmonic
+harmonic_done:
+    fldi f5, 1
+    fsub f2, f2, f5
+    cvtif f4, r14
+    fdiv f5, f5, f4
+    fadd f2, f2, f5
+    fdiv f3, f10, f7           # iterations
+    fdiv f4, f3, f14           # per sqrt(N)
+    ildi r0, @mean_fmt
+    ildi r1, @mean_fmt.strlen
+    ecall print_str
+    fsub f5, f1, f2            # |mean - E| within 3 standard errors: the
+    fmul f5, f5, f5            # count's variance is below E, so 9 E/runs
+    fdiv f4, f2, f7            # bounds the squared error
+    fldi f3, 9
+    fmul f4, f4, f3
+    fgt r9, f5, f4
+    iadd r6, r6, r9
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# minimum: Durr-Hoyer from a random start; r8 = the x found, r15 = the
+# improvements, f12 = the iterations
+minimum:
+    qprep q0, unif
+    qobserve h0, q0, sample
+    hreduce round, h0, r8      # x: n fair bits
+    ildi r15, 0
+    fldi f12, 0
+    ildm r9, @trace
+    jif r9, minimum_start
+    jmp minimum_round
+minimum_start:
+    imov r2, r8
+    ildi r3, @values
+    iadd r3, r3, r8
+    ildx r3, r3
+    ildi r0, @start_fmt
+    ildi r1, @start_fmt.strlen
+    ecall print_str
+minimum_round:
+    call tables
+    call search                # r4 found, r1 = x, r2 iterations
+    cvtif f4, r2
+    fadd f12, f12, f4
+    jif r4, minimum_better
+    ildm r9, @trace
+    jif r9, minimum_end
+    ret
+minimum_end:
+    ildi r3, @values
+    iadd r3, r3, r8
+    ildx r4, r3
+    imov r3, r8
+    cvtfi r5, f12
+    ildi r0, @end_fmt
+    ildi r1, @end_fmt.strlen
+    ecall print_str
+    ret
+minimum_better:
+    imov r8, r1                # y = f(x)
+    iinc r15
+    ildm r9, @trace
+    jif r9, minimum_step
+    jmp minimum_round
+minimum_step:
+    imov r5, r2
+    imov r3, r8
+    ildi r4, @values
+    iadd r4, r4, r8
+    ildx r4, r4
+    imov r2, r15
+    ildi r0, @step_fmt
+    ildi r1, @step_fmt.strlen
+    ecall print_str
+    jmp minimum_round
+
+# tables: the oracle's diagonal, -1 where f(x) < y = f(r8)
+tables:
+    ildi r9, @values
+    iadd r9, r9, r8
+    ildx r7, r9                # y
+    ildi r4, 0
+    ildi r5, @values
+    ildi r1, @oracle
+tables_x:
+    ildx r9, r5
+    icmp r9, r7
+    fldi f4, 1
+    jge tables_store
+    fldi f4, -1
+tables_store:
+    fstrx f4, r1
+    iinc r1
+    iinc r1                    # the imaginary parts stay 0
+    iinc r5
+    iinc r4
+    icmp r4, r14
+    jlt tables_x
+    ret
+
+# search: BBHT until an x with f(x) < y is measured (r4 = 1, x in r1), or
+# 16 rounds at the cap (r4 = 0); r2 = iterations, r3 = rounds
+search:
+    fldi f13, 1                # m
+    ildi r2, 0
+    ildi r3, 0
+    ildi r5, 0                 # rounds at the cap
+search_round:
+    cvtfi r7, f13
+    cvtif f5, r7
+    flt r9, f5, f13
+    iadd r7, r7, r9            # ceil(m)
+    ildi r9, 1
+search_bits:
+    icmp r9, r7
+    jge search_draw
+    iadd r9, r9, r9
+    jmp search_bits            # r9 = 2^b >= ceil(m)
+search_draw:
+    idec r9
+    qprep q0, unif
+    qobserve h0, q0, sample
+    hreduce round, h0, r1
+    iand r1, r1, r9            # b fair bits
+    icmp r1, r7
+    jge search_draw            # past the range: draw again
+    iadd r2, r2, r1
+    iinc r3
+    qprep q0, unif
+    ildi r9, @oracle
+search_iterate:
+    icmpi r1, 0
+    jle search_measure
+    qkernel diag, q0, q0, r9, r14
+    qkernel diff, q0, q0, r10, r10
+    idec r1
+    jmp search_iterate
+search_measure:
+    qobserve h0, q0, sample
+    hreduce round, h0, r1
+    ildi r9, @oracle
+    iadd r9, r9, r1
+    iadd r9, r9, r1
+    fldx f4, r9
+    fldi f5, 0
+    flt r4, f4, f5
+    jif r4, search_done        # checked classically: f(x) < y
+    flt r9, f13, f14
+    jif r9, search_grow
+    iinc r5
+    icmpi r5, 16
+    jlt search_round
+    ret                        # r4 = 0: none
+search_grow:
+    fldm f4, @growth
+    fmul f13, f13, f4
+    flt r9, f13, f14
+    jif r9, search_round
+    fmov f13, f14
+    jmp search_round
+search_done:
+    ret
