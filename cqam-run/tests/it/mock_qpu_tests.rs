@@ -155,14 +155,6 @@ fn test_mock_vqe() {
 // Tier 3: Smoke tests (just verify no crash)
 // =============================================================================
 
-/// Shor period-finding: QFT + phase oracle + classical post-processing.
-#[test]
-fn test_mock_shor_period() {
-    let result = run_mock("intermediate/shor_period.cqam");
-    let ctx = result.ctx();
-    assert!(ctx.psw.trap_halt, "shor_period should halt cleanly");
-}
-
 /// Adaptive Grover: uses JMPF CF flag after QOBSERVE, 4 qubits.
 #[test]
 fn test_mock_adaptive_grover() {

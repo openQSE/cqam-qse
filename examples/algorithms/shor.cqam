@@ -1,0 +1,383 @@
+# examples/algorithms/shor.cqam
+# Shor's algorithm: factoring N by finding the order of a mod N.
+#
+# For a with gcd(a, N) = 1, the order r is the least r > 0 with
+# a^r = 1 mod N. If r is even and a^(r/2) != -1 mod N, then
+# (a^(r/2) - 1)(a^(r/2) + 1) = 0 mod N, and neither factor is 0 mod N,
+# so gcd(a^(r/2) - 1, N) and gcd(a^(r/2) + 1, N) are factors of N.
+# Finding r is the quantum part: phase estimation of U|y> = |a y mod N>.
+# Its eigenvalues are e^(2 pi i s/r), and |1> is an equal superposition
+# of eigenvectors, so with m counting qubits the reading c is close to
+# 2^m s/r for a random s. Continued fractions turn c/2^m into s/r in
+# lowest terms; if s and r share a factor, the denominator falls short of
+# r, a^q != 1 mod N, and the program measures again.
+#
+# The register holds m counting qubits, then w work qubits for y < 2^w.
+# U is one perm table (y -> a y mod N for y < N, else y), and U^(2^k),
+# controlled by counting qubit m-1-k, is one ctlu with that table as its
+# sub-kernel and k as its power; qift on the counting qubits reads c.
+# a = N - 1 comes first: its order is 2 and a^(r/2) = -1, the case that
+# needs another a. Then a = 2, 3, ...
+#
+# A QPU could run the circuit too, but each controlled power of a
+# permutation compiles to a circuit far longer than today's machines (or
+# the mock QPU, in reasonable time) run.
+#
+# qubits: 12..16 (iqcfg; m = n - w counting qubits); runs on: simulator
+# expect: N = 15: 4 work qubits hold y < 16, and 10 counting qubits
+# expect: r = 2, but a^(r/2) mod N = 14 = -1 mod N; the next a
+# expect: r = 4, a^(r/2) mod N = 4: gcd(3, N) = 3, gcd(5, N) = 5
+# expect: 15 = 3 x 5
+# expect: N = 21: 5 work qubits hold y < 32, and 9 counting qubits
+# expect: c = 171: c/2^m is about 1/3, and a^3 mod N = 8
+# expect: r = 6, a^(r/2) mod N = 8: gcd(7, N) = 7, gcd(9, N) = 3
+# expect: 21 = 7 x 3
+# expect: check: ok
+# also: --qubits 12
+# also: --qubits 16
+#! qubits 14
+
+.equ table, 4096                # U: y -> a y mod N, 2^w entries
+.equ tries, 4                   # measurements for one a
+
+.data
+moduli:
+    .i64 15, 21
+block:                          # ctlu: perm (10),
+    .i64 10
+power:                          # the power k, for U^(2^k),
+    .i64 0
+    .i64 @table, 0              # U's table, (unused),
+work:                           # and the w work qubits
+    .i64 0
+w_size:                         # 2^w
+    .i64 0
+counting:                       # m
+    .i64 0
+c_size:                         # 2^m
+    .i64 0
+y_one:                          # the mask of the last qubit, y's lowest bit
+    .i64 0
+failed:                         # checks failed
+    .i64 0
+n_fmt:
+    .ascii "N = %d: %d work qubits hold y < %d, and %d counting qubits\n"
+gcd_fmt:
+    .ascii "  a = %d: gcd(a, N) = %d is a factor already; the next a\n"
+a_fmt:
+    .ascii "  a = %d:\n"
+c_fmt:
+    .ascii "    c = %d: c/2^m is about %d/%d, and a^%d mod N = %d\n"
+none_fmt:
+    .ascii "    no order in %d measurements; the next a\n"
+odd_fmt:
+    .ascii "    r = %d is odd; the next a\n"
+minus_fmt:
+    .ascii "    r = %d, but a^(r/2) mod N = %d = -1 mod N; the next a\n"
+gcds_fmt:
+    .ascii "    r = %d, a^(r/2) mod N = %d: gcd(%d, N) = %d, gcd(%d, N) = %d\n"
+factors_fmt:
+    .ascii "  %d = %d x %d\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r15, 0
+modulus:
+    ildi r9, @moduli
+    iadd r9, r9, r15
+    ildx r12, r9               # N
+    ildi r4, 0
+    ildi r5, 1
+bits:
+    iadd r5, r5, r5
+    iinc r4
+    igt r9, r5, r12
+    jif r9, bits_done
+    jmp bits
+bits_done:
+    istr r4, @work             # w: 2^w > N
+    istr r5, @w_size
+    iqcfg r9
+    isub r4, r9, r4
+    istr r4, @counting         # m = n - w
+    call pow2
+    istr r5, @c_size
+    iqcfg r4
+    idec r4
+    call pow2
+    istr r5, @y_one
+    imov r2, r12
+    ildm r3, @work
+    ildm r4, @w_size
+    ildm r5, @counting
+    ildi r0, @n_fmt
+    ildi r1, @n_fmt.strlen
+    ecall print_str
+    imov r13, r12
+    idec r13                   # a = N - 1 first
+
+try_a:
+    imov r4, r13
+    imov r5, r12
+    call gcd
+    ieq r9, r4, r11
+    jif r9, coprime
+    imov r2, r13
+    imov r3, r4
+    ildi r0, @gcd_fmt
+    ildi r1, @gcd_fmt.strlen
+    ecall print_str
+    jmp next_a
+coprime:
+    call make_table
+    imov r2, r13
+    ildi r0, @a_fmt
+    ildi r1, @a_fmt.strlen
+    ecall print_str
+    ildi r14, 0                # measurements
+measure:
+    call order_finding         # r4 = c
+    imov r7, r4
+    call cf                    # r6/r8 = p/q
+    imov r4, r13
+    imov r5, r8
+    call modpow                # r3 = a^q mod N
+    imov r5, r3
+    imov r2, r7
+    imov r3, r6
+    imov r4, r8
+    imov r6, r5
+    imov r5, r8
+    ildi r0, @c_fmt
+    ildi r1, @c_fmt.strlen
+    ecall print_str
+    ieq r9, r6, r11
+    jif r9, order              # a^q = 1: q is the order
+    iinc r14
+    icmpi r14, @tries
+    jlt measure
+    ildi r2, @tries
+    ildi r0, @none_fmt
+    ildi r1, @none_fmt.strlen
+    ecall print_str
+    jmp next_a
+
+# r = q: even, and a^(r/2) != -1, gives the factors
+order:
+    imov r2, r8
+    iand r9, r8, r11
+    jif r9, odd
+    imov r4, r13
+    ishr r5, r8, 1
+    call modpow                # r3 = x = a^(r/2) mod N
+    imov r7, r3
+    imov r9, r12
+    idec r9
+    ieq r9, r7, r9
+    jif r9, minus_one
+    imov r4, r7
+    idec r4
+    imov r5, r12
+    call gcd
+    imov r6, r4                # gcd(x - 1, N)
+    imov r4, r7
+    iinc r4
+    imov r5, r12
+    call gcd
+    imov r1, r4                # gcd(x + 1, N)
+    imov r2, r8
+    imov r3, r7
+    imov r4, r7
+    idec r4
+    imov r5, r6
+    imov r8, r1
+    imov r6, r7
+    iinc r6
+    imov r7, r8
+    imov r14, r5               # keep gcd(x - 1, N)
+    ildi r0, @gcds_fmt
+    ildi r1, @gcds_fmt.strlen
+    ecall print_str
+    imov r2, r12
+    imov r3, r14
+    imov r4, r8
+    ildi r0, @factors_fmt
+    ildi r1, @factors_fmt.strlen
+    ecall print_str
+    imul r9, r3, r4            # the check: two factors > 1 whose product is N
+    ieq r9, r9, r12
+    igt r5, r3, r11
+    iand r9, r9, r5
+    igt r5, r4, r11
+    iand r9, r9, r5
+    jif r9, next_modulus
+    call fail
+    jmp next_modulus
+odd:
+    ildi r0, @odd_fmt
+    ildi r1, @odd_fmt.strlen
+    ecall print_str
+    jmp next_a
+minus_one:
+    imov r3, r7
+    ildi r0, @minus_fmt
+    ildi r1, @minus_fmt.strlen
+    ecall print_str
+
+next_a:
+    imov r9, r12
+    idec r9
+    ieq r9, r13, r9
+    jif r9, from_two
+    iinc r13
+    imov r9, r12
+    idec r9
+    icmp r13, r9
+    jlt try_a
+    call fail                  # every a tried
+    jmp next_modulus
+from_two:
+    ildi r13, 2
+    jmp try_a
+
+next_modulus:
+    iinc r15
+    icmpi r15, @moduli.len
+    jlt modulus
+    ildm r9, @failed
+    ieq r9, r9, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# order_finding: r4 = c, the counting register's reading
+order_finding:
+    qprep q0, zero
+    ildm r9, @y_one
+    qflip q0, q0, r9           # y = 1
+    ildm r9, @c_size
+    idec r9
+    qhadm q0, q0, r9           # H on the counting qubits 0 .. m-1
+    ildm r3, @counting
+    ildi r1, @block
+    ildi r4, 0                 # k
+of_power:
+    istr r4, @power
+    isub r9, r3, r4
+    idec r9                    # the control: m-1-k
+    qkernel ctlu, q0, q0, r9, r1    # U^(2^k) on the work qubits
+    iinc r4
+    icmp r4, r3
+    jlt of_power
+    qkernel qift, q0, q0, r10, r3   # the counting qubits only
+    qobserve h0, q0, sample
+    hreduce round, h0, r4
+    ildm r9, @w_size
+    idiv r4, r4, r9            # c: the counting bits
+    ret
+
+# cf: p/q (r6/r8), the last convergent of c/2^m (c = r4) with q < N
+cf:
+    imov r0, r4                # numerator
+    ildm r1, @c_size           # denominator
+    ildi r2, 0                 # p two terms back
+    ildi r6, 1                 # p one term back
+    ildi r3, 1                 # q two terms back
+    ildi r8, 0                 # q one term back
+cf_term:
+    icmpi r1, 0
+    jle cf_done
+    idiv r5, r0, r1            # the next term t
+    imul r9, r5, r8
+    iadd r9, r9, r3            # q' = t q + q two back
+    icmp r9, r12
+    jge cf_done
+    imov r3, r8
+    imov r8, r9
+    imul r9, r5, r6
+    iadd r9, r9, r2            # p' = t p + p two back
+    imov r2, r6
+    imov r6, r9
+    imul r9, r5, r1
+    isub r9, r0, r9
+    imov r0, r1
+    imov r1, r9                # the remainder
+    jmp cf_term
+cf_done:
+    ret
+
+# make_table: table[y] = a y mod N for y < N, else y
+make_table:
+    ildi r1, 0
+    ildm r5, @w_size
+mt:
+    imov r9, r1
+    ilt r0, r1, r12
+    jif r0, mt_mul
+    jmp mt_store
+mt_mul:
+    imul r9, r1, r13
+    imod r9, r9, r12
+mt_store:
+    ildi r0, @table
+    iadd r0, r0, r1
+    istrx r9, r0
+    iinc r1
+    icmp r1, r5
+    jlt mt
+    ret
+
+# modpow: r3 = r4^r5 mod N
+modpow:
+    ildi r3, 1
+    imov r9, r5
+modpow_loop:
+    icmpi r9, 0
+    jle modpow_done
+    imul r3, r3, r4
+    imod r3, r3, r12
+    idec r9
+    jmp modpow_loop
+modpow_done:
+    ret
+
+# gcd: r4 = gcd(r4, r5)
+gcd:
+    icmpi r5, 0
+    jle gcd_done
+    imod r9, r4, r5
+    imov r4, r5
+    imov r5, r9
+    jmp gcd
+gcd_done:
+    ret
+
+# pow2: r5 = 2^r4
+pow2:
+    ildi r5, 1
+    imov r9, r4
+pow2_loop:
+    icmpi r9, 0
+    jle pow2_done
+    iadd r5, r5, r5
+    idec r9
+    jmp pow2_loop
+pow2_done:
+    ret
+
+# fail: count a failed check
+fail:
+    ildm r9, @failed
+    iinc r9
+    istr r9, @failed
+    ret
