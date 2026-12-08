@@ -84,6 +84,7 @@ classically, and checks that the two agree.
 | `qft.cqam` | the QFT reads a frequency from the phases; a frequency between two spreads |
 | `phase_estimation.cqam` | an eigenphase to m bits, the error halving per qubit; a superposition collapses to one |
 | `quantum_counting.cqam` | how many items a predicate marks, by phase estimation of Grover's iteration |
+| `amplitude_estimation.cqam` | pi from a quarter disc without the QFT: the error falls like 1/queries, Monte Carlo's like 1/sqrt |
 
 ## qpu/: programs for hardware
 

@@ -1,0 +1,281 @@
+# examples/algorithms/amplitude_estimation.cqam
+# Amplitude estimation without the QFT: pi from points in a quarter disc.
+#
+# A state in which the "good" outcomes have total probability
+# a = sin^2(theta) is the start of Grover's search, and Grover's iteration
+# Q = D O (O flips the sign of the good outcomes, D reflects about the
+# start) turns it by 2 theta: after m iterations
+#   P(good) = sin^2((2m + 1) theta).
+# With m = 0, counting good shots estimates a as Monte Carlo sampling
+# does, to about 1/sqrt(shots). After m iterations the shots measure
+# (2m + 1) theta instead: as precisely, so theta (2m + 1) times better.
+# Each stage doubles m and takes, of the angles F theta (F = 2m + 1)
+# whose sin^2 is the fraction of good shots, the one nearest F times the
+# last stage's theta. The error then falls like 1/queries, where Monte
+# Carlo's falls like 1/sqrt(queries). A query is one use of the
+# preparation: a shot after m iterations makes 2m + 1, as the state is
+# prepared once and each iteration unprepares and prepares it again. There
+# is no QFT and no counting register: short circuits and classical
+# arithmetic (Suzuki et al. 2020, Grinko et al. 2021, which fits the
+# stages by maximum likelihood instead).
+#
+# The n qubits hold a point (u, v) of a 2^h x 2^l grid on the unit
+# square (h + l = n; each point the centre of its cell); the good points
+# lie in the quarter disc u^2 + v^2 < 1, so a is about pi/4. One grov
+# kernel is Q: its targets are the good points, listed by testing each,
+# which gives the exact a to compare with too; on hardware the oracle
+# would be a circuit for the test.
+#
+# Each shot is a circuit of its own: 700 of them, which a QPU runs, but
+# slowly.
+#
+# qubits: 2..14 (iqcfg); runs on: simulator, qpu
+# expect: 10 qubits: a 32 x 32 grid; 807 of the 1024 points lie in the quarter disc: a = 0.788086, 4a = 3.152344
+# expect: m = 0: 77 good; a = 0.770000, error 0.018086; 100 queries, Monte Carlo's error 0.040866
+# expect: m = 32: 92 good; a = 0.787652, error 0.000434; 13300 queries, Monte Carlo's error 0.003544
+# expect: pi from the last estimate: 4a = 3.150608 (the grid's 4a = 3.152344; pi = 3.141593)
+# expect: error against Monte Carlo's at as many queries: 0.1225
+# expect: check: ok
+# also: --qubits 2
+# also: --qubits 12
+#! qubits 10
+
+.equ shots, 100                 # per stage
+.equ inside, 1024               # inside[x] = 1 if point x lies in the disc
+.equ marked, 17408              # [M, x_1, ..., x_M]: the good points, grov's targets
+
+.data
+schedule:                       # m, the Grover iterations, stage by stage
+    .i64 0, 1, 2, 4, 8, 16, 32
+size_fmt:
+    .ascii "%d qubits: a %d x %d grid; %d of the %d points lie in the quarter disc: a = %.6f, 4a = %.6f\n"
+stages_msg:
+    .ascii "each stage: 100 shots after m Grover iterations; a shot costs 2m + 1 queries\n"
+stage_fmt:
+    .ascii "  m = %d: %d good; a = %.6f, error %.6f; %d queries, Monte Carlo's error %.6f\n"
+pi_fmt:
+    .ascii "pi from the last estimate: 4a = %.6f (the grid's 4a = %.6f; pi = %.6f)\n"
+ratio_fmt:
+    .ascii "error against Monte Carlo's at as many queries: %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f4, 4
+    fmul f10, f10, f4          # f10 = pi
+    fldi f9, 1
+    fldi f8, 2
+    fdiv f8, f9, f8            # f8 = 1/2
+
+# === The grid, and the good points ===
+    iqcfg r12                  # n
+    ishr r13, r12, 1           # l = n/2 bits of v
+    isub r14, r12, r13         # h = n - l bits of u
+    imov r4, r12
+    call pow2
+    imov r15, r5               # N = 2^n
+    imov r4, r14
+    call pow2
+    cvtif f11, r5              # 2^h
+    imov r4, r13
+    call pow2
+    cvtif f12, r5              # 2^l
+    imov r7, r5
+    ildi r3, 0                 # x = 2^l u + v
+    ildi r4, 0                 # u
+    ildi r5, 0                 # v
+    ildi r8, 0                 # M
+    ildi r6, @marked
+fill:
+    cvtif f1, r4
+    fadd f1, f1, f8
+    fdiv f1, f1, f11           # u's centre: (u + 1/2)/2^h
+    fmul f1, f1, f1
+    cvtif f2, r5
+    fadd f2, f2, f8
+    fdiv f2, f2, f12           # v's centre
+    fmul f2, f2, f2
+    fadd f1, f1, f2
+    flt r9, f1, f9             # inside the disc
+    ildi r1, @inside
+    iadd r1, r1, r3
+    istrx r9, r1
+    jif r9, fill_mark
+    jmp fill_next
+fill_mark:
+    iinc r8
+    iadd r1, r6, r8
+    istrx r3, r1               # x is the list's M-th target
+fill_next:
+    iinc r3
+    iinc r5
+    icmp r5, r7
+    jlt fill_check
+    ildi r5, 0                 # the next column
+    iinc r4
+fill_check:
+    icmp r3, r15
+    jlt fill
+    istr r8, @marked           # the count heads the list
+
+    cvtif f13, r8
+    cvtif f4, r15
+    fdiv f13, f13, f4          # f13 = a = M/N
+    imov r2, r12
+    cvtfi r3, f11
+    imov r4, r7
+    imov r5, r8
+    imov r6, r15
+    fmov f1, f13
+    fldi f2, 4
+    fmul f2, f2, f13
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    ildi r0, @stages_msg
+    ildi r1, @stages_msg.strlen
+    ecall print_str
+
+# === The stages ===
+    ildi r13, 0                # stage
+    ildi r14, 0                # queries so far
+    fldi f14, 0                # theta from the last stage
+stage:
+    ildi r9, @schedule
+    iadd r9, r9, r13
+    ildx r12, r9               # m
+    ildi r7, 0                 # good shots
+    ildi r4, @shots
+shot:
+    qprep q0, uniform          # every point at once
+    imov r5, r12
+grover:
+    icmpi r5, 0
+    jle measure
+    ildi r1, @marked
+    qkernel grov, q0, q0, r10, r1   # Q: flip the good points' signs, then diffuse
+    idec r5
+    jmp grover
+measure:
+    qobserve h0, q0, sample
+    hreduce round, h0, r8      # the point drawn
+    ildi r1, @inside
+    iadd r1, r1, r8
+    ildx r9, r1
+    iadd r7, r7, r9
+    idec r4
+    jnz shot
+    ishl r9, r12, 1
+    iinc r9                    # F = 2m + 1
+    ildi r5, @shots
+    imul r5, r5, r9
+    iadd r14, r14, r5
+
+# phi = asin(sqrt(good/shots)) in [0, pi/2]: F theta is phi or -phi, plus
+# a multiple of pi. Take the one nearest F times the last theta.
+    cvtif f1, r7
+    ildi r5, @shots
+    cvtif f4, r5
+    fdiv f1, f1, f4
+    fsqrt f2, f1
+    fsub f3, f9, f1
+    fsqrt f3, f3
+    fatan2 f2, f2, f3          # phi
+    cvtif f5, r9               # F
+    fmul f6, f14, f5           # T = F theta
+    fsub f4, f6, f2
+    fdiv f4, f4, f10
+    fadd f4, f4, f8
+    cvtfi r1, f4
+    cvtif f4, r1
+    fmul f4, f4, f10
+    fadd f4, f4, f2            # c1 = phi + pi round((T - phi)/pi)
+    fadd f7, f6, f2
+    fdiv f7, f7, f10
+    fadd f7, f7, f8
+    cvtfi r1, f7
+    cvtif f7, r1
+    fmul f7, f7, f10
+    fsub f7, f7, f2            # c2 = -phi + pi round((T + phi)/pi)
+    fsub f1, f4, f6
+    fmul f1, f1, f1
+    fsub f3, f7, f6
+    fmul f3, f3, f3
+    flt r9, f3, f1
+    jif r9, take_c2
+    fmov f7, f4
+take_c2:
+    fdiv f14, f7, f5           # theta = c/F
+    fmul f14, f14, f14
+    fsqrt f14, f14             # |theta|: sin^2 is even in it
+
+# a = sin^2 theta, its error, and Monte Carlo's at as many queries
+    fsin f1, f14
+    fmul f1, f1, f1
+    fsub f2, f1, f13
+    fmul f2, f2, f2
+    fsqrt f2, f2
+    fsub f3, f9, f13
+    fmul f3, f3, f13
+    cvtif f4, r14
+    fdiv f3, f3, f4
+    fsqrt f3, f3               # sqrt(a (1 - a)/queries)
+    fmov f15, f1
+    imov r2, r12
+    imov r3, r7
+    imov r4, r14
+    ildi r0, @stage_fmt
+    ildi r1, @stage_fmt.strlen
+    ecall print_str
+    iinc r13
+    icmpi r13, @schedule.len
+    jlt stage
+
+# === pi, and the check: amplitude estimation beats Monte Carlo ===
+    fldi f4, 4
+    fmul f1, f15, f4
+    fmul f2, f13, f4
+    fmov f3, f10
+    ildi r0, @pi_fmt
+    ildi r1, @pi_fmt.strlen
+    ecall print_str
+    fsub f1, f15, f13
+    fmul f1, f1, f1
+    fsqrt f1, f1
+    fsub f3, f9, f13
+    fmul f3, f3, f13
+    cvtif f4, r14
+    fdiv f3, f3, f4
+    fsqrt f3, f3
+    fdiv f1, f1, f3
+    ildi r0, @ratio_fmt
+    ildi r1, @ratio_fmt.strlen
+    ecall print_str
+    flt r9, f1, f9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# pow2: r5 = 2^r4
+pow2:
+    ildi r5, 1
+    imov r9, r4
+pow2_loop:
+    icmpi r9, 0
+    jle pow2_done
+    iadd r5, r5, r5
+    idec r9
+    jmp pow2_loop
+pow2_done:
+    ret
