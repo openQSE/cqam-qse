@@ -9,19 +9,13 @@ use cqam_as::loader::load_program;
 use cqam_dbg::engine::{DebuggerEngine, StopReason};
 use cqam_dbg::simconfig::SimConfig;
 
-/// The example directories written before programs checked themselves.
-const LEGACY: [&str; 1] = ["intermediate"];
-
-/// The `.cqam` files under `dir`, recursively, but for the legacy
-/// directories at its top.
-fn programs(dir: &Path, top: bool, found: &mut Vec<PathBuf>) {
+/// The `.cqam` files under `dir`, recursively.
+fn programs(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if path.is_dir() {
-            if !(top && LEGACY.contains(&name.as_str())) {
-                programs(&path, false, found);
-            }
+            programs(&path, found);
         } else if name.ends_with(".cqam") {
             found.push(path);
         }
@@ -69,7 +63,7 @@ fn debug_run(path: &Path) -> Result<String, String> {
 fn every_checked_example_passes_in_the_debugger() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples");
     let mut paths = Vec::new();
-    programs(&root, true, &mut paths);
+    programs(&root, &mut paths);
     paths.sort();
     assert!(paths.len() >= 10, "{} programs", paths.len());
 
