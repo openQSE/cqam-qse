@@ -27,9 +27,11 @@
 #      training points: the nearest centroid in the feature space;
 #   3. prints k(a, a + t (b - a)) along the line from a training point of
 #      A to one of B: not a function of the distance, as a kernel need
-#      not be. With more qubits the same clusters give smaller kernel
-#      values, the map's sensitivity growing with n: a quantum kernel
-#      needs its scale tuned to the data, or its values concentrate.
+#      not be. With more qubits the points of one cluster look less
+#      alike: their kernel values are 0.88 or more at n = 2, as low as
+#      0.38 at n = 6, the map's sensitivity growing with n. A quantum
+#      kernel needs its scale tuned to the data, or its values
+#      concentrate.
 #
 # qubits: 2..6 (iqcfg); runs on: simulator, qpu
 # expect: kernel matrix of the training points (A1..A4, B1..B4):
