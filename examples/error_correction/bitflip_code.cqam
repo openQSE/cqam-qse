@@ -25,10 +25,14 @@
 # After decoding, Rz(-0.7) and Ry(-1.1) on qubit 0 undo the preparation:
 # the data qubits read 000 exactly when the qubit was recovered.
 #
-# Under --noise the encoding and checking gates err too, and P(recovered)
-# falls below 1 (to about 0.94 with the superconducting profile, and the
-# check fails): the code corrects the error it is given, not those its own
-# circuit makes. Circuits that also tolerate those are fault tolerant.
+# Under --noise P(recovered) falls below 1 (to about 0.94 with the
+# superconducting profile, and the check fails): the qubits are prepared
+# and read with errors the code is not given. (The kernels are noiseless
+# in the simulator; on hardware the encoding and checking gates err too.)
+# The code corrects the error it is given, not those its own circuit
+# makes; circuits that also tolerate those are fault tolerant. Noise
+# leaves the state mixed, which the quantum-error trap reports; the
+# program lets it pass.
 #
 # qubits: 5 (fixed: three data qubits 0-2, two ancillas 3-4); runs on: simulator, qpu
 # expect: no flip: syndrome 00; P(recovered) = 1.0000
@@ -73,6 +77,7 @@ fail_msg:
     .ascii "check: failed\n"
 
 .code
+    setiv quantum_error, on_mixed
     ildi r10, 0
     ildi r11, 1
     ildi r6, 0                 # r6 = checks failed
@@ -317,3 +322,7 @@ within:
     fgt r9, f4, f5
     iadd r6, r6, r9
     ret
+
+# on_mixed: a register's purity fell below fidelity_threshold: noise
+on_mixed:
+    reti
