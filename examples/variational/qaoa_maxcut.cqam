@@ -24,7 +24,7 @@
 #   2. evaluates <C> on a 16 x 16 grid of angles, then on a 9 x 9 grid
 #      around the best point at an eighth of the spacing;
 #   3. compares <C> and P(a maximum cut) with a random partition's;
-#   4. samples 100 partitions at the best angles: the practical output.
+#   4. samples 200 partitions at the best angles: the practical output.
 #
 # qubits: 4..9 (iqcfg); runs on: simulator, qpu
 # expect: a graph on 8 vertices with 15 edges: (0,2) (0,3) (0,5) (0,6) (1,2) (1,4) (1,5) (1,6) (2,3) (2,4) (2,6) (3,5) (3,7) (4,7) (6,7)
@@ -38,7 +38,7 @@
 # also: --backend mock --qubits 4
 #! qubits 8
 
-.equ samples, 100               # P(a maximum cut) >= 0.05 here: all miss with P < 0.006
+.equ samples, 200               # P(a maximum cut) >= 0.048 here: all miss with P < 0.0001
 .equ masks, 1024                # each vertex's bit of k: N/2 for vertex 0
 .equ edges, 1040                # (i, j) pairs
 .equ cost_phase, 2048           # exp(-i gamma C(k)): 2N cells
