@@ -96,6 +96,7 @@ classically, and checks that the two agree.
 | `swap_test.cqam` | the overlap of two states from one ancilla, where measuring the states themselves cannot tell them apart |
 | `reversible_adder.cqam` | addition as a permutation: sums of basis states, of a superposition, and the subtractor that undoes it |
 | `quantum_tomography.cqam` | each qubit's Bloch vector from three measurement settings; a qubit of a GHZ state alone is mixed |
+| `hhl.cqam` | the screened Poisson equation on a ring solved into a state: too few clock qubits miss the smallest eigenvalue, then the error halves per qubit; the success probability gives the solution's norm |
 
 ## hybrid/: measurements that steer the computation
 

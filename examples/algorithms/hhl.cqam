@@ -1,0 +1,643 @@
+# examples/algorithms/hhl.cqam
+# HHL: a linear system A x = b solved into a quantum state.
+#
+# The system is the screened Poisson equation on a ring of 8 sites,
+#   (2 + mu) u_j - u_(j-1) - u_(j+1) = b_j,   mu = 0.5,
+# with a unit source at site 0: the potential of a charge in a medium
+# that screens it, falling off away from the charge. A is circulant, so
+# the Fourier transform diagonalizes it, with eigenvalues
+#   lambda_k = mu + 2 - 2 cos(2 pi k/8),  from 0.5 to 4.5,
+# and condition number kappa = 9.
+#
+# HHL (Harrow, Hassidim and Lloyd, 2009) uses an ancilla (qubit 0), m
+# clock qubits and the 3 system qubits, which start in |b>:
+#   1. phase estimation of e^(iAt) writes each eigencomponent's
+#      eigenvalue to the clock: sum_k b_k |k> -> sum_k b_k |~lambda_k>|k>;
+#   2. a rotation of the ancilla, by an angle the clock sets, puts
+#      C/~lambda on its |1>;
+#   3. phase estimation run backwards returns the clock to 0;
+#   4. the ancilla found in 1 (with the clock at 0) leaves
+#      sum_k b_k C/lambda_k |k> = C A^-1 |b>, the solution, with
+#      probability C^2 |u|^2; and C <= lambda_min, here C = 0.5.
+# Register-level: e^(iAtc), for every clock value c at once, is one
+# diag kernel between the system's QFT and its inverse; the clock's QFT
+# is the partial QFT on the clock qubits; the rotation is a diag kernel
+# between Hadamards on the ancilla (an x rotation: the -i it leaves on
+# |1> is a global phase of the branch kept).
+#
+# With t = 2 pi/8 the clock reads ~lambda = 8c/2^m. Below m = 4 it
+# cannot tell lambda = 0.5 from 0, and the state is far from the
+# solution; from m = 4, 0.5, 2.5 and 4.5 fall on the clock's grid and
+# 2 +- sqrt 2 never do, and the error halves with each clock qubit. The
+# program runs m = 2 up to n - 4, and compares the state with the
+# solution Gauss-Seidel finds: each site's probability against
+# u_j^2/|u|^2, and, in A's eigenbasis, against 1/lambda_k^2, each
+# component of the uniform |b> divided by its eigenvalue (the distance:
+# half the sum of the differences' sizes). The success probability
+# estimates |u|^2 = P/C^2.
+#
+# The fine print (Aaronson, "Read the fine print", 2015): the speedup
+# needs |b> prepared cheaply (here a point source), e^(iAt) simulated
+# cheaply (here by the QFT: A is circulant; sparse A in general), a
+# condition number that grows slowly (the success probability is at
+# least 1/kappa^2, and the clock needs more than log2 kappa qubits to
+# resolve lambda_min), and a question about the state, not the vector: reading
+# all N entries of u takes about N shots, as many as solving classically.
+#
+# qubits: 8..12 (iqcfg; m = n - 4 clock qubits); runs on: simulator
+# expect: A's eigenvalues 2.5 - 2 cos(2 pi k/8): 0.5000 1.0858 2.5000 3.9142 4.5000 3.9142 2.5000 1.0858
+# expect: condition number lambda_max/lambda_min = 9.00
+# expect: Gauss-Seidel, 61 sweeps: u = 0.6719 0.3399 0.1778 0.1046 0.0837 0.1046 0.1778 0.3399
+# expect: |u|^2 = 0.774547
+# expect: m = 2: P(success) = 0.0229, so |u|^2 ~ P/C^2 = 0.0918; distance from u_j^2/|u|^2: 0.3096
+# expect: m = 3: P(success) = 0.0835, so |u|^2 ~ P/C^2 = 0.3342; distance from u_j^2/|u|^2: 0.2311
+# expect: m = 4: P(success) = 0.2008, so |u|^2 ~ P/C^2 = 0.8034; distance from u_j^2/|u|^2: 0.0125
+# expect: m = 5: P(success) = 0.1976, so |u|^2 ~ P/C^2 = 0.7903; distance from u_j^2/|u|^2: 0.0068
+# expect: HHL                 0.5869 0.1505 0.0400 0.0125 0.0070 0.0125 0.0400 0.1505
+# expect: u_j^2/|u|^2         0.5828 0.1491 0.0408 0.0141 0.0090 0.0141 0.0408 0.1491
+# expect: HHL                 0.6327 0.1438 0.0253 0.0107 0.0078 0.0107 0.0253 0.1438
+# expect: (1/lambda_k^2)/sum  0.6455 0.1369 0.0258 0.0105 0.0080 0.0105 0.0258 0.1369
+# expect: distance 0.0141
+# expect: check: ok
+# also: --qubits 8
+# also: --qubits 12
+#! qubits 9
+
+.equ powers, 8192               # e^(i lambda_k t c) per basis state: 2D cells, D up to 4096
+.equ unpowers, 16384            # e^(-i lambda_k t c)
+.equ turn, 24576                # e^(-+i theta_c/2) for ancilla 0, 1
+.equ pick, 4096                 # 1 on the outcome counted, 0 elsewhere: D cells
+
+.data
+mu:
+    .f64 0.5
+c_rot:                          # C, at most lambda_min
+    .f64 0.5
+step:                           # t = 2 pi/8
+    .f64 0.7853981633974483
+tolerance:                      # Gauss-Seidel: on the square of a sweep's largest change
+    .f64 1e-24
+lam:                            # lambda_k
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+u:                              # the solution, classically
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+target:                         # u_j^2/|u|^2
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+weights:                        # (1/lambda_k^2)/sum
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+probs:                          # the state's probabilities, given success
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+norm2:                          # |u|^2
+    .f64 0
+kk:                             # 2^m
+    .i64 0
+dd:                             # 2^(m + 4), the register's dimension
+    .i64 0
+width:                          # m + 4
+    .i64 0
+previous:                       # the distance at m - 1
+    .f64 0
+gap:                            # a distance kept for printing
+    .f64 0
+success:                        # P(success) of the last run
+    .f64 0
+system_msg:
+    .ascii "the screened Poisson equation on a ring of 8 sites: 2.5 u_j - u_(j-1) - u_(j+1) = b_j, b a unit source at site 0\n"
+lam_msg:
+    .ascii "A's eigenvalues 2.5 - 2 cos(2 pi k/8): "
+kappa_fmt:
+    .ascii "  condition number lambda_max/lambda_min = %.2f\n"
+gs_fmt:
+    .ascii "Gauss-Seidel, %d sweeps: u = "
+norm_fmt:
+    .ascii "  |u|^2 = %.6f\n"
+hhl_msg:
+    .ascii "HHL with t = 2 pi/8, C = 0.5, and m clock qubits:\n"
+row_fmt:
+    .ascii "  m = %d: P(success) = %.4f, so |u|^2 ~ P/C^2 = %.4f; distance from u_j^2/|u|^2: %.4f\n"
+sites_fmt:
+    .ascii "at m = %d, each site's probability:\n"
+eigen_msg:
+    .ascii "in A's eigenbasis, each component of |b> divided by its eigenvalue:\n"
+hhl_label:
+    .ascii "  HHL                 "
+exact_label:
+    .ascii "  u_j^2/|u|^2         "
+weight_label:
+    .ascii "  (1/lambda_k^2)/sum  "
+dist_fmt:
+    .ascii "  distance %.4f\n"
+row8_fmt:
+    .ascii "%.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f\n"
+small_msg:
+    .ascii "HHL here takes 4 to 8 clock qubits: run with --qubits 8 to 12\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    fldi f0, 0
+    fldi f15, 1
+    ildi r6, 0                  # r6 = checks failed
+    ildi r14, 3                 # the system's qubits
+    iqcfg r12                   # n
+    ildi r9, 4
+    isub r13, r12, r9           # m, the clock qubits n allows
+    call eigen
+    call solve
+    ildi r0, @system_msg
+    ildi r1, @system_msg.strlen
+    ecall print_str
+    ildi r0, @lam_msg
+    ildi r1, @lam_msg.strlen
+    ecall print_str
+    ildi r1, @lam
+    call show8
+    fldm f1, @lam               # lambda_0 = mu, the least
+    ildi r9, @lam
+    ildi r1, 4
+    iadd r9, r9, r1
+    fldx f2, r9                 # lambda_4 = mu + 4, the greatest
+    fdiv f1, f2, f1
+    ildi r0, @kappa_fmt
+    ildi r1, @kappa_fmt.strlen
+    ecall print_str
+    imov r2, r8                 # sweeps, from solve
+    ildi r0, @gs_fmt
+    ildi r1, @gs_fmt.strlen
+    ecall print_str
+    ildi r1, @u
+    call show8
+    fldm f1, @norm2
+    ildi r0, @norm_fmt
+    ildi r1, @norm_fmt.strlen
+    ecall print_str
+
+    ildi r9, 4                  # 4 to 8 clock qubits: the tables fill CMEM at 8
+    icmp r13, r9
+    jlt size_bad
+    ildi r9, 8
+    icmp r13, r9
+    jle enough
+size_bad:
+    ildi r0, @small_msg
+    ildi r1, @small_msg.strlen
+    ecall print_str
+    iinc r6
+    jmp verdict
+enough:
+    ildi r0, @hhl_msg
+    ildi r1, @hhl_msg.strlen
+    ecall print_str
+    ildi r7, 2                  # m, the clock qubits of this run
+sweep:
+    call sizes
+    call tables
+    call hhl
+    qobserve h0, q0
+    call read                   # probs; f8 = P(success)
+    ildi r1, @target
+    call distance               # f9
+    fmov f1, f8
+    fldm f4, @c_rot
+    fmul f4, f4, f4
+    fdiv f2, f8, f4             # |u|^2 = P/C^2
+    fmov f3, f9
+    imov r2, r7
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    ildi r9, 4                  # below 4 clock qubits: far from the solution
+    icmp r7, r9
+    jge sweep_fine
+    fldi f4, 10
+    fdiv f4, f15, f4
+    flt r9, f9, f4
+    jif r9, sweep_bad
+    jmp sweep_next
+sweep_fine:                     # from 5: closer than with one qubit fewer
+    icmp r7, r9
+    jeq sweep_next
+    fldm f4, @previous
+    flt r9, f9, f4
+    jif r9, sweep_next
+sweep_bad:
+    iinc r6
+sweep_next:
+    fstr f9, @previous
+    iinc r7
+    icmp r7, r13
+    jle sweep
+    fstr f9, @gap
+
+    idec r7                     # the largest m
+    imov r2, r7
+    ildi r0, @sites_fmt
+    ildi r1, @sites_fmt.strlen
+    ecall print_str
+    ildi r0, @hhl_label
+    ildi r1, @hhl_label.strlen
+    ecall print_str
+    ildi r1, @probs
+    call show8
+    ildi r0, @exact_label
+    ildi r1, @exact_label.strlen
+    ecall print_str
+    ildi r1, @target
+    call show8
+    fldm f9, @gap
+    fmov f1, f9
+    ildi r0, @dist_fmt
+    ildi r1, @dist_fmt.strlen
+    ecall print_str
+    fldi f4, 50                 # within 0.02
+    fdiv f4, f15, f4
+    flt r9, f9, f4
+    jif r9, sites_ok
+    iinc r6
+sites_ok:
+    fldm f4, @c_rot             # |u|^2 within 5%
+    fmul f4, f4, f4
+    fldm f3, @success
+    fdiv f3, f3, f4
+    fldm f4, @norm2
+    fsub f3, f3, f4
+    fmul f3, f3, f3
+    fmul f4, f4, f4
+    fldi f5, 400
+    fdiv f4, f4, f5
+    flt r9, f3, f4
+    jif r9, norm_ok
+    iinc r6
+norm_ok:
+
+    call hhl                    # again, read in A's eigenbasis
+    iinc r1, r7
+    qkernel qfft, q0, q0, r1, r14
+    qobserve h0, q0
+    call read
+    ildi r1, @weights
+    call distance
+    fstr f9, @gap
+    ildi r0, @eigen_msg
+    ildi r1, @eigen_msg.strlen
+    ecall print_str
+    ildi r0, @hhl_label
+    ildi r1, @hhl_label.strlen
+    ecall print_str
+    ildi r1, @probs
+    call show8
+    ildi r0, @weight_label
+    ildi r1, @weight_label.strlen
+    ecall print_str
+    ildi r1, @weights
+    call show8
+    fldm f9, @gap
+    fmov f1, f9
+    ildi r0, @dist_fmt
+    ildi r1, @dist_fmt.strlen
+    ecall print_str
+    fldi f4, 33                 # within 0.03
+    fdiv f4, f15, f4
+    flt r9, f9, f4
+    jif r9, verdict
+    iinc r6
+
+verdict:
+    icmp r6, r10
+    jne failed
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    ecall print_str
+    halt
+failed:
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+    ecall print_str
+    halt
+
+# eigen: lambda_k = mu + 2 - 2 cos(2 pi k/8), and the weights
+# (1/lambda_k^2)/sum
+eigen:
+    ildi r1, 0
+    ildi r2, @lam
+    fmov f6, f0                 # the sum of 1/lambda^2
+eigen_k:
+    cvtif f2, r1
+    fldm f3, @step              # 2 pi/8
+    fmul f2, f2, f3
+    fcos f2, f2
+    fadd f2, f2, f2
+    fldm f3, @mu
+    fldi f4, 2
+    fadd f3, f3, f4
+    fsub f3, f3, f2
+    fstrx f3, r2
+    fmul f3, f3, f3
+    fdiv f3, f15, f3
+    fadd f6, f6, f3
+    iinc r2
+    iinc r1
+    ildi r9, 8
+    icmp r1, r9
+    jlt eigen_k
+    ildi r1, 0
+    ildi r2, @lam
+    ildi r3, @weights
+eigen_w:
+    fldx f3, r2
+    fmul f3, f3, f3
+    fmul f3, f3, f6
+    fdiv f3, f15, f3
+    fstrx f3, r3
+    iinc r2
+    iinc r3
+    iinc r1
+    ildi r9, 8
+    icmp r1, r9
+    jlt eigen_w
+    ret
+
+# solve: u by Gauss-Seidel sweeps until the largest change is below
+# 1e-12; r8 = the sweeps. Then |u|^2 and u_j^2/|u|^2.
+solve:
+    ildi r8, 0
+solve_sweep:
+    fmov f6, f0                 # the largest squared change
+    ildi r1, 0
+solve_j:
+    fmov f2, f0                 # b_j
+    icmp r1, r10
+    jne solve_rhs
+    fmov f2, f15
+solve_rhs:
+    ildi r9, 7                  # u_(j-1): j + 7 mod 8
+    iadd r2, r1, r9
+    iand r2, r2, r9
+    ildi r3, @u
+    iadd r3, r3, r2
+    fldx f3, r3
+    fadd f2, f2, f3
+    iinc r2, r1                 # u_(j+1)
+    iand r2, r2, r9
+    ildi r3, @u
+    iadd r3, r3, r2
+    fldx f3, r3
+    fadd f2, f2, f3
+    fldm f3, @mu
+    fldi f4, 2
+    fadd f3, f3, f4
+    fdiv f2, f2, f3             # the new u_j
+    ildi r3, @u
+    iadd r3, r3, r1
+    fldx f3, r3
+    fstrx f2, r3
+    fsub f3, f2, f3
+    fmul f3, f3, f3
+    fgt r9, f3, f6
+    jif r9, solve_more
+    jmp solve_next
+solve_more:
+    fmov f6, f3
+solve_next:
+    iinc r1
+    ildi r9, 8
+    icmp r1, r9
+    jlt solve_j
+    iinc r8
+    fldm f3, @tolerance
+    fgt r9, f6, f3
+    jif r9, solve_sweep
+    fmov f6, f0                 # |u|^2
+    ildi r1, 0
+    ildi r2, @u
+solve_norm:
+    fldx f3, r2
+    fmul f3, f3, f3
+    fadd f6, f6, f3
+    iinc r2
+    iinc r1
+    ildi r9, 8
+    icmp r1, r9
+    jlt solve_norm
+    fstr f6, @norm2
+    ildi r1, 0
+    ildi r2, @u
+    ildi r3, @target
+solve_target:
+    fldx f3, r2
+    fmul f3, f3, f3
+    fdiv f3, f3, f6
+    fstrx f3, r3
+    iinc r2
+    iinc r3
+    iinc r1
+    ildi r9, 8
+    icmp r1, r9
+    jlt solve_target
+    ret
+
+# sizes: for m = r7 clock qubits, 2^m, the dimension 2^(m + 4) and the
+# width m + 4
+sizes:
+    ildi r1, 1
+    ildi r2, 0
+sizes_double:
+    iadd r1, r1, r1
+    iinc r2
+    icmp r2, r7
+    jlt sizes_double
+    istr r1, @kk
+    ishl r1, r1, 4
+    istr r1, @dd
+    ildi r9, 4
+    iadd r1, r7, r9
+    istr r1, @width
+    ret
+
+# tables: for basis state (a, c, k) (ancilla, clock, system), the phases
+# e^(+-i lambda_k t c) of e^(+-iAtc) in A's eigenbasis, and the
+# rotation's e^(-+i theta_c/2), sin(theta_c/2) = C/~lambda_c
+# (1 when ~lambda_c < C; 0 for c = 0), ~lambda_c = 8c/2^m
+tables:
+    ildm r8, @dd
+    ishr r5, r8, 1              # D/2: from here the ancilla is 1
+    ildm r15, @kk
+    cvtif f12, r15
+    fldm f3, @c_rot
+    fmul f12, f12, f3
+    fldi f3, 8
+    fdiv f12, f12, f3           # C 2^m/8: s = f12/c
+    idec r15                    # the clock's bits
+    ildi r1, 0
+    ildi r2, @powers
+    ildi r3, @unpowers
+    ildi r4, @turn
+tables_k:
+    ildi r9, 7
+    iand r9, r1, r9             # k
+    ildi r0, @lam
+    iadd r9, r9, r0
+    fldx f2, r9                 # lambda_k
+    ishr r9, r1, 3
+    iand r9, r9, r15            # c
+    cvtif f3, r9
+    fmul f4, f2, f3
+    fldm f5, @step
+    fmul f4, f4, f5             # lambda_k t c
+    fcos f5, f4
+    fsin f6, f4
+    fstrx f5, r2
+    iinc r2
+    fstrx f6, r2
+    iinc r2
+    fstrx f5, r3
+    iinc r3
+    fsub f6, f0, f6
+    fstrx f6, r3
+    iinc r3
+    fmov f6, f0                 # s = 0 for c = 0
+    icmp r9, r10
+    jeq tables_s
+    fdiv f6, f12, f3
+    fgt r9, f6, f15
+    jif r9, tables_clamp
+    jmp tables_s
+tables_clamp:
+    fmov f6, f15
+tables_s:
+    fmul f7, f6, f6
+    fsub f7, f15, f7
+    fsqrt f7, f7                # cos(theta/2)
+    icmp r1, r5
+    jge tables_one
+    fsub f6, f0, f6             # ancilla 0: e^(-i theta/2)
+tables_one:
+    fstrx f7, r4
+    iinc r4
+    fstrx f6, r4
+    iinc r4
+    iinc r1
+    icmp r1, r8
+    jlt tables_k
+    ret
+
+# hhl: q0 = the state after HHL with m = r7 clock qubits, from b = a
+# unit source at site 0 (the system at |000>)
+hhl:
+    ildm r1, @width
+    qprepn q0, zero, r1         # ancilla, clock, system: all 0
+    ildm r2, @kk
+    idec r2
+    iadd r2, r2, r2             # the clock qubits, 1..m
+    qhadm q0, q0, r2
+    ildi r3, @powers
+    call evolve                 # e^(iAtc) for each c
+    qkernel qift, q0, q0, r11, r7   # the clock reads ~lambda
+    qhadm q0, q0, r11           # the ancilla's rotation: H, diag, H
+    ildi r3, @turn
+    ildm r4, @dd
+    qkernel diag, q0, q0, r3, r4
+    qhadm q0, q0, r11
+    qkernel qfft, q0, q0, r11, r7   # phase estimation undone
+    ildi r3, @unpowers
+    call evolve
+    qhadm q0, q0, r2
+    ret
+
+# evolve: e^(+-iAtc) as QFT, diag (the table at r3), QFT^-1 on the
+# system's qubits, m + 1 on
+evolve:
+    iinc r1, r7
+    qkernel qfft, q0, q0, r1, r14
+    ildm r4, @dd
+    qkernel diag, q0, q0, r3, r4
+    qkernel qift, q0, q0, r1, r14
+    ret
+
+# read: from the distribution in h0, P(success) = P(ancilla 1, clock 0)
+# in f8, and the system's probabilities given success in probs
+read:
+    ildm r2, @dd
+    ishr r2, r2, 1
+    ildi r5, @pick              # expct's table, for f5
+    iadd r2, r2, r5             # the cell of (1, 0, 0)
+    ildi r3, @probs
+    ildi r4, 0
+    fmov f8, f0
+read_j:
+    fstrx f15, r2
+    hreduce expct, h0, f5
+    fstrx f0, r2
+    fstrx f5, r3
+    fadd f8, f8, f5
+    iinc r2
+    iinc r3
+    iinc r4
+    ildi r9, 8
+    icmp r4, r9
+    jlt read_j
+    fstr f8, @success
+    ildi r3, @probs
+    ildi r4, 0
+read_norm:
+    fldx f5, r3
+    fdiv f5, f5, f8
+    fstrx f5, r3
+    iinc r3
+    iinc r4
+    ildi r9, 8
+    icmp r4, r9
+    jlt read_norm
+    ret
+
+# distance: f9 = sum_j |probs_j - r1_j|/2
+distance:
+    ildi r2, @probs
+    ildi r4, 0
+    fmov f9, f0
+distance_j:
+    fldx f2, r2
+    fldx f3, r1
+    fsub f2, f2, f3
+    flt r9, f2, f0
+    jif r9, distance_neg
+    jmp distance_add
+distance_neg:
+    fsub f2, f0, f2
+distance_add:
+    fadd f9, f9, f2
+    iinc r1
+    iinc r2
+    iinc r4
+    ildi r9, 8
+    icmp r4, r9
+    jlt distance_j
+    fldi f2, 2
+    fdiv f9, f9, f2
+    ret
+
+# show8: the 8 values at r1, on one line
+show8:
+    fldx f1, r1
+    iinc r1
+    fldx f2, r1
+    iinc r1
+    fldx f3, r1
+    iinc r1
+    fldx f4, r1
+    iinc r1
+    fldx f5, r1
+    iinc r1
+    fldx f6, r1
+    iinc r1
+    fldx f7, r1
+    iinc r1
+    fldx f8, r1
+    ildi r0, @row8_fmt
+    ildi r1, @row8_fmt.strlen
+    ecall print_str
+    ret
