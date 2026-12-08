@@ -1,0 +1,359 @@
+# examples/noise/zero_noise_extrapolation.cqam
+# Zero-noise extrapolation: run a circuit with more noise on purpose,
+# and extrapolate its results back to no noise at all.
+#
+# Folding replaces a circuit U by U (U^dagger U)^k: the same unitary, run
+# with 2k + 1 times the gates, and so (for noise that comes with each
+# gate) about 2k + 1 times the noise. Measuring an expectation value at
+# scales 1, 3 and 5 gives three points of a curve E(scale); its value at
+# scale 0 is the noiseless one, and three ways to reach it are
+#   linear, from 1 and 3:            (3 E1 - E3)/2
+#   Richardson, from 1, 3 and 5:     (15 E1 - 10 E3 + 3 E5)/8
+#   exponential, E = A e^(-c scale): E1 sqrt(E1/E3)
+# Each assumes a shape for the curve; the noise decides which fits.
+# Under the spin-qubit profile (the run below) the value at scale 1 is
+# 0.117 low and Richardson's comes within 0.001; under photonic loss
+# (--noise photonic) the curve is exponential, scale 1 is 0.35 low, and
+# only the exponential extrapolation lands, within 0.006.
+#
+# The circuit makes a GHZ state with a phase, (|0..0> + e^(0.6i)|1..1>)
+# /sqrt(2), from H, a chain of CNOTs and Rz(0.6) on qubit 0, then H on
+# every qubit to measure <X X .. X> = cos(0.6) as the parity of the
+# readout. In the simulator kernels carry no noise, so U is made of gates
+# here: folding is about gates.
+#
+# Folding does not scale readout error, which is the same at every scale:
+# left alone it would be extrapolated as if it were noise-free. So each
+# value is first corrected for it, as readout_mitigation.cqam does: two
+# calibration runs give each qubit's misread rates, and the parity's
+# mitigated value is one expct reduction with the table
+# prod_q (M_q^-1[0][k_q] - M_q^-1[1][k_q]).
+#
+# Calibration cannot tell a misreading from an error in preparing the
+# state. Under --noise superconducting, a qubit is excited after its prep
+# with probability 0.01. The calibration takes that for a misreading,
+# but at the input of the circuit it acts otherwise, so it is corrected
+# wrongly and the mitigated values come out 0.02 high. ZNE
+# extrapolates that bias with the rest, to 0.05 high, and the check fails:
+# what folding does not scale, extrapolation cannot remove. (A profile
+# with thermal_population = 0 brings the error back under 0.002.)
+#
+# qubits: 2..8 (iqcfg); runs on: simulator (with --noise), qpu
+# args: --noise spin
+# expect: readout calibration, qubit 0: P(read 1 | 0) = 0.0100, P(read 0 | 1) = 0.0169
+# expect: scale 1, 3 CNOTs: <X..X> read 0.6349, readout-mitigated 0.7080
+# expect: scale 3, 9 CNOTs: <X..X> read 0.4599, readout-mitigated 0.5129
+# expect: scale 5, 15 CNOTs: <X..X> read 0.3332, readout-mitigated 0.3715
+# expect: scale 1 alone:                 0.7080, error -0.1173
+# expect: linear, scales 1 and 3:        0.8056, error -0.0198
+# expect: Richardson, scales 1, 3 and 5: 0.8257, error 0.0004
+# expect: exponential, scales 1 and 3:   0.8319, error 0.0065
+# expect: check: ok
+# also: --noise photonic
+# also: --noise trapped-ion
+# also: --noise neutral-atom
+# also: --qubits 8 --noise spin
+# also: --backend mock
+#! qubits 4
+
+.equ factor0, 2048              # M_q^-1[0][0] - M_q^-1[1][0], each qubit
+.equ factor1, 2064              # M_q^-1[0][1] - M_q^-1[1][1]
+.equ parity, 4096               # (-1)^(bits of k): N cells
+.equ mitigated, 5120            # prod_q factor(k_q)
+.equ table, 6144                # a calibration table
+
+.data
+phi:
+    .f64 0.6
+values:                         # mitigated <X..X> at scales 1, 3, 5
+    .f64 0, 0, 0
+tolerance:                      # on the error of the extrapolation that fits
+    .f64 0.03
+state_fmt:
+    .ascii "n = %d qubits: (|0..0> + e^(0.6i)|1..1>)/sqrt(2), <X..X> = cos(0.6) = %.4f\n"
+calibration_fmt:
+    .ascii "readout calibration, qubit 0: P(read 1 | 0) = %.4f, P(read 0 | 1) = %.4f\n"
+scale_fmt:
+    .ascii "  scale %d, %d CNOTs: <X..X> read %.4f, readout-mitigated %.4f\n"
+extrapolated_msg:
+    .ascii "at scale 0, from the mitigated values:\n"
+scale1_fmt:
+    .ascii "  scale 1 alone:                 %.4f, error %.4f\n"
+linear_fmt:
+    .ascii "  linear, scales 1 and 3:        %.4f, error %.4f\n"
+richardson_fmt:
+    .ascii "  Richardson, scales 1, 3 and 5: %.4f, error %.4f\n"
+exponential_fmt:
+    .ascii "  exponential, scales 1 and 3:   %.4f, error %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, on_mixed
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    fldm f10, @phi
+    fldi f11, 0
+    fsub f11, f11, f10         # -phi
+    fcos f15, f10              # the exact value
+    imov r2, r12
+    fmov f1, f15
+    ildi r0, @state_fmt
+    ildi r1, @state_fmt.strlen
+    ecall print_str
+    call calibrate
+    call tables
+
+    ildi r13, 1                # the scale
+each_scale:
+    call circuit
+    qobserve h0, q0
+    ildi r1, @parity
+    hreduce expct, h0, f1      # its table at r1
+    ildi r2, @mitigated
+    hreduce expct, h0, f2
+    isub r9, r13, r11
+    ishr r9, r9, 1
+    ildi r1, @values
+    iadd r1, r1, r9
+    fstrx f2, r1
+    imov r2, r13
+    idec r3, r12
+    imul r3, r3, r13           # CNOTs
+    ildi r0, @scale_fmt
+    ildi r1, @scale_fmt.strlen
+    ecall print_str
+    iinc r13
+    iinc r13
+    icmpi r13, 5
+    jle each_scale
+
+# === extrapolation ===
+    ildi r0, @extrapolated_msg
+    ildi r1, @extrapolated_msg.strlen
+    ecall print_str
+    ildi r1, @values
+    fldx f7, r1                # E1
+    iinc r1
+    fldx f8, r1                # E3
+    iinc r1
+    fldx f9, r1                # E5
+    fmov f1, f7
+    ildi r0, @scale1_fmt
+    ildi r1, @scale1_fmt.strlen
+    call report
+    fmov f13, f2               # its error
+    fldi f14, 1000             # the best extrapolation's squared error
+    fldi f4, 3
+    fmul f1, f7, f4
+    fsub f1, f1, f8
+    fldi f4, 2
+    fdiv f1, f1, f4
+    ildi r0, @linear_fmt
+    ildi r1, @linear_fmt.strlen
+    call report
+    fldi f4, 15
+    fmul f1, f7, f4
+    fldi f4, 10
+    fmul f4, f8, f4
+    fsub f1, f1, f4
+    fldi f4, 3
+    fmul f4, f9, f4
+    fadd f1, f1, f4
+    fldi f4, 8
+    fdiv f1, f1, f4
+    ildi r0, @richardson_fmt
+    ildi r1, @richardson_fmt.strlen
+    call report
+    fdiv f1, f7, f8
+    fsqrt f1, f1
+    fmul f1, f1, f7
+    ildi r0, @exponential_fmt
+    ildi r1, @exponential_fmt.strlen
+    call report
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    flt r9, f14, f5
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # the best extrapolation within the tolerance
+    fmul f4, f13, f13
+    fgt r9, f14, f4
+    fgt r8, f4, f5
+    iand r9, r9, r8
+    iadd r6, r6, r9            # no worse than scale 1, unless it was within
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# report: print the estimate f1 and its error f2 with the format r0,
+# r1; f14 the smallest squared error so far
+report:
+    fsub f2, f1, f15
+    ecall print_str
+    fmul f4, f2, f2
+    flt r9, f4, f14
+    jif r9, report_best
+    ret
+report_best:
+    fmov f14, f4
+    ret
+
+# circuit: U (U^dagger U)^k in q0, scale r13 = 2k + 1
+circuit:
+    qprep q0, zero
+    call forward
+    isub r8, r13, r11
+    ishr r8, r8, 1             # k
+    jz circuit_done
+circuit_fold:
+    call backward
+    call forward
+    idec r8
+    jnz circuit_fold
+circuit_done:
+    ret
+
+# forward: U = H on qubit 0, the CNOT chain, Rz(0.6) on qubit 0, H on
+# every qubit
+forward:
+    qhadm q0, q0, r11          # H on qubit 0 (mask 1)
+    ildi r1, 0
+forward_chain:
+    iinc r2, r1
+    qcnot q0, q0, r1, r2       # CNOT i -> i + 1
+    imov r1, r2
+    iinc r2
+    icmp r2, r12
+    jlt forward_chain
+    qrot q0, q0, r10, z, f10   # the phase
+    ildi r9, -1
+    qhadm q0, q0, r9           # the X basis
+    ret
+
+# backward: U^dagger, the gates of forward undone in reverse order
+backward:
+    ildi r9, -1
+    qhadm q0, q0, r9
+    qrot q0, q0, r10, z, f11
+    isub r1, r12, r11
+backward_chain:
+    idec r2, r1
+    qcnot q0, q0, r2, r1
+    imov r1, r2
+    icmp r1, r10
+    jgt backward_chain
+    qhadm q0, q0, r11
+    ret
+
+# calibrate: each qubit's misread rates, from all 0 and all 1; its
+# factors M_q^-1[0][b] - M_q^-1[1][b] at @factor0 and @factor1
+calibrate:
+    qprep q1, zero
+    qobserve h1, q1
+    qprep q2, zero
+    ildi r9, -1
+    qflip q2, q2, r9
+    qobserve h2, q2
+    ildi r13, 0                # q
+    ishr r7, r14, 1            # 2^(n-1-q)
+calibrate_q:
+    ildi r4, 0
+calibrate_k:
+    idiv r9, r4, r7
+    iand r9, r9, r11
+    cvtif f4, r9
+    ildi r1, @table
+    iadd r1, r1, r4
+    fstrx f4, r1
+    iinc r4
+    icmp r4, r14
+    jlt calibrate_k
+    ildi r1, @table
+    ildi r2, @table
+    hreduce expct, h1, f1      # e0
+    hreduce expct, h2, f2      # P(read 1 | 1)
+    fldi f4, 1
+    fsub f2, f4, f2            # e1
+    fsub f5, f4, f1
+    fsub f5, f5, f2            # det = 1 - e0 - e1
+    fsub f6, f4, f2
+    fadd f6, f6, f1
+    fdiv f6, f6, f5            # (1 - e1 + e0)/det
+    ildi r1, @factor0
+    iadd r1, r1, r13
+    fstrx f6, r1
+    fsub f6, f4, f1
+    fadd f6, f6, f2
+    fdiv f6, f6, f5
+    fldi f4, 0
+    fsub f6, f4, f6            # -(1 - e0 + e1)/det
+    ildi r1, @factor1
+    iadd r1, r1, r13
+    fstrx f6, r1
+    jif r13, calibrate_next
+    ildi r0, @calibration_fmt
+    ildi r1, @calibration_fmt.strlen
+    ecall print_str
+calibrate_next:
+    ishr r7, r7, 1
+    iinc r13
+    icmp r13, r12
+    jlt calibrate_q
+    ret
+
+# tables: the parity (-1)^(bits of k) and its mitigated form
+tables:
+    ildi r4, 0
+tables_k:
+    fldi f4, 1
+    fldi f6, 1
+    imov r3, r4
+    idec r13, r12              # q, from n - 1
+tables_q:
+    iand r9, r3, r11           # k_q
+    ishr r3, r3, 1
+    ildi r1, @factor0
+    jif r9, tables_one
+    jmp tables_factor
+tables_one:
+    fldi f5, -1
+    fmul f4, f4, f5
+    ildi r1, @factor1
+tables_factor:
+    iadd r1, r1, r13
+    fldx f5, r1
+    fmul f6, f6, f5
+    idec r13
+    icmp r13, r10
+    jge tables_q
+    ildi r1, @parity
+    iadd r1, r1, r4
+    fstrx f4, r1
+    ildi r1, @mitigated
+    iadd r1, r1, r4
+    fstrx f6, r1
+    iinc r4
+    icmp r4, r14
+    jlt tables_k
+    ret
+
+# on_mixed: a register's purity fell below fidelity_threshold: expected
+on_mixed:
+    reti

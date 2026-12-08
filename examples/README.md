@@ -136,6 +136,7 @@ These run with a noise model (`--noise`), or on a QPU, which brings its own.
 | Program | What it shows |
 |---------|---------------|
 | `readout_mitigation.cqam` | each qubit's misread rates from two calibration runs; a GHZ state's populations and correlation corrected by the inverse confusion matrix, as one reduction each |
+| `zero_noise_extrapolation.cqam` | a circuit folded to 3 and 5 times its noise, extrapolated back to none: linear, Richardson and exponential fits, and the noise that decides between them |
 
 ## qpu/: programs for hardware
 
