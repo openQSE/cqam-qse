@@ -1,0 +1,753 @@
+# examples/algorithms/qsp.cqam
+# Quantum signal processing: polynomials of a signal, chosen by phases;
+# and a search that cannot overshoot.
+#
+# QSP alternates a signal rotation W = e^(i theta X), the same each time,
+# with phase rotations e^(i phi Z) chosen freely. Its amplitudes are
+# polynomials in a = cos theta, of degree the number of W's. With all
+# phases 0, L rotations by theta make one by L theta:
+#   |<0|W^L|1>|^2 = sin^2(L theta) = 1 - T_L(a)^2,
+# T_L the Chebyshev polynomial; other phases give other polynomials.
+# (QSVT applies such a polynomial to every singular value of a
+# block-encoded matrix: 1/a for linear systems, e^(iat) for time
+# evolution, a step for search and filters.)
+#
+# Search is QSP. With a fraction lambda of the items marked, the start
+# state is |s> = sin theta |t> + cos theta |t'>, sin^2 theta = lambda,
+# and the reflections S_s(alpha) = I - (1 - e^(i alpha))|s><s| and
+# S_t(beta), the same about the marked states, keep to the plane of |t>
+# and |t'>. There each is a phase about Z, the one about |s> conjugated
+# by the rotation that turns |t'> into |s>, so l steps
+# G = -S_s(alpha_j) S_t(beta_j) applied to |s> are QSP from |1> = |t'>:
+# L = 2l + 1 rotations W, the phases (pi + beta_j)/2 and
+# (pi - alpha_j)/2 between them, and success the signal found in
+# |0> = |t>. Grover's iterate, alpha = beta = pi, makes every phase 0 or
+# pi: success sin^2(L theta), 1 at one lambda and near 0 at others, the
+# overshoot that makes Grover need lambda. The phases of Yoder, Low and
+# Chuang (2014),
+#   alpha_j = 2 arccot(tan(2 pi j/L) sqrt(1 - gamma^2)),
+#   beta_j = alpha_(l+1-j),   T_L(1/gamma) = 1/delta,
+# turn T_L(a) into delta T_L(a/gamma): the success is
+# 1 - delta^2 T_L(a/gamma)^2, at least 1 - delta^2 for every lambda from
+# w = 1 - gamma^2 to 1. The fixed point costs queries (l = 5 here, for
+# every lambda >= 0.07; Grover, told lambda = 0.07, takes 2 and succeeds
+# with 0.95) and buys not needing lambda.
+#
+# The program finds 1/gamma by Newton's method on T_L, and the phases.
+# It runs both sequences on the signal qubit (the last), with the other
+# n - 1 qubits indexing 2^(n-1) values of lambda in superposition: W,
+# whose angle depends on the index, is one diag kernel between Hadamards
+# on the signal qubit, and each phase a diag kernel. One run gives the
+# success at every lambda, compared with the closed forms. Then the
+# n-qubit search itself, with M items marked: the oracle S_t is a diag
+# kernel, and S_s one between Hadamards on every qubit. Its success is
+# the signal qubit's at lambda = M/2^n.
+#
+# qubits: 6..10 (iqcfg); runs on: simulator
+# expect: T_11(1/gamma) = 1/delta = 10: 1/gamma = 1.037251 (Newton, 16 steps); w = 1 - gamma^2 = 0.0705
+# expect: alpha_j = 2 arccot(tan(2 pi j/11) sqrt(1 - gamma^2)): 2.8035 2.0881 5.2908 3.7364 3.2972
+# expect: L = 11 rotations on the signal qubit, 128 values of lambda in one run of each sequence:
+# expect: lambda = 0.0312: Grover 0.8596, fixed point 0.7718
+# expect: lambda = 0.0625: Grover 0.1255, fixed point 0.9754
+# expect: lambda = 0.2500: Grover 0.2500, fixed point 0.9992
+# expect: each within 1e-12 of 1 - T_11(a)^2 and 1 - delta^2 T_11(a/gamma)^2, a = sqrt(1 - lambda)
+# expect: for lambda >= w: Grover from 0.0001 to 0.9999, the fixed point from 0.9900
+# expect: M = 32: Grover 0.5480, fixed point 0.9919
+# expect: each within 1e-12 of the signal qubit's at lambda = M/2^n
+# expect: check: ok
+# also: --qubits 6
+# also: --qubits 10
+#! qubits 8
+
+.equ wtab, 4096                 # W: e^(i theta_x (1 - 2q)) per basis state (x, q), 2^(n+1) cells
+.equ sttab, 6144                # S_t(beta): e^(i beta) on the marked states
+.equ sstab, 8192                # S_0(alpha): e^(i alpha) on |0>, S_s between Hadamards
+.equ pick, 10240                # 1 on the outcomes counted: 2^n cells
+.equ gp, 11264                  # Grover's success per lambda: 2^(n-1) cells
+.equ fp, 11776                  # the fixed point's
+.equ ptab, 12288                # the 2l phases' tables, 2^(n+1) cells each
+
+.data
+delta:
+    .f64 0.1
+steps:                          # l
+    .i64 5
+length:                         # L = 2l + 1
+    .i64 11
+pi:
+    .f64 3.141592653589793
+tiny:                           # agreement, quantum against closed form
+    .f64 1e-12
+ginv:                           # 1/gamma
+    .f64 0
+w_min:                          # w = 1 - gamma^2
+    .f64 0
+newton:                         # Newton's steps
+    .i64 0
+alpha:
+    .f64 0, 0, 0, 0, 0
+beta:
+    .f64 0, 0, 0, 0, 0
+qphase:                         # (pi + beta_1)/2, (pi - alpha_1)/2, (pi + beta_2)/2, ...
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+rows:                           # the lambdas printed
+    .f64 0.03125, 0.0625, 0.125, 0.25, 0.5, 0.75
+marks:                          # M/2^n for the search
+    .f64 0.03125, 0.125, 0.25, 0.5, 0.75
+gamma_fmt:
+    .ascii "T_11(1/gamma) = 1/delta = 10: 1/gamma = %.6f (Newton, %d steps); w = 1 - gamma^2 = %.4f\n"
+alpha_msg:
+    .ascii "alpha_j = 2 arccot(tan(2 pi j/11) sqrt(1 - gamma^2)):"
+value_fmt:
+    .ascii " %.4f"
+newline:
+    .ascii "\n"
+part1_fmt:
+    .ascii "L = 11 rotations on the signal qubit, %d values of lambda in one run of each sequence:\n"
+row_fmt:
+    .ascii "  lambda = %.4f: Grover %.4f, fixed point %.4f\n"
+agree_msg:
+    .ascii "  each within 1e-12 of 1 - T_11(a)^2 and 1 - delta^2 T_11(a/gamma)^2, a = sqrt(1 - lambda)\n"
+disagree_fmt:
+    .ascii "  off the closed forms by %.6f\n"
+range_fmt:
+    .ascii "  for lambda >= w: Grover from %.4f to %.4f, the fixed point from %.4f\n"
+part2_fmt:
+    .ascii "the %d-qubit search, M of %d items marked, l = 5 steps G = -S_s(alpha_j) S_t(beta_j):\n"
+search_fmt:
+    .ascii "  M = %d: Grover %.4f, fixed point %.4f\n"
+same_msg:
+    .ascii "  each within 1e-12 of the signal qubit's at lambda = M/2^n\n"
+differ_msg:
+    .ascii "  not the signal qubit's at lambda = M/2^n\n"
+size_msg:
+    .ascii "qsp here takes 6 to 10 qubits\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    fldi f0, 0
+    fldi f15, 1
+    ildi r6, 0                  # r6 = checks failed
+    iqcfg r12                   # n
+    ildi r9, 6
+    icmp r12, r9
+    jlt size_bad
+    ildi r9, 10
+    icmp r12, r9
+    jle size_ok
+size_bad:
+    ildi r0, @size_msg
+    ildi r1, @size_msg.strlen
+    ecall print_str
+    iinc r6
+    jmp verdict
+size_ok:
+    ildi r13, 1                 # N = 2^n
+    ildi r1, 0
+pow2:
+    iadd r13, r13, r13
+    iinc r1
+    icmp r1, r12
+    jlt pow2
+    ishr r14, r13, 1            # K = 2^(n-1), the values of lambda
+    iadd r15, r13, r13          # 2N, the cells of a diag table
+
+    call find_gamma
+    call angles
+    fldm f1, @ginv
+    ildm r2, @newton
+    fldm f2, @w_min
+    ildi r0, @gamma_fmt
+    ildi r1, @gamma_fmt.strlen
+    ecall print_str
+    ildi r0, @alpha_msg
+    ildi r1, @alpha_msg.strlen
+    ecall print_str
+    ildi r1, @alpha
+    ildm r3, @steps
+    call show
+
+    call build_w
+    call build_phases
+    ildi r7, 0                  # Grover: no phases
+    call qsp_run
+    qobserve h0, q0
+    ildi r1, @gp
+    call read_index
+    ildi r7, 1                  # the fixed point
+    call qsp_run
+    qobserve h0, q0
+    ildi r1, @fp
+    call read_index
+    call compare                # f10 the largest difference; f11, f12, f13 the ranges
+
+    imov r2, r14
+    ildi r0, @part1_fmt
+    ildi r1, @part1_fmt.strlen
+    ecall print_str
+    ildi r8, 0
+rows_i:
+    ildi r9, @rows
+    iadd r9, r9, r8
+    fldx f1, r9                 # lambda
+    cvtif f2, r14
+    fmul f2, f2, f1
+    cvtfi r9, f2                # its index
+    ildi r1, @gp
+    iadd r1, r1, r9
+    fldx f2, r1
+    ildi r1, @fp
+    iadd r1, r1, r9
+    fldx f3, r1
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    iinc r8
+    ildi r9, 6
+    icmp r8, r9
+    jlt rows_i
+    fldm f1, @tiny
+    flt r9, f10, f1
+    jif r9, part1_agree
+    iinc r6
+    fmov f1, f10
+    ildi r0, @disagree_fmt
+    ildi r1, @disagree_fmt.strlen
+    ecall print_str
+    jmp part1_range
+part1_agree:
+    ildi r0, @agree_msg
+    ildi r1, @agree_msg.strlen
+    ecall print_str
+part1_range:
+    fmov f1, f11
+    fmov f2, f12
+    fmov f3, f13
+    ildi r0, @range_fmt
+    ildi r1, @range_fmt.strlen
+    ecall print_str
+    fldm f1, @delta             # the fixed point: at least 1 - delta^2
+    fmul f1, f1, f1
+    fsub f1, f15, f1
+    fldm f2, @tiny
+    fsub f1, f1, f2
+    flt r9, f13, f1
+    jif r9, part1_bad
+    fldi f1, 2                  # Grover: below 1/2 somewhere
+    fdiv f1, f15, f1
+    flt r9, f11, f1
+    jif r9, part2
+part1_bad:
+    iinc r6
+
+part2:
+    imov r2, r12
+    imov r3, r13
+    ildi r0, @part2_fmt
+    ildi r1, @part2_fmt.strlen
+    ecall print_str
+    call clear_tables
+    fmov f10, f0                # the largest difference from the signal qubit's
+    ildi r8, 0
+part2_m:
+    ildi r9, @marks
+    iadd r9, r9, r8
+    fldx f1, r9
+    cvtif f2, r13
+    fmul f2, f2, f1
+    cvtfi r4, f2                # M
+    ildi r7, 0
+    call search
+    fmov f11, f8                # Grover's
+    ildi r7, 1
+    call search
+    fmov f12, f8                # the fixed point's
+    ishr r7, r4, 1              # lambda = M/2^n is index M/2
+    ildi r1, @gp
+    iadd r1, r1, r7
+    fldx f1, r1
+    fsub f1, f1, f11
+    call widen
+    ildi r1, @fp
+    iadd r1, r1, r7
+    fldx f1, r1
+    fsub f1, f1, f12
+    call widen
+    imov r2, r4
+    fmov f1, f11
+    fmov f2, f12
+    ildi r0, @search_fmt
+    ildi r1, @search_fmt.strlen
+    ecall print_str
+    iinc r8
+    ildi r9, 5
+    icmp r8, r9
+    jlt part2_m
+    fldm f1, @tiny
+    flt r9, f10, f1
+    jif r9, part2_same
+    iinc r6
+    ildi r0, @differ_msg
+    ildi r1, @differ_msg.strlen
+    ecall print_str
+    jmp verdict
+part2_same:
+    ildi r0, @same_msg
+    ildi r1, @same_msg.strlen
+    ecall print_str
+
+verdict:
+    icmp r6, r10
+    jne failed
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    ecall print_str
+    halt
+failed:
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+    ecall print_str
+    halt
+
+# cheb: f2 = T_L(f1), f3 = U_(L-1)(f1), by the recurrence
+# T_(k+1) = 2z T_k - T_(k-1), the same for U
+cheb:
+    ildm r1, @length
+    idec r1
+    fmov f2, f1                 # T_1
+    fmov f3, f15                # T_0
+    fmov f4, f15                # U_0
+    fmov f5, f0                 # U_-1
+    fadd f6, f1, f1
+cheb_k:
+    fmul f7, f6, f2
+    fsub f7, f7, f3
+    fmov f3, f2
+    fmov f2, f7
+    fmul f7, f6, f4
+    fsub f7, f7, f5
+    fmov f5, f4
+    fmov f4, f7
+    idec r1
+    jnz cheb_k
+    fmov f3, f4
+    ret
+
+# find_gamma: 1/gamma, the z > 1 with T_L(z) = 1/delta, by Newton's
+# method from z = 2 (T_L is convex there: the steps fall to the root);
+# T_L' = L U_(L-1)
+find_gamma:
+    fldi f8, 2
+    ildi r8, 0
+find_step:
+    fmov f1, f8
+    call cheb
+    fldm f4, @delta
+    fdiv f4, f15, f4
+    fsub f2, f2, f4
+    ildm r1, @length
+    cvtif f4, r1
+    fmul f3, f3, f4
+    fdiv f2, f2, f3
+    fsub f8, f8, f2
+    iinc r8
+    fmul f2, f2, f2             # until the step is below 1e-14
+    fldm f3, @tiny
+    fldi f4, 100
+    fdiv f3, f3, f4
+    fmul f3, f3, f3
+    fgt r9, f2, f3
+    jif r9, find_step
+    fstr f8, @ginv
+    istr r8, @newton
+    fmul f2, f8, f8
+    fdiv f2, f15, f2
+    fsub f2, f15, f2
+    fstr f2, @w_min
+    ret
+
+# angles: alpha_j, beta_j = alpha_(l+1-j), and the QSP phases
+angles:
+    fldm f8, @ginv
+    fmul f8, f8, f8
+    fdiv f8, f15, f8
+    fsub f8, f15, f8
+    fsqrt f8, f8                # sqrt(1 - gamma^2)
+    ildi r1, 1
+    ildi r2, @alpha
+angles_j:
+    cvtif f1, r1
+    fldm f2, @pi
+    fadd f2, f2, f2
+    fmul f1, f1, f2
+    ildm r3, @length
+    cvtif f2, r3
+    fdiv f1, f1, f2             # 2 pi j/L
+    fsin f2, f1
+    fcos f3, f1
+    fdiv f2, f2, f3
+    fmul f2, f2, f8
+    fatan2 f2, f15, f2          # arccot
+    fadd f2, f2, f2
+    fstrx f2, r2
+    iinc r2
+    iinc r1
+    ildm r3, @steps
+    icmp r1, r3
+    jle angles_j
+    ildi r1, 0                  # beta_j = alpha_(l+1-j)
+    ildi r2, @beta
+angles_beta:
+    ildm r3, @steps
+    idec r3
+    isub r3, r3, r1
+    ildi r4, @alpha
+    iadd r4, r4, r3
+    fldx f1, r4
+    fstrx f1, r2
+    iinc r2
+    iinc r1
+    ildm r3, @steps
+    icmp r1, r3
+    jlt angles_beta
+    ildi r1, 0                  # the QSP phases
+    ildi r2, @qphase
+angles_qsp:
+    fldm f3, @pi
+    ildi r4, @beta
+    iadd r4, r4, r1
+    fldx f1, r4
+    fadd f1, f3, f1
+    fldi f2, 2
+    fdiv f1, f1, f2
+    fstrx f1, r2
+    iinc r2
+    ildi r4, @alpha
+    iadd r4, r4, r1
+    fldx f1, r4
+    fsub f1, f3, f1
+    fdiv f1, f1, f2
+    fstrx f1, r2
+    iinc r2
+    iinc r1
+    ildm r3, @steps
+    icmp r1, r3
+    jlt angles_qsp
+    ret
+
+# build_w: for basis state k = 2x + q, e^(i theta_x (1 - 2q)),
+# sin^2 theta_x = lambda_x = x/2^(n-1): e^(i theta X) is this between
+# Hadamards on the signal qubit
+build_w:
+    ildi r1, 0
+    ildi r2, @wtab
+    cvtif f9, r14
+build_w_k:
+    ishr r3, r1, 1
+    cvtif f1, r3
+    fdiv f1, f1, f9
+    fsqrt f2, f1
+    fsub f3, f15, f1
+    fsqrt f3, f3
+    fatan2 f4, f2, f3           # theta_x
+    iand r3, r1, r11
+    icmp r3, r10
+    jeq build_w_store
+    fsub f4, f0, f4
+build_w_store:
+    fcos f5, f4
+    fsin f6, f4
+    fstrx f5, r2
+    iinc r2
+    fstrx f6, r2
+    iinc r2
+    iinc r1
+    icmp r1, r13
+    jlt build_w_k
+    ret
+
+# build_phases: table t (2N cells from ptab + 2N t) holds
+# e^(i phi_t (1 - 2q)), phi_t the t-th QSP phase
+build_phases:
+    ildi r1, 0
+    ildi r2, @ptab
+build_phases_t:
+    ildi r3, @qphase
+    iadd r3, r3, r1
+    fldx f1, r3
+    fcos f2, f1
+    fsin f3, f1
+    fsub f4, f0, f3
+    ildi r4, 0
+build_phases_k:
+    fstrx f2, r2
+    iinc r2
+    fstrx f3, r2
+    iinc r2
+    fstrx f2, r2
+    iinc r2
+    fstrx f4, r2
+    iinc r2
+    iinc r4
+    iinc r4
+    icmp r4, r13
+    jlt build_phases_k
+    iinc r1
+    ildm r3, @steps
+    iadd r3, r3, r3
+    icmp r1, r3
+    jlt build_phases_t
+    ret
+
+# qsp_run: q0 = the QSP sequence from |1> on the signal qubit, every
+# index at once: W, then per step the phase (pi + beta_j)/2, W, the
+# phase (pi - alpha_j)/2, W. r7 = 0: Grover, whose phases are pi
+# (-1, a global phase) and 0, left out
+qsp_run:
+    qprep q0, zero
+    idec r1, r14
+    qhadm q0, q0, r1            # the index qubits, 0 .. n-2
+    qflip q0, q0, r14           # the signal qubit, n - 1, to |1>
+    call w_step
+    ildi r8, 0                  # the phase table
+qsp_step:
+    icmp r7, r10
+    jeq qsp_w1
+    imul r3, r8, r15
+    ildi r9, @ptab
+    iadd r3, r3, r9
+    qkernel diag, q0, q0, r3, r13
+qsp_w1:
+    call w_step
+    iinc r8
+    icmp r7, r10
+    jeq qsp_w2
+    imul r3, r8, r15
+    ildi r9, @ptab
+    iadd r3, r3, r9
+    qkernel diag, q0, q0, r3, r13
+qsp_w2:
+    call w_step
+    iinc r8
+    ildm r9, @steps
+    iadd r9, r9, r9
+    icmp r8, r9
+    jlt qsp_step
+    ret
+
+w_step:
+    qhadm q0, q0, r14
+    ildi r3, @wtab
+    qkernel diag, q0, q0, r3, r13
+    qhadm q0, q0, r14
+    ret
+
+# read_index: the success at each lambda, P(x, signal 0) 2^(n-1), from
+# the distribution in h0 to r1 on
+read_index:
+    ildi r5, @pick              # expct's table, for f5
+    ildi r2, 0
+    cvtif f9, r14
+read_index_x:
+    iadd r3, r2, r2
+    iadd r3, r3, r5
+    fstrx f15, r3
+    hreduce expct, h0, f5
+    fstrx f0, r3
+    fmul f5, f5, f9
+    fstrx f5, r1
+    iinc r1
+    iinc r2
+    icmp r2, r14
+    jlt read_index_x
+    ret
+
+# compare: f10 = the largest difference from the closed forms; for
+# lambda >= w, f11 and f12 Grover's least and greatest success, f13 the
+# fixed point's least
+compare:
+    fmov f10, f0
+    fmov f11, f15
+    fmov f12, f0
+    fmov f13, f15
+    ildi r2, 0
+compare_x:
+    cvtif f8, r2
+    cvtif f9, r14
+    fdiv f8, f8, f9             # lambda
+    fsub f9, f15, f8
+    fsqrt f9, f9                # a
+    fmov f1, f9
+    call cheb
+    fmul f2, f2, f2
+    fsub f14, f15, f2           # 1 - T_L(a)^2
+    ildi r3, @gp
+    iadd r3, r3, r2
+    fldx f1, r3
+    fsub f1, f1, f14
+    call widen
+    fldm f1, @ginv
+    fmul f1, f9, f1
+    call cheb
+    fmul f2, f2, f2
+    fldm f3, @delta
+    fmul f3, f3, f3
+    fmul f2, f2, f3
+    fsub f14, f15, f2           # 1 - delta^2 T_L(a/gamma)^2
+    ildi r3, @fp
+    iadd r3, r3, r2
+    fldx f1, r3
+    fsub f1, f1, f14
+    call widen
+    fldm f1, @w_min
+    flt r9, f8, f1
+    jif r9, compare_next
+    ildi r3, @gp
+    iadd r3, r3, r2
+    fldx f1, r3
+    flt r9, f1, f11
+    jif r9, compare_gmin
+    jmp compare_gmax
+compare_gmin:
+    fmov f11, f1
+compare_gmax:
+    fgt r9, f1, f12
+    jif r9, compare_gup
+    jmp compare_f
+compare_gup:
+    fmov f12, f1
+compare_f:
+    ildi r3, @fp
+    iadd r3, r3, r2
+    fldx f1, r3
+    flt r9, f1, f13
+    jif r9, compare_fmin
+    jmp compare_next
+compare_fmin:
+    fmov f13, f1
+compare_next:
+    iinc r2
+    icmp r2, r14
+    jlt compare_x
+    ret
+
+# widen: f10 = max(f10, |f1|)
+widen:
+    flt r9, f1, f0
+    jif r9, widen_neg
+    jmp widen_cmp
+widen_neg:
+    fsub f1, f0, f1
+widen_cmp:
+    fgt r9, f1, f10
+    jif r9, widen_set
+    ret
+widen_set:
+    fmov f10, f1
+    ret
+
+# clear_tables: S_t and S_0 the identity
+clear_tables:
+    ildi r1, 0
+    ildi r2, @sttab
+    ildi r3, @sstab
+clear_k:
+    fstrx f15, r2
+    iinc r2
+    fstrx f0, r2
+    iinc r2
+    fstrx f15, r3
+    iinc r3
+    fstrx f0, r3
+    iinc r3
+    iinc r1
+    icmp r1, r13
+    jlt clear_k
+    ret
+
+# search: f8 = the success of l steps G = -S_s(alpha_j) S_t(beta_j) on
+# |s>, the first M = r4 items marked; r7 = 0: Grover (alpha = beta =
+# pi), 1: the fixed point. The sign of G is a global phase, left out.
+search:
+    qprep q0, unif              # |s>
+    ildi r2, 0
+search_j:
+    fldm f1, @pi                # beta_j
+    fmov f2, f1                 # alpha_j
+    icmp r7, r10
+    jeq search_tables
+    ildi r3, @beta
+    iadd r3, r3, r2
+    fldx f1, r3
+    ildi r3, @alpha
+    iadd r3, r3, r2
+    fldx f2, r3
+search_tables:
+    fcos f3, f1
+    fsin f4, f1
+    ildi r3, @sttab
+    ildi r1, 0
+search_mark:
+    fstrx f3, r3
+    iinc r3
+    fstrx f4, r3
+    iinc r3
+    iinc r1
+    icmp r1, r4
+    jlt search_mark
+    fcos f3, f2
+    fsin f4, f2
+    ildi r3, @sstab
+    fstrx f3, r3
+    iinc r3
+    fstrx f4, r3
+    ildi r3, @sttab
+    qkernel diag, q0, q0, r3, r13   # S_t(beta_j)
+    idec r1, r13
+    qhadm q0, q0, r1
+    ildi r3, @sstab
+    qkernel diag, q0, q0, r3, r13   # S_s(alpha_j) = H S_0(alpha_j) H
+    qhadm q0, q0, r1
+    iinc r2
+    ildm r3, @steps
+    icmp r2, r3
+    jlt search_j
+    qobserve h0, q0
+    ildi r5, @pick              # P(a marked item)
+    ildi r1, 0
+search_pick:
+    iadd r3, r5, r1
+    fstrx f15, r3
+    iinc r1
+    icmp r1, r4
+    jlt search_pick
+    hreduce expct, h0, f5
+    fmov f8, f5
+    ildi r1, 0
+search_unpick:
+    iadd r3, r5, r1
+    fstrx f0, r3
+    iinc r1
+    icmp r1, r4
+    jlt search_unpick
+    ret
+
+# show: the r3 values at r1, each after a space, then a newline
+show:
+    fldx f1, r1
+    ildi r0, @value_fmt
+    imov r9, r1
+    ildi r1, @value_fmt.strlen
+    ecall print_str
+    iinc r1, r9
+    idec r3
+    jnz show
+    ildi r0, @newline
+    ildi r1, @newline.strlen
+    ecall print_str
+    ret

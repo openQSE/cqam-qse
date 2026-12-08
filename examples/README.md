@@ -97,6 +97,7 @@ classically, and checks that the two agree.
 | `reversible_adder.cqam` | addition as a permutation: sums of basis states, of a superposition, and the subtractor that undoes it |
 | `quantum_tomography.cqam` | each qubit's Bloch vector from three measurement settings; a qubit of a GHZ state alone is mixed |
 | `hhl.cqam` | the screened Poisson equation on a ring solved into a state: too few clock qubits miss the smallest eigenvalue, then the error halves per qubit; the success probability gives the solution's norm |
+| `qsp.cqam` | quantum signal processing: zero phases give Chebyshev polynomials, which is Grover's search and its overshoot; the fixed-point phases succeed at every marked fraction above a bound, on one signal qubit and in the n-qubit search alike |
 
 ## hybrid/: measurements that steer the computation
 

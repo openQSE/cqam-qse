@@ -952,7 +952,7 @@ with `check: ok`; the tests run each one as its header says.
 |--------|----------|----------|
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
-| `examples/algorithms/` | 14 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography, HHL for a linear system |
+| `examples/algorithms/` | 15 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography, HHL for a linear system, quantum signal processing and fixed-point search |
 | `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
 | `examples/variational/` | 4 | quantum states in classical optimization and learning: VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
 | `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
@@ -965,11 +965,9 @@ with `check: ok`; the tests run each one as its header says.
 The folder below predates those conventions and is being rewritten into
 topic folders.
 
-### `examples/intermediate/` (2 programs)
+### `examples/intermediate/` (1 program)
 
-Complete quantum algorithms with classical control loops:
-
-ADAPT-VQE and quantum singular value transformation (QSVT).
+Complete quantum algorithms with classical control loops: ADAPT-VQE.
 
 Run any example:
 
