@@ -1,0 +1,1189 @@
+# examples/parallel/parameter_sweep.cqam
+# A parameter sweep split over threads: the binding curve of the hydrogen
+# molecule, from a classical computation of its integrals and a quantum
+# one of its energy at each bond length, and the bond length where the
+# energy is lowest.
+#
+# The basis is STO-3G: each atom's 1s orbital a sum of three Gaussians,
+# three exponents and three coefficients, scaled by 1.24 for H2; with the
+# two nuclei, that is all the program knows of the molecule. At each bond
+# length R the program computes the
+# overlap, kinetic, nuclear-attraction and electron-repulsion integrals
+# over them (Szabo and Ostlund, Modern Quantum Chemistry, ch. 3), then the
+# bonding and antibonding orbitals g and u. Two electrons of opposite spin
+# have two configurations of the molecule's symmetry, both in g or both
+# in u: one qubit, |0> = g^2 (the Hartree-Fock state) and |1> = u^2, with
+#   H = a + b Z + c X,  a = (E_g + E_u)/2 + 1/R,  b = (E_g - E_u)/2,
+#   c = (gu|gu),
+# E_g and E_u the energies of the two configurations. The energy of
+# cos(t)|0> + sin(t)|1> is measured in two settings, Z and, after H, X:
+# one expct reduction each. It is a sinusoid in t, so three energies, at
+# t = 0 and +-pi/4, give its minimum, and a fourth measures it there (the
+# sequential minimization of Nakanishi, Fujii and Todo; Rotosolve). The
+# two configurations span the states the electrons can be in, so the
+# minimum is the exact ground-state energy in this basis; at t = 0 the
+# energy is Hartree-Fock's.
+#
+# The threads split the bond lengths (iccfg). Each computes its own, then
+# in its turn of the atomic section adds its rows to the shared table and
+# its lowest energies to the shared minima. A coarse scan from 0.25 to 4 A
+# finds the neighbourhood of the minimum; a second, 13 bond lengths 0.02 A
+# apart around the coarse minimum, and a parabola through its lowest three,
+# give the bond length.
+#
+# What it shows: correlation lengthens the bond, from Hartree-Fock's 1.346
+# bohr to 1.389. As the atoms part, the correlated state becomes
+# (g^2 - u^2)/sqrt(2), one electron on each atom, and its energy that of
+# two hydrogen atoms; the Hartree-Fock state keeps both electrons on one
+# atom half the time, and its energy stays far above. The bond comes out
+# too strong, 5.56 eV against 4.75: three Gaussians describe a lone atom
+# (-0.4666 hartree against -0.5) worse than the molecule.
+#
+# H2 in this basis can be solved exactly, which makes it the first test of
+# a chemistry pipeline: each measured minimum is checked against the exact
+# eigenvalue of H. A larger molecule needs more qubits and an ansatz with
+# no closed-form minimum, but the workflow stays: integrals on the
+# classical side, energies from the quantum one, geometries split over
+# workers. On a QPU each energy comes from shots, each off by about 0.25
+# hartree near the minimum: the fine scan's differences, about 1e-4
+# hartree, would take millions of shots per point, so hardware fits a
+# curve through noisier points instead.
+#
+# qubits: 1; threads: any (iccfg); runs on: simulator
+# expect: H2 in STO-3G; a hydrogen atom: E_H = -0.466583 hartree, two: -0.933165
+# expect: thread 0: 0.25 to 1.00 A, lowest E = -1.137118 at 0.75 A
+# expect: 0.75   -1.116152  -1.137118  -0.020966  0.0131
+# expect: 4.00   -0.614870  -0.933173  -0.318302  0.4955
+# expect: fine scan: 13 bond lengths from 0.63 to 0.87 A
+# expect: Hartree-Fock: bond length 0.7126 A = 1.3466 bohr (Szabo and Ostlund: 1.346), E = -1.117509
+# expect: correlated:   bond length 0.7352 A = 1.3893 bohr (1.389; experiment 1.401), E = -1.137311
+# expect: dissociation energy 2 E_H - E = 0.204146 hartree = 5.555 eV (experiment 4.75)
+# expect: check: ok
+# also: --threads 1
+# also: --threads 3
+# also: --threads 13
+#! qubits 1
+#! threads 4
+
+.equ coarse_count, 16           # 0.25, 0.50, .., 4.00 A
+.equ fine_count, 13             # 0.02 A apart around the coarse minimum
+.equ aa, 6000                   # Gaussian pairs, 4 cells each: p, P, w, mu
+.equ bb, 6024                   #   both on atom A (6 pairs), both on B (6),
+.equ ab, 6048                   #   one on each (9)
+.equ rows, 6100                 # this thread's rows: E_HF, E, P(u^2)
+
+.shared
+    .org 7000                   # past .data and the tables
+coarse_rows:
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+fine_rows:
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+best_e0:                        # each scan's lowest E and its row,
+    .f64 1000
+best_i0:
+    .i64 0
+best_hf0:                       # and its lowest E_HF and its row
+    .f64 1000
+best_hi0:
+    .i64 0
+best_e1:
+    .f64 1000
+best_i1:
+    .i64 0
+best_hf1:
+    .f64 1000
+best_hi1:
+    .i64 0
+worst:                          # the largest |measured minimum - exact|
+    .f64 0
+
+.data
+zeta:                           # the orbital's scale for H2
+    .f64 1.24
+exps:                           # STO-3G 1s, at scale 1: exponents
+    .f64 0.109818, 0.405771, 2.22766
+coefs:                          # and contraction coefficients
+    .f64 0.444635, 0.535328, 0.154329
+alpha:                          # the exponents scaled
+    .f64 0, 0, 0
+cn:                             # the coefficients of normalized Gaussians
+    .f64 0, 0, 0
+as_p:                           # erf(x) = 1 - u(a1 + u(a2 + .. u a5)) e^(-x^2),
+    .f64 0.3275911              # u = 1/(1 + p x), with an error below 1.5e-7
+as_a1:                          # (Abramowitz and Stegun 7.1.26)
+    .f64 0.254829592
+as_a2:
+    .f64 -0.284496736
+as_a3:
+    .f64 1.421413741
+as_a4:
+    .f64 -1.453152027
+as_a5:
+    .f64 1.061405429
+series:                         # F0(t) = sum (-t)^k/(k!(2k + 1)), k = 8 down to 0
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0
+half:
+    .f64 0.5
+bohr:                           # in A
+    .f64 0.52917721
+hartree_ev:
+    .f64 27.211386
+lit_hf:                         # the bond lengths in this basis, in bohr
+    .f64 1.346                  # (Szabo and Ostlund)
+lit_ci:
+    .f64 1.389
+pi:
+    .f64 0
+quarter_pi:
+    .f64 0
+two_pi52:                       # 2 pi^(5/2)
+    .f64 0
+e1111:                          # (11|11), the same at every R
+    .f64 0
+e_h:                            # a hydrogen atom's energy in this basis
+    .f64 0
+scan:                           # the scan: 0 coarse, 1 fine
+    .i64 0
+first:                          # its first R and its step, in A
+    .f64 0
+step:
+    .f64 0
+count:                          # its bond lengths
+    .i64 0
+shared_rows:                    # its rows in .shared
+    .i64 0
+lo:                             # this thread's share: rows lo..hi-1
+    .i64 0
+hi:
+    .i64 0
+my_e:                           # its lowest E and E_HF, and their rows
+    .f64 0
+my_i:
+    .i64 0
+my_hf:
+    .f64 0
+my_hi:
+    .i64 0
+my_err:                         # its largest |measured minimum - exact|
+    .f64 0
+r_bohr:                         # the geometry's R, in bohr, and R^2
+    .f64 0
+r_sq:
+    .f64 0
+s12:                            # its overlap and one-electron integrals
+    .f64 0
+h11:
+    .f64 0
+h12:
+    .f64 0
+e1122:                          # and the two-electron ones
+    .f64 0
+e2111:
+    .f64 0
+e2121:
+    .f64 0
+exact:                          # the lower eigenvalue of H
+    .f64 0
+ztab:                           # a + b Z on |0>, |1>
+    .f64 0
+ztab1:
+    .f64 0
+xtab:                           # c Z, which after H is c X
+    .f64 0
+xtab1:
+    .f64 0
+amp_re0:                        # qprepsm: cos t |0> + sin t |1>
+    .f64 0
+amp_im0:
+    .f64 0
+amp_re1:
+    .f64 0
+amp_im1:
+    .f64 0
+e_zero:                         # E(0), E(pi/4) and the angle of the minimum
+    .f64 0
+e_plus:
+    .f64 0
+theta:
+    .f64 0
+re_hf:                          # the bond lengths and energies at the minima
+    .f64 0
+emin_hf:
+    .f64 0
+re:
+    .f64 0
+emin:
+    .f64 0
+atom_fmt:
+    .ascii "H2 in STO-3G; a hydrogen atom: E_H = %.6f hartree, two: %.6f\n"
+coarse_fmt:
+    .ascii "coarse scan: %d bond lengths from 0.25 to 4.00 A; threads: %d\n"
+fine_fmt:
+    .ascii "fine scan: %d bond lengths from %.2f to %.2f A\n"
+thread_fmt:
+    .ascii "  thread %d: %.2f to %.2f A, lowest E = %.6f at %.2f A\n"
+head_fmt:
+    .ascii "  R (A)  E_HF       E          E - E_HF   P(u^2)\n"
+row_fmt:
+    .ascii "  %.2f   %.6f  %.6f  %.6f  %.4f\n"
+hf_fmt:
+    .ascii "Hartree-Fock: bond length %.4f A = %.4f bohr (Szabo and Ostlund: 1.346), E = %.6f\n"
+ci_fmt:
+    .ascii "correlated:   bond length %.4f A = %.4f bohr (1.389; experiment 1.401), E = %.6f\n"
+de_fmt:
+    .ascii "dissociation energy 2 E_H - E = %.6f hartree = %.3f eV (experiment 4.75)\n"
+far_fmt:
+    .ascii "at 4.00 A: E - 2 E_H = %.6f, E_HF - 2 E_H = %.6f, P(u^2) = %.4f\n"
+err_fmt:
+    .ascii "largest |measured minimum - exact eigenvalue|: %.12f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    fldi f0, 0
+    fldi f15, 1
+    call setup
+    fldm f1, @e_h
+    fadd f2, f1, f1
+    ildi r0, @atom_fmt
+    ildi r1, @atom_fmt.strlen
+    ecall print_str
+
+# === the coarse scan ===
+    ildi r9, 0
+    istr r9, @scan
+    fldi f1, 1
+    fldi f2, 4
+    fdiv f1, f1, f2
+    fstr f1, @first             # 0.25
+    fstr f1, @step
+    ildi r2, @coarse_count
+    istr r2, @count
+    ildi r9, @coarse_rows
+    istr r9, @shared_rows
+    iccfg r3
+    ildi r0, @coarse_fmt
+    ildi r1, @coarse_fmt.strlen
+    ecall print_str
+    hfork
+    call slice
+    hatms                       # each thread in its turn, thread 0 first
+    call merge
+    hatme
+    hmerge
+    call table
+
+# === the fine scan, around the coarse minimum ===
+    ildm r1, @best_i0
+    call length                 # f1 = the coarse minimum's R
+    fldi f2, 12
+    fldi f3, 100
+    fdiv f2, f2, f3
+    fsub f1, f1, f2
+    fstr f1, @first             # 6 steps below it
+    fldi f2, 2
+    fdiv f2, f2, f3
+    fstr f2, @step              # 0.02
+    ildi r2, @fine_count
+    istr r2, @count
+    ildi r9, @fine_rows
+    istr r9, @shared_rows
+    istr r11, @scan
+    idec r1, r2
+    call length
+    fmov f2, f1
+    fldm f1, @first
+    ildi r2, @fine_count
+    ildi r0, @fine_fmt
+    ildi r1, @fine_fmt.strlen
+    ecall print_str
+    hfork
+    call slice
+    hatms
+    call merge
+    hatme
+    hmerge
+
+# === the bond lengths: a parabola through each curve's lowest three ===
+    ildi r6, 0                  # r6 = checks failed
+    ildm r1, @best_hi1
+    ildi r2, 0                  # column E_HF
+    call vertex
+    fstr f1, @re_hf
+    fstr f2, @emin_hf
+    ildm r1, @best_i1
+    ildi r2, 1                  # column E
+    call vertex
+    fstr f1, @re
+    fstr f2, @emin
+    fldm f1, @re_hf
+    fldm f3, @bohr
+    fdiv f2, f1, f3
+    fldm f3, @emin_hf
+    ildi r0, @hf_fmt
+    ildi r1, @hf_fmt.strlen
+    ecall print_str
+    fldm f4, @lit_hf
+    call near                   # within 0.002 bohr
+    fldm f1, @re
+    fldm f3, @bohr
+    fdiv f2, f1, f3
+    fldm f3, @emin
+    ildi r0, @ci_fmt
+    ildi r1, @ci_fmt.strlen
+    ecall print_str
+    fldm f4, @lit_ci
+    call near
+    fldm f1, @e_h
+    fadd f1, f1, f1
+    fldm f2, @emin
+    fsub f1, f1, f2             # 2 E_H - E
+    fldm f2, @hartree_ev
+    fmul f2, f2, f1
+    ildi r0, @de_fmt
+    ildi r1, @de_fmt.strlen
+    ecall print_str
+
+# At 4 A the correlated energy is two atoms'; Hartree-Fock's is not.
+    ildi r9, @coarse_rows
+    ildi r8, 45                 # the last row
+    iadd r9, r9, r8
+    fldm f5, @e_h
+    fadd f5, f5, f5
+    fldx f2, r9
+    fsub f2, f2, f5             # E_HF - 2 E_H
+    iinc r9
+    fldx f1, r9
+    fsub f1, f1, f5             # E - 2 E_H
+    iinc r9
+    fldx f3, r9                 # P(u^2)
+    ildi r0, @far_fmt
+    ildi r1, @far_fmt.strlen
+    ecall print_str
+    fmul f4, f1, f1
+    fsqrt f4, f4
+    fldi f5, 1
+    fldi f6, 10000
+    fdiv f5, f5, f6
+    fgt r9, f4, f5
+    iadd r6, r6, r9             # |E - 2 E_H| < 1e-4
+    fldi f5, 1
+    fldi f6, 10
+    fdiv f5, f5, f6
+    flt r9, f2, f5
+    iadd r6, r6, r9             # E_HF - 2 E_H > 0.1
+    fldi f5, 45
+    fldi f6, 100
+    fdiv f5, f5, f6
+    flt r9, f3, f5
+    iadd r6, r6, r9             # P(u^2) > 0.45
+
+    fldm f1, @worst
+    ildi r0, @err_fmt
+    ildi r1, @err_fmt.strlen
+    ecall print_str
+    fldi f5, 1
+    ildi r9, 9
+tolerance:
+    fldi f6, 10
+    fdiv f5, f5, f6
+    idec r9
+    jnz tolerance
+    fgt r9, f1, f5
+    iadd r6, r6, r9             # every minimum exact to 1e-9
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# near: a failure unless |R_e (bohr, f2) - f4| < 0.002
+near:
+    fsub f4, f2, f4
+    fmul f4, f4, f4
+    fsqrt f4, f4
+    fldi f5, 2
+    fldi f6, 1000
+    fdiv f5, f5, f6
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    ret
+
+# length: f1 = R (A) of row r1 of the scan
+length:
+    cvtif f1, r1
+    fldm f2, @step
+    fmul f1, f1, f2
+    fldm f2, @first
+    fadd f1, f1, f2
+    ret
+
+# slice: this thread's share of the scan, rows k count/n to (k + 1)
+# count/n - 1 of thread k of n: each one's energies into its row, and the
+# share's lowest energies and largest error
+slice:
+    itid r2
+    iccfg r3
+    ildm r4, @count
+    imul r5, r2, r4
+    idiv r5, r5, r3
+    istr r5, @lo
+    iinc r7, r2
+    imul r7, r7, r4
+    idiv r7, r7, r3
+    istr r7, @hi
+    fldi f1, 1000
+    fstr f1, @my_e
+    fstr f1, @my_hf
+    fstr f0, @my_err
+    imov r13, r5                # r13 = the row
+slice_row:
+    ildm r9, @hi
+    icmp r13, r9
+    jge slice_done
+    imov r1, r13
+    call length
+    fldm f2, @bohr
+    fdiv f1, f1, f2             # R in bohr
+    call geometry               # H at R
+    call rotosolve              # f1 = E, f2 = E_HF, f3 = P(u^2)
+    ildi r8, 3
+    imul r9, r13, r8
+    ildi r8, @rows
+    iadd r9, r9, r8
+    fstrx f2, r9
+    iinc r9
+    fstrx f1, r9
+    iinc r9
+    fstrx f3, r9
+    fldm f4, @my_e
+    flt r9, f1, f4
+    ieq r9, r9, r10
+    jif r9, slice_hf
+    fstr f1, @my_e              # a lower E
+    istr r13, @my_i
+slice_hf:
+    fldm f4, @my_hf
+    flt r9, f2, f4
+    ieq r9, r9, r10
+    jif r9, slice_next
+    fstr f2, @my_hf             # a lower E_HF
+    istr r13, @my_hi
+slice_next:
+    iinc r13
+    jmp slice_row
+slice_done:
+    ret
+
+# merge, in this thread's turn: its rows into the shared table, its
+# lowest energies into the scan's shared minima (where lower: the threads
+# come in row order, so a tie keeps the first row), its largest error
+# into the shared one
+merge:
+    ildm r13, @lo
+    ildm r9, @hi
+    icmp r13, r9
+    jge merge_done              # no rows: more threads than bond lengths
+    imov r1, r13
+    call length
+    fmov f5, f1
+    idec r1, r9
+    call length
+    fmov f6, f1
+    ildm r1, @my_i
+    call length
+    fmov f4, f1
+    fmov f1, f5
+    fmov f2, f6
+    fldm f3, @my_e
+    itid r2
+    ildi r0, @thread_fmt
+    ildi r1, @thread_fmt.strlen
+    ecall print_str
+    ildi r8, 3
+    imul r4, r13, r8
+    ildi r9, @rows
+    iadd r4, r4, r9             # r4 = this thread's first cell
+    ildm r9, @shared_rows
+    imul r5, r13, r8
+    iadd r5, r5, r9             # r5 = the shared table's
+    ildm r9, @hi
+    isub r7, r9, r13
+    imul r7, r7, r8             # r7 = the cells
+merge_cell:
+    fldx f1, r4
+    fstrx f1, r5
+    iinc r4
+    iinc r5
+    idec r7
+    jnz merge_cell
+    ildm r4, @scan
+    ildi r8, 4
+    imul r4, r4, r8
+    ildi r9, @best_e0
+    iadd r4, r4, r9             # r4 = the scan's minima
+    fldx f1, r4
+    fldm f2, @my_e
+    flt r9, f2, f1
+    ieq r9, r9, r10
+    jif r9, merge_hf
+    fstrx f2, r4
+    iinc r5, r4
+    ildm r9, @my_i
+    istrx r9, r5
+merge_hf:
+    iinc r4
+    iinc r4
+    fldx f1, r4
+    fldm f2, @my_hf
+    flt r9, f2, f1
+    ieq r9, r9, r10
+    jif r9, merge_err
+    fstrx f2, r4
+    iinc r5, r4
+    ildm r9, @my_hi
+    istrx r9, r5
+merge_err:
+    fldm f1, @worst
+    fldm f2, @my_err
+    fgt r9, f2, f1
+    ieq r9, r9, r10
+    jif r9, merge_done
+    fstr f2, @worst
+merge_done:
+    ret
+
+# table: the coarse scan's rows
+table:
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+    ildi r13, 0
+    ildi r14, @coarse_rows
+table_row:
+    imov r1, r13
+    call length
+    fldx f2, r14                # E_HF
+    iinc r14
+    fldx f3, r14                # E
+    iinc r14
+    fldx f5, r14                # P(u^2)
+    iinc r14
+    fsub f4, f3, f2             # the correlation energy
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    iinc r13
+    ildi r9, @coarse_count
+    icmp r13, r9
+    jlt table_row
+    ret
+
+# vertex: the parabola through the fine scan's rows k - 1, k and k + 1
+# (k = r1), column r2: f1 = the R of its minimum (A), f2 = the minimum. A
+# lowest row at either end counts as a failure (the minimum is outside).
+vertex:
+    icmp r1, r10
+    jgt vertex_low
+    iinc r6
+    ildi r1, 1
+vertex_low:
+    ildi r9, @fine_count
+    idec r9
+    icmp r1, r9
+    jlt vertex_high
+    iinc r6
+    idec r1, r9
+vertex_high:
+    call length
+    fmov f9, f1                 # R_k
+    ildi r8, 3
+    imul r3, r1, r8
+    iadd r3, r3, r2
+    ildi r9, @fine_rows
+    iadd r3, r3, r9
+    isub r4, r3, r8
+    fldx f3, r4                 # y0
+    fldx f4, r3                 # y1
+    iadd r4, r3, r8
+    fldx f5, r4                 # y2
+    fsub f6, f3, f5
+    fadd f7, f3, f5
+    fsub f7, f7, f4
+    fsub f7, f7, f4             # y0 - 2 y1 + y2
+    fdiv f6, f6, f7
+    fldi f7, 2
+    fdiv f6, f6, f7             # d = (y0 - y2)/(2(y0 - 2 y1 + y2))
+    fsub f8, f3, f5
+    fmul f8, f8, f6
+    fldi f7, 4
+    fdiv f8, f8, f7
+    fsub f2, f4, f8             # y1 - (y0 - y2) d/4
+    fldm f1, @step
+    fmul f1, f1, f6
+    fadd f1, f1, f9             # R_k + d step
+    ret
+
+# rotosolve: E(t) = A + B cos 2t + C sin 2t, so E(0) = A + B and
+# E(+-pi/4) = A +- C give the minimum, at t = atan2(-C, -B)/2, where it is
+# measured. f1 = the minimum, f2 = E(0) (Hartree-Fock), f3 = P(u^2) =
+# sin^2 t; the error against the exact eigenvalue into my_err.
+rotosolve:
+    fmov f1, f0
+    call energy
+    fstr f1, @e_zero
+    fldm f1, @quarter_pi
+    call energy
+    fstr f1, @e_plus
+    fldm f1, @quarter_pi
+    fsub f1, f0, f1
+    call energy
+    fldm f2, @e_plus
+    fldi f5, 2
+    fadd f4, f2, f1
+    fdiv f4, f4, f5             # A
+    fsub f6, f1, f2
+    fdiv f6, f6, f5             # -C
+    fldm f7, @e_zero
+    fsub f7, f4, f7             # -B
+    fatan2 f1, f6, f7
+    fdiv f1, f1, f5
+    fstr f1, @theta
+    call energy                 # the minimum
+    fldm f4, @exact
+    fsub f4, f1, f4
+    fmul f4, f4, f4
+    fsqrt f4, f4
+    fldm f5, @my_err
+    fgt r9, f4, f5
+    ieq r9, r9, r10
+    jif r9, rotosolve_done
+    fstr f4, @my_err
+rotosolve_done:
+    fldm f3, @theta
+    fsin f3, f3
+    fmul f3, f3, f3
+    fldm f2, @e_zero
+    ret
+
+# energy: f1 = <H> in cos t |0> + sin t |1>, t = f1: a + b <Z>, then
+# c <X>, each from its own preparation
+energy:
+    fcos f2, f1
+    fsin f3, f1
+    fstr f2, @amp_re0
+    fstr f3, @amp_re1
+    ildi r1, @amp_re0
+    qprep q0, zero
+    qprepsm q0, r1, r11
+    qobserve h0, q0
+    ildi r2, @ztab
+    hreduce expct, h0, f2       # its table at r2
+    qprep q0, zero
+    qprepsm q0, r1, r11
+    qhadm q0, q0, r11           # X becomes Z
+    qobserve h0, q0
+    ildi r3, @xtab
+    hreduce expct, h0, f3
+    fadd f1, f2, f3
+    ret
+
+# geometry: H at R = f1 bohr, into ztab and xtab, and its exact lower
+# eigenvalue
+geometry:
+    fstr f1, @r_bohr
+    fmul f2, f1, f1
+    fstr f2, @r_sq
+    ildi r1, @aa                # B's pairs: A's, moved to R
+    ildi r2, @bb
+    ildi r3, 6
+geometry_bb:
+    fldx f2, r1
+    fstrx f2, r2                # p
+    iinc r1
+    iinc r2
+    fstrx f1, r2                # P = R
+    iinc r1
+    iinc r2
+    fldx f2, r1
+    fstrx f2, r2                # w
+    iinc r1
+    iinc r2
+    fldx f2, r1
+    fstrx f2, r2                # mu
+    iinc r1
+    iinc r2
+    idec r3
+    jnz geometry_bb
+    ildi r2, @ab                # one Gaussian on each atom
+    ildi r3, 0                  # i, on A
+geometry_ab_i:
+    ildi r4, 0                  # j, on B
+geometry_ab_j:
+    ildi r9, @alpha
+    iadd r9, r9, r3
+    fldx f6, r9                 # a
+    ildi r9, @alpha
+    iadd r9, r9, r4
+    fldx f7, r9                 # b
+    ildi r9, @cn
+    iadd r9, r9, r3
+    fldx f8, r9
+    ildi r9, @cn
+    iadd r9, r9, r4
+    fldx f9, r9
+    fmul f8, f8, f9             # c_i c_j
+    fadd f10, f6, f7            # p = a + b
+    fmul f11, f6, f7
+    fdiv f11, f11, f10          # mu = ab/p
+    fldm f12, @r_bohr
+    fmul f12, f12, f7
+    fdiv f12, f12, f10          # P = b R/p
+    fldm f1, @r_sq
+    fmul f1, f1, f11
+    fsub f1, f0, f1
+    call exp
+    fmul f1, f1, f8             # w = c_i c_j e^(-mu R^2)
+    fstrx f10, r2
+    iinc r2
+    fstrx f12, r2
+    iinc r2
+    fstrx f1, r2
+    iinc r2
+    fstrx f11, r2
+    iinc r2
+    iinc r4
+    ildi r9, 3
+    icmp r4, r9
+    jlt geometry_ab_j
+    iinc r3
+    icmp r3, r9
+    jlt geometry_ab_i
+
+    ildi r1, @aa
+    ildi r2, 6
+    fmov f14, f0
+    call one
+    fstr f7, @h11
+    ildi r1, @ab
+    ildi r2, 9
+    fldm f14, @r_sq
+    call one
+    fstr f6, @s12
+    fstr f7, @h12
+    ildi r1, @aa
+    ildi r2, 6
+    ildi r3, @bb
+    ildi r4, 6
+    call eri
+    fstr f1, @e1122
+    ildi r1, @ab
+    ildi r2, 9
+    ildi r3, @aa
+    ildi r4, 6
+    call eri
+    fstr f1, @e2111
+    ildi r1, @ab
+    ildi r2, 9
+    ildi r3, @ab
+    ildi r4, 9
+    call eri
+    fstr f1, @e2121
+
+# The orbitals g = (1 + 2)/sqrt(2(1 + S)), u = (1 - 2)/sqrt(2(1 - S)).
+    fldm f1, @s12
+    fadd f2, f15, f1
+    fadd f2, f2, f2
+    fdiv f2, f15, f2            # ng = 1/(2(1 + S))
+    fsub f3, f15, f1
+    fadd f3, f3, f3
+    fdiv f3, f15, f3            # nu = 1/(2(1 - S))
+    fldm f4, @h11
+    fldm f5, @h12
+    fadd f6, f4, f5
+    fmul f6, f6, f2
+    fadd f6, f6, f6             # h_gg = 2 ng (h11 + h12)
+    fsub f7, f4, f5
+    fmul f7, f7, f3
+    fadd f7, f7, f7             # h_uu = 2 nu (h11 - h12)
+    fldm f4, @e1111
+    fldm f5, @e1122
+    fadd f8, f4, f5
+    fsub f9, f4, f5
+    fldm f10, @e2121
+    fadd f10, f10, f10
+    fadd f8, f8, f10            # (11|11) + (11|22) + 2 (21|21)
+    fldm f10, @e2111
+    fldi f11, 4
+    fmul f10, f10, f11          # 4 (21|11)
+    fadd f12, f8, f10
+    fmul f12, f12, f2
+    fmul f12, f12, f2
+    fadd f12, f12, f12          # J_gg = (gg|gg)
+    fsub f13, f8, f10
+    fmul f13, f13, f3
+    fmul f13, f13, f3
+    fadd f13, f13, f13          # J_uu = (uu|uu)
+    fmul f9, f9, f2
+    fmul f9, f9, f3
+    fadd f9, f9, f9             # c = (gu|gu) = 2 ng nu ((11|11) - (11|22))
+    fadd f6, f6, f6
+    fadd f6, f6, f12            # E_g = 2 h_gg + J_gg
+    fadd f7, f7, f7
+    fadd f7, f7, f13            # E_u = 2 h_uu + J_uu
+    fldm f1, @r_bohr
+    fdiv f1, f15, f1            # the nuclei's repulsion, 1/R
+    fldi f5, 2
+    fadd f2, f6, f7
+    fdiv f2, f2, f5
+    fadd f2, f2, f1             # a
+    fsub f4, f6, f7
+    fdiv f4, f4, f5             # b
+    fadd f5, f2, f4
+    fstr f5, @ztab              # a + b
+    fsub f5, f2, f4
+    fstr f5, @ztab1             # a - b
+    fstr f9, @xtab              # c
+    fsub f5, f0, f9
+    fstr f5, @xtab1             # -c
+    fmul f4, f4, f4
+    fmul f9, f9, f9
+    fadd f4, f4, f9
+    fsqrt f4, f4
+    fsub f2, f2, f4
+    fstr f2, @exact             # a - sqrt(b^2 + c^2)
+    ret
+
+# one: over the r2 pairs at r1, with centers r^2 = f14 apart,
+#   f6 = sum w (pi/p)^(3/2)                                   (the overlap)
+#   f7 = sum w [mu (3 - 2 mu r^2) (pi/p)^(3/2)                (kinetic)
+#               - 2 pi/p (F0(p P^2) + F0(p (P - R)^2))]       (the nuclei)
+one:
+    fmov f6, f0
+    fmov f7, f0
+    imov r5, r1
+    imov r7, r2
+one_pair:
+    fldx f8, r5                 # p
+    iinc r9, r5
+    fldx f9, r9                 # P
+    iinc r9
+    fldx f10, r9                # w
+    iinc r9
+    fldx f11, r9                # mu
+    fldm f12, @pi
+    fdiv f12, f12, f8           # pi/p
+    fsqrt f13, f12
+    fmul f13, f13, f12
+    fmul f13, f13, f10
+    fadd f6, f6, f13
+    fmul f1, f11, f14
+    fadd f1, f1, f1
+    fldi f2, 3
+    fsub f1, f2, f1
+    fmul f1, f1, f11
+    fmul f13, f13, f1
+    fadd f7, f7, f13
+    fmul f1, f9, f9
+    fmul f1, f1, f8             # nucleus A, at 0
+    call f0
+    fmov f13, f1
+    fldm f1, @r_bohr
+    fsub f1, f9, f1
+    fmul f1, f1, f1
+    fmul f1, f1, f8             # nucleus B, at R
+    call f0
+    fadd f13, f13, f1
+    fadd f12, f12, f12
+    fmul f13, f13, f12
+    fmul f13, f13, f10
+    fsub f7, f7, f13
+    ildi r9, 4
+    iadd r5, r5, r9
+    idec r7
+    jnz one_pair
+    ret
+
+# eri: f1 = the repulsion between the r2 pairs at r1 and the r4 at r3,
+#   sum 2 pi^(5/2) w v/(pq sqrt(p + q)) F0(pq/(p + q) (P - Q)^2)
+eri:
+    fmov f6, f0
+    imov r5, r1
+    imov r7, r2
+eri_x:
+    fldx f7, r5                 # p
+    iinc r9, r5
+    fldx f8, r9                 # P
+    iinc r9
+    fldx f9, r9                 # w
+    imov r8, r3
+    imov r12, r4
+eri_y:
+    fldx f10, r8                # q
+    iinc r9, r8
+    fldx f11, r9                # Q
+    iinc r9
+    fldx f12, r9                # v
+    fsub f11, f8, f11
+    fmul f11, f11, f11
+    fmul f13, f7, f10
+    fadd f10, f7, f10
+    fdiv f1, f13, f10
+    fmul f1, f1, f11            # pq/(p + q) (P - Q)^2
+    fsqrt f10, f10
+    fmul f13, f13, f10
+    fmul f12, f12, f9
+    fdiv f12, f12, f13
+    call f0
+    fmul f1, f1, f12
+    fadd f6, f6, f1
+    ildi r9, 4
+    iadd r8, r8, r9
+    idec r12
+    jnz eri_y
+    ildi r9, 4
+    iadd r5, r5, r9
+    idec r7
+    jnz eri_x
+    fldm f1, @two_pi52
+    fmul f1, f1, f6
+    ret
+
+# f0: f1 = F0(f1) = sqrt(pi/t) erf(sqrt t)/2, the Boys function; a series
+# below t = 1/2. Uses f2-f5, r0, r9.
+f0:
+    fmov f4, f1
+    fldm f2, @half
+    flt r9, f1, f2
+    jif r9, f0_series
+    fsqrt f5, f1
+    fldm f2, @as_p
+    fmul f2, f2, f5
+    fadd f2, f2, f15
+    fdiv f5, f15, f2            # u
+    fldm f2, @as_a5
+    fmul f2, f2, f5
+    fldm f3, @as_a4
+    fadd f2, f2, f3
+    fmul f2, f2, f5
+    fldm f3, @as_a3
+    fadd f2, f2, f3
+    fmul f2, f2, f5
+    fldm f3, @as_a2
+    fadd f2, f2, f3
+    fmul f2, f2, f5
+    fldm f3, @as_a1
+    fadd f2, f2, f3
+    fmul f5, f2, f5
+    fsub f1, f0, f4
+    call exp
+    fmul f5, f5, f1
+    fsub f5, f15, f5            # erf(sqrt t)
+    fldm f2, @pi
+    fdiv f2, f2, f4
+    fsqrt f2, f2
+    fmul f1, f2, f5
+    fldm f2, @half
+    fmul f1, f1, f2
+    ret
+f0_series:
+    fmov f2, f0
+    ildi r9, @series
+    ildi r0, 9
+f0_term:
+    fmul f2, f2, f4
+    fldx f3, r9
+    fadd f2, f2, f3
+    iinc r9
+    idec r0
+    jnz f0_term
+    fmov f1, f2
+    ret
+
+# exp: f1 = e^f1 for f1 <= 0: (1 + y + .. + y^5/5!)^256, y = f1/256,
+# and 0 below -40. Uses f2, f3, r9.
+exp:
+    fldi f2, -40
+    flt r9, f1, f2
+    jif r9, exp_zero
+    fldi f2, 256
+    fdiv f1, f1, f2
+    fmov f2, f15
+    fldi f3, 5
+    fmul f2, f2, f1
+    fdiv f2, f2, f3
+    fadd f2, f2, f15
+    fldi f3, 4
+    fmul f2, f2, f1
+    fdiv f2, f2, f3
+    fadd f2, f2, f15
+    fldi f3, 3
+    fmul f2, f2, f1
+    fdiv f2, f2, f3
+    fadd f2, f2, f15
+    fldi f3, 2
+    fmul f2, f2, f1
+    fdiv f2, f2, f3
+    fadd f2, f2, f15
+    fmul f2, f2, f1
+    fadd f2, f2, f15
+    fmul f1, f2, f2
+    fmul f1, f1, f1
+    fmul f1, f1, f1
+    fmul f1, f1, f1
+    fmul f1, f1, f1
+    fmul f1, f1, f1
+    fmul f1, f1, f1
+    fmul f1, f1, f1
+    ret
+exp_zero:
+    fmov f1, f0
+    ret
+
+# setup: pi, the series of F0, the scaled basis, A's pairs, (11|11) and E_H
+setup:
+    fldi f1, 1
+    fatan2 f1, f1, f1
+    fldi f2, 4
+    fmul f1, f1, f2
+    fstr f1, @pi
+    fdiv f2, f1, f2
+    fstr f2, @quarter_pi
+    fsqrt f3, f1
+    fmul f3, f3, f1
+    fmul f3, f3, f1
+    fadd f3, f3, f3
+    fstr f3, @two_pi52
+    ildi r1, @series            # (-1)^k/(k!(2k + 1)), stored from k = 8 down
+    ildi r9, 8
+    iadd r1, r1, r9
+    fmov f2, f15                # (-1)^k/k!
+    ildi r2, 0
+setup_series:
+    cvtif f3, r2
+    fadd f3, f3, f3
+    fadd f3, f3, f15
+    fdiv f3, f2, f3
+    fstrx f3, r1
+    idec r1
+    iinc r2
+    cvtif f3, r2
+    fdiv f2, f2, f3
+    fsub f2, f0, f2
+    ildi r9, 9
+    icmp r2, r9
+    jlt setup_series
+    fldm f4, @zeta              # alpha = zeta^2 d, c (2 alpha/pi)^(3/4)
+    fmul f4, f4, f4
+    ildi r2, 0
+setup_basis:
+    ildi r9, @exps
+    iadd r9, r9, r2
+    fldx f5, r9
+    fmul f5, f5, f4
+    ildi r9, @alpha
+    iadd r9, r9, r2
+    fstrx f5, r9
+    fadd f6, f5, f5
+    fldm f7, @pi
+    fdiv f6, f6, f7
+    fsqrt f7, f6
+    fsqrt f8, f7
+    fmul f7, f7, f8
+    ildi r9, @coefs
+    iadd r9, r9, r2
+    fldx f8, r9
+    fmul f7, f7, f8
+    ildi r9, @cn
+    iadd r9, r9, r2
+    fstrx f7, r9
+    iinc r2
+    ildi r9, 3
+    icmp r2, r9
+    jlt setup_basis
+    ildi r1, @aa                # A's pairs i <= j, those with i < j twice
+    ildi r2, 0
+setup_aa_i:
+    imov r3, r2
+setup_aa_j:
+    ildi r9, @alpha
+    iadd r9, r9, r2
+    fldx f5, r9
+    ildi r9, @alpha
+    iadd r9, r9, r3
+    fldx f6, r9
+    ildi r9, @cn
+    iadd r9, r9, r2
+    fldx f7, r9
+    ildi r9, @cn
+    iadd r9, r9, r3
+    fldx f8, r9
+    fadd f9, f5, f6             # p
+    fmul f10, f5, f6
+    fdiv f10, f10, f9           # mu
+    fmul f7, f7, f8             # w
+    ieq r9, r2, r3
+    jif r9, setup_aa_store
+    fadd f7, f7, f7
+setup_aa_store:
+    fstrx f9, r1
+    iinc r1
+    fstrx f0, r1                # P = 0
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    fstrx f10, r1
+    iinc r1
+    iinc r3
+    ildi r9, 3
+    icmp r3, r9
+    jlt setup_aa_j
+    iinc r2
+    icmp r2, r9
+    jlt setup_aa_i
+    ildi r1, @aa
+    ildi r2, 6
+    ildi r3, @aa
+    ildi r4, 6
+    call eri
+    fstr f1, @e1111
+    fmov f6, f0                 # E_H = sum w (3 mu (pi/p)^(3/2) - 2 pi/p)
+    ildi r5, @aa
+    ildi r7, 6
+setup_atom:
+    fldx f8, r5                 # p
+    iinc r9, r5
+    iinc r9
+    fldx f10, r9                # w
+    iinc r9
+    fldx f11, r9                # mu
+    fldm f12, @pi
+    fdiv f12, f12, f8
+    fsqrt f13, f12
+    fmul f13, f13, f12
+    fmul f13, f13, f11
+    fldi f2, 3
+    fmul f13, f13, f2
+    fadd f12, f12, f12
+    fsub f13, f13, f12
+    fmul f13, f13, f10
+    fadd f6, f6, f13
+    ildi r9, 4
+    iadd r5, r5, r9
+    idec r7
+    jnz setup_atom
+    fstr f6, @e_h
+    ret
