@@ -1,0 +1,372 @@
+# examples/error_correction/phaseflip_code.cqam
+# The three-qubit phase-flip code: the bit-flip code seen through
+# Hadamards, and how a code corrects errors that are not flips at all.
+#
+# A phase flip Z leaves |0> and |1> alone and swaps |+> and |->: it is a
+# bit flip in the Hadamard basis. So the code encodes a|0> + b|1> as
+# a|+++> + b|---> (the bit-flip code's encoding, then H on the three
+# qubits). To look for errors it turns the H basis back into the
+# computational one, where a Z on qubit i has become an X on it, and the
+# bit-flip code's parity checks and correction, unchanged, find and undo
+# it (bitflip_code.cqam).
+#
+# Errors need not be flips. A small rotation Rz(0.5) of one qubit is
+# cos(0.25) I - i sin(0.25) Z, up to a phase: a superposition of "no
+# error" and "Z". The parity checks split it: reading them finds no error
+# with probability cos^2(0.25) and a Z with sin^2(0.25), and each outcome
+# gets its own correction. The continuous error becomes one of a finite
+# set (the errors are digitized), and the state comes back whole. Here
+# the correction is coherent, a perm controlled by the ancillas, which
+# are read at the end, with the result.
+#
+# The price: the code sees phase flips only. An X on a data qubit leaves
+# the checks alone and turns a|+++> + b|---> into a|+++> - b|--->: a
+# logical Z that no syndrome reveals. (In the bit-flip code a Z does the
+# same.) Shor's nine-qubit code nests the two codes to correct either.
+#
+# Register-level: encoding, syndrome extraction and correction are perm
+# kernels, the Hadamards one qhadm on the three data qubits, and each
+# error one diag kernel (or a qflip). The qubit is cos(0.55)|0> +
+# e^(0.7i) sin(0.55)|1>, from qprepsm; after decoding, Rz(-0.7) and
+# Ry(-1.1) undo the preparation, and the data qubits read 000 exactly
+# when it was recovered.
+#
+# qubits: 5 (fixed: three data qubits 0-2, two ancillas 3-4); runs on: simulator, qpu
+# expect: no error: syndrome 00; P(recovered) = 1.0000
+# expect: Z on qubit 0: syndrome 10, the phase flip found and undone; P(recovered) = 1.0000
+# expect: Z on qubit 1: syndrome 11, the phase flip found and undone; P(recovered) = 1.0000
+# expect: Z on qubit 2: syndrome 01, the phase flip found and undone; P(recovered) = 1.0000
+# expect: Rz(0.5) on qubit 1: syndrome 11 with P = 0.0612 (sin^2(0.25) = 0.0612), else 00; either way P(recovered) = 1.0000
+# expect: X on qubit 0: syndrome 00, unseen: a logical Z; P(recovered) = 0.2057 = |<psi|Z|psi>|^2 = 0.2057
+# expect: check: ok
+# also: --shots 1000
+# also: --backend mock
+#! qubits 5
+
+.equ encode, 1024               # perms: 32 entries each
+.equ syndrome, 1056
+.equ correct, 1088
+.equ ancilla0, 1200             # observables: bit a0 of k
+.equ ancilla1, 1232             # bit a1
+.equ found_q1, 1264             # 1 where a0 a1 = 11, qubit 1's syndrome
+.equ data_zero, 1296            # 1 where d0 d1 d2 = 000
+.equ error, 1400                # the error's diagonal: 64 cells
+
+.data
+amps:                           # qprepsm: cos(0.55), 0; e^(0.7i) sin(0.55)
+    .f64 0, 0, 0, 0
+theta:
+    .f64 1.1
+phi:
+    .f64 0.7
+angles:                         # each case's error: e^(i angle) on |1> of
+    .f64 0, 3.141592653589793, 3.141592653589793, 3.141592653589793, 0.5, 0
+zmasks:                         # the qubit these bits of k name (qubit 0: 16)
+    .i64 0, 16, 8, 4, 8, 0
+xmasks:                         # and a flip of these (qubit i: bit i)
+    .i64 0, 0, 0, 0, 0, 1
+tolerance:                      # on a probability (a QPU estimates it from shots)
+    .f64 0.05
+state_msg:
+    .ascii "a|0> + b|1> = cos(0.55)|0> + e^(0.7i) sin(0.55)|1>, encoded as a|+++> + b|--->\n"
+none_fmt:
+    .ascii "  no error: syndrome %d%d; P(recovered) = %.4f\n"
+z_fmt:
+    .ascii "  Z on qubit %d: syndrome %d%d, the phase flip found and undone; P(recovered) = %.4f\n"
+rotation_fmt:
+    .ascii "  Rz(0.5) on qubit 1: syndrome 11 with P = %.4f (sin^2(0.25) = %.4f), else 00; either way P(recovered) = %.4f\n"
+x_fmt:
+    .ascii "  X on qubit 0: syndrome %d%d, unseen: a logical Z; P(recovered) = %.4f = |<psi|Z|psi>|^2 = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    ildi r14, 32               # N
+    call tables
+    ildi r0, @state_msg
+    ildi r1, @state_msg.strlen
+    ecall print_str
+
+    ildi r13, 0                # which error
+each_error:
+    call build_error
+    ildi r9, @xmasks
+    iadd r9, r9, r13
+    ildx r15, r9
+    call run                   # r2, r3 = the syndrome; f1 = P(recovered), f8 = P(11)
+    imov r5, r2
+    imov r7, r3
+    ildi r4, -1                # the qubit whose syndrome is expected: none
+    icmpi r13, 0
+    jeq show_none
+    icmpi r13, 4
+    jeq show_rotation
+    icmpi r13, 5
+    jeq show_x
+    idec r2, r13               # Z on qubit r13 - 1
+    imov r3, r5
+    imov r4, r7
+    ildi r0, @z_fmt
+    ildi r1, @z_fmt.strlen
+    ecall print_str
+    idec r4, r13
+    jmp check_recovered
+show_none:
+    ildi r0, @none_fmt
+    ildi r1, @none_fmt.strlen
+    ecall print_str
+    jmp check_recovered
+show_rotation:
+    fmov f3, f1
+    ildi r9, @angles
+    iadd r9, r9, r13
+    fldx f4, r9
+    fldi f5, 2
+    fdiv f4, f4, f5
+    fsin f2, f4
+    fmul f2, f2, f2            # sin^2(0.25)
+    fmov f1, f8
+    ildi r0, @rotation_fmt
+    ildi r1, @rotation_fmt.strlen
+    ecall print_str
+    fsub f4, f1, f2
+    call within
+    fmov f1, f3
+    jmp check_after            # the syndrome is a mixture: no bits to compare
+show_x:
+    fldm f4, @theta
+    fcos f2, f4
+    fmul f2, f2, f2            # <Z>^2 = cos^2(theta)
+    ildi r0, @x_fmt
+    ildi r1, @x_fmt.strlen
+    ecall print_str
+    call expect_bits
+    fsub f4, f1, f2
+    call within
+    jmp next_error
+check_recovered:
+    call expect_bits
+check_after:
+    fldi f4, 1
+    fsub f4, f1, f4
+    call within
+next_error:
+    iinc r13
+    icmpi r13, 6
+    jlt each_error
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# run: prepare, encode, the error (the diagonal at @error, a flip of the
+# mask r15), back to the bit-flip picture, extract the syndrome, correct,
+# decode, undo the preparation; r2, r3 = the ancillas rounded to bits,
+# f1 = P(000), f8 = P(syndrome 11)
+run:
+    qprep q0, zero
+    ildi r1, @amps
+    qprepsm q0, r1, r11        # qubit 0 only
+    ildi r1, @encode
+    qkernel perm, q0, q0, r1, r14
+    ildi r5, 7                 # the data qubits
+    qhadm q0, q0, r5           # a|+++> + b|--->
+    ildi r1, @error
+    qkernel diag, q0, q0, r1, r14
+    qflip q0, q0, r15
+    qhadm q0, q0, r5           # a Z on a data qubit is now an X
+    ildi r1, @syndrome
+    qkernel perm, q0, q0, r1, r14
+    ildi r1, @correct
+    qkernel perm, q0, q0, r1, r14
+    ildi r1, @encode
+    qkernel perm, q0, q0, r1, r14   # decode
+    fldm f4, @phi
+    fldi f5, 0
+    fsub f4, f5, f4
+    qrot q0, q0, r10, z, f4
+    fldm f4, @theta
+    fsub f4, f5, f4
+    qrot q0, q0, r10, y, f4
+    qobserve h0, q0
+    ildi r1, @data_zero
+    hreduce expct, h0, f1      # P(000): its table at r1
+    ildi r2, @ancilla0
+    hreduce expct, h0, f2      # P(a0 = 1)
+    ildi r3, @ancilla1
+    hreduce expct, h0, f3
+    ildi r8, @found_q1
+    hreduce expct, h0, f8
+    fldi f4, 1
+    fldi f5, 2
+    fdiv f4, f4, f5            # 1/2: round the probabilities to bits
+    fgt r2, f2, f4
+    fgt r3, f3, f4
+    ret
+
+# build_error: the diagonal e^(i angle) on the |1> of the qubit that case
+# r13 names
+build_error:
+    ildi r9, @angles
+    iadd r9, r9, r13
+    fldx f7, r9
+    ildi r9, @zmasks
+    iadd r9, r9, r13
+    ildx r5, r9
+    ildi r4, 0
+    ildi r1, @error
+build_error_k:
+    fldi f4, 0
+    iand r9, r4, r5
+    jif r9, build_error_on
+    jmp build_error_store
+build_error_on:
+    fmov f4, f7
+build_error_store:
+    fcos f5, f4
+    fstrx f5, r1
+    iinc r1
+    fsin f5, f4
+    fstrx f5, r1
+    iinc r1
+    iinc r4
+    icmp r4, r14
+    jlt build_error_k
+    ret
+
+# expect_bits: a failure unless (r5, r7) is the syndrome of a flip of
+# qubit r4, 00 for r4 = -1
+expect_bits:
+    ildi r8, 0
+    ildi r9, 0
+    icmpi r4, 0
+    jlt expect_compare
+    icmpi r4, 2
+    jeq expect_q2
+    ildi r8, 1                 # qubit 0: 10; qubit 1: 11
+    icmpi r4, 1
+    jne expect_compare
+    ildi r9, 1
+    jmp expect_compare
+expect_q2:
+    ildi r9, 1                 # qubit 2: 01
+expect_compare:
+    ieq r8, r8, r5
+    ieq r9, r9, r7
+    iand r8, r8, r9
+    ieq r8, r8, r10
+    iadd r6, r6, r8
+    ret
+
+# tables: the three perms, the observables, the amplitudes
+tables:
+    ildi r4, 0                 # k = d0 d1 d2 a0 a1
+tables_k:
+    ishr r1, r4, 4
+    iand r1, r1, r11           # d0
+    ishr r2, r4, 3
+    iand r2, r2, r11           # d1
+    ishr r3, r4, 2
+    iand r3, r3, r11           # d2
+    ishr r5, r4, 1
+    iand r5, r5, r11           # a0
+    iand r7, r4, r11           # a1
+    imov r9, r4                # encode: d0 flips d1 and d2
+    jif r1, tables_flip12
+    jmp tables_encode
+tables_flip12:
+    ildi r8, 12
+    ixor r9, r9, r8
+tables_encode:
+    ildi r8, @encode
+    iadd r8, r8, r4
+    istrx r9, r8
+    ixor r8, r1, r2            # syndrome: a0 ^= d0 d1, a1 ^= d1 d2
+    ishl r8, r8, 1
+    ixor r9, r2, r3
+    ior r8, r8, r9
+    ixor r9, r4, r8
+    ildi r8, @syndrome
+    iadd r8, r8, r4
+    istrx r9, r8
+    ishl r9, r5, 1             # correct: flip the qubit the ancillas name
+    ior r9, r9, r7
+    ildi r8, 0
+    icmpi r9, 2
+    jne tables_c11
+    ildi r8, 16                # 10: qubit 0
+tables_c11:
+    icmpi r9, 3
+    jne tables_c01
+    ildi r8, 8                 # 11: qubit 1
+tables_c01:
+    icmpi r9, 1
+    jne tables_correct
+    ildi r8, 4                 # 01: qubit 2
+tables_correct:
+    ixor r9, r4, r8
+    ildi r8, @correct
+    iadd r8, r8, r4
+    istrx r9, r8
+    cvtif f4, r5
+    ildi r8, @ancilla0
+    iadd r8, r8, r4
+    fstrx f4, r8
+    cvtif f4, r7
+    ildi r8, @ancilla1
+    iadd r8, r8, r4
+    fstrx f4, r8
+    iand r9, r5, r7
+    cvtif f4, r9
+    ildi r8, @found_q1
+    iadd r8, r8, r4
+    fstrx f4, r8
+    fldi f4, 0
+    icmpi r4, 4
+    jge tables_zero
+    fldi f4, 1                 # d0 d1 d2 = 000
+tables_zero:
+    ildi r8, @data_zero
+    iadd r8, r8, r4
+    fstrx f4, r8
+    iinc r4
+    icmp r4, r14
+    jlt tables_k
+    fldm f4, @theta            # a = cos(theta/2), b = e^(i phi) sin(theta/2)
+    fldi f5, 2
+    fdiv f4, f4, f5
+    fcos f5, f4
+    fstr f5, @amps
+    fsin f4, f4
+    fldm f5, @phi
+    fcos f6, f5
+    fmul f6, f6, f4
+    ildi r8, @amps
+    iinc r8
+    iinc r8
+    fstrx f6, r8
+    fsin f6, f5
+    fmul f6, f6, f4
+    iinc r8
+    fstrx f6, r8
+    ret
+
+# within: count a failure unless |f4| is within the tolerance
+within:
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    ret

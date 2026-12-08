@@ -125,6 +125,7 @@ classically, and checks that the two agree.
 | Program | What it shows |
 |---------|---------------|
 | `bitflip_code.cqam` | a qubit spread over three: parity checks find a flip without reading the state, and undo it; two flips defeat the code |
+| `phaseflip_code.cqam` | the bit-flip code through Hadamards corrects phase flips; a small rotation is digitized and corrected; an X slips through as a logical Z |
 
 ## qpu/: programs for hardware
 
