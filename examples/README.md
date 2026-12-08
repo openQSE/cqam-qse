@@ -5,8 +5,8 @@ next to the exact value, and ends with `check: ok` or `check: failed`.
 The folders are in reading order: the tour introduces the machine, the
 protocols put a few qubits to work, the algorithms solve problems, the
 hybrid programs let measurements steer the computation, the variational
-ones tune a quantum state with a classical optimizer, and the qpu folder
-runs on hardware.
+ones tune a quantum state with a classical optimizer, the simulation ones
+evolve a state under a Hamiltonian, and the qpu folder runs on hardware.
 
 Run a program with cqam-run:
 
@@ -112,6 +112,12 @@ classically, and checks that the two agree.
 | `quantum_kernel.cqam` | data mapped to states, their overlap measured by compute-uncompute, and test points classified by it |
 | `variational_classifier.cqam` | XOR learned by a two-qubit circuit trained with parameter-shift gradients; without the entangling CZ it cannot be |
 
+## simulation/: time evolution
+
+| Program | What it shows |
+|---------|---------------|
+| `trotter.cqam` | exp(-iHt) from steps of its two parts: the first-order error halves when the steps double, the second-order error quarters |
+
 ## qpu/: programs for hardware
 
 | Program | What it shows |
@@ -123,9 +129,9 @@ classically, and checks that the two agree.
 
 The programs in `basic/`, `intermediate/`, `advanced_nothreads/` and
 `threaded/` predate these conventions: they do not all check their
-results. They are being rewritten into topic folders (`variational/`,
-`simulation/`, `error_correction/`, `noise/` and `parallel/`) and deleted
-as their replacements land.
+results. They are being rewritten into topic folders (`simulation/`,
+`error_correction/`, `noise/` and `parallel/`) and deleted as their
+replacements land.
 
 ## noise_profiles/
 

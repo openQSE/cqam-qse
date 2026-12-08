@@ -1,0 +1,284 @@
+# examples/simulation/trotter.cqam
+# Hamiltonian simulation by product formulas: exp(-iHt) for
+# H = A + B from steps of exp(-iA dt) and exp(-iB dt), and how fast the
+# error falls with the number of steps.
+#
+#   H = -sum_i Z_i Z_i+1 - sum_i X_i     (n qubits in a ring)
+#
+# A = -sum Z_i Z_i+1 is diagonal: exp(-iA dt) is one diag kernel. B = -sum
+# X_i is diagonal after H on every qubit: exp(-iB dt) is qhadm, a diag
+# kernel, qhadm. They do not commute, so exp(-iHt) is not
+# exp(-iAt) exp(-iBt); but with r steps of dt = t/r,
+#   first order:  (exp(-iA dt) exp(-iB dt))^r,              error ~ t^2/r,
+#   second order: (exp(-iA dt/2) exp(-iB dt) exp(-iA dt/2))^r, error ~ t^3/r^2
+# (Strang). Doubling r halves the first-order error and quarters the
+# second-order one, once dt is small enough; before that the error can
+# even change sign.
+#
+# Each qubit starts tilted to theta = pi/3 (one qprepsm), so that neither
+# A nor B leaves the state alone; the program follows the magnetization
+# <Z> = (1/n) sum <Z_i>, one expct reduction, to t = 1, for r = 1, 2, 4, ..,
+# 128, against a reference: second order with 1024 steps, which 512 steps
+# already match to about 1e-6.
+#
+# qubits: 3..10 (iqcfg); runs on: simulator
+# expect: reference, second order with 1024 steps: <Z> = 0.56281918 (512 steps: 0.56281967)
+# expect: r = 1: first order -0.506055, error 1.068874; second order 0.149951, error 0.412868
+# expect: r = 4: first order 0.571347, error 0.008528; second order 0.573218, error 0.010399
+# expect: r = 128: first order 0.565208, error 0.002389; second order 0.562829, error 0.000010
+# expect: error ratios from r = 64 to 128: first order 1.949 (-> 2), second order 4.047 (-> 4)
+# expect: check: ok
+# also: --qubits 3
+# also: --qubits 10
+#! qubits 6
+
+.equ tzz, 2048                  # sum Z_i Z_i+1 on |k>: N values
+.equ tz, 3072                   # sum Z_i on |k>
+.equ mz, 4096                   # (1/n) sum Z_i
+.equ coupling, 8192             # exp(-iA dt): 2N cells
+.equ coupling_half, 10240       # exp(-iA dt/2)
+.equ field, 12288               # exp(-iB dt), in the H basis
+.equ amps, 1024                 # qprepsm's table: 4 cells a qubit
+
+.data
+ratio_low1:                     # the last first-order ratio within [1.7, 2.3]
+    .f64 1.7
+ratio_high1:
+    .f64 2.3
+ratio_low2:                     # the last second-order ratio within [3.6, 4.4]
+    .f64 3.6
+ratio_high2:
+    .f64 4.4
+size_fmt:
+    .ascii "n = %d qubits in a ring, each tilted to theta = pi/3; <Z> at t = 1\n"
+ref_fmt:
+    .ascii "reference, second order with 1024 steps: <Z> = %.8f (512 steps: %.8f)\n"
+row_fmt:
+    .ascii "  r = %d: first order %.6f, error %.6f; second order %.6f, error %.6f\n"
+ratio_fmt:
+    .ascii "error ratios from r = 64 to 128: first order %.3f (-> 2), second order %.3f (-> 4)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    imov r2, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    call observables
+    call tilt
+
+    ildi r13, 1024
+    ildi r15, 2
+    call evolve
+    fmov f12, f1               # the reference
+    ildi r13, 512
+    call evolve
+    fmov f2, f1
+    fmov f1, f12
+    ildi r0, @ref_fmt
+    ildi r1, @ref_fmt.strlen
+    ecall print_str
+
+    ildi r13, 1                # r
+each_r:
+    ildi r15, 1
+    call evolve
+    fmov f8, f1
+    fsub f9, f1, f12
+    fmul f9, f9, f9
+    fsqrt f9, f9               # the first-order error
+    ildi r15, 2
+    call evolve
+    fmov f3, f1
+    fsub f4, f1, f12
+    fmul f4, f4, f4
+    fsqrt f4, f4               # the second-order error
+    fmov f1, f8
+    fmov f2, f9
+    imov r2, r13
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    fdiv f6, f10, f9           # the ratios from the last r
+    fdiv f7, f11, f4
+    fmov f10, f9
+    fmov f11, f4
+    iadd r13, r13, r13
+    ildi r9, 128
+    icmp r13, r9
+    jle each_r
+    fmov f1, f6
+    fmov f2, f7
+    ildi r0, @ratio_fmt
+    ildi r1, @ratio_fmt.strlen
+    ecall print_str
+    fldm f4, @ratio_low1
+    flt r9, f1, f4
+    iadd r6, r6, r9
+    fldm f4, @ratio_high1
+    fgt r9, f1, f4
+    iadd r6, r6, r9
+    fldm f4, @ratio_low2
+    flt r9, f2, f4
+    iadd r6, r6, r9
+    fldm f4, @ratio_high2
+    fgt r9, f2, f4
+    iadd r6, r6, r9
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# evolve: f1 = <Z> at t = 1 after r13 steps of order r15
+evolve:
+    fldi f5, 1
+    cvtif f4, r13
+    fdiv f5, f5, f4            # dt
+    fmov f1, f5
+    ildi r1, @tzz
+    ildi r2, @coupling
+    call build                 # exp(i dt sum ZZ) = exp(-iA dt)
+    fldi f4, 2
+    fdiv f1, f5, f4
+    ildi r1, @tzz
+    ildi r2, @coupling_half
+    call build
+    fmov f1, f5
+    ildi r1, @tz
+    ildi r2, @field
+    call build                 # exp(i dt sum Z), between H's: exp(-iB dt)
+    qprep q0, zero
+    ildi r1, @amps
+    qprepsm q0, r1, r12
+    idec r5, r14               # every qubit
+    ildi r1, @coupling
+    ildi r2, @coupling_half
+    ildi r3, @field
+    imov r4, r13
+evolve_step:
+    icmpi r15, 1
+    jeq evolve_first
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r5
+    qkernel diag, q0, q0, r3, r14
+    qhadm q0, q0, r5
+    qkernel diag, q0, q0, r2, r14
+    jmp evolve_next
+evolve_first:
+    qkernel diag, q0, q0, r1, r14
+    qhadm q0, q0, r5
+    qkernel diag, q0, q0, r3, r14
+    qhadm q0, q0, r5
+evolve_next:
+    idec r4
+    jnz evolve_step
+    ildi r1, @mz
+    qobserve h0, q0
+    hreduce expct, h0, f1      # <Z>: its table at r1
+    ret
+
+# build: exp(i f1 T(k)) at r2, T the table at r1
+build:
+    ildi r9, 0
+build_k:
+    fldx f4, r1
+    fmul f4, f4, f1
+    fcos f6, f4
+    fstrx f6, r2
+    iinc r2
+    fsin f6, f4
+    fstrx f6, r2
+    iinc r2
+    iinc r1
+    iinc r9
+    icmp r9, r14
+    jlt build_k
+    ret
+
+# observables: sum Z_i Z_i+1, sum Z_i and (1/n) sum Z_i on each |k>
+observables:
+    ildi r4, 0                 # k
+    cvtif f7, r12
+obs_k:
+    ildi r3, 0                 # sum Z_i Z_i+1
+    ildi r5, 0                 # sum Z_i
+    ishr r1, r14, 1            # qubit i's bit of k, qubit 0 the highest
+obs_bit:
+    ishr r2, r1, 1             # qubit i+1's
+    jnz obs_pair
+    ishr r2, r14, 1            # around the ring: qubit 0's
+obs_pair:
+    iand r9, r4, r1
+    ieq r9, r9, r10            # 1 - b_i
+    iand r0, r4, r2
+    ieq r0, r0, r10            # 1 - b_i+1
+    ieq r0, r0, r9             # 1 if Z_i Z_i+1 = 1
+    iadd r0, r0, r0
+    isub r0, r0, r11
+    iadd r3, r3, r0
+    iadd r9, r9, r9
+    isub r9, r9, r11
+    iadd r5, r5, r9            # Z_i = 1 - 2 b_i
+    ishr r1, r1, 1
+    jnz obs_bit
+    cvtif f4, r3
+    ildi r9, @tzz
+    iadd r9, r9, r4
+    fstrx f4, r9
+    cvtif f4, r5
+    ildi r9, @tz
+    iadd r9, r9, r4
+    fstrx f4, r9
+    fdiv f4, f4, f7
+    ildi r9, @mz
+    iadd r9, r9, r4
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r14
+    jlt obs_k
+    ret
+
+# tilt: qprepsm's table, every qubit cos(pi/6)|0> + sin(pi/6)|1>
+tilt:
+    fldi f4, 1
+    fatan2 f4, f4, f4
+    fldi f5, 4
+    fmul f4, f4, f5
+    fldi f5, 6
+    fdiv f4, f4, f5            # pi/6
+    fcos f5, f4
+    fsin f6, f4
+    fldi f7, 0
+    ildi r1, @amps
+    imov r2, r12
+tilt_qubit:
+    fstrx f5, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    fstrx f6, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    idec r2
+    jnz tilt_qubit
+    ret
