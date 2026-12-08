@@ -18,7 +18,7 @@ pub struct SimArgs {
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=16))]
     pub qubits: Option<u8>,
 
-    /// Instruction cycles each thread may execute [default: 1000]
+    /// Instruction cycles each thread may execute [default: 1000000]
     #[arg(long, value_name = "N")]
     pub max_cycles: Option<usize>,
 
