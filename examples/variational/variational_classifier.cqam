@@ -1,0 +1,370 @@
+# examples/variational/variational_classifier.cqam
+# A variational classifier: data encoded into qubits, a trainable
+# circuit, a prediction read from an expectation value, and training by
+# exact gradients from the parameter-shift rule.
+#
+# The data: points x in [0, pi]^2, labelled y = +1 where cos x_0 cos x_1 > 0
+# and -1 where it is negative (an XOR of x_0 < pi/2 and x_1 < pi/2), kept
+# at least 0.2 from the boundary; 16 train, 16 test. No straight line
+# separates the classes.
+#
+# The model, on two qubits:
+#   encode: qubit i = cos(x_i/2)|0> + sin(x_i/2)|1>, both by one qprepsm;
+#   Ry(t0) on qubit 0, Ry(t1) on qubit 1; a CZ (one diag kernel); Ry(t2)
+#   on qubit 0;
+#   predict: f(x) = <Z_0>, one expct reduction; the class is its sign.
+# Training minimizes the mean of (f(x) - y)^2 over the training points by
+# gradient descent. Each angle enters through a rotation exp(-i t Y/2),
+# whose generator has the two eigenvalues +-1/2, so
+#   df/dt = (f(t + pi/2) - f(t - pi/2))/2
+# exactly: two more circuits per angle, whose noise on a QPU averages out
+# instead of being amplified as a finite difference's is.
+#
+# Without the CZ, <Z_0> depends on x_0 alone, and no setting of the
+# angles separates XOR: the program trains both models from the same
+# start and compares. With it, H CZ H on qubit 0 turns Z_0 into Z_0 Z_1,
+# whose expectation in the encoded state is cos x_0 cos x_1: the angles
+# t0 = -t2 = +-pi/2 reach it.
+#
+# qubits: 2 (fixed: two features); runs on: simulator, qpu
+# expect: with the CZ:
+# expect: epoch 0: loss 1.8783, train 6/16, test 4/16
+# expect: epoch 30: loss 0.1895, train 16/16, test 16/16
+# expect: angles (-1.7234, 0.0258, 1.5261)
+# expect: without it:
+# expect: epoch 30: loss 1.3156, train 8/16, test 9/16
+# expect: check: ok
+# also: --shots 1000
+# also: --backend mock
+#! qubits 2
+
+.equ epochs, 30
+.equ points, 1024               # 32 points: (x_0, x_1); 0-15 train, 16-31 test
+.equ labels, 1100               # +-1
+.equ amps, 1200                 # qprepsm's 8 cells
+
+.data
+lcg:
+    .i64 11
+lcg_a:
+    .i64 1103515245
+lcg_m:
+    .i64 2147483647
+start:                          # the starting angles
+    .f64 0.3, 0.6, 0.9
+params:
+    .f64 0, 0, 0
+grad:
+    .f64 0, 0, 0
+rate:
+    .f64 0.5
+cz:                             # diag(1, 1, 1, -1)
+    .f64 1, 0, 1, 0, 1, 0, -1, 0
+z0:                             # Z on qubit 0
+    .f64 1, 1, -1, -1
+with_msg:
+    .ascii "with the CZ:\n"
+without_msg:
+    .ascii "without it:\n"
+epoch_fmt:
+    .ascii "  epoch %d: loss %.4f, train %d/16, test %d/16\n"
+angles_fmt:
+    .ascii "  angles (%.4f, %.4f, %.4f)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    ildi r12, 2                # qubits
+    fldi f14, 1
+    fatan2 f14, f14, f14
+    fadd f14, f14, f14         # pi/2
+
+# the data
+    ildi r13, 0
+data_point:
+    call uniform
+    fadd f8, f4, f4
+    fmul f8, f8, f14           # x_0 = pi u
+    call uniform
+    fadd f9, f4, f4
+    fmul f9, f9, f14           # x_1
+    fcos f4, f8
+    fcos f5, f9
+    fmul f4, f4, f5            # cos x_0 cos x_1
+    fmul f5, f4, f4
+    fldi f6, 4
+    fldi f7, 100
+    fdiv f6, f6, f7            # 0.2^2
+    flt r9, f5, f6
+    jif r9, data_point         # too near the boundary: draw again
+    ishl r9, r13, 1
+    ildi r1, @points
+    iadd r9, r9, r1
+    fstrx f8, r9
+    iinc r9
+    fstrx f9, r9
+    ildi r1, 1
+    fldi f5, 0
+    fgt r9, f4, f5
+    jif r9, data_label
+    ildi r1, -1
+data_label:
+    ildi r9, @labels
+    iadd r9, r9, r13
+    istrx r1, r9
+    iinc r13
+    icmpi r13, 32
+    jlt data_point
+
+# === with the CZ, then without ===
+    ildi r0, @with_msg
+    ildi r1, @with_msg.strlen
+    ecall print_str
+    ildi r13, 1
+    call train
+    ildi r9, 16
+    ieq r1, r3, r9
+    ieq r1, r1, r10
+    iadd r6, r6, r1            # every training point
+    ieq r1, r4, r9
+    ieq r1, r1, r10
+    iadd r6, r6, r1            # every test point
+    ildi r0, @without_msg
+    ildi r1, @without_msg.strlen
+    ecall print_str
+    ildi r13, 0
+    call train
+    ildi r9, 12
+    icmp r3, r9
+    jle without_fails
+    iinc r6                    # without it, no better than 12/16
+without_fails:
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# train: gradient descent from the start, the CZ if r13; r3 and r4 = the
+# training and test points classified right at the end
+train:
+    ildi r9, @start
+    ildi r1, @params
+    ildi r2, 3
+train_copy:
+    fldx f4, r9
+    fstrx f4, r1
+    iinc r9
+    iinc r1
+    idec r2
+    jnz train_copy
+    ildi r8, 0                 # epoch
+    call assess
+train_epoch:
+    ildi r9, @grad
+    fldi f4, 0
+    fstrx f4, r9
+    iinc r9
+    fstrx f4, r9
+    iinc r9
+    fstrx f4, r9
+    ildi r7, 0                 # training point
+train_point:
+    imov r1, r7
+    ildi r15, @params
+    call model
+    ildi r9, @labels
+    iadd r9, r9, r7
+    ildx r9, r9
+    cvtif f4, r9
+    fsub f10, f1, f4           # f - y
+    ildi r5, 0                 # angle j
+train_angle:
+    ildi r9, @params
+    iadd r9, r9, r5
+    fldx f13, r9               # t_j
+    fadd f4, f13, f14
+    fstrx f4, r9               # t_j + pi/2
+    imov r1, r7
+    call model
+    fmov f11, f1
+    fsub f4, f13, f14
+    ildi r9, @params
+    iadd r9, r9, r5
+    fstrx f4, r9               # t_j - pi/2
+    imov r1, r7
+    call model
+    ildi r9, @params
+    iadd r9, r9, r5
+    fstrx f13, r9              # t_j again
+    fsub f11, f11, f1          # 2 df/dt_j
+    fmul f11, f11, f10         # 2 (f - y) df/dt_j
+    ildi r9, @grad
+    iadd r9, r9, r5
+    fldx f4, r9
+    fadd f4, f4, f11
+    fstrx f4, r9
+    iinc r5
+    icmpi r5, 3
+    jlt train_angle
+    iinc r7
+    icmpi r7, 16
+    jlt train_point
+    ildi r5, 0                 # t -= rate grad/16
+train_step:
+    ildi r9, @grad
+    iadd r9, r9, r5
+    fldx f4, r9
+    fldm f5, @rate
+    fmul f4, f4, f5
+    fldi f5, 16
+    fdiv f4, f4, f5
+    ildi r9, @params
+    iadd r9, r9, r5
+    fldx f5, r9
+    fsub f5, f5, f4
+    fstrx f5, r9
+    iinc r5
+    icmpi r5, 3
+    jlt train_step
+    iinc r8
+    ildi r9, 10
+    imod r9, r8, r9
+    jif r9, train_next
+    call assess
+train_next:
+    ildi r9, @epochs
+    icmp r8, r9
+    jlt train_epoch
+    ildi r9, @params
+    fldx f1, r9
+    iinc r9
+    fldx f2, r9
+    iinc r9
+    fldx f3, r9
+    ildi r0, @angles_fmt
+    ildi r1, @angles_fmt.strlen
+    ecall print_str
+    ret
+
+# assess: print epoch r8's loss and accuracies; r3, r4 = right on the
+# training and test points
+assess:
+    fldi f12, 0                # the loss
+    ildi r3, 0
+    ildi r4, 0
+    ildi r7, 0
+assess_point:
+    imov r1, r7
+    ildi r15, @params
+    call model
+    ildi r9, @labels
+    iadd r9, r9, r7
+    ildx r9, r9
+    cvtif f4, r9
+    fsub f5, f1, f4
+    fmul f5, f5, f5
+    fmul f4, f1, f4            # f y > 0: right
+    fldi f6, 0
+    fgt r9, f4, f6
+    icmpi r7, 16
+    jge assess_test
+    fadd f12, f12, f5
+    iadd r3, r3, r9
+    jmp assess_next
+assess_test:
+    iadd r4, r4, r9
+assess_next:
+    iinc r7
+    icmpi r7, 32
+    jlt assess_point
+    fldi f4, 16
+    fdiv f1, f12, f4
+    imov r2, r8
+    ildi r0, @epoch_fmt
+    ildi r1, @epoch_fmt.strlen
+    ecall print_str
+    ret
+
+# model: f1 = <Z_0> for point r1, the angles at r15, the CZ if r13;
+# changes r1, r2, r9, f2, f4, f5
+model:
+    ishl r9, r1, 1
+    ildi r2, @points
+    iadd r9, r9, r2
+    ildi r2, @amps
+    call encode                # qubit 0
+    iinc r9
+    call encode                # qubit 1
+    qprepn q0, zero, r12
+    ildi r2, @amps
+    qprepsm q0, r2, r12
+    fldx f4, r15
+    qrot q0, q0, r10, y, f4
+    iinc r15
+    fldx f4, r15
+    qrot q0, q0, r11, y, f4
+    jif r13, model_cz
+    jmp model_last
+model_cz:
+    ildi r2, @cz
+    ildi r1, 4
+    qkernel diag, q0, q0, r2, r1
+model_last:
+    iinc r15
+    fldx f4, r15
+    qrot q0, q0, r10, y, f4
+    idec r15
+    idec r15
+    ildi r2, @z0
+    qobserve h0, q0
+    hreduce expct, h0, f2      # its table at r2
+    fmov f1, f2
+    ret
+
+# encode: cos(x/2), 0, sin(x/2), 0 at r2 for x = CMEM[r9]; r2 advanced
+encode:
+    fldx f4, r9
+    fldi f5, 2
+    fdiv f4, f4, f5
+    fcos f5, f4
+    fstrx f5, r2
+    iinc r2
+    fldi f5, 0
+    fstrx f5, r2
+    iinc r2
+    fsin f5, f4
+    fstrx f5, r2
+    iinc r2
+    fldi f5, 0
+    fstrx f5, r2
+    iinc r2
+    ret
+
+# uniform: f4 in [0, 1], from the linear congruential sequence
+uniform:
+    ildm r4, @lcg
+    ildm r5, @lcg_a
+    imul r4, r4, r5
+    ildi r5, 12345
+    iadd r4, r4, r5
+    ildm r5, @lcg_m
+    iand r4, r4, r5
+    istr r4, @lcg
+    ishr r4, r4, 16
+    ildi r5, 1023
+    iand r4, r4, r5
+    cvtif f4, r4
+    cvtif f5, r5
+    fdiv f4, f4, f5
+    ret
