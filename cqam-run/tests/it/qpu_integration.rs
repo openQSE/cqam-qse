@@ -422,3 +422,26 @@ fn test_noise_model_with_simulation_still_works() {
     let result = run_program_with_config(program, &config).unwrap();
     assert_eq!(result.ctx().iregs.get(0).unwrap(), 42);
 }
+
+/// A zero mask applies nothing, and on the mock QPU it used to fail: the
+/// empty operation list asked the circuit backend for the state's purity.
+#[test]
+fn test_zero_masks_mock_qpu() {
+    let program = vec![
+        Instruction::QPrep { dst: 0, dist: DistId::Zero },
+        Instruction::ILdi { dst: 1, imm: 0 },
+        Instruction::QFlip { dst: 0, src: 0, mask_reg: 1 },
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 1 },
+        Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
+        Instruction::Halt,
+    ];
+
+    let result = run_program_with_config(program, &mock_qpu_config()).unwrap();
+    let ctx = result.ctx();
+    assert!(ctx.psw.trap_halt, "Program should halt");
+    let HybridValue::Dist(entries) = ctx.hregs.get(0).unwrap() else {
+        panic!("H0 should be a Dist after QPU observe");
+    };
+    let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
+    assert!(p0 > 0.99, "zero masks change nothing: P(|00>) = {p0}");
+}

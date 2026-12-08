@@ -265,7 +265,9 @@ pub trait QuantumBackend: Send {
     ///
     /// If an operation fails, the register holds the state left by the
     /// operations before it, and the error is returned. With no operations
-    /// the state is unchanged and its metadata is returned.
+    /// the state is unchanged and its metadata is returned; a backend that
+    /// cannot inspect purity (a circuit backend) reports 1.0, as its
+    /// operations do.
     ///
     /// The default applies each operation with [`Self::apply`], releases the
     /// intermediate states, and moves the last into `handle` with
@@ -302,7 +304,14 @@ pub trait QuantumBackend: Send {
         match last {
             Some(result) => Ok(result),
             None => {
-                Ok(QOpResult { purity: self.purity(handle)?, num_qubits: self.num_qubits(handle)? })
+                let num_qubits = self.num_qubits(handle)?;
+                // A zero mask (QFLIP, QHADM) applies nothing; on a circuit
+                // backend it must not fail for want of a state to inspect.
+                let purity = match self.purity(handle) {
+                    Err(CqamError::QpuUnsupportedOperation { .. }) => 1.0,
+                    other => other?,
+                };
+                Ok(QOpResult { purity, num_qubits })
             }
         }
     }
