@@ -149,6 +149,7 @@ and checks its result whatever the count.
 |---------|---------------|
 | `parallel_shots.cqam` | 4000 shots split over the threads, each with its own random stream, merged into one histogram checked against the binomial |
 | `parameter_sweep.cqam` | H2's binding curve: integrals computed classically at each bond length, the energy measured, bond lengths split over the threads, a coarse scan and a fine one around its merged minimum; correlation lengthens the bond, and only the correlated energy parts into two atoms |
+| `multistart_qaoa.cqam` | QAOA at depth 2 climbed from 12 random starts by a damped Newton method, the starts split over the threads: the maxima they reach, the odds that k starts all miss the best, each end checked to be a maximum |
 
 ## qpu/: programs for hardware
 

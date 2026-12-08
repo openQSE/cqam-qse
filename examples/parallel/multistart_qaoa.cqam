@@ -1,0 +1,1204 @@
+# examples/parallel/multistart_qaoa.cqam
+# Independent optimizations from random starting points, split over
+# threads: QAOA at depth 2, whose four angles have several local maxima,
+# and the best of the maxima the starts reach.
+#
+# variational/qaoa_maxcut finds QAOA's two angles at depth 1 by a grid
+# search. At depth p there are 2p angles, and a grid of G values per
+# angle takes G^(2p) energies; a local optimizer takes far fewer, but
+# climbs to the maximum nearest its start. Here, on qaoa_maxcut's graph
+# (the same generator), 12 starts with random angles each climb
+#   <C> in exp(-i b2 B) exp(-i g2 C) exp(-i b1 B) exp(-i g1 C) |+..+>
+# (C the edges a partition cuts, B = sum_i X_i) with a damped Newton
+# method, Levenberg-Marquardt: the gradient g and the Hessian H from
+# finite differences of measured energies (<C> with each angle moved by
+# +-d gives g_i and H_ii; with two angles moved by +d, H_ij), a step s
+# with (mu I - H) s = g, and mu raised until a step raises <C>, lowered
+# after one does. Far from a maximum the steps follow the gradient; near
+# one they are Newton's, and each start arrives in 6 to 30 of them.
+#
+# Register-level: a cost layer is one diag kernel of exp(-i g C(k)), a
+# mixer layer the same of exp(-i b (n - 2w(k))) between H on every qubit;
+# <C> is one expct of the table of C(k). Each layer is followed by its
+# shift, the identity or a phase of +-d (a table built once): an angle
+# moved for a derivative costs one kernel, and only a step's new angles
+# rebuild the layers' tables.
+#
+# The threads split the starts (iccfg). The angles come from one
+# Park-Miller sequence, 4 numbers per start, and a thread skips ahead to
+# its starts' numbers, so the starts and their maxima are the same
+# however they are split. In its turn of the atomic section a thread
+# prints its starts and adds their maxima to the shared table; thread 0
+# then groups them. A start reaches the best maximum found with some
+# probability q, so k starts in parallel all miss it with probability
+# (1 - q)^k: the number of starts to run follows from the landscape.
+# The best is the best of the maxima reached, not necessarily the highest
+# there is; the landscape grows more rugged with the graph (at 8 qubits
+# the 12 starts reach 9 maxima). Every start's end is checked to be a
+# maximum, the Hessian there negative definite, and the best is measured
+# again from its angles.
+#
+# On a QPU each energy comes from shots, and differences over angles
+# 0.001 apart drown in their noise: hardware takes wider differences and
+# more shots, or a stochastic optimizer, and accepts a looser maximum.
+# The program runs on the simulator. A start's cycles double with each
+# qubit: up to 6 qubits one thread runs all 12 starts within the default
+# limit, at 7 it takes 2 threads, at 8 4 (or --max-cycles).
+#
+# qubits: 4..8 (iqcfg); threads: any (iccfg) up to 6 qubits; runs on: simulator
+# expect: a graph on 5 vertices with 6 edges: (0,2) (0,3) (1,2) (1,3) (2,3) (3,4)
+# expect: maximum cut, over all 32 partitions: 5 edges; a random partition cuts 3.00 on average
+# expect: start 0 (thread 0): <C> = 2.9957, climbed to 4.264467 in 12 steps
+# expect: start 4 (thread 1): <C> = 2.8384, climbed to 3.670655 in 17 steps
+# expect: <C> = 4.264467 (starts reaching it: 4)
+# expect: <C> = 3.670655 (starts reaching it: 2)
+# expect: a start reaches the best with probability about 4/12; k starts all miss it with probability 0.6667 for k = 1, 0.1975 for 4, 0.0077 for 12
+# expect: the best, from start 7: <C> = 4.264467, 0.8529 of the maximum cut; measured again: 4.264467
+# expect: check: ok
+# also: --threads 1
+# also: --threads 5 --qubits 4
+# also: --threads 6 --qubits 6
+# also: --threads 4 --qubits 8
+#! qubits 5
+#! threads 4
+
+.equ starts, 12
+.equ dim, 4                     # the angles: g1, b1, g2, b2
+.equ step_cap, 40
+.equ cvals, 3000                # C(k): N cells, N up to 256
+.equ fvals, 3256                # n - 2 w(k), which is B after H
+.equ masks, 3512                # each vertex's bit of k: N/2 for vertex 0
+.equ edges, 3520                # (i, j) pairs
+.equ unit, 3600                 # the identity: 2N cells
+.equ shifts, 4112               # exp(-i d C), exp(i d C), then with n - 2w
+.equ layers, 6160               # each angle's layer: 2N cells
+.equ results, 8300              # this thread's starts: 8 cells each
+
+.shared
+    .org 9000                   # past .data and the tables
+finals:                         # each start's maximum
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+bad:                            # starts that ended elsewhere
+    .i64 0
+best:                           # the best maximum, its start and angles
+    .f64 -1
+best_start:
+    .i64 0
+best_angles:
+    .f64 0, 0, 0, 0
+
+.data
+lcg:                            # qaoa_maxcut's graph: x <- (a x + c) mod 2^31
+    .i64 2
+lcg_a:
+    .i64 1103515245
+lcg_m:
+    .i64 2147483647
+pm_seed:                        # the starts: x <- 48271 x mod (2^31 - 1)
+    .i64 20261207
+pm_a:
+    .i64 48271
+pm_m:
+    .i64 2147483647
+x:
+    .i64 0
+edge_count:
+    .i64 0
+max_cut:
+    .i64 0
+d:                              # the finite differences' step
+    .f64 0.001
+two_d:
+    .f64 0
+d_sq:
+    .f64 0
+tol:                            # converged: every |g_i| below this
+    .f64 0.0001
+mu_min:
+    .f64 0.000001
+mu_max:
+    .f64 100000000
+mu:
+    .f64 0
+pi:
+    .f64 0
+lo:                             # this thread's starts: lo..hi-1
+    .i64 0
+hi:
+    .i64 0
+cur:                            # the start climbing
+    .i64 0
+e_start:                        # its <C> at the start and now
+    .f64 0
+e_cur:
+    .f64 0
+steps:
+    .i64 0
+converged:                      # 1 at a maximum
+    .i64 0
+layer0:                         # each angle's layer table
+    .i64 0
+layer1:
+    .i64 0
+layer2:
+    .i64 0
+layer3:
+    .i64 0
+plus:                           # each angle's shift tables: +d,
+    .i64 0, 0, 0, 0
+minus:                          # and -d
+    .i64 0, 0, 0, 0
+shift0:                         # and the shift after it
+    .i64 0
+shift1:
+    .i64 0
+shift2:
+    .i64 0
+shift3:
+    .i64 0
+theta:                          # the angles, and a step's trial angles
+    .f64 0, 0, 0, 0
+trial:
+    .f64 0, 0, 0, 0
+grad:
+    .f64 0, 0, 0, 0
+ep:                             # <C> with angle i moved by +d
+    .f64 0, 0, 0, 0
+yvec:
+    .f64 0, 0, 0, 0
+svec:                           # the step
+    .f64 0, 0, 0, 0
+hmat:                           # the Hessian, and the Cholesky factor of mu I - H
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+lmat:
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+best_count:                     # the starts that reached the best
+    .i64 0
+sorted:                         # the maxima, highest first
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+graph_fmt:
+    .ascii "a graph on %d vertices with %d edges:"
+edge_fmt:
+    .ascii " (%d,%d)"
+cut_fmt:
+    .ascii "maximum cut, over all %d partitions: %d edges; a random partition cuts %.2f on average\n"
+starts_fmt:
+    .ascii "%d starts at depth 2, split over %d threads:\n"
+start_fmt:
+    .ascii "  start %d (thread %d): <C> = %.4f, climbed to %.6f in %d steps\n"
+nomax_fmt:
+    .ascii "  start %d stopped short of a maximum\n"
+maxima_fmt:
+    .ascii "the maxima the starts reached:\n"
+group_fmt:
+    .ascii "  <C> = %.6f (starts reaching it: %d)\n"
+odds_fmt:
+    .ascii "a start reaches the best with probability about %d/%d; k starts all miss it with probability %.4f for k = 1, %.4f for 4, %.4f for 12\n"
+best_fmt:
+    .ascii "the best, from start %d: <C> = %.6f, %.4f of the maximum cut; measured again: %.6f\n"
+angles_fmt:
+    .ascii "  at g1 = %.4f, b1 = %.4f, g2 = %.4f, b2 = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    fldi f0, 0
+    fldi f15, 1
+    iqcfg r12                   # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                    # r14 = N
+    idec r13, r14               # r13: every qubit
+    iadd r15, r14, r14          # r15: a table's cells, 2N
+    call graph
+    call values
+    call setup
+    imov r2, r14
+    ildm r3, @max_cut
+    ildm r9, @edge_count
+    cvtif f1, r9
+    fldi f2, 2
+    fdiv f1, f1, f2
+    ildi r0, @cut_fmt
+    ildi r1, @cut_fmt.strlen
+    ecall print_str
+    ildi r2, @starts
+    iccfg r3
+    ildi r0, @starts_fmt
+    ildi r1, @starts_fmt.strlen
+    ecall print_str
+
+    hfork
+    call climb_share            # this thread's starts, each to its maximum
+    hatms                       # each thread in its turn, thread 0 first
+    call report
+    hatme
+    hmerge
+    call summary
+    halt
+
+# climb_share: starts k S/T to (k + 1) S/T - 1 of thread k of T, after
+# skipping the numbers of the starts before them
+climb_share:
+    itid r2
+    iccfg r3
+    ildi r4, @starts
+    imul r5, r2, r4
+    idiv r5, r5, r3
+    istr r5, @lo
+    istr r5, @cur
+    iinc r6, r2
+    imul r6, r6, r4
+    idiv r6, r6, r3
+    istr r6, @hi
+    ildm r9, @pm_seed
+    istr r9, @x
+    ishl r6, r5, 2              # 4 numbers a start
+climb_skip:
+    icmp r6, r10
+    jeq climb_start
+    call draw
+    idec r6
+    jmp climb_skip
+climb_start:
+    ildm r9, @cur
+    ildm r8, @hi
+    icmp r9, r8
+    jge climb_share_done
+    call start_angles
+    call climb
+    call record
+    ildm r9, @cur
+    iinc r9
+    istr r9, @cur
+    jmp climb_start
+climb_share_done:
+    ret
+
+# start_angles: g in [0, pi), b in [0, pi/2), from the next 4 numbers
+start_angles:
+    ildi r5, 0
+start_angle:
+    call draw
+    fldm f2, @pi
+    iand r9, r5, r11
+    ieq r9, r9, r10
+    jif r9, start_store
+    fldi f3, 2
+    fdiv f2, f2, f3
+start_store:
+    fmul f1, f1, f2
+    ildi r9, @theta
+    iadd r9, r9, r5
+    fstrx f1, r9
+    iinc r5
+    ildi r9, @dim
+    icmp r5, r9
+    jlt start_angle
+    ret
+
+# draw: x <- 48271 x mod (2^31 - 1); f1 = x/(2^31 - 1)
+draw:
+    ildm r3, @x
+    ildm r4, @pm_a
+    imul r3, r3, r4
+    ildm r4, @pm_m
+    imod r3, r3, r4
+    istr r3, @x
+    cvtif f1, r3
+    cvtif f2, r4
+    fdiv f1, f1, f2
+    ret
+
+# climb: Levenberg-Marquardt from theta to a maximum of <C>
+climb:
+    ildi r1, @theta
+    call build
+    call energy
+    fstr f1, @e_cur
+    fstr f1, @e_start
+    fstr f15, @mu
+    istr r10, @steps
+    istr r10, @converged
+climb_iter:
+    ildi r6, 0                  # g_i and H_ii from <C> at theta_i +- d
+climb_diag:
+    ildi r8, @shift0
+    iadd r8, r8, r6             # r8: angle i's shift
+    ildi r9, @plus
+    iadd r9, r9, r6
+    ildx r3, r9
+    istrx r3, r8                # +d
+    call energy
+    fmov f8, f1
+    ildi r9, @ep
+    iadd r9, r9, r6
+    fstrx f8, r9
+    ildi r9, @minus
+    iadd r9, r9, r6
+    ildx r3, r9
+    istrx r3, r8                # -d
+    call energy
+    fmov f9, f1
+    ildi r3, @unit
+    istrx r3, r8                # none
+    fsub f2, f8, f9
+    fldm f3, @two_d
+    fdiv f2, f2, f3
+    ildi r9, @grad
+    iadd r9, r9, r6
+    fstrx f2, r9
+    fldm f4, @e_cur
+    fadd f2, f8, f9
+    fsub f2, f2, f4
+    fsub f2, f2, f4
+    fldm f3, @d_sq
+    fdiv f2, f2, f3
+    ishl r4, r6, 2
+    iadd r4, r4, r6
+    ildi r9, @hmat
+    iadd r9, r9, r4
+    fstrx f2, r9
+    iinc r6
+    ildi r9, @dim
+    icmp r6, r9
+    jlt climb_diag
+    ildi r6, 0                  # H_ij = (<C>(+d, +d) - <C>(+d, 0) - <C>(0, +d) + <C>)/d^2
+climb_pair_i:
+    iinc r7, r6
+climb_pair_j:
+    ildi r9, @dim
+    icmp r7, r9
+    jge climb_pair_next
+    ildi r8, @shift0
+    iadd r8, r8, r6
+    ildi r9, @plus
+    iadd r9, r9, r6
+    ildx r3, r9
+    istrx r3, r8                # angle i +d
+    ildi r5, @shift0
+    iadd r5, r5, r7
+    ildi r9, @plus
+    iadd r9, r9, r7
+    ildx r3, r9
+    istrx r3, r5                # angle j +d
+    call energy
+    fmov f8, f1
+    ildi r9, @ep
+    iadd r9, r9, r6
+    fldx f1, r9
+    fsub f8, f8, f1
+    ildi r9, @ep
+    iadd r9, r9, r7
+    fldx f1, r9
+    fsub f8, f8, f1
+    fldm f1, @e_cur
+    fadd f8, f8, f1
+    ildi r3, @unit
+    istrx r3, r8
+    istrx r3, r5
+    fldm f3, @d_sq
+    fdiv f8, f8, f3
+    ishl r4, r6, 2
+    iadd r4, r4, r7
+    ildi r9, @hmat
+    iadd r9, r9, r4
+    fstrx f8, r9                # H_ij
+    ishl r4, r7, 2
+    iadd r4, r4, r6
+    ildi r9, @hmat
+    iadd r9, r9, r4
+    fstrx f8, r9                # H_ji
+    iinc r7
+    jmp climb_pair_j
+climb_pair_next:
+    iinc r6
+    ildi r9, 3
+    icmp r6, r9
+    jlt climb_pair_i
+
+    ildi r6, 0                  # converged when every |g_i| < tol
+climb_check:
+    ildi r9, @grad
+    iadd r9, r9, r6
+    fldx f1, r9
+    fmul f1, f1, f1
+    fsqrt f1, f1
+    fldm f2, @tol
+    fgt r9, f1, f2
+    jif r9, climb_try
+    iinc r6
+    ildi r9, @dim
+    icmp r6, r9
+    jlt climb_check
+    fmov f5, f0                 # a maximum if -H is positive definite
+    call cholesky
+    istr r9, @converged
+    ret
+climb_try:
+    fldm f5, @mu
+    call cholesky
+    jif r9, climb_step
+    call grow
+    jif r9, climb_stuck
+    jmp climb_try
+climb_step:
+    call solve                  # s = (mu I - H)^-1 g
+    ildi r5, 0
+climb_trial:
+    ildi r9, @theta
+    iadd r9, r9, r5
+    fldx f1, r9
+    ildi r9, @svec
+    iadd r9, r9, r5
+    fldx f2, r9
+    fadd f1, f1, f2
+    ildi r9, @trial
+    iadd r9, r9, r5
+    fstrx f1, r9
+    iinc r5
+    ildi r9, @dim
+    icmp r5, r9
+    jlt climb_trial
+    ildi r1, @trial
+    call build
+    call energy
+    fldm f2, @e_cur
+    fgt r9, f1, f2
+    jif r9, climb_accept
+    call grow                   # no higher: a shorter, steeper step
+    jif r9, climb_stuck
+    jmp climb_try
+climb_accept:
+    fstr f1, @e_cur
+    ildi r5, 0
+climb_take:
+    ildi r9, @trial
+    iadd r9, r9, r5
+    fldx f1, r9
+    ildi r9, @theta
+    iadd r9, r9, r5
+    fstrx f1, r9
+    iinc r5
+    ildi r9, @dim
+    icmp r5, r9
+    jlt climb_take
+    fldm f1, @mu                # a longer, more Newton-like step next
+    fldi f2, 4
+    fdiv f1, f1, f2
+    fldm f2, @mu_min
+    flt r9, f1, f2
+    ieq r9, r9, r10
+    jif r9, climb_mu
+    fmov f1, f2
+climb_mu:
+    fstr f1, @mu
+    ildm r9, @steps
+    iinc r9
+    istr r9, @steps
+    ildi r8, @step_cap
+    icmp r9, r8
+    jlt climb_iter
+climb_stuck:
+    ret
+
+# grow: mu <- 4 mu; r9 = 1 past mu_max
+grow:
+    fldm f1, @mu
+    fldi f2, 4
+    fmul f1, f1, f2
+    fstr f1, @mu
+    fldm f2, @mu_max
+    fgt r9, f1, f2
+    ret
+
+# cholesky: lmat L with L L^T = f5 I - H; r9 = 1 if that is positive
+# definite, 0 if a pivot is not positive
+cholesky:
+    ildi r1, 0                  # i
+chol_i:
+    ildi r2, 0                  # j <= i
+chol_j:
+    ishl r4, r1, 2
+    iadd r4, r4, r2
+    ildi r9, @hmat
+    iadd r9, r9, r4
+    fldx f1, r9
+    fsub f1, f0, f1             # A_ij = f5 delta_ij - H_ij,
+    icmp r1, r2
+    jne chol_sum
+    fadd f1, f1, f5
+chol_sum:                       # less sum_k<j L_ik L_jk
+    ildi r3, 0
+chol_k:
+    icmp r3, r2
+    jge chol_k_done
+    ishl r4, r1, 2
+    iadd r4, r4, r3
+    ildi r9, @lmat
+    iadd r9, r9, r4
+    fldx f2, r9
+    ishl r4, r2, 2
+    iadd r4, r4, r3
+    ildi r9, @lmat
+    iadd r9, r9, r4
+    fldx f3, r9
+    fmul f2, f2, f3
+    fsub f1, f1, f2
+    iinc r3
+    jmp chol_k
+chol_k_done:
+    ishl r4, r1, 2
+    iadd r4, r4, r2
+    ildi r9, @lmat
+    iadd r4, r4, r9             # r4 = &L_ij
+    icmp r1, r2
+    jne chol_off
+    fgt r9, f1, f0
+    jif r9, chol_pivot
+    ildi r9, 0
+    ret
+chol_pivot:
+    fsqrt f1, f1
+    fstrx f1, r4
+    jmp chol_next
+chol_off:
+    ishl r9, r2, 2
+    iadd r9, r9, r2
+    ildi r3, @lmat
+    iadd r9, r9, r3
+    fldx f2, r9                 # L_jj
+    fdiv f1, f1, f2
+    fstrx f1, r4
+chol_next:
+    iinc r2
+    icmp r2, r1
+    jle chol_j
+    iinc r1
+    ildi r9, @dim
+    icmp r1, r9
+    jlt chol_i
+    ildi r9, 1
+    ret
+
+# solve: svec = s with L L^T s = g, forward then back
+solve:
+    ildi r1, 0
+solve_fwd:
+    ildi r9, @grad
+    iadd r9, r9, r1
+    fldx f1, r9
+    ildi r3, 0
+solve_fwd_k:
+    icmp r3, r1
+    jge solve_fwd_div
+    ishl r4, r1, 2
+    iadd r4, r4, r3
+    ildi r9, @lmat
+    iadd r9, r9, r4
+    fldx f2, r9
+    ildi r9, @yvec
+    iadd r9, r9, r3
+    fldx f3, r9
+    fmul f2, f2, f3
+    fsub f1, f1, f2
+    iinc r3
+    jmp solve_fwd_k
+solve_fwd_div:
+    ishl r4, r1, 2
+    iadd r4, r4, r1
+    ildi r9, @lmat
+    iadd r9, r9, r4
+    fldx f2, r9
+    fdiv f1, f1, f2
+    ildi r9, @yvec
+    iadd r9, r9, r1
+    fstrx f1, r9
+    iinc r1
+    ildi r9, @dim
+    icmp r1, r9
+    jlt solve_fwd
+    ildi r1, @dim
+solve_back:
+    idec r1
+    ildi r9, @yvec
+    iadd r9, r9, r1
+    fldx f1, r9
+    iinc r3, r1
+solve_back_k:
+    ildi r9, @dim
+    icmp r3, r9
+    jge solve_back_div
+    ishl r4, r3, 2
+    iadd r4, r4, r1
+    ildi r9, @lmat
+    iadd r9, r9, r4
+    fldx f2, r9
+    ildi r9, @svec
+    iadd r9, r9, r3
+    fldx f3, r9
+    fmul f2, f2, f3
+    fsub f1, f1, f2
+    iinc r3
+    jmp solve_back_k
+solve_back_div:
+    ishl r4, r1, 2
+    iadd r4, r4, r1
+    ildi r9, @lmat
+    iadd r9, r9, r4
+    fldx f2, r9
+    fdiv f1, f1, f2
+    ildi r9, @svec
+    iadd r9, r9, r1
+    fstrx f1, r9
+    icmp r1, r10
+    jgt solve_back
+    ret
+
+# unshift: no shift after any layer
+unshift:
+    ildi r3, @unit
+    ildi r4, @shift0
+    ildi r1, @dim
+unshift_angle:
+    istrx r3, r4
+    iinc r4
+    idec r1
+    jnz unshift_angle
+    ret
+
+# energy: f1 = <C> after the four layers, each with its shift
+energy:
+    qprep q0, unif
+    ildm r2, @layer0
+    qkernel diag, q0, q0, r2, r14   # exp(-i g1 C)
+    ildm r2, @shift0
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r13
+    ildm r2, @layer1
+    qkernel diag, q0, q0, r2, r14   # exp(-i b1 B), B diagonal between the H's
+    ildm r2, @shift1
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r13
+    ildm r2, @layer2
+    qkernel diag, q0, q0, r2, r14   # exp(-i g2 C)
+    ildm r2, @shift2
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r13
+    ildm r2, @layer3
+    qkernel diag, q0, q0, r2, r14   # exp(-i b2 B)
+    ildm r2, @shift3
+    qkernel diag, q0, q0, r2, r14
+    qhadm q0, q0, r13
+    qobserve h0, q0
+    ildi r1, @cvals
+    hreduce expct, h0, f1       # its table at r1
+    ret
+
+# build: the layers' tables for the angles at r1
+build:
+    ildi r2, @layers
+    ildi r5, 0
+build_angle:
+    iadd r9, r1, r5
+    fldx f5, r9
+    fsub f5, f0, f5
+    ildi r3, @cvals
+    iand r9, r5, r11
+    ieq r9, r9, r10
+    jif r9, build_table
+    ildi r3, @fvals
+build_table:
+    call phases
+    iinc r5
+    ildi r9, @dim
+    icmp r5, r9
+    jlt build_angle
+    ret
+
+# phases: the 2N cells at r2 (r2 left past them) = exp(i f5 v_k), v at r3
+phases:
+    iadd r4, r2, r15            # the table's end
+phases_k:
+    fldx f4, r3
+    fmul f4, f4, f5
+    fcos f6, f4
+    fstrx f6, r2
+    iinc r2
+    fsin f6, f4
+    fstrx f6, r2
+    iinc r2
+    iinc r3
+    icmp r2, r4
+    jlt phases_k
+    ret
+
+# record: the start's <C> before and after, its steps, whether it reached
+# a maximum, and its angles, at results + 8 cur
+record:
+    ildm r1, @cur
+    ishl r1, r1, 3
+    ildi r9, @results
+    iadd r1, r1, r9
+    fldm f1, @e_start
+    fstrx f1, r1
+    iinc r1
+    fldm f1, @e_cur
+    fstrx f1, r1
+    iinc r1
+    ildm r9, @steps
+    istrx r9, r1
+    iinc r1
+    ildm r9, @converged
+    istrx r9, r1
+    iinc r1
+    ildi r2, @theta
+    ildi r3, 4
+record_angle:
+    fldx f1, r2
+    fstrx f1, r1
+    iinc r1
+    iinc r2
+    idec r3
+    jnz record_angle
+    ret
+
+# report, in this thread's turn: its starts, their maxima into the shared
+# table, the best into the shared best (where higher: the threads come in
+# start order, so a tie keeps the first start)
+report:
+    ildm r6, @lo
+report_start:
+    ildm r9, @hi
+    icmp r6, r9
+    jge report_done
+    ishl r7, r6, 3
+    ildi r9, @results
+    iadd r7, r7, r9             # r7 = the start's record
+    fldx f1, r7
+    iinc r9, r7
+    fldx f2, r9
+    iinc r9
+    ildx r4, r9
+    imov r2, r6
+    itid r3
+    ildi r0, @start_fmt
+    ildi r1, @start_fmt.strlen
+    ecall print_str
+    ildi r9, @finals
+    iadd r9, r9, r6
+    fstrx f2, r9
+    iinc r9, r7
+    iinc r9
+    iinc r9
+    ildx r5, r9                 # reached a maximum?
+    jif r5, report_best
+    imov r2, r6
+    ildi r0, @nomax_fmt
+    ildi r1, @nomax_fmt.strlen
+    ecall print_str
+    ildm r9, @bad
+    iinc r9
+    istr r9, @bad
+    jmp report_next
+report_best:
+    fldm f3, @best
+    fgt r9, f2, f3
+    ieq r9, r9, r10
+    jif r9, report_next
+    fstr f2, @best
+    istr r6, @best_start
+    iinc r1, r7
+    iinc r1
+    iinc r1
+    iinc r1                     # the angles
+    ildi r2, @best_angles
+    ildi r3, 4
+report_angle:
+    fldx f1, r1
+    fstrx f1, r2
+    iinc r1
+    iinc r2
+    idec r3
+    jnz report_angle
+report_next:
+    iinc r6
+    jmp report_start
+report_done:
+    ret
+
+# summary, thread 0: the maxima grouped, the odds of missing the best,
+# the best measured again, and the checks
+summary:
+    ildi r6, 0                  # r6 = checks failed
+    ildm r9, @bad
+    icmp r9, r10
+    jeq summary_sort
+    iinc r6                     # a start short of a maximum
+summary_sort:
+    ildi r1, @finals            # the maxima into sorted, highest first
+    ildi r2, @sorted
+    ildi r3, @starts
+summary_copy:
+    fldx f1, r1
+    fstrx f1, r2
+    iinc r1
+    iinc r2
+    idec r3
+    jnz summary_copy
+    ildi r1, 0
+sort_i:
+    imov r3, r1                 # the highest from i on
+    iinc r2, r1
+sort_j:
+    ildi r9, @starts
+    icmp r2, r9
+    jge sort_swap
+    ildi r9, @sorted
+    iadd r9, r9, r2
+    fldx f1, r9
+    ildi r9, @sorted
+    iadd r9, r9, r3
+    fldx f2, r9
+    fgt r9, f1, f2
+    ieq r9, r9, r10
+    jif r9, sort_next
+    imov r3, r2
+sort_next:
+    iinc r2
+    jmp sort_j
+sort_swap:
+    ildi r9, @sorted
+    iadd r4, r9, r1
+    iadd r5, r9, r3
+    fldx f1, r4
+    fldx f2, r5
+    fstrx f2, r4
+    fstrx f1, r5
+    iinc r1
+    ildi r9, @starts
+    icmp r1, r9
+    jlt sort_i
+
+    ildi r0, @maxima_fmt
+    ildi r1, @maxima_fmt.strlen
+    ecall print_str
+    ildi r7, 0                  # r7 = the groups
+    ildi r4, 0                  # i
+group:
+    ildi r9, @sorted
+    iadd r9, r9, r4
+    fldx f1, r9                 # the group's maximum
+    ildi r2, 1
+    iinc r5, r4
+group_member:
+    ildi r9, @starts
+    icmp r5, r9
+    jge group_print
+    ildi r9, @sorted
+    iadd r9, r9, r5
+    fldx f2, r9
+    fsub f2, f1, f2
+    fldm f3, @tol
+    fldi f4, 10
+    fdiv f3, f3, f4             # within 1e-5: the same maximum
+    flt r9, f2, f3
+    ieq r9, r9, r10
+    jif r9, group_print
+    iinc r2
+    iinc r5
+    jmp group_member
+group_print:
+    icmp r7, r10
+    jne group_line
+    istr r2, @best_count
+group_line:
+    ildi r0, @group_fmt
+    ildi r1, @group_fmt.strlen
+    ecall print_str
+    iinc r7
+    imov r4, r5
+    ildi r9, @starts
+    icmp r4, r9
+    jlt group
+    ildi r9, 2
+    icmp r7, r9
+    jge summary_odds
+    iinc r6                     # one maximum only: no landscape to show
+
+summary_odds:
+    ildm r2, @best_count        # m of S starts reach the best
+    ildi r3, @starts
+    cvtif f4, r2
+    cvtif f5, r3
+    fdiv f4, f4, f5
+    fsub f4, f15, f4            # one start misses: 1 - m/S
+    fmov f1, f4
+    fmul f2, f4, f4
+    fmul f2, f2, f2             # 4 starts
+    fmul f3, f2, f2
+    fmul f3, f3, f2             # 12 starts
+    ildi r0, @odds_fmt
+    ildi r1, @odds_fmt.strlen
+    ecall print_str
+
+    ildi r1, @best_angles       # the best, measured again from its angles
+    ildi r2, @theta
+    ildi r3, 4
+summary_angles:
+    fldx f1, r1
+    fstrx f1, r2
+    iinc r1
+    iinc r2
+    idec r3
+    jnz summary_angles
+    call unshift
+    ildi r1, @theta
+    call build
+    call energy
+    fmov f3, f1
+    fldm f1, @best
+    ildm r9, @max_cut
+    cvtif f2, r9
+    fdiv f2, f1, f2
+    ildm r2, @best_start
+    ildi r0, @best_fmt
+    ildi r1, @best_fmt.strlen
+    ecall print_str
+    fsub f4, f3, f1
+    fmul f4, f4, f4
+    fsqrt f4, f4
+    fldi f5, 1
+    ildi r9, 9
+tolerance:
+    fldi f6, 10
+    fdiv f5, f5, f6
+    idec r9
+    jnz tolerance
+    fgt r9, f4, f5
+    iadd r6, r6, r9             # the same <C> again, to 1e-9
+    ildi r9, @theta
+    fldx f1, r9
+    iinc r9
+    fldx f2, r9
+    iinc r9
+    fldx f3, r9
+    iinc r9
+    fldx f4, r9
+    ildi r0, @angles_fmt
+    ildi r1, @angles_fmt.strlen
+    ecall print_str
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, summary_done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+summary_done:
+    ecall print_str
+    ret
+
+# graph: each pair i < j an edge with probability 1/2, printed
+graph:
+    ildi r3, 0
+    istr r3, @edge_count
+    ildi r8, @edges
+    ildi r2, 0                  # i
+graph_i:
+    iinc r3, r2                 # j
+graph_j:
+    icmp r3, r12
+    jge graph_next_i
+    ildm r4, @lcg
+    ildm r5, @lcg_a
+    imul r4, r4, r5
+    ildi r5, 12345
+    iadd r4, r4, r5
+    ildm r5, @lcg_m
+    iand r4, r4, r5
+    istr r4, @lcg
+    ishr r4, r4, 16
+    iand r4, r4, r11            # a middle bit: an edge or not
+    ieq r4, r4, r10
+    jif r4, graph_next_j
+    istrx r2, r8
+    iinc r8
+    istrx r3, r8
+    iinc r8
+    ildm r4, @edge_count
+    iinc r4
+    istr r4, @edge_count
+graph_next_j:
+    iinc r3
+    jmp graph_j
+graph_next_i:
+    iinc r2
+    icmp r2, r12
+    jlt graph_i
+    imov r2, r12
+    ildm r3, @edge_count
+    ildi r0, @graph_fmt
+    ildi r1, @graph_fmt.strlen
+    ecall print_str
+    ildi r8, @edges
+    ildm r7, @edge_count
+graph_print:
+    ildx r2, r8
+    iinc r8
+    ildx r3, r8
+    iinc r8
+    ildi r0, @edge_fmt
+    ildi r1, @edge_fmt.strlen
+    ecall print_str
+    idec r7
+    jnz graph_print
+    ildi r0, 10
+    ecall print_char
+    ret
+
+# values: C(k), the edges partition k cuts, and n - 2 w(k), for every k
+values:
+    ishr r9, r14, 1
+    ildi r1, @masks
+    imov r2, r12
+values_mask:
+    istrx r9, r1
+    iinc r1
+    ishr r9, r9, 1
+    idec r2
+    jnz values_mask
+    istr r10, @max_cut
+    ildi r4, 0                  # k
+values_k:
+    ildi r3, 0
+    ildi r8, @edges
+    ildm r7, @edge_count
+values_edge:
+    ildx r5, r8
+    iinc r8
+    ildi r9, @masks
+    iadd r9, r9, r5
+    ildx r5, r9
+    iand r5, r5, r4
+    ieq r5, r5, r10             # 1 - z_i
+    ildx r2, r8
+    iinc r8
+    ildi r9, @masks
+    iadd r9, r9, r2
+    ildx r2, r9
+    iand r2, r2, r4
+    ieq r2, r2, r10             # 1 - z_j
+    ieq r9, r5, r2
+    ieq r9, r9, r10             # cut: z_i != z_j
+    iadd r3, r3, r9
+    idec r7
+    jnz values_edge
+    cvtif f1, r3
+    ildi r9, @cvals
+    iadd r9, r9, r4
+    fstrx f1, r9
+    ildm r9, @max_cut
+    icmp r3, r9
+    jle values_weight
+    istr r3, @max_cut
+values_weight:
+    ildi r3, 0                  # w(k)
+    imov r2, r4
+values_bit:
+    icmp r2, r10
+    jeq values_bits_done
+    iand r9, r2, r11
+    iadd r3, r3, r9
+    ishr r2, r2, 1
+    jmp values_bit
+values_bits_done:
+    iadd r3, r3, r3
+    isub r3, r12, r3
+    cvtif f1, r3
+    ildi r9, @fvals
+    iadd r9, r9, r4
+    fstrx f1, r9
+    iinc r4
+    icmp r4, r14
+    jlt values_k
+    ret
+
+# setup: pi, the differences' constants, the identity and the shifts, and
+# each angle's layer table, with no shift after it
+setup:
+    fldi f1, 1
+    fatan2 f1, f1, f1
+    fldi f2, 4
+    fmul f1, f1, f2
+    fstr f1, @pi
+    fldm f1, @d
+    fadd f2, f1, f1
+    fstr f2, @two_d
+    fmul f3, f1, f1
+    fstr f3, @d_sq
+    ildi r2, @unit
+    imov r4, r14
+setup_unit:
+    fstrx f15, r2
+    iinc r2
+    fstrx f0, r2
+    iinc r2
+    idec r4
+    jnz setup_unit
+    ildi r2, @shifts            # exp(-i d v), then exp(i d v): v = C, then n - 2w
+    ildi r3, @cvals
+    fldm f5, @d
+    fsub f5, f0, f5
+    call phases
+    ildi r3, @cvals
+    fldm f5, @d
+    call phases
+    ildi r3, @fvals
+    fldm f5, @d
+    fsub f5, f0, f5
+    call phases
+    ildi r3, @fvals
+    fldm f5, @d
+    call phases
+    ildi r2, @layers
+    istr r2, @layer0
+    iadd r2, r2, r15
+    istr r2, @layer1
+    iadd r2, r2, r15
+    istr r2, @layer2
+    iadd r2, r2, r15
+    istr r2, @layer3
+    ildi r1, @shifts            # each angle's +-d tables
+    ildi r2, @plus
+    ildi r3, 0
+setup_shift:
+    imov r4, r1
+    iand r9, r3, r11
+    jif r9, setup_mixer
+    jmp setup_store
+setup_mixer:
+    iadd r4, r4, r15
+    iadd r4, r4, r15            # the mixer's, 4N on
+setup_store:
+    istrx r4, r2                # plus
+    iadd r4, r4, r15
+    iinc r9, r2
+    iinc r9
+    iinc r9
+    iinc r9
+    istrx r4, r9                # minus, 4 cells on
+    iinc r2
+    iinc r3
+    ildi r9, @dim
+    icmp r3, r9
+    jlt setup_shift
+    call unshift
+    ret
