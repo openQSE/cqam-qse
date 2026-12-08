@@ -14,9 +14,11 @@
 # significant), so it is perm k -> k xor 6, not k xor 3.
 #
 # The rest act on qubits one at a time: qrot, qmeas (one qubit, the
-# rest collapse accordingly), qreset; and on registers: qprepn (a
-# register of a given size), qtensor (two registers side by side), qxch
-# (swap two registers' names) and qprepr (the state named by a register).
+# rest collapse accordingly; a QPU cannot feed an outcome back while
+# its circuit runs, so there qmeas reads 0 and its row shows nothing),
+# qreset; and on registers: qprepn (a register of a given size), qtensor
+# (two registers side by side), qxch (swap two registers' names) and
+# qprepr (the state named by a register).
 #
 # qubits: 3 (fixed); runs on: simulator, qpu
 # expect: qflip 0b011 = perm k xor 6: echo 1.00000
