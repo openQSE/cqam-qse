@@ -15,10 +15,16 @@
 # then the diffusion, each a ctlu kernel controlled by the same qubit: the
 # oracle's sub-kernel is a diag table from the predicate, the diffusion's
 # the diff kernel. Counting qubit m-1-k applies G 2^k times; qift on the
-# counting qubits alone reads b. The program counts four predicates, from
-# the most likely outcome, and compares with M counted classically, within
+# counting qubits alone reads b. The program counts four predicates, each
+# from the likeliest b, and compares with M counted classically, within
 # the bound that holds with probability 8/pi^2:
 #   |M_est - M| <= 2 pi sqrt(M (N - M))/2^m + pi^2 N/2^(2m)
+# The likeliest b is the counting register's, its search register traced
+# out (qptrace; the state left is mixed, so the quantum-error trap fires
+# and is let pass). The likeliest outcome of both registers can hold
+# another b: the two eigenvectors interfere on the search register. With
+# 3 counting qubits, x = 11 gives b = 1 or 7 (each 0.34), but the pair
+# (b = 0, x = 11) is the likeliest outcome.
 #
 # qubits: 7..12 (iqcfg; m = n - 4 counting qubits); runs on: simulator, qpu
 # expect: 6 counting qubits, N = 16
@@ -52,6 +58,7 @@ fail_msg:
     .ascii "check: failed\n"
 
 .code
+    setiv quantum_error, accept_mixed
     ildi r10, 0
     ildi r11, 1
     iqcfg r12
@@ -128,9 +135,9 @@ repeat:
     icmp r4, r12
     jlt power
     qkernel qift, q0, q0, r10, r12   # the counting qubits only
+    qptrace q0, q0, r12        # the search register traced out
     qobserve h0, q0
-    hreduce modev, h0, r2
-    ishr r2, r2, @search       # b: the counting bits of the outcome
+    hreduce modev, h0, r2      # b: the likeliest reading
 
 # M_est = N sin^2(pi b/2^m); the bound for M
     cvtif f1, r2
@@ -209,3 +216,7 @@ f_bit:
     ieq r5, r5, r9
 f_done:
     ret
+
+# accept_mixed: the counting register alone is mixed on purpose
+accept_mixed:
+    reti
