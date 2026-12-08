@@ -1,0 +1,397 @@
+# examples/error_correction/syndrome_rounds.cqam
+# A memory experiment: the bit-flip code keeps a logical |0> through
+# rounds of errors, its syndrome measured every round, and a classical
+# decoder between the rounds decides what the errors were.
+#
+# The repetition code of distance d holds a bit in d data qubits; d - 1
+# ancillas hold the parities of neighbours, d_j xor d_j+1. In each of 10
+# rounds every data qubit flips with probability p, and the syndrome is
+# extracted, each ancilla measured in mid-circuit and reset (qreset) for
+# the next round. Each syndrome bit is also misread with probability p:
+# a measurement can lie. At the end the data qubits are read (exactly).
+#
+# The decoder flips no qubit. It keeps a record of the flips it believes
+# happened (a Pauli frame), compares each syndrome with the one the
+# record predicts, and adds the fewest flips that explain the difference;
+# the final readout is corrected by the record. Hardware decoders work
+# this way, since a correcting X gate would add errors of its own. Two
+# decoders read the same trials:
+#   trusting each round: a misread syndrome bit is taken for real flips,
+#     two of them for a bit in the middle of a d = 5 chain, where the code
+#     can absorb only two;
+#   waiting for a repeat: a syndrome changes the record only when the next
+#     round reads it again. A misreading rarely repeats; a real flip does.
+# They are set against qubit 0 left to itself (its flips are those of a
+# bare qubit: P = (1 - (1 - 2p)^10)/2) and against a majority vote of the
+# final readout, which ignores the syndromes and lets the flips pile up.
+# Going from d = 3 to d = 5 (--qubits 9), the waiting decoder fails about
+# 3 times less often (0.021 to 0.006 with --seed 1) and the trusting one
+# more often (0.041 to 0.053): decoding over rounds is what lets a larger
+# code help when measurements err.
+#
+# The flips come from qubits too: each round one sample of 2d - 1 qubits,
+# each 1 with probability p (one qprepsm), gives the d flips and the d - 1
+# misreadings. Syndrome extraction is one perm kernel. Mid-circuit
+# measurements steer the classical side, so the program runs on the
+# simulator.
+#
+# qubits: 5..10 (iqcfg: the largest odd d up to 5 with 2d - 1 qubits); runs on: simulator
+# expect: d = 3: 3 data qubits and 2 ancillas; 10 rounds, p = 0.02 for each flip and each syndrome bit's readout; 800 trials
+# expect: qubit 0 left to itself:        P(flipped) = 0.1500 (exact 0.1676)
+# expect: majority of the final readout: P(logical flip) = 0.0725
+# expect: decoder trusting each round:   P(logical flip) = 0.0413
+# expect: decoder waiting for a repeat:  P(logical flip) = 0.0213
+# expect: check: ok
+# also: --qubits 9
+#! qubits 5
+
+.equ trials, 800
+.equ rounds, 10
+.equ extract, 1024              # the syndrome extraction perm: N entries
+.equ corrections, 1600          # the fewest flips for each syndrome: 2^d entries
+.equ noise, 1700                # qprepsm's table: 4 cells a qubit
+
+.data
+p:
+    .f64 0.02
+tolerance:                      # on qubit 0's rate (sigma about 0.012)
+    .f64 0.05
+frame1:                         # the trusting decoder's record of flips
+    .i64 0
+frame2:                         # the waiting decoder's
+    .i64 0
+previous:                       # the last syndrome read
+    .i64 0
+fails:                          # qubit 0, majority, trusting, waiting
+    .i64 0, 0, 0, 0
+size_fmt:
+    .ascii "d = %d: %d data qubits and %d ancillas; %d rounds, p = %.2f for each flip and each syndrome bit's readout; %d trials\n"
+bare_fmt:
+    .ascii "  qubit 0 left to itself:        P(flipped) = %.4f (exact %.4f)\n"
+majority_fmt:
+    .ascii "  majority of the final readout: P(logical flip) = %.4f\n"
+trusting_fmt:
+    .ascii "  decoder trusting each round:   P(logical flip) = %.4f\n"
+waiting_fmt:
+    .ascii "  decoder waiting for a repeat:  P(logical flip) = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    iqcfg r9
+    iinc r9
+    ishr r12, r9, 1            # d = (n + 1)/2,
+    iand r9, r12, r11
+    jif r9, size_odd
+    idec r12                   # odd,
+size_odd:
+    ildi r9, 5
+    icmp r12, r9
+    jle size_capped
+    ildi r12, 5                # at most 5 (the cycle limit)
+size_capped:
+    iadd r13, r12, r12
+    idec r13                   # W = 2d - 1 qubits
+    ildi r14, 1
+    imov r9, r13
+size_n:
+    iadd r14, r14, r14
+    idec r9
+    jnz size_n                 # N = 2^W
+    ildi r15, 1
+    imov r9, r12
+size_d:
+    iadd r15, r15, r15
+    idec r9
+    jnz size_d                 # 2^d
+    imov r2, r12
+    imov r3, r12
+    idec r4, r12
+    ildi r5, @rounds
+    fldm f1, @p
+    ildi r6, @trials
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    call tables
+
+    ildi r6, @trials
+each_trial:
+    call trial
+    idec r6
+    jnz each_trial
+
+# === the rates ===
+    ildi r6, 0                 # r6 = checks failed
+    ildi r9, @trials
+    cvtif f7, r9
+    fldm f4, @p                # qubit 0: (1 - (1 - 2p)^rounds)/2
+    fadd f4, f4, f4
+    fldi f5, 1
+    fsub f4, f5, f4
+    fldi f2, 1
+    ildi r9, @rounds
+exact_power:
+    fmul f2, f2, f4
+    idec r9
+    jnz exact_power
+    fsub f2, f5, f2
+    fldi f4, 2
+    fdiv f2, f2, f4
+    ildi r9, @fails
+    ildx r2, r9
+    cvtif f1, r2
+    fdiv f1, f1, f7
+    ildi r0, @bare_fmt
+    ildi r1, @bare_fmt.strlen
+    ecall print_str
+    fsub f4, f1, f2
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9            # qubit 0 flips as a bare qubit does
+    fmov f8, f1
+    ildi r9, @fails
+    iinc r9
+    ildx r2, r9
+    cvtif f1, r2
+    fdiv f1, f1, f7
+    fmov f9, f1
+    ildi r0, @majority_fmt
+    ildi r1, @majority_fmt.strlen
+    ecall print_str
+    iinc r9
+    ildx r2, r9
+    cvtif f1, r2
+    fdiv f1, f1, f7
+    fmov f10, f1
+    ildi r0, @trusting_fmt
+    ildi r1, @trusting_fmt.strlen
+    ecall print_str
+    iinc r9
+    ildx r2, r9
+    cvtif f1, r2
+    fdiv f1, f1, f7
+    ildi r0, @waiting_fmt
+    ildi r1, @waiting_fmt.strlen
+    ecall print_str
+    flt r9, f1, f8
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # waiting beats the bare qubit
+    flt r9, f1, f9
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # and the majority vote
+    ildi r9, 5
+    icmp r12, r9
+    jlt checked                # at d = 3 the two decoders are close
+    flt r9, f1, f10
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # and, at d = 5, the trusting decoder
+checked:
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# trial: |0_L>, the rounds, the final readout, each reading's verdict
+trial:
+    qprepn q0, zero, r13
+    istr r10, @frame1
+    istr r10, @frame2
+    istr r10, @previous
+    ildi r8, @rounds
+trial_round:
+    call round
+    idec r8
+    jnz trial_round
+    ildi r1, 0                 # read data qubit i into bit i
+    ildi r3, 1
+    ildi r2, 0
+trial_read:
+    qmeas r9, q0, r1
+    imul r9, r9, r3
+    ior r2, r2, r9
+    iinc r1
+    iadd r3, r3, r3
+    icmp r1, r12
+    jlt trial_read
+    ildi r4, @fails
+    iand r9, r2, r11           # qubit 0
+    call count
+    imov r3, r2                # majority: more than d/2 ones
+    ildi r5, 0
+trial_ones:
+    iand r9, r3, r11
+    iadd r5, r5, r9
+    ishr r3, r3, 1
+    jnz trial_ones
+    iadd r5, r5, r5
+    igt r9, r5, r12
+    call count
+    ishr r3, r2, 1             # the final syndrome, from the readout
+    ixor r3, r3, r2
+    ildm r7, @frame1
+    call settle
+    ildm r7, @frame2
+    call settle
+    ret
+
+# settle: the record r7 completed by the final syndrome r3; a logical
+# flip counted at r4 unless it explains the readout r2 exactly
+settle:
+    imov r5, r2
+    imov r2, r3
+    call decode
+    imov r2, r5
+    ieq r9, r7, r2
+    ieq r9, r9, r10
+# count: add r9 to the counter at r4, and move to the next
+count:
+    ildx r1, r4
+    iadd r1, r1, r9
+    istrx r1, r4
+    iinc r4
+    ret
+
+# round: flips, the syndrome extracted and read, the decoders' records
+round:
+    ildi r5, @corrections
+    qprepn q1, zero, r13
+    ildi r1, @noise
+    qprepsm q1, r1, r13        # each qubit 1 with probability p
+    qobserve h1, q1, sample
+    hreduce round, h1, r2
+    imod r3, r2, r15           # d flips
+    idiv r4, r2, r15           # d - 1 misreadings
+    qflip q0, q0, r3
+    ildi r1, @extract
+    qkernel perm, q0, q0, r1, r14
+    idec r1, r13               # ancilla j is qubit d + j: syndrome bit j,
+    ildi r2, 0                 # read from the last
+round_ancilla:
+    qmeas r9, q0, r1
+    iadd r2, r2, r2
+    iadd r2, r2, r9
+    qreset q0, q0, r1
+    idec r1
+    icmp r1, r12
+    jge round_ancilla
+    ixor r2, r2, r4            # as read
+    ildm r7, @frame1           # decode, as below
+    ishr r9, r7, 1
+    ixor r9, r9, r7
+    ixor r9, r9, r2
+    iadd r9, r9, r5
+    ildx r9, r9
+    ixor r7, r7, r9
+    istr r7, @frame1
+    ildm r3, @previous
+    istr r2, @previous
+    ieq r9, r2, r3
+    jif r9, round_repeated
+    ret
+round_repeated:
+    ildm r7, @frame2
+    ishr r9, r7, 1
+    ixor r9, r9, r7
+    ixor r9, r9, r2
+    iadd r9, r9, r5
+    ildx r9, r9
+    ixor r7, r7, r9
+    istr r7, @frame2
+    ret
+
+# decode: add to the record r7 the fewest flips that explain the
+# difference between the syndrome r2 and the record's own
+decode:
+    ishr r9, r7, 1
+    ixor r9, r9, r7            # the record's syndrome (bit d - 1 aside)
+    ixor r9, r9, r2
+    ildi r1, @corrections
+    iadd r1, r1, r9
+    ildx r9, r1
+    ixor r7, r7, r9
+    ret
+
+# tables: the extraction perm, the corrections, the noise amplitudes
+tables:
+    ishr r5, r15, 1            # 2^(d-1): k = D 2^(d-1) + A
+    idec r7, r5                # the syndrome bits
+    ildi r4, 0
+tables_k:
+    idiv r2, r4, r5            # D, data qubit 0 its highest bit
+    imod r3, r4, r5            # A, ancilla 0 its highest bit
+    ishr r9, r2, 1
+    ixor r9, r9, r2
+    iand r9, r9, r7            # ancilla j gets d_j xor d_j+1
+    ixor r3, r3, r9
+    imul r2, r2, r5
+    iadd r2, r2, r3
+    ildi r9, @extract
+    iadd r9, r9, r4
+    istrx r2, r9
+    iinc r4
+    icmp r4, r14
+    jlt tables_k
+    ildi r4, 0                 # corrections: x's syndrome bits, bit i = qubit i
+tables_x:
+    iand r2, r4, r7            # s
+    ildi r3, 0                 # e: e_0 = 0, e_i+1 = e_i xor s_i
+    ildi r8, 0                 # e_i
+    ildi r5, 1                 # 2^i
+    ildi r1, 0                 # its weight
+tables_bit:
+    jif r8, tables_one
+    jmp tables_next
+tables_one:
+    ior r3, r3, r5
+    iinc r1
+tables_next:
+    iand r9, r2, r11
+    ixor r8, r8, r9
+    ishr r2, r2, 1
+    iadd r5, r5, r5
+    icmp r5, r15
+    jlt tables_bit
+    iadd r1, r1, r1
+    icmp r1, r12
+    jlt tables_store
+    idec r9, r15
+    ixor r3, r3, r9            # the complement has fewer flips
+tables_store:
+    ildi r9, @corrections
+    iadd r9, r9, r4
+    istrx r3, r9
+    iinc r4
+    icmp r4, r15
+    jlt tables_x
+    fldm f4, @p                # noise: sqrt(1 - p)|0> + sqrt(p)|1>
+    fsqrt f6, f4
+    fldi f5, 1
+    fsub f4, f5, f4
+    fsqrt f5, f4
+    fldi f7, 0
+    ildi r1, @noise
+    imov r2, r13
+tables_noise:
+    fstrx f5, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    fstrx f6, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    idec r2
+    jnz tables_noise
+    ret
