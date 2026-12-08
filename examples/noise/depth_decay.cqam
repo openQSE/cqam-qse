@@ -1,0 +1,411 @@
+# examples/noise/depth_decay.cqam
+# How much error does a gate add? Randomized benchmarking answers from
+# how fast a random circuit and its inverse forget where they started,
+# and the answer does not depend on preparation or readout errors.
+#
+# Each of m layers puts H on a random set of the qubits and S on another
+# (the two generate the Clifford group); the m layers are then undone in
+# reverse order (S-dagger, then H). Without noise every qubit returns to
+# where it began. With noise each gate shrinks the qubit's Bloch vector a
+# little, and the random choice of gates averages (twirls) whatever the
+# noise does into a uniform shrinking, so the probability of reading a
+# qubit back as it started decays as
+#   S(m) = A p^m + B
+# toward B = 1/2, a qubit that has forgotten everything (when readout
+# misreads 0 and 1 alike and the noise favours neither, as holds, or
+# nearly, for the profiles run here).
+# Errors in preparing the state or reading it out change A, but not p:
+# p measures the gates alone. The error per layer is r = (1 - p)/2; over
+# the mirrored circuit each qubit meets one H per layer on average.
+#
+# Four lengths, m = 16, 32, 64, 128, each averaged over 20 random
+# circuits: S(32) and S(64) fix A and p (p^32 = (S(64) - 1/2)/(S(32) -
+# 1/2), and p from 5 square roots), and S(16) and S(128) test the fit.
+# Then the same circuits again, each qubit prepared with an error (Ry(0.6)
+# instead of nothing): A drops, p stays. The error per layer comes out
+# 0.0037 under the neutral-atom profile, 0.0067 under spin qubits, 0.0003
+# under superconducting qubits and 0.00001 under trapped ions.
+#
+# A fit is only as good as its model. Photon loss (--noise photonic)
+# pulls every qubit toward 0, so a qubit that has forgotten everything
+# no longer reads 0 half the time; with B = 1/2 assumed, the two
+# preparations disagree on p and the check fails.
+#
+# The H layer is one qhadm with a random mask, the S layer one diag
+# kernel (precomputed for each mask), and every qubit runs its own
+# sequence at once (simultaneous RB, which averages over the qubits: one
+# qubit alone would need more circuits); survival is one expct
+# reduction, the mean over the qubits of P(read 0). In the simulator
+# only the H's carry noise (kernels do not), so p is the H gates' error.
+# The random sets come from a classical generator (Park and Miller's),
+# as a benchmarking experiment chooses its circuits classically.
+#
+# qubits: 2..5 (iqcfg); runs on: simulator (with --noise), qpu
+# args: --noise neutral-atom
+# expect: m = 16: S = 0.9377
+# expect: m = 128: S = 0.6889
+# expect: A p^m + 1/2 from m = 32 and 64: p = 0.99262, A = 0.4898; S(16) = 0.9350 predicted, S(128) = 0.6897 predicted
+# expect: error per layer r = (1 - p)/2 = 0.00369
+# expect: m = 16: S = 0.8603
+# expect: A p^m + 1/2 from m = 32 and 64: p = 0.99262, A = 0.4028; S(16) = 0.8578 predicted, S(128) = 0.6562 predicted
+# expect: error per layer r = (1 - p)/2 = 0.00369
+# expect: A fell from 0.4898 to 0.4028; r changed by 0.1%
+# expect: check: ok
+# also: --noise spin
+# also: --noise superconducting
+# also: --qubits 2 --noise trapped-ion
+# also: --qubits 5 --noise neutral-atom
+#! qubits 3
+
+.equ sequences, 20
+.equ hmasks, 1024               # each layer's H mask (up to 256 layers)
+.equ smasks, 1280               # and S mask
+.equ survival, 1536             # (1/n) sum_q [qubit q reads 0]: N cells
+.equ s_tables, 2048             # S on mask b: 2N cells for each b
+.equ sdag_tables, 6144          # S-dagger
+.equ results, 1600              # S(m) for the four lengths
+
+.data
+multiplier:                     # Park-Miller: x <- 48271 x mod (2^31 - 1)
+    .i64 48271
+modulus:
+    .i64 2147483647
+seed:
+    .i64 20261207
+state:
+    .i64 0
+tilt:                           # the preparation error, Ry(0.6)
+    .f64 0.6
+amps:                           # qprepsm: 4 cells a qubit
+    .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+fit:                            # p, A, B, r of the first run
+    .f64 0, 0, 0, 0
+prediction_tolerance:           # on S(16) and S(128) from the fit
+    .f64 0.01
+size_fmt:
+    .ascii "n = %d qubits, each with its own random layers of H and S, then the layers undone; %d circuits a length\n"
+clean_msg:
+    .ascii "prepared exactly:\n"
+tilted_msg:
+    .ascii "prepared with an error, Ry(0.6) on each qubit:\n"
+length_fmt:
+    .ascii "  m = %d: S = %.4f\n"
+fit_fmt:
+    .ascii "  A p^m + 1/2 from m = 32 and 64: p = %.5f, A = %.4f; S(16) = %.4f predicted, S(128) = %.4f predicted\n"
+error_fmt:
+    .ascii "  error per layer r = (1 - p)/2 = %.5f\n"
+compare_fmt:
+    .ascii "A fell from %.4f to %.4f; r changed by %.1f%%\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, on_mixed
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    imov r2, r12
+    ildi r3, @sequences
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    call tables
+
+    ildi r0, @clean_msg
+    ildi r1, @clean_msg.strlen
+    ecall print_str
+    ildi r15, 0                # prepared exactly
+    call experiment
+    ildi r1, @fit
+    fstrx f1, r1
+    iinc r1
+    fstrx f2, r1
+    iinc r1
+    fstrx f3, r1
+    iinc r1
+    fstrx f13, r1
+    ildi r0, @tilted_msg
+    ildi r1, @tilted_msg.strlen
+    ecall print_str
+    ildi r15, 1                # with the preparation error
+    call experiment
+    ildi r1, @fit
+    iinc r1
+    fldx f4, r1
+    fmov f1, f4                # A, then
+    ildi r1, @fit
+    iinc r1
+    iinc r1
+    iinc r1
+    fldx f5, r1                # r, then
+    fsub f3, f13, f5
+    fdiv f3, f3, f5
+    fmul f4, f3, f3
+    fsqrt f3, f4
+    fldi f4, 100
+    fmul f3, f3, f4            # |r change| in percent
+    ildi r0, @compare_fmt
+    ildi r1, @compare_fmt.strlen
+    ecall print_str
+    flt r9, f2, f1
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # A fell
+    fldi f4, 10
+    fgt r9, f3, f4
+    iadd r6, r6, r9            # r within 10%
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# experiment: S(m) for m = 16 .. 128, the fit and its test; f1 = p,
+# f2 = A, f13 = r; prepared with the error if r15
+experiment:
+    ildm r9, @seed             # the same circuits each time
+    istr r9, @state
+    ildi r13, 16               # m
+    ildi r8, @results
+experiment_m:
+    fldi f12, 0                # the sum over circuits
+    ildi r7, @sequences
+experiment_circuit:
+    call circuit
+    fadd f12, f12, f1
+    idec r7
+    jnz experiment_circuit
+    ildi r9, @sequences
+    cvtif f4, r9
+    fdiv f1, f12, f4
+    fstrx f1, r8
+    iinc r8
+    imov r2, r13
+    ildi r0, @length_fmt
+    ildi r1, @length_fmt.strlen
+    ecall print_str
+    iadd r13, r13, r13
+    ildi r9, 128
+    icmp r13, r9
+    jle experiment_m
+    ildi r1, @results
+    fldx f7, r1                # S(16)
+    iinc r1
+    fldx f8, r1                # S(32)
+    iinc r1
+    fldx f9, r1                # S(64)
+    iinc r1
+    fldx f10, r1               # S(128)
+    fldi f4, 1
+    fldi f5, 2
+    fdiv f12, f4, f5           # 1/2
+    fsub f5, f8, f12
+    fsub f4, f9, f12
+    fdiv f11, f4, f5           # p^32
+    fmov f1, f11
+    ildi r9, 5
+experiment_root:
+    fsqrt f1, f1
+    idec r9
+    jnz experiment_root        # p
+    fdiv f2, f5, f11           # A = (S(32) - 1/2)/p^32
+    fsqrt f3, f11
+    fmul f3, f3, f2
+    fadd f3, f3, f12           # S(16) predicted
+    fmul f4, f11, f11
+    fmul f4, f4, f4
+    fmul f4, f4, f2
+    fadd f4, f4, f12           # S(128) predicted
+    ildi r0, @fit_fmt
+    ildi r1, @fit_fmt.strlen
+    ecall print_str
+    fldm f6, @prediction_tolerance
+    fmul f6, f6, f6
+    fsub f5, f3, f7
+    fmul f5, f5, f5
+    fgt r9, f5, f6
+    iadd r6, r6, r9            # the fit predicts S(16)
+    fsub f5, f4, f10
+    fmul f5, f5, f5
+    fgt r9, f5, f6
+    iadd r6, r6, r9            # and S(128)
+    fmov f14, f1
+    fldi f4, 1
+    fsub f13, f4, f1
+    fldi f4, 2
+    fdiv f13, f13, f4          # r
+    fmov f1, f13
+    ildi r0, @error_fmt
+    ildi r1, @error_fmt.strlen
+    ecall print_str
+    fmov f1, f14
+    ret
+
+# circuit: one random circuit of m = r13 layers and its inverse; f1 =
+# the survival
+circuit:
+    qprep q0, zero
+    jif r15, circuit_tilt
+    jmp circuit_forward
+circuit_tilt:
+    ildi r1, @amps
+    qprepsm q0, r1, r12
+circuit_forward:
+    ildi r4, 0                 # the layer
+circuit_layer:
+    ildm r1, @state            # the next random number
+    ildm r9, @multiplier
+    imul r1, r1, r9
+    ildm r9, @modulus
+    imod r1, r1, r9
+    istr r1, @state
+    ishr r1, r1, 8             # its high bits
+    imod r2, r1, r14           # the H mask
+    idiv r1, r1, r14
+    imod r3, r1, r14           # the S mask
+    ildi r9, @hmasks
+    iadd r9, r9, r4
+    istrx r2, r9
+    ildi r9, @smasks
+    iadd r9, r9, r4
+    istrx r3, r9
+    qhadm q0, q0, r2
+    iadd r3, r3, r3
+    imul r3, r3, r14           # its table: 2N cells a mask
+    ildi r9, @s_tables
+    iadd r3, r3, r9
+    qkernel diag, q0, q0, r3, r14
+    iinc r4
+    icmp r4, r13
+    jlt circuit_layer
+circuit_back:
+    idec r4
+    ildi r9, @smasks
+    iadd r9, r9, r4
+    ildx r3, r9
+    iadd r3, r3, r3
+    imul r3, r3, r14
+    ildi r9, @sdag_tables
+    iadd r3, r3, r9
+    qkernel diag, q0, q0, r3, r14
+    ildi r9, @hmasks
+    iadd r9, r9, r4
+    ildx r2, r9
+    qhadm q0, q0, r2
+    icmp r4, r10
+    jgt circuit_back
+    qobserve h0, q0
+    ildi r1, @survival
+    hreduce expct, h0, f1      # its table at r1
+    ret
+
+# tables: S and S-dagger for every mask, the survival, the tilt
+tables:
+    ildi r5, 0                 # the mask b (on the bits of k)
+tables_b:
+    ildi r4, 0
+tables_k:
+    iand r3, r4, r5
+    ildi r2, 0                 # popcount(k & b) mod 4
+tables_count:
+    iand r9, r3, r11
+    iadd r2, r2, r9
+    ishr r3, r3, 1
+    jnz tables_count
+    ildi r9, 3
+    iand r2, r2, r9
+    fldi f4, 1                 # i^count: (re, im)
+    fldi f5, 0
+    icmpi r2, 1
+    jne tables_2
+    fldi f4, 0
+    fldi f5, 1
+tables_2:
+    icmpi r2, 2
+    jne tables_3
+    fldi f4, -1
+    fldi f5, 0
+tables_3:
+    icmpi r2, 3
+    jne tables_store
+    fldi f4, 0
+    fldi f5, -1
+tables_store:
+    iadd r1, r5, r5
+    imul r1, r1, r14
+    iadd r1, r1, r4
+    iadd r1, r1, r4            # 2N b + 2k
+    ildi r9, @s_tables
+    iadd r9, r9, r1
+    fstrx f4, r9
+    iinc r9
+    fstrx f5, r9
+    ildi r9, @sdag_tables
+    iadd r9, r9, r1
+    fstrx f4, r9
+    iinc r9
+    fldi f6, 0
+    fsub f6, f6, f5
+    fstrx f6, r9
+    iinc r4
+    icmp r4, r14
+    jlt tables_k
+    iinc r5
+    icmp r5, r14
+    jlt tables_b
+    cvtif f7, r12              # survival: the mean of 1 - b_q
+    ildi r4, 0
+tables_survival:
+    imov r3, r4
+    ildi r2, 0
+tables_zeros:
+    iand r9, r3, r11
+    iadd r2, r2, r9
+    ishr r3, r3, 1
+    jnz tables_zeros
+    isub r2, r12, r2
+    cvtif f4, r2
+    fdiv f4, f4, f7
+    ildi r9, @survival
+    iadd r9, r9, r4
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r14
+    jlt tables_survival
+    fldm f4, @tilt             # cos(0.3)|0> + sin(0.3)|1>
+    fldi f5, 2
+    fdiv f4, f4, f5
+    fcos f5, f4
+    fsin f6, f4
+    fldi f7, 0
+    ildi r1, @amps
+    imov r2, r12
+tables_tilt:
+    fstrx f5, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    fstrx f6, r1
+    iinc r1
+    fstrx f7, r1
+    iinc r1
+    idec r2
+    jnz tables_tilt
+    ret
+
+# on_mixed: a register's purity fell below fidelity_threshold: expected
+on_mixed:
+    reti
