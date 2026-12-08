@@ -762,35 +762,32 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         }
         let mut state = self.take_state(handle)?;
 
-        // Apply U3 gate per qubit via single-qubit gate application.
-        // For each qubit, compute U3(theta, phi, lambda) from (alpha, beta)
-        // and apply the unitary [[cos(t/2), -e^{i*l}*sin(t/2)],
-        //                         [e^{i*p}*sin(t/2), e^{i*(p+l)}*cos(t/2)]]
+        // One U3(theta, phi, 0) = [[cos(t/2), -sin(t/2)],
+        //                           [e^{i*p}*sin(t/2), e^{i*p}*cos(t/2)]]
+        // per qubit. U3|0> = (cos(t/2), e^{i*p} sin(t/2)) is alpha|0> +
+        // beta|1> up to the global phase arg(alpha): theta sets the
+        // magnitudes, phi = arg(beta) - arg(alpha) the relative phase, as
+        // cqam-micro decomposes it for a QPU.
         for (i, &(alpha, beta)) in amplitudes.iter().enumerate() {
             let alpha_abs = (alpha.0 * alpha.0 + alpha.1 * alpha.1).sqrt();
             let eps = 1e-12;
 
-            let (theta, phi, lambda) = if alpha_abs < eps {
-                (std::f64::consts::PI, beta.1.atan2(beta.0), 0.0)
+            let (theta, phi) = if alpha_abs < eps {
+                (std::f64::consts::PI, beta.1.atan2(beta.0))
             } else {
-                let theta = 2.0 * alpha_abs.acos();
-                let phi = beta.1.atan2(beta.0);
-                let lambda = -(alpha.1.atan2(alpha.0));
-                (theta, phi, lambda)
+                let theta = 2.0 * alpha_abs.clamp(0.0, 1.0).acos();
+                (theta, beta.1.atan2(beta.0) - alpha.1.atan2(alpha.0))
             };
 
             let ct = (theta / 2.0).cos();
             let st = (theta / 2.0).sin();
-            let (cos_l, sin_l) = (lambda.cos(), lambda.sin());
             let (cos_p, sin_p) = (phi.cos(), phi.sin());
-            let pl = phi + lambda;
-            let (cos_pl, sin_pl) = (pl.cos(), pl.sin());
 
             let gate = vec![
                 C64(ct, 0.0),
-                C64(-cos_l * st, -sin_l * st),
+                C64(-st, 0.0),
                 C64(cos_p * st, sin_p * st),
-                C64(cos_pl * ct, sin_pl * ct),
+                C64(cos_p * ct, sin_p * ct),
             ];
 
             let q = i as u8;

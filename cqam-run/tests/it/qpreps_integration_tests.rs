@@ -252,3 +252,39 @@ amps:
     assert!(!ctx.psw.ef);
     assert!(!ctx.psw.norm_warn);
 }
+
+/// QPREPSM keeps alpha's phase: a qubit is alpha|0> + beta|1> up to a
+/// global phase, its relative phase arg(beta) - arg(alpha). Qubit 0 at
+/// (-1, 1)/sqrt(2) is -|->, which H turns into |1>; qubit 1 at
+/// (i, 1)/sqrt(2) is i(|0> - i|1>)/sqrt(2), which Rx(pi/2) turns into |1>.
+/// Taken as arg(beta) alone, the phase made |+> of both, and P(|110>) = 0.
+#[test]
+fn test_qprepsm_keeps_the_phase_of_alpha() {
+    let source = r#"#! qubits 3
+.data
+    .org 100
+amps:
+    .qstate -0.7071067811865476, 0.0, 0.7071067811865476, 0.0
+    .qstate 0.0, 0.7071067811865476, 0.7071067811865476, 0.0
+
+.code
+    qprep q0, zero
+    ildi r0, 100
+    ildi r1, 2
+    qprepsm q0, r0, r1
+    ildi r2, 1
+    qhadm q0, q0, r2
+    ildi r3, 1
+    fldi f1, 1
+    fatan2 f1, f1, f1
+    fadd f1, f1, f1
+    qrot q0, q0, r3, x, f1
+    ildi r4, 6
+    qobserve h0, q0, prob, r4
+    hreduce realp, h0, f2
+    halt
+"#;
+    let result = run_source(source);
+    let p = result.ctx().fregs.get(2).unwrap();
+    assert!((p - 1.0).abs() < 1e-12, "P(|110>) = {p}");
+}
