@@ -28,7 +28,7 @@
 # With t = 2 pi/8 the clock reads ~lambda = 8c/2^m. Below m = 4 it
 # cannot tell lambda = 0.5 from 0, and the state is far from the
 # solution; from m = 4, 0.5, 2.5 and 4.5 fall on the clock's grid and
-# 2 +- sqrt 2 never do, and the error halves with each clock qubit. The
+# 2.5 +- sqrt 2 never do, and the error halves with each clock qubit. The
 # program runs m = 2 up to n - 4, and compares the state with the
 # solution Gauss-Seidel finds: each site's probability against
 # u_j^2/|u|^2, and, in A's eigenbasis, against 1/lambda_k^2, each
