@@ -1,0 +1,305 @@
+# examples/algorithms/simon.cqam
+# Simon's algorithm: the period of a two-to-one function, in about n
+# queries where a classical search needs about 2^(n/2).
+#
+# f maps n bits to n bits, and f(x) = f(y) exactly when y = x or
+# y = x xor s, for a hidden s != 0. Classically, s comes from a collision,
+# and by the birthday bound finding one takes about 2^(n/2) queries. A
+# quantum query works on all x at once:
+#   1. H on the n input qubits: sum_x |x>|0>;
+#   2. the oracle |x>|y> -> |x>|y xor f(x)>: sum_x |x>|f(x)>;
+#   3. H on the input qubits again, and measure them: a z with
+#      z.s = 0 (mod 2), each such z equally likely.
+# Each z is a linear equation on the bits of s. Once n - 1 of them are
+# independent (Gaussian elimination over GF(2), one z at a time), the one
+# s != 0 that satisfies them all is found, and checked classically with
+# one more query: f(0) = f(s).
+#
+# The register has 2n qubits: the input x, then the output y. Here
+# f(x) = 5 min(x, x xor s) + 3 mod 2^n (z -> 5z + 3 is a bijection, so
+# f is two-to-one with period s), and the oracle is one perm kernel whose
+# table the program fills from f. The program finds three secrets.
+#
+# qubits: 4..15 (iqcfg; n = qubits/2 input bits); runs on: simulator, qpu
+# expect: n = 5: f(x) = 5 min(x, x xor s) + 3 mod 32, so f(x) = f(y) exactly when y = x or y = x xor s
+# expect: rank n - 1: s = 11011; quantum queries: 4; f(0) = 3, f(s) = 3; the oracle hid 11011
+# expect: rank n - 1: s = 00001; quantum queries: 4; f(0) = 3, f(s) = 3; the oracle hid 00001
+# expect: rank n - 1: s = 11111; quantum queries: 4; f(0) = 3, f(s) = 3; the oracle hid 11111
+# expect: check: ok
+# also: --qubits 4
+# also: --qubits 15
+# also: --backend mock --qubits 4
+#! qubits 10
+
+.equ table, 16384               # the oracle's permutation, 4^n entries
+
+.data
+secrets:                        # s = each, mod 2^n
+    .i64 91, 1, -1
+basis:                          # basis[p]: the equation whose top bit is p, or 0
+    .i64 0, 0, 0, 0, 0, 0, 0
+size_fmt:
+    .ascii "n = %d: f(x) = 5 min(x, x xor s) + 3 mod %d, so f(x) = f(y) exactly when y = x or y = x xor s\n"
+secret_msg:
+    .ascii "the oracle hides a new s:\n"
+z_msg:
+    .ascii "  z = "
+rank_fmt:
+    .ascii ": z.s = %d, rank %d\n"
+found_msg:
+    .ascii "  rank n - 1: s = "
+queries_fmt:
+    .ascii "; quantum queries: %d; f(0) = %d, f(s) = %d; the oracle hid "
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    iqcfg r12
+    ishr r12, r12, 1           # n
+    ildi r14, 1
+    imov r9, r12
+pow2:
+    iadd r14, r14, r14
+    idec r9
+    jnz pow2                   # r14 = N = 2^n
+    imov r2, r12
+    imov r3, r14
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+
+    ildi r13, 0
+secret:
+    ildi r9, @secrets
+    iadd r9, r9, r13
+    ildx r15, r9
+    imov r9, r14
+    idec r9
+    iand r15, r15, r9          # s
+    call make_oracle
+    ildi r0, @secret_msg
+    ildi r1, @secret_msg.strlen
+    ecall print_str
+    ildi r1, 0
+clear:
+    ildi r9, @basis
+    iadd r9, r9, r1
+    istrx r10, r9
+    iinc r1
+    icmp r1, r12
+    jlt clear
+    ildi r7, 0                 # rank
+    ildi r8, 0                 # queries
+
+query:
+    ishl r9, r12, 1
+    qprepn q0, zero, r9        # 2n qubits
+    imov r9, r14
+    idec r9                    # the input qubits, 0 .. n-1
+    qhadm q0, q0, r9
+    ildi r1, @table
+    qkernel perm, q0, q0, r1, r10   # |x>|y> -> |x>|y xor f(x)>
+    qhadm q0, q0, r9
+    qobserve h0, q0, sample
+    hreduce round, h0, r4
+    idiv r4, r4, r14           # z: the input half of the outcome
+    iinc r8
+    ildi r0, @z_msg
+    ildi r1, @z_msg.strlen
+    ecall print_str
+    call binary
+    iand r3, r4, r15
+    call parity
+    iadd r6, r6, r9            # z.s must be 0
+    imov r2, r9
+    call insert
+    imov r3, r7
+    ildi r0, @rank_fmt
+    ildi r1, @rank_fmt.strlen
+    ecall print_str
+    imov r9, r12
+    idec r9
+    icmp r7, r9
+    jlt query
+
+# n - 1 independent equations: solve for s, and check it with f
+    call solve                 # r4 = s
+    ildi r0, @found_msg
+    ildi r1, @found_msg.strlen
+    ecall print_str
+    call binary
+    ieq r9, r4, r15
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # the hidden s
+    imov r3, r4
+    call f
+    imov r4, r5                # f(s)
+    ildi r3, 0
+    call f                     # f(0)
+    ieq r9, r4, r5
+    ieq r9, r9, r10
+    iadd r6, r6, r9
+    imov r2, r8
+    imov r3, r5
+    ildi r0, @queries_fmt
+    ildi r1, @queries_fmt.strlen
+    ecall print_str
+    imov r4, r15
+    call binary
+    ildi r0, 10
+    ecall print_char
+    iinc r13
+    icmpi r13, @secrets.len
+    jlt secret
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# f: r5 = f(r3) = 5 min(x, x xor s) + 3 mod 2^n
+f:
+    ixor r5, r3, r15
+    ilt r9, r3, r5
+    jif r9, f_x
+    jmp f_scramble
+f_x:
+    imov r5, r3
+f_scramble:
+    ildi r9, 5
+    imul r5, r5, r9
+    ildi r9, 3
+    iadd r5, r5, r9
+    imov r9, r14
+    idec r9
+    iand r5, r5, r9
+    ret
+
+# make_oracle: table[x 2^n + y] = x 2^n + (y xor f(x))
+make_oracle:
+    ildi r3, 0                 # x
+    ildi r7, @table
+mo_x:
+    call f
+    imul r8, r3, r14
+    ildi r4, 0                 # y
+mo_y:
+    ixor r9, r4, r5
+    iadd r9, r9, r8
+    istrx r9, r7
+    iinc r7
+    iinc r4
+    icmp r4, r14
+    jlt mo_y
+    iinc r3
+    icmp r3, r14
+    jlt mo_x
+    ret
+
+# insert: reduce z = r4 by the equations, from the top bit down; if a bit
+# is left without one, z becomes its equation and r7, the rank, grows
+insert:
+    ishr r5, r14, 1            # the bit
+    imov r1, r12
+    idec r1                    # its position
+insert_bit:
+    icmpi r1, 0
+    jlt insert_done            # z reduced to 0: no new equation
+    iand r9, r4, r5
+    jif r9, insert_lead
+insert_next:
+    ishr r5, r5, 1
+    idec r1
+    jmp insert_bit
+insert_lead:
+    ildi r9, @basis
+    iadd r9, r9, r1
+    ildx r3, r9
+    jif r3, insert_reduce
+    istrx r4, r9               # a new equation, led by this bit
+    iinc r7
+    ret
+insert_reduce:
+    ixor r4, r4, r3
+    jmp insert_next
+insert_done:
+    ret
+
+# solve: r4 = the s != 0 with row.s = 0 for every equation: 1 at the
+# position no equation leads, then each led bit from the lower ones
+solve:
+    ildi r4, 0
+    ildi r1, 0
+    ildi r5, 1
+solve_free:
+    ildi r9, @basis
+    iadd r9, r9, r1
+    ildx r3, r9
+    jif r3, solve_free_next
+    ior r4, r4, r5
+solve_free_next:
+    iadd r5, r5, r5
+    iinc r1
+    icmp r1, r12
+    jlt solve_free
+    ildi r1, 0
+    ildi r5, 1
+solve_led:
+    ildi r9, @basis
+    iadd r9, r9, r1
+    ildx r3, r9
+    jif r3, solve_row
+    jmp solve_next
+solve_row:
+    iand r3, r3, r4
+    call parity
+    jif r9, solve_set
+    jmp solve_next
+solve_set:
+    ior r4, r4, r5
+solve_next:
+    iadd r5, r5, r5
+    iinc r1
+    icmp r1, r12
+    jlt solve_led
+    ret
+
+# parity: r9 = the parity of r3's bits (r3 is changed)
+parity:
+    ishr r9, r3, 32
+    ixor r3, r3, r9
+    ishr r9, r3, 16
+    ixor r3, r3, r9
+    ishr r9, r3, 8
+    ixor r3, r3, r9
+    ishr r9, r3, 4
+    ixor r3, r3, r9
+    ishr r9, r3, 2
+    ixor r3, r3, r9
+    ishr r9, r3, 1
+    ixor r3, r3, r9
+    iand r9, r3, r11
+    ret
+
+# binary: print r4 as n binary digits, qubit 0 (the top bit) first
+binary:
+    ishr r5, r14, 1
+binary_digit:
+    iand r0, r4, r5
+    igt r0, r0, r10
+    ildi r9, 48
+    iadd r0, r0, r9            # '0' or '1'
+    ecall print_char
+    ishr r5, r5, 1
+    jnz binary_digit
+    ret

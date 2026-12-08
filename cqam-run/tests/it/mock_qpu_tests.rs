@@ -163,14 +163,6 @@ fn test_mock_shor_period() {
     assert!(ctx.psw.trap_halt, "shor_period should halt cleanly");
 }
 
-/// Simon's algorithm (advanced): SAMPLE mode in a loop to collect equations.
-#[test]
-fn test_mock_simon_adv() {
-    let result = run_mock("advanced_nothreads/simon.cqam");
-    let ctx = result.ctx();
-    assert!(ctx.psw.trap_halt, "simon (advanced) should halt cleanly");
-}
-
 /// Adaptive Grover: uses JMPF CF flag after QOBSERVE, 4 qubits.
 #[test]
 fn test_mock_adaptive_grover() {

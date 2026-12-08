@@ -80,6 +80,7 @@ classically, and checks that the two agree.
 |---------|---------------|
 | `deutsch_jozsa.cqam` | constant or balanced with one query; the oracle as one diagonal kernel |
 | `bernstein_vazirani.cqam` | an n-bit secret from one query, against n classically |
+| `simon.cqam` | a two-to-one function's period from about n queries: GF(2) elimination of the measured equations |
 | `grover.cqam` | search in about sqrt(N) queries; the overshoot; a predicate oracle with many targets |
 | `qft.cqam` | the QFT reads a frequency from the phases; a frequency between two spreads |
 | `phase_estimation.cqam` | an eigenphase to m bits, the error halving per qubit; a superposition collapses to one |
