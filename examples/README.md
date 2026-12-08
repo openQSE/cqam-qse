@@ -3,8 +3,9 @@
 Each program here does one thing a reader can name, prints what it found
 next to the exact value, and ends with `check: ok` or `check: failed`.
 The folders are in reading order: the tour introduces the machine, the
-protocols put a few qubits to work, the algorithms solve problems, and the
-qpu folder runs on hardware.
+protocols put a few qubits to work, the algorithms solve problems, the
+hybrid programs let measurements steer the computation, and the qpu folder
+runs on hardware.
 
 Run a program with cqam-run:
 
@@ -92,6 +93,12 @@ classically, and checks that the two agree.
 | `reversible_adder.cqam` | addition as a permutation: sums of basis states, of a superposition, and the subtractor that undoes it |
 | `quantum_tomography.cqam` | each qubit's Bloch vector from three measurement settings; a qubit of a GHZ state alone is mixed |
 
+## hybrid/: measurements that steer the computation
+
+| Program | What it shows |
+|---------|---------------|
+| `iterative_qpe.cqam` | phase estimation with one ancilla: each bit measured corrects the next round; without the corrections it fails |
+
 ## qpu/: programs for hardware
 
 | Program | What it shows |
@@ -103,9 +110,9 @@ classically, and checks that the two agree.
 
 The programs in `basic/`, `intermediate/`, `advanced_nothreads/` and
 `threaded/` predate these conventions: they do not all check their
-results. They are being rewritten into topic folders (`algorithms/`,
-`hybrid/`, `variational/`, `simulation/`, `error_correction/`, `noise/`
-and `parallel/`) and deleted as their replacements land.
+results. They are being rewritten into topic folders (`hybrid/`,
+`variational/`, `simulation/`, `error_correction/`, `noise/` and
+`parallel/`) and deleted as their replacements land.
 
 ## noise_profiles/
 

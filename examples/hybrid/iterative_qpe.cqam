@@ -1,0 +1,312 @@
+# examples/hybrid/iterative_qpe.cqam
+# Iterative phase estimation: m bits of an eigenphase from one ancilla,
+# each measurement steering the next round.
+#
+# Phase estimation (algorithms/phase_estimation.cqam) holds m counting
+# qubits and reads them after an inverse QFT. Its measurement can be done
+# one qubit at a time, each outcome deciding the rotations of the next
+# (Griffiths and Niu): then one ancilla, reset between rounds, does the
+# work of all m. Write phi = 0.b1 b2 ... bm in binary. Round k, from
+# k = m down to 1:
+#   1. reset the ancilla, H: |+>;
+#   2. U^(2^(k-1)) controlled by the ancilla puts the phase
+#      2 pi 2^(k-1) phi = 2 pi 0.bk bk+1 ... (mod 2 pi) on its |1>;
+#   3. the bits found so far are known: Rz(-2 pi omega), with
+#      omega = 0.0 bk+1 ... bm, leaves the phase pi bk;
+#   4. H and a measurement give bk.
+# A phase that m bits hold exactly comes out with certainty; any other
+# gives the same distribution as the m-counting-qubit circuit. A QPU
+# runs a measurement fed back into the circuit as a dynamic circuit;
+# cqam's circuit backends do not return such an outcome yet, so the
+# program runs on the simulator.
+#
+# Without step 3, round k still measures the phase 2 pi 0.bk bk+1 ...,
+# which is pi bk only if the later bits are 0: the bit comes out right
+# with probability cos^2(pi omega), the correction it skipped.
+#
+# U = diag(1, e^(2 pi i 0.3), e^(2 pi i 0.6875), 1) on two target qubits,
+# its eigenstates |01> and |10>; each controlled power is one ctlu with
+# the diagonal as its sub-kernel. The program
+#   1. reads phi = 0.6875 = 0.1011 in binary, round by round;
+#   2. reads it 200 times with the corrections and 200 times without:
+#      always right, against about 5% of the time (the product of the
+#      cos^2(pi omega));
+#   3. estimates phi = 0.3 to 8 bits 200 times, and compares the
+#      frequencies of the outcomes with those of textbook phase estimation.
+#
+# qubits: 3 (fixed: one ancilla and two target qubits, for any m); runs on: simulator
+# expect: b2: correction omega = 0.3750 from the bits after it; measured 0 (without the correction, right with P = 0.1464)
+# expect: phi = 0.1011 in binary = 0.6875
+# expect: 200 runs: 200 read phi exactly with the corrections, 8 without (0.0400; P = 0.0506)
+# expect: b = 77 (0.300781): 173 runs, 0.8650; textbook phase estimation: 0.8751
+# expect: check: ok
+#! qubits 3
+
+.equ runs, 200
+
+.data
+phases:                         # U = diag(e^(2 pi i phi_j)): (re, im) per j
+    .f64 0, 0, 0, 0, 0, 0, 0, 0
+phi:
+    .f64 0, 0.3, 0.6875, 0
+block:                          # ctlu: diag (9),
+    .i64 9
+power:                          # the power k - 1,
+    .i64 0
+    .i64 @phases, 0             # U's diagonal, (unused),
+    .i64 2                      # and the two target qubits
+bits:                           # the bits measured, b1 .. bm
+    .i64 0, 0, 0, 0, 0, 0, 0, 0
+tolerance:                      # on a frequency from 200 runs (sigma at most 0.025)
+    .f64 0.1
+exact_msg:
+    .ascii "phi = 0.6875, |u> = |10>, m = 4, the last bit first:\n"
+round_fmt:
+    .ascii "  b%d: correction omega = %.4f from the bits after it; measured %d (without the correction, right with P = %.4f)\n"
+exact_fmt:
+    .ascii "phi = 0.%d%d%d%d in binary = %.4f\n"
+feedback_fmt:
+    .ascii "%d runs: %d read phi exactly with the corrections, %d without (%.4f; P = %.4f)\n"
+runs_fmt:
+    .ascii "phi = 0.3, |u> = |01>, m = 8, %d runs:\n"
+b_fmt:
+    .ascii "  b = %d (%.6f): %d runs, %.4f; textbook phase estimation: %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    fldi f10, 1
+    fatan2 f10, f10, f10
+    fldi f4, 8
+    fmul f10, f10, f4          # f10 = 2 pi
+
+# U's diagonal from the phases
+    ildi r4, 0
+    ildi r5, @phases
+make_u:
+    ildi r9, @phi
+    iadd r9, r9, r4
+    fldx f4, r9
+    fmul f4, f4, f10
+    fcos f5, f4
+    fstrx f5, r5
+    iinc r5
+    fsin f5, f4
+    fstrx f5, r5
+    iinc r5
+    iinc r4
+    icmpi r4, 4
+    jlt make_u
+
+# === 1. phi = 0.6875, round by round ===
+    ildi r0, @exact_msg
+    ildi r1, @exact_msg.strlen
+    ecall print_str
+    ildi r8, 2                 # |10>
+    ildi r12, 4                # m
+    ildi r13, 1                # print the rounds
+    fldi f13, 1                # with the corrections
+    fldi f14, 1                # P(all bits right) without them
+    call estimate              # f1 = the estimate, bits[]
+    ildm r2, @bits
+    ildi r9, @bits
+    iinc r9
+    ildx r3, r9
+    iinc r9
+    ildx r4, r9
+    iinc r9
+    ildx r5, r9
+    ildi r0, @exact_fmt
+    ildi r1, @exact_fmt.strlen
+    ecall print_str
+    ildi r9, @phi
+    iinc r9
+    iinc r9
+    fldx f2, r9
+    feq r9, f1, f2
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # exact: no error at all
+
+# === 2. with and without the corrections, 200 runs each ===
+    ildi r13, 0
+    ildi r14, 0                # exact with
+    ildi r15, 0                # exact without
+    ildi r3, @runs
+feedback_run:
+    fldi f13, 1
+    call estimate
+    feq r9, f1, f2
+    iadd r14, r14, r9
+    fldi f13, 0
+    call estimate
+    feq r9, f1, f2
+    iadd r15, r15, r9
+    idec r3
+    jnz feedback_run
+    ildi r2, @runs
+    imov r3, r14
+    imov r4, r15
+    cvtif f1, r15
+    cvtif f3, r2
+    fdiv f1, f1, f3
+    fmov f2, f14
+    ildi r0, @feedback_fmt
+    ildi r1, @feedback_fmt.strlen
+    ecall print_str
+    ieq r9, r14, r2
+    ieq r9, r9, r10
+    iadd r6, r6, r9            # with them: every run
+    fsub f4, f1, f2
+    call within                # without: P(all right)
+
+# === 3. phi = 0.3 to 8 bits, 200 times ===
+    ildi r2, @runs
+    ildi r0, @runs_fmt
+    ildi r1, @runs_fmt.strlen
+    ecall print_str
+    ildi r8, 1                 # |01>
+    ildi r12, 8
+    fldi f13, 1
+    ildi r14, 0                # runs giving b = 76
+    ildi r15, 0                # 77
+    ildi r7, 0                 # 78
+    ildi r3, @runs
+run:
+    call estimate
+    fldi f4, 256
+    fmul f4, f1, f4
+    cvtfi r4, f4               # b
+    ildi r9, 76
+    ieq r9, r4, r9
+    iadd r14, r14, r9
+    ildi r9, 77
+    ieq r9, r4, r9
+    iadd r15, r15, r9
+    ildi r9, 78
+    ieq r9, r4, r9
+    iadd r7, r7, r9
+    idec r3
+    jnz run
+    ildi r2, 76
+    imov r3, r14
+    call report
+    ildi r2, 77
+    imov r3, r15
+    call report
+    ildi r2, 78
+    imov r3, r7
+    call report
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# estimate: m = r12 bits of the phase of |u>, u = r8 (|01> or |10>), one
+# ancilla, with the corrections if f13 = 1, without if 0; f1 = 0.b1 ...
+# bm, the bits in bits[]; rounds printed if r13
+estimate:
+    ildi r9, 3
+    qprepn q0, zero, r9
+    ildi r9, 4
+    ieq r1, r8, r11
+    jif r1, est_target
+    ildi r9, 2
+est_target:
+    qflip q0, q0, r9           # |u>: qubit 2 (mask 4) for |01>, qubit 1 for |10>
+    fldi f11, 0                # s = 0.bk ... bm, the bits so far
+    imov r4, r12               # k
+est_round:
+    qreset q0, q0, r10         # the ancilla, qubit 0
+    qhadm q0, q0, r11
+    idec r9, r4
+    istr r9, @power
+    ildi r1, @block
+    qkernel ctlu, q0, q0, r10, r1   # U^(2^(k-1)), controlled by the ancilla
+    fldi f4, 2
+    fdiv f12, f11, f4          # omega = s/2: 0.0 bk+1 ... bm
+    fmul f4, f12, f10
+    fmul f4, f4, f13
+    fldi f5, 0
+    fsub f4, f5, f4
+    qrot q0, q0, r10, z, f4    # Rz(-2 pi omega)
+    qhadm q0, q0, r11
+    qmeas r5, q0, r10          # bk
+    ildi r9, @bits
+    iadd r9, r9, r4
+    idec r9
+    istrx r5, r9
+    cvtif f4, r5
+    fadd f11, f11, f4
+    fldi f4, 2
+    fdiv f11, f11, f4          # s = (bk + s)/2
+    jif r13, est_print
+    jmp est_next
+est_print:
+    imov r2, r4
+    imov r3, r5
+    fmov f1, f12
+    fldi f4, 2
+    fdiv f4, f10, f4
+    fmul f4, f4, f12
+    fcos f2, f4
+    fmul f2, f2, f2            # cos^2(pi omega)
+    fmul f14, f14, f2
+    ildi r0, @round_fmt
+    ildi r1, @round_fmt.strlen
+    ecall print_str
+est_next:
+    idec r4
+    jnz est_round
+    fmov f1, f11
+    ret
+
+# report: b = r2 seen in r3 runs, against textbook phase estimation's
+# P(b) = sin^2(pi 2^m d) / (2^(2m) sin^2(pi d)), d = 0.3 - b/256
+report:
+    cvtif f1, r2
+    fldi f4, 256
+    fdiv f1, f1, f4            # b/256
+    cvtif f2, r3
+    ildi r9, @runs
+    cvtif f4, r9
+    fdiv f2, f2, f4            # the frequency
+    ildi r9, @phi
+    iinc r9
+    fldx f4, r9
+    fsub f4, f4, f1            # d
+    fldi f5, 2
+    fdiv f5, f10, f5           # pi
+    fmul f4, f4, f5            # pi d
+    fldi f5, 256
+    fmul f5, f4, f5
+    fsin f5, f5
+    fmul f5, f5, f5
+    fsin f4, f4
+    fldi f7, 256
+    fmul f4, f4, f7
+    fmul f4, f4, f4
+    fdiv f3, f5, f4            # P(b)
+    ildi r0, @b_fmt
+    ildi r1, @b_fmt.strlen
+    ecall print_str
+    fsub f4, f2, f3
+
+# within: count a failure unless |f4| is within the tolerance
+within:
+    fmul f4, f4, f4
+    fldm f5, @tolerance
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    ret
