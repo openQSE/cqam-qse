@@ -1,0 +1,295 @@
+# examples/hybrid/repeat_until_success.cqam
+# Repeat until success: a rotation by an angle no finite sequence of
+# Clifford and T gates gives, applied exactly by a circuit that sometimes
+# fails, knows when it failed, and can undo the failure.
+#
+# Two ancillas in |00> and a target |psi>. H on both ancillas; a Toffoli
+# from them onto the target, S on the target, the Toffoli again; H on
+# both ancillas; measure them. The middle three gates are diagonal: S on
+# the target unless both ancillas are 1, where it is X S X = diag(i, 1).
+# Following the four ancilla states through:
+#   00, probability 5/8: the target gets diag(3 + i, 1 + 3i)/sqrt(10),
+#       a Z rotation by theta, cos theta = 3/5, sin theta = 4/5;
+#   01, 10, 11, probability 1/8 each: the target gets Z.
+# Z is undone by Z, so a failed attempt leaves |psi> as it was: reset the
+# ancillas and try again. The attempts until success are geometric, 8/5
+# on average, and the gate applied in the end is exact. theta/pi is
+# irrational (a rational multiple of pi has a rational cosine only at
+# 0, +-1/2, +-1), so the angles k theta never repeat: with Clifford gates
+# such a rotation makes a universal set, without the long sequences that
+# approximate a rotation from T gates.
+#
+# The Toffoli-S-Toffoli is one diag kernel on the three qubits; H on both
+# ancillas is one qhadm. The program
+#   1. applies the gate once to |+>, tracing each attempt, and measures
+#      <X> = cos theta = 0.6;
+#   2. applies it k = 1..6 times, then undoes k theta with an Rz computed
+#      classically: the target returns to |+> exactly;
+#   3. applies it 1000 times and compares the attempts with (5/8)(3/8)^(a-1).
+# The ancillas' outcomes decide what the circuit does next, so it runs on
+# the simulator (cqam's circuit backends do not return them yet).
+#
+# qubits: 3 (fixed: two ancillas and the target); runs on: simulator
+# expect: attempt 1: ancillas 00: Rz(theta) applied, cos theta = 3/5
+# expect: <X> = 0.6000; cos theta = 0.6000
+# expect: k = 6 (attempts: 8): k theta = 318.78 degrees (mod 360); P(|0>) = 1.0000
+# expect: 1000 gates in 1585 attempts, 1.5850 a gate; 8/5 = 1.6
+# expect: a = 1 attempts: 630 gates, 0.6300; (5/8)(3/8)^(a-1) = 0.6250
+# expect: a >= 5: 19 gates, 0.0190; (3/8)^4 = 0.0198
+# expect: check: ok
+#! qubits 3
+
+.equ gates, 1000
+
+.data
+middle:                         # Toffoli, S on the target, Toffoli: (re, im)
+    .f64 1, 0, 0, 1, 1, 0, 0, 1 #   ancillas 00, 01: S
+    .f64 1, 0, 0, 1, 0, 1, 1, 0 #   10: S; 11: X S X
+seen:                           # gates that took 1, 2, 3, 4, 5 or more attempts
+    .i64 0, 0, 0, 0, 0
+tolerance:                      # on a frequency from 1000 gates (sigma at most 0.016)
+    .f64 0.05
+mean_tolerance:                 # on the mean attempts (sigma 0.98/sqrt(1000) = 0.031)
+    .f64 0.1
+one_msg:
+    .ascii "one gate on |+>:\n"
+fail_fmt:
+    .ascii "  attempt %d: ancillas %d%d: Z applied; undone by Z, the ancillas reset\n"
+success_fmt:
+    .ascii "  attempt %d: ancillas %d%d: Rz(theta) applied, cos theta = 3/5\n"
+x_fmt:
+    .ascii "  <X> = %.4f; cos theta = %.4f\n"
+undo_msg:
+    .ascii "k gates on |+>, then Rz(-k theta) and H; |0> if the gates were exact:\n"
+undo_fmt:
+    .ascii "  k = %d (attempts: %d): k theta = %.2f degrees (mod 360); P(|0>) = %.4f\n"
+stats_fmt:
+    .ascii "%d gates in %d attempts, %.4f a gate; 8/5 = 1.6\n"
+bin_fmt:
+    .ascii "  a = %d attempts: %d gates, %.4f; (5/8)(3/8)^(a-1) = %.4f\n"
+tail_fmt:
+    .ascii "  a >= 5: %d gates, %.4f; (3/8)^4 = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    ildi r6, 0                 # r6 = checks failed
+    ildi r13, 3                # mask: the ancillas, qubits 0 and 1
+    ildi r14, 4                # mask: the target, qubit 2
+    ildi r15, 8                # the dimension
+    fldi f4, 4
+    fldi f5, 3
+    fatan2 f10, f4, f5         # theta
+
+# === 1. one gate on |+>, traced ===
+    ildi r0, @one_msg
+    ildi r1, @one_msg.strlen
+    ecall print_str
+    call plus
+    ildi r8, 1
+    call rus
+    qhadm q0, q0, r14
+    qobserve h0, q0, prob, r10 # |000>: ancillas 00, target 0 after H
+    hreduce realp, h0, f1
+    fadd f1, f1, f1
+    fldi f4, 1
+    fsub f1, f1, f4            # <X> = 2 P(0) - 1
+    fcos f2, f10
+    ildi r0, @x_fmt
+    ildi r1, @x_fmt.strlen
+    ecall print_str
+    fsub f4, f1, f2
+    call within
+
+# === 2. k gates, undone ===
+    ildi r0, @undo_msg
+    ildi r1, @undo_msg.strlen
+    ecall print_str
+    ildi r8, 0
+    ildi r7, 1                 # k
+undo_k:
+    call plus
+    ildi r12, 0                # attempts
+    imov r9, r7
+undo_apply:
+    call rus
+    iadd r12, r12, r2
+    idec r9
+    jnz undo_apply
+    cvtif f4, r7
+    fmul f4, f4, f10           # k theta
+    fldi f5, 0
+    fsub f5, f5, f4
+    ildi r1, 2
+    qrot q0, q0, r1, z, f5     # Rz(-k theta) on the target
+    qhadm q0, q0, r14
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f2
+    fldi f5, 1
+    fatan2 f5, f5, f5
+    fldi f6, 8
+    fmul f5, f5, f6            # 2 pi
+    fdiv f6, f4, f5
+    cvtfi r1, f6
+    cvtif f6, r1
+    fmul f6, f6, f5
+    fsub f4, f4, f6            # k theta mod 2 pi
+    fldi f6, 360
+    fmul f4, f4, f6
+    fdiv f1, f4, f5            # in degrees
+    imov r2, r7
+    imov r3, r12
+    ildi r0, @undo_fmt
+    ildi r1, @undo_fmt.strlen
+    ecall print_str
+    fldi f4, 1
+    fsub f4, f2, f4
+    call within
+    iinc r7
+    icmpi r7, 7
+    jlt undo_k
+
+# === 3. 1000 gates: the attempts ===
+    call plus
+    ildi r7, @gates
+    ildi r12, 0                # attempts in all
+gates_loop:
+    call rus
+    iadd r12, r12, r2
+    ildi r9, 5
+    icmp r2, r9
+    jlt gates_bin
+    imov r2, r9                # 5 or more
+gates_bin:
+    ildi r9, @seen
+    iadd r9, r9, r2
+    idec r9
+    ildx r1, r9
+    iinc r1
+    istrx r1, r9
+    idec r7
+    jnz gates_loop
+    ildi r2, @gates
+    imov r3, r12
+    cvtif f4, r3
+    cvtif f5, r2
+    fdiv f1, f4, f5
+    ildi r0, @stats_fmt
+    ildi r1, @stats_fmt.strlen
+    ecall print_str
+    fldi f4, 8
+    fldi f5, 5
+    fdiv f4, f4, f5
+    fsub f4, f1, f4
+    call within_mean
+
+    fldi f4, 5
+    fldi f5, 8
+    fdiv f2, f4, f5            # (5/8)(3/8)^(a-1)
+    fldi f4, 3
+    fdiv f7, f4, f5            # 3/8
+    ildi r2, 1                 # a
+bins:
+    ildi r9, @seen
+    iadd r9, r9, r2
+    idec r9
+    ildx r3, r9
+    cvtif f1, r3
+    ildi r9, @gates
+    cvtif f4, r9
+    fdiv f1, f1, f4
+    ildi r0, @bin_fmt
+    ildi r1, @bin_fmt.strlen
+    ecall print_str
+    fsub f4, f1, f2
+    call within
+    fmul f2, f2, f7
+    iinc r2
+    icmpi r2, 5
+    jlt bins
+    ildi r9, @seen
+    iinc r9
+    iinc r9
+    iinc r9
+    iinc r9
+    ildx r2, r9
+    cvtif f1, r2
+    ildi r9, @gates
+    cvtif f4, r9
+    fdiv f1, f1, f4
+    fmul f2, f7, f7
+    fmul f2, f2, f2            # (3/8)^4
+    ildi r0, @tail_fmt
+    ildi r1, @tail_fmt.strlen
+    ecall print_str
+    fsub f4, f1, f2
+    call within
+
+    ieq r9, r6, r10
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# plus: q0 = |00>|+>
+plus:
+    ildi r1, 3
+    qprepn q0, zero, r1
+    qhadm q0, q0, r14
+    ret
+
+# rus: Rz(theta) on the target, attempted until the ancillas read 00;
+# r2 = the attempts; each printed if r8
+rus:
+    ildi r2, 0
+rus_try:
+    iinc r2
+    qhadm q0, q0, r13
+    ildi r1, @middle
+    qkernel diag, q0, q0, r1, r15
+    qhadm q0, q0, r13
+    qmeas r3, q0, r10          # ancilla 0
+    qmeas r4, q0, r11          # ancilla 1
+    ior r5, r3, r4
+    jif r5, rus_failed
+    jif r8, rus_trace_success
+    ret
+rus_trace_success:
+    ildi r0, @success_fmt
+    ildi r1, @success_fmt.strlen
+    ecall print_str
+    ret
+rus_failed:
+    jif r8, rus_trace_failure
+rus_undo:
+    qphase q0, q0, r14         # Z undoes Z
+    qreset q0, q0, r10
+    qreset q0, q0, r11
+    jmp rus_try
+rus_trace_failure:
+    ildi r0, @fail_fmt
+    ildi r1, @fail_fmt.strlen
+    ecall print_str
+    jmp rus_undo
+
+# within: count a failure unless |f4| is within the tolerance;
+# within_mean: the same with the tolerance on the mean
+within_mean:
+    fldm f5, @mean_tolerance
+    jmp within_check
+within:
+    fldm f5, @tolerance
+within_check:
+    fmul f4, f4, f4
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r6, r6, r9
+    ret

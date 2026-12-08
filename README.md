@@ -954,7 +954,7 @@ with `check: ok`; the tests run each one as its header says.
 | `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
 | `examples/protocols/` | 6 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping |
 | `examples/algorithms/` | 13 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography |
-| `examples/hybrid/` | 3 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding |
+| `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
 | `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
 | `examples/noise_profiles/` | 5 | noise models for `--noise` |
 
