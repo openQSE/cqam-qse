@@ -305,14 +305,6 @@ fn sim_noise(
     let (Some(name), Some(method)) = (config.noise_profile(), method) else {
         return Ok(None);
     };
-    if method == NoiseMethod::Trajectory && vm_config.min_purity > 0.0 {
-        eprintln!(
-            "warning: fidelity_threshold ({}) is not checked under the trajectory noise \
-                 method: each trajectory is a pure state, so QuantumError cannot fire. \
-                 Use --noise-method density-matrix to apply it.",
-            vm_config.min_purity
-        );
-    }
     Ok(Some((crate::simconfig::build_noise_model(name)?, method)))
 }
 

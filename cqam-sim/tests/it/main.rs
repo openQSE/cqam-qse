@@ -15,6 +15,7 @@ mod engine_lowering;
 mod entanglement_detection;
 mod gpu_engine;
 mod grover_correctness_tests;
+mod jump_record;
 mod kernel_tests;
 mod measurable_tests;
 mod noise_profiles;

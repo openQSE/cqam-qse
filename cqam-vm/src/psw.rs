@@ -159,25 +159,30 @@ impl ProgramStateWord {
         self.set_pf(result);
     }
 
-    /// Update quantum state flags from purity metric.
+    /// Update quantum state flags from the decoherence monitor's reading
+    /// of a register: its purity, or 0 once its trajectory has `jumped`
+    /// (the trajectory noise method, where a register stays a pure state
+    /// whatever errors it suffers, records them as quantum jumps instead).
     ///
     /// Sets qf=true (callers always have a live register).
     /// SF, EF, and IF are NOT set here -- they are intent-based flags set
     /// directly by each quantum operation handler.
     /// QOBSERVE unconditionally clears qf (section delimiter semantics).
-    /// Raises int_quantum_err when purity drops below the threshold.
-    pub fn update_from_qmeta(&mut self, purity: f64, threshold: f64) {
+    /// Raises int_quantum_err when the reading drops below the threshold.
+    pub fn update_from_qmeta(&mut self, purity: f64, jumped: bool, threshold: f64) {
         self.qf = true;
+        let reading = if jumped { 0.0 } else { purity };
 
-        // DF is sticky: only set (pure->mixed transition), never cleared here.
-        if purity < 1.0 - 1e-10 {
+        // DF is sticky: only set (pure->mixed transition, or a jump), never
+        // cleared here.
+        if reading < 1.0 - 1e-10 {
             self.df = true;
         }
 
         // CF is transient: any new quantum kernel supersedes stale measurement signal.
         self.cf = false;
 
-        if threshold > 0.0 && purity < threshold {
+        if threshold > 0.0 && reading < threshold {
             self.int_quantum_err = true;
         }
     }

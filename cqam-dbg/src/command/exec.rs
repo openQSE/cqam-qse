@@ -138,9 +138,6 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
                         .into(),
                 );
             }
-            if let Some(note) = app.engine.fidelity_check_note() {
-                app.add_diagnostic(note);
-            }
             Ok(())
         }
         Command::SetMaxCycles(n) => {
@@ -594,9 +591,6 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
         InfoSubcommand::Backend => {
             for line in backend_report(&app.engine.backend_info()) {
                 app.add_diagnostic(line);
-            }
-            if let Some(note) = app.engine.fidelity_check_note() {
-                app.add_diagnostic(note);
             }
         }
         InfoSubcommand::Traps => {

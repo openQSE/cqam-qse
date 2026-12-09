@@ -210,7 +210,7 @@ impl StateEngine for WgpuEngine {
         state: &mut GpuState,
         channel: &Prim,
         r: f64,
-    ) -> Result<(), CqamError> {
+    ) -> Result<bool, CqamError> {
         channel.validate(state.num_qubits)?;
         let (targets, kraus) = match channel {
             Prim::Channel { targets, kraus } if targets.len() <= 2 && !state.mixed => {
@@ -245,7 +245,7 @@ impl StateEngine for WgpuEngine {
         let scale = if w > 0.0 { 1.0 / w.sqrt() } else { 1.0 };
         let m: Vec<C64> = kraus[selected].iter().map(|z| z.scale(scale)).collect();
         self.gpu.apply_matrix(&mut state.vec, &positions, &m);
-        Ok(())
+        Ok(cqam_engine::prim::is_jump(&kraus[selected]))
     }
 
     fn measure(&self, state: &mut GpuState, qubit: u8, r: f64) -> Result<u8, CqamError> {

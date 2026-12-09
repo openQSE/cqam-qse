@@ -572,21 +572,6 @@ impl DebuggerEngine {
         })
     }
 
-    /// A note when fidelity_threshold cannot take effect: under the
-    /// trajectory method every trajectory is a pure state, so QuantumError
-    /// is never raised (in cqam-run too).
-    pub fn fidelity_check_note(&self) -> Option<String> {
-        let info = self.backend_info();
-        let trajectory = info.noise.as_ref().is_some_and(|n| n.method == NoiseMethod::Trajectory);
-        (trajectory && info.fidelity_threshold > 0.0).then(|| {
-            format!(
-                "Note: fidelity_threshold ({}) is not checked under the trajectory method: each \
-                 trajectory is a pure state, so QuantumError cannot fire",
-                info.fidelity_threshold
-            )
-        })
-    }
-
     /// Thread count while thread 0 is inside an HFORK..HMERGE region with
     /// worker threads running; `None` otherwise.
     pub fn parallel_region(&self) -> Option<u16> {
@@ -2059,18 +2044,6 @@ HALT
         let engine = bell_engine(SimConfig { shots: Some(100), ..SimConfig::default() });
         assert!(engine.shots_note().unwrap().contains("shots (100)"));
         assert!(bell_engine(SimConfig::default()).shots_note().is_none());
-    }
-
-    #[test]
-    fn trajectory_method_notes_that_the_check_cannot_fire() {
-        let mut engine = bell_engine(SimConfig {
-            noise_model: Some("superconducting".into()),
-            noise_method: Some("trajectory".into()),
-            ..SimConfig::default()
-        });
-        assert!(engine.fidelity_check_note().unwrap().contains("trajectory"));
-        assert_eq!(run_until_stop(&mut engine), StopReason::Halted);
-        assert!(noisy_bell().fidelity_check_note().is_none());
     }
 
     #[test]

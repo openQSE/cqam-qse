@@ -86,14 +86,13 @@ impl StateEngine for CpuEngine {
         state: &mut QuantumRegister,
         channel: &Prim,
         r: f64,
-    ) -> Result<(), CqamError> {
+    ) -> Result<bool, CqamError> {
         let n = state.num_qubits();
         channel.validate(n)?;
         let small = matches!(channel, Prim::Channel { targets, .. } if targets.len() <= 2);
         match state {
             QuantumRegister::Pure(sv) if small => {
-                trajectory::sample_channel_with_uniform(sv.amplitudes_mut(), n, channel, r);
-                Ok(())
+                Ok(trajectory::sample_channel_with_uniform(sv.amplitudes_mut(), n, channel, r))
             }
             _ => Err(CqamError::TypeMismatch {
                 instruction: "engine".to_string(),

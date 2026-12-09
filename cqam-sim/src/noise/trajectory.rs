@@ -7,13 +7,14 @@
 
 use crate::complex::C64;
 use cqam_core::sampling::pick;
-use cqam_engine::prim::Prim;
+use cqam_engine::prim::{Prim, is_jump};
 use rand::Rng;
 use rand_chacha::ChaCha8Rng;
 
 /// Sample one branch of a one- or two-qubit channel ([`Prim::Channel`]) on
 /// a statevector: [`apply_kraus_to_statevector_single`] or
-/// [`apply_kraus_to_statevector_two`]. Returns `true` on a quantum jump.
+/// [`apply_kraus_to_statevector_two`]. Returns `true` on a quantum jump
+/// ([`is_jump`]).
 ///
 /// # Panics
 /// Panics if `channel` is not a channel on one or two qubits.
@@ -60,7 +61,8 @@ pub fn sample_channel_with_uniform(
 /// 3. Applies K_{k*} to the statevector on the target qubit.
 /// 4. Renormalizes the statevector.
 ///
-/// Returns `true` if k* > 0 (a quantum jump occurred).
+/// Returns `true` if K_{k*} is a quantum jump ([`is_jump`]): an error, not
+/// the no-jump evolution.
 pub fn apply_kraus_to_statevector_single(
     amplitudes: &mut [C64],
     num_qubits: u8,
@@ -144,7 +146,7 @@ pub fn apply_kraus_to_statevector_single_with_uniform(
         }
     }
 
-    selected > 0
+    is_jump(&kraus_ops[selected])
 }
 
 /// Apply a two-qubit Kraus channel stochastically to a statevector.
@@ -152,7 +154,7 @@ pub fn apply_kraus_to_statevector_single_with_uniform(
 /// Each Kraus operator is a 4x4 matrix in row-major order as [C64; 16],
 /// acting on the (qubit_a, qubit_b) subspace.
 ///
-/// Returns `true` if a quantum jump occurred (selected operator k > 0).
+/// Returns `true` if the selected operator is a quantum jump ([`is_jump`]).
 pub fn apply_kraus_to_statevector_two(
     amplitudes: &mut [C64],
     num_qubits: u8,
@@ -245,7 +247,7 @@ pub fn apply_kraus_to_statevector_two_with_uniform(
         }
     }
 
-    selected > 0
+    is_jump(&kraus_ops[selected])
 }
 
 #[cfg(test)]

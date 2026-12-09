@@ -66,10 +66,16 @@ fn take_required_qreg(ctx: &mut ExecutionContext, q: u8) -> Result<QRegHandle, C
     ctx.take_qreg(q).ok_or(CqamError::UninitializedRegister { file: RegFile::Q, index: q })
 }
 
-/// The flags an operation that leaves a state of `purity` sets: the
-/// decoherence flags from the purity, and its intent flags (SF, EF, IF).
-fn finish_qop(ctx: &mut ExecutionContext, purity: f64, (sf, ef, inf): (bool, bool, bool)) {
-    ctx.psw.update_from_qmeta(purity, ctx.config.min_purity);
+/// The flags an operation that leaves a state of `purity`, whose trajectory
+/// has had `jumps` since its preparation (if the backend records them), sets:
+/// the decoherence flags from the two, and its intent flags (SF, EF, IF).
+fn finish_qop(
+    ctx: &mut ExecutionContext,
+    purity: f64,
+    jumps: Option<u64>,
+    (sf, ef, inf): (bool, bool, bool),
+) {
+    ctx.psw.update_from_qmeta(purity, jumps.is_some_and(|n| n > 0), ctx.config.min_purity);
     ctx.psw.sf = sf;
     ctx.psw.ef = ef;
     ctx.psw.inf = inf;
@@ -302,7 +308,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             let (handle, result) = backend.prep_from_amplitudes(&psi)?;
             ctx.set_qreg(*dst, handle, backend);
-            finish_qop(ctx, result.purity, (true, false, false));
+            finish_qop(ctx, result.purity, result.jumps, (true, false, false));
             Ok(())
         }
 
@@ -339,7 +345,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 handle,
                 &[RegisterOp::SingleGate { qubit, gate }],
             )?;
-            finish_qop(ctx, result.purity, (true, false, false));
+            finish_qop(ctx, result.purity, result.jumps, (true, false, false));
             Ok(())
         }
 
@@ -367,7 +373,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
-            finish_qop(ctx, meas.purity, (false, false, false));
+            finish_qop(ctx, meas.purity, meas.jumps, (false, false, false));
             ctx.psw.mark_decohered();
             ctx.psw.mark_collapsed();
             ctx.psw.set_zf(meas.outcome == 0);
@@ -399,7 +405,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             })?;
 
             ctx.set_qreg(*dst, new_handle, backend);
-            finish_qop(ctx, result.purity, (false, false, false));
+            finish_qop(ctx, result.purity, result.jumps, (false, false, false));
             Ok(())
         }
 
@@ -446,7 +452,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 handle,
                 &[RegisterOp::CustomUnitary { unitary: &unitary, dim: dim_val }],
             )?;
-            finish_qop(ctx, result.purity, (true, true, false));
+            finish_qop(ctx, result.purity, result.jumps, (true, true, false));
             Ok(())
         }
 
@@ -527,7 +533,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let (handle, result) = backend.prep_mixed(&refs)?;
 
             ctx.set_qreg(*dst, handle, backend);
-            finish_qop(ctx, result.purity, (true, false, false));
+            finish_qop(ctx, result.purity, result.jumps, (true, false, false));
             Ok(())
         }
 
@@ -552,7 +558,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.take_qreg(*src);
             backend.release(handle);
             ctx.set_qreg(*dst, new_handle, backend);
-            finish_qop(ctx, result.purity, (false, false, false));
+            finish_qop(ctx, result.purity, result.jumps, (false, false, false));
             Ok(())
         }
 
@@ -572,7 +578,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let (new_handle, result) = backend.reset_qubit(handle, qubit)?;
 
             ctx.set_qreg(*dst, new_handle, backend);
-            finish_qop(ctx, result.purity, (false, false, false));
+            finish_qop(ctx, result.purity, result.jumps, (false, false, false));
             Ok(())
         }
 
@@ -638,7 +644,7 @@ fn apply_two_qubit_gate<B: QuantumBackend + ?Sized>(
     }
     let ops = [RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }];
     let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
-    finish_qop(ctx, result.purity, intent);
+    finish_qop(ctx, result.purity, result.jumps, intent);
     Ok(())
 }
 
@@ -653,7 +659,7 @@ fn apply_kernel<B: QuantumBackend + ?Sized>(
 ) -> Result<(), CqamError> {
     let ops = [RegisterOp::Kernel { kernel, params }];
     let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
-    finish_qop(ctx, result.purity, kernel_intent(kernel));
+    finish_qop(ctx, result.purity, result.jumps, kernel_intent(kernel));
     Ok(())
 }
 
@@ -754,7 +760,7 @@ fn prep_product<B: QuantumBackend + ?Sized>(
     let old_handle = take_required_qreg(ctx, dst)?;
     let (new_handle, result) = backend.prep_product_state(old_handle, &pairs)?;
     ctx.set_qreg(dst, new_handle, backend);
-    finish_qop(ctx, result.purity, (any_beta_nonzero, false, false));
+    finish_qop(ctx, result.purity, result.jumps, (any_beta_nonzero, false, false));
     Ok(())
 }
 
@@ -780,8 +786,8 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         .map(|qubit| RegisterOp::SingleGate { qubit, gate: gate.clone() })
         .collect();
     // An empty mask leaves the state as it was, mixed or not.
-    let purity = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?.purity;
-    finish_qop(ctx, purity, intent);
+    let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
+    finish_qop(ctx, result.purity, result.jumps, intent);
     Ok(())
 }
 

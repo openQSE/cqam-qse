@@ -990,9 +990,6 @@ impl AppState {
         if let Some(warning) = self.engine.density_matrix_warning() {
             self.add_error(warning);
         }
-        if let Some(note) = self.engine.fidelity_check_note() {
-            self.add_diagnostic(note);
-        }
     }
 
     /// Report line and label breakpoints that were disabled after a reload

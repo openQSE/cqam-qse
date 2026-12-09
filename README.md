@@ -483,9 +483,11 @@ cargo run --bin cqam-run -- examples/error_correction/bitflip_code.cqam --noise 
     --config <(echo 'fidelity_threshold = 0.0')
 ```
 
-The check needs density matrices. Under the trajectory method each trajectory
-is a pure state, so `QuantumError` cannot fire and `cqam-run` warns that the
-threshold is not applied; QPU backends do not report purity either. Arithmetic
+Under the trajectory method each trajectory is a pure state, whose purity
+says nothing; the simulator records its quantum jumps instead (an error event:
+a Pauli, a decay, a dephasing event, not the no-jump branch of a channel), and
+`QuantumError` fires at a register's first jump since its preparation, as `df`
+is set then. QPU backends report neither purity nor jumps. Arithmetic
 traps (e.g. division by zero) and `SyncFailure` follow the same rule. Worker
 threads in an `hfork` region obey it too: an unhandled trap halts the worker,
 `cqam-run` reports it after `hmerge`, and threads waiting at a barrier for a

@@ -43,14 +43,19 @@ pub struct QRegHandle(pub u64);
 
 /// Metadata returned by backend operations that produce a new quantum state.
 ///
-/// The VM uses `purity` to drive PSW decoherence flags and fidelity
-/// interrupts. `num_qubits` is informational.
+/// The VM uses `purity` and `jumps` to drive PSW decoherence flags and
+/// fidelity interrupts. `num_qubits` is informational.
 #[derive(Debug, Clone)]
 pub struct QOpResult {
     /// Purity Tr(rho^2) of the resulting state.
     pub purity: f64,
     /// Number of qubits in the resulting state.
     pub num_qubits: u8,
+    /// The quantum jumps (error events) in the state's sampled trajectory
+    /// since it was prepared, when it is one (a simulator's trajectory noise
+    /// method, whose states stay pure); `None` when there is no such
+    /// record: no noise, the density-matrix method, a QPU.
+    pub jumps: Option<u64>,
 }
 
 /// Result of a quantum observation (QOBSERVE).
@@ -76,6 +81,9 @@ pub struct MeasResult {
     pub outcome: u8,
     /// Purity of the post-measurement state.
     pub purity: f64,
+    /// The post-measurement state's jump record, as in
+    /// [`QOpResult::jumps`].
+    pub jumps: Option<u64>,
 }
 
 // =============================================================================
@@ -314,7 +322,7 @@ pub trait QuantumBackend: Send {
                     Err(CqamError::QpuUnsupportedOperation { .. }) => 1.0,
                     other => other?,
                 };
-                Ok(QOpResult { purity, num_qubits })
+                Ok(QOpResult { purity, num_qubits, jumps: None })
             }
         }
     }

@@ -352,7 +352,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     /// Buffer `gate` on qubits `qubit_a` and `qubit_b` of `handle`.
@@ -370,7 +370,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     /// Take the ops on `wires` (the observed register's, its traced-out
@@ -447,7 +447,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         let handle = self.alloc_handle(wires, num_qubits);
         self.handle_dist.insert(handle.0, dist);
-        Ok((handle, QOpResult { purity: 1.0, num_qubits }))
+        Ok((handle, QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     fn prep_from_amplitudes(
@@ -496,7 +496,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     // =========================================================================
@@ -521,7 +521,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     fn apply_single_gate(
@@ -590,7 +590,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     // =========================================================================
@@ -714,6 +714,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             MeasResult {
                 outcome: 0, // a placeholder: see mid_circuit_feedback
                 purity: 1.0,
+                jumps: None,
             },
         ))
     }
@@ -755,7 +756,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
         // Mark as evolved since the composite register should not be cloned
         self.evolved_handles.insert(handle.0);
-        Ok((handle, QOpResult { purity: 1.0, num_qubits }))
+        Ok((handle, QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     /// The register's first `num_qubits_a` qubits; the others are traced
@@ -786,7 +787,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.handle_wires.insert(new_id, wires[..keep].to_vec());
         self.handle_num_qubits.insert(new_id, num_qubits_a);
         self.handle_traced.insert(new_id, traced);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits: num_qubits_a }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits: num_qubits_a, jumps: None }))
     }
 
     fn reset_qubit(
@@ -802,7 +803,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits }))
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None }))
     }
 
     // =========================================================================

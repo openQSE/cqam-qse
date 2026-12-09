@@ -100,7 +100,7 @@ inspection, and `qobserve`, `qload` and `qstore` clear them:
 | QF | 4 | Quantum section active: set by preparations and gates, cleared by `qobserve` |
 | SF | 5 | Superposition intended by the last quantum operation |
 | EF | 6 | Entanglement intended by the last quantum operation |
-| DF | 8 | Decohered: set by `qobserve`, `qmeas` or an operation leaving a mixed state; cleared by a preparation |
+| DF | 8 | Decohered: set by `qobserve`, `qmeas`, an operation leaving a mixed state, or a quantum jump under the trajectory noise method; cleared by a preparation |
 | CF | 9 | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
 | IF | 12 | Interference intended by the last quantum operation |
 | AF | 13 | Atomic section: set on a thread during its turn between `hatms` and `hatme` |
@@ -295,11 +295,22 @@ registers report purity = 1.0 by definition.
 - `concentration_metric()`: Inverse Herfindahl index on a QDist; measures
   how concentrated the measurement outcome distribution is.
 
-Purity-based fidelity monitoring: after each quantum operation that leaves a
-state (kernels, gates, `qencode`, `qmixed`, `qtensor`, `qptrace`, `qreset`,
-`qmeas`, `qpreps`/`qprepsm`), if purity falls below
-`SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`. `qobserve`
-leaves no state and is not checked.
+Fidelity monitoring: after each quantum operation that leaves a state
+(kernels, gates, `qencode`, `qmixed`, `qtensor`, `qptrace`, `qreset`,
+`qmeas`, `qpreps`/`qprepsm`), the VM reads the register's monitor: its
+purity, or 0 once its trajectory has jumped. If the reading falls below
+`SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`; below 1, it
+sets DF. `qobserve` leaves no state and is not checked.
+
+The jump record is the trajectory noise method's monitor. A trajectory stays a
+pure state whatever errors it suffers, so its purity is always 1; instead, the
+simulator counts the quantum jumps sampled in it since the register's
+preparation. A jump is a Kraus branch that flips, dephases or projects a qubit
+(a Pauli, a decay, a dephasing event); the no-jump branches, diagonal with
+positive entries, only reweight the basis states. `qtensor` adds its sources'
+counts and `qptrace` keeps its source's. The record is the per-run counterpart
+of the density matrix's purity: the fraction of trajectories with no jump is
+the probability that the run had no error.
 
 ### 6.4 Kernels (11 implemented)
 

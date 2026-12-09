@@ -132,7 +132,8 @@ pub struct SimConfig {
     /// the VM raises a QuantumError trap; without a handler (SETIV) the
     /// program halts. `0` disables the check. Default: `0.95`, also when a
     /// config file omits the key. Under the trajectory noise method each
-    /// trajectory is a pure state, so the check cannot fire.
+    /// trajectory is a pure state; the trap fires at a register's first
+    /// quantum jump (an error event) instead.
     #[serde(default = "default_fidelity_threshold")]
     pub fidelity_threshold: Option<f64>,
 

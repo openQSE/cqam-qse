@@ -36,6 +36,30 @@ pub enum Prim {
     Channel { targets: Vec<u8>, kraus: Vec<Vec<C64>> },
 }
 
+/// Whether the Kraus operator `k` (d x d, row-major) is a quantum jump: an
+/// error event rather than the no-jump evolution. A no-jump operator only
+/// reweights the basis states: it is diagonal with positive real entries,
+/// like the identity branch of a Pauli channel or the branch of amplitude
+/// damping in which no energy is lost. Any other operator flips, dephases
+/// or projects a qubit: a Pauli, a decay, a dephasing event, or a
+/// singular diagonal (the environment learnt a qubit's value).
+///
+/// Which branches are jumps depends on how a channel is unravelled into
+/// Kraus operators; for the noise models' channels the no-jump branches
+/// are the diagonal positive ones. Generalized amplitude damping has two,
+/// one per thermal branch, so "any branch but the first" would count
+/// thermal no-decay branches as errors.
+pub fn is_jump(k: &[C64]) -> bool {
+    let d = (k.len() as f64).sqrt().round() as usize;
+    let tiny = 1e-12;
+    !(0..d).all(|r| {
+        (0..d).all(|c| {
+            let z = k[r * d + c];
+            if r == c { z.0 > tiny && z.1.abs() <= tiny } else { z.norm_sq() <= tiny * tiny }
+        })
+    })
+}
+
 impl Prim {
     /// The target qubits.
     pub fn targets(&self) -> &[u8] {

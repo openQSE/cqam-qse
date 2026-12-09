@@ -408,7 +408,7 @@ inspecting the state, and `qobserve`, `qload` and `qstore` clear them.
 | `SF` | 5 | `psw.sf` | quantum op intent | Superposition: kernels `unit`, `entg`, `qfft`, `qift`, `diff`, `grov`, `drot`, `ctlu`; `qhadm`, `qrot`, `qencode`, `qmixed`, `qpreps`/`qprepsm`, `qcustom`; `qprep` of a superposed distribution |
 | `EF` | 6 | `psw.ef` | quantum op intent | Entanglement: kernels `entg`, `ctlu`; `qcnot`, `qcz`, `qcustom`; `qprep bell`/`ghzs` |
 | `HF` | 7 | `psw.hf` | `hfork`/`hmerge` | Hybrid mode: set by `hfork` and `hmerge`, never cleared |
-| `DF` | 8 | `psw.df` | measurement | Decohered: set by `qobserve`, `qmeas` or an operation leaving a mixed state; cleared by a preparation |
+| `DF` | 8 | `psw.df` | measurement | Decohered: set by `qobserve`, `qmeas`, an operation leaving a mixed state, or a quantum jump under the trajectory noise method; cleared by a preparation |
 | `CF` | 9 | `psw.cf` | measurement | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
 | `FK` | 10 | `psw.forked` | `hfork` | Forked: set by `hfork`, cleared by `hmerge` |
 | `MG` | 11 | `psw.merged` | `hmerge` | Merged: set by `hmerge`, cleared by `hfork` |

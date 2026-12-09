@@ -45,6 +45,11 @@ pub struct SimulationBackend<E: StateEngine = CpuEngine> {
     /// Purity of mixed states, where known: computed once, then carried
     /// through operations that preserve it (noiseless unitaries).
     purities: HashMap<u64, f64>,
+    /// The quantum jumps ([`is_jump`](cqam_engine::prim::is_jump)) sampled
+    /// in each state's trajectory since it was prepared, under the
+    /// trajectory noise method: the trajectory's record of errors, which
+    /// its purity (1) does not show. Absent: none.
+    jumps: HashMap<u64, u64>,
     /// Next handle ID to assign (monotonically increasing).
     next_id: u64,
     /// Seedable RNG for reproducible measurements.
@@ -80,6 +85,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             engine,
             states: HashMap::new(),
             purities: HashMap::new(),
+            jumps: HashMap::new(),
             next_id: 0,
             rng: ChaCha8Rng::from_entropy(),
             force_density_matrix: false,
@@ -169,72 +175,81 @@ impl<E: StateEngine> SimulationBackend<E> {
     /// Apply noise `channels` by the configured method: exactly on a density
     /// matrix (the density-matrix method first makes the state one), or one
     /// sampled branch of each, in order, on a statevector under the
-    /// trajectory method.
-    fn apply_noise(&mut self, state: &mut E::State, channels: &[Prim]) -> Result<(), CqamError> {
+    /// trajectory method. Returns the number of quantum jumps sampled.
+    fn apply_noise(&mut self, state: &mut E::State, channels: &[Prim]) -> Result<u64, CqamError> {
         match self.noise_method {
             Some(NoiseMethod::DensityMatrix) => {
                 self.engine.promote(state)?;
-                self.engine.apply(state, channels)
+                self.engine.apply(state, channels).map(|()| 0)
             }
             // A mixed register has no trajectory to sample: apply the
             // channels exactly (the trajectories' average).
             Some(NoiseMethod::Trajectory) if self.engine.is_mixed(state) => {
-                self.engine.apply(state, channels)
+                self.engine.apply(state, channels).map(|()| 0)
             }
-            Some(NoiseMethod::Trajectory) => channels.iter().try_for_each(|c| {
-                let r = self.rng.r#gen();
-                self.engine.sample_channel(state, c, r)
-            }),
-            None => Ok(()),
+            Some(NoiseMethod::Trajectory) => {
+                let mut jumps = 0;
+                for c in channels {
+                    let r = self.rng.r#gen();
+                    jumps += self.engine.sample_channel(state, c, r)? as u64;
+                }
+                Ok(jumps)
+            }
+            None => Ok(0),
         }
     }
 
-    /// Apply post-gate noise to a register for a single-qubit gate.
+    /// Apply post-gate noise to a register for a single-qubit gate,
+    /// returning the quantum jumps sampled.
     fn inject_single_gate_noise(
         &mut self,
         state: &mut E::State,
         target_qubit: u8,
-    ) -> Result<(), CqamError> {
-        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+    ) -> Result<u64, CqamError> {
+        let Some(noise) = self.noise_model.clone() else { return Ok(0) };
         let gate_time = noise.single_gate_time();
-        self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
-        self.inject_idle_noise(state, &[target_qubit], gate_time)
+        let jumps =
+            self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
+        Ok(jumps + self.inject_idle_noise(state, &[target_qubit], gate_time)?)
     }
 
-    /// Apply post-gate noise to a register for a two-qubit gate.
+    /// Apply post-gate noise to a register for a two-qubit gate, returning
+    /// the quantum jumps sampled.
     fn inject_two_qubit_gate_noise(
         &mut self,
         state: &mut E::State,
         qubit_a: u8,
         qubit_b: u8,
-    ) -> Result<(), CqamError> {
-        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+    ) -> Result<u64, CqamError> {
+        let Some(noise) = self.noise_model.clone() else { return Ok(0) };
         let gate_time = noise.two_gate_time();
-        self.apply_noise(state, &noise.two_qubit_gate_channels(qubit_a, qubit_b, gate_time))?;
-        self.inject_idle_noise(state, &[qubit_a, qubit_b], gate_time)
+        let channels = noise.two_qubit_gate_channels(qubit_a, qubit_b, gate_time);
+        let jumps = self.apply_noise(state, &channels)?;
+        Ok(jumps + self.inject_idle_noise(state, &[qubit_a, qubit_b], gate_time)?)
     }
 
     /// Apply idle decoherence to the qubits of `state` not in `busy`, if
     /// idle noise is enabled: exactly on a density matrix, sampled on a
-    /// statevector under the trajectory method.
+    /// statevector under the trajectory method. Returns the quantum jumps
+    /// sampled.
     fn inject_idle_noise(
         &mut self,
         state: &mut E::State,
         busy: &[u8],
         duration: f64,
-    ) -> Result<(), CqamError> {
+    ) -> Result<u64, CqamError> {
         if !self.idle_noise {
-            return Ok(());
+            return Ok(0);
         }
-        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+        let Some(noise) = self.noise_model.clone() else { return Ok(0) };
         let n = self.engine.num_qubits(state);
         let idle: Vec<u8> = (0..n).filter(|q| !busy.contains(q)).collect();
         let channels = noise.idle_channels(&idle, duration);
         match (self.noise_method, self.engine.is_mixed(state)) {
-            (Some(_), true) => self.engine.apply(state, &channels),
+            (Some(_), true) => self.engine.apply(state, &channels).map(|()| 0),
             (Some(NoiseMethod::Trajectory), false) => self.apply_noise(state, &channels),
             // Density-matrix method: the gate noise already promoted it.
-            (Some(NoiseMethod::DensityMatrix), false) | (None, _) => Ok(()),
+            (Some(NoiseMethod::DensityMatrix), false) | (None, _) => Ok(0),
         }
     }
 
@@ -258,8 +273,9 @@ impl<E: StateEngine> SimulationBackend<E> {
 
     /// Apply `op` to `state` in place, followed by the noise the model
     /// attaches to it, and return the purity after it given `purity` before
-    /// it (if either is known). If the operation itself fails, `state` is
-    /// unchanged; if its noise fails, the operation has been applied.
+    /// it (if either is known), and the quantum jumps its noise sampled. If
+    /// the operation itself fails, `state` is unchanged; if its noise
+    /// fails, the operation has been applied.
     ///
     /// Every kernel and gate is unitary except INIT, whose result is pure;
     /// only noise changes the purity.
@@ -268,8 +284,9 @@ impl<E: StateEngine> SimulationBackend<E> {
         state: &mut E::State,
         op: &RegisterOp<'_>,
         purity: Option<f64>,
-    ) -> Result<Option<f64>, CqamError> {
+    ) -> Result<(Option<f64>, u64), CqamError> {
         let noiseless = self.noise_model.is_none();
+        let mut jumps = 0;
         let after = match op {
             RegisterOp::Kernel { kernel: KernelId::Init, .. } if noiseless => Some(1.0),
             _ if noiseless => purity,
@@ -297,19 +314,19 @@ impl<E: StateEngine> SimulationBackend<E> {
             RegisterOp::SingleGate { qubit, gate } => {
                 let m = gate.try_matrix()?.to_vec();
                 self.engine.apply(state, &[mat(vec![*qubit], m)])?;
-                self.inject_single_gate_noise(state, *qubit)?;
+                jumps = self.inject_single_gate_noise(state, *qubit)?;
             }
             RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate } => {
                 let m = gate.matrix().to_vec();
                 self.engine.apply(state, &[mat(vec![*qubit_a, *qubit_b], m)])?;
-                self.inject_two_qubit_gate_noise(state, *qubit_a, *qubit_b)?;
+                jumps = self.inject_two_qubit_gate_noise(state, *qubit_a, *qubit_b)?;
             }
             RegisterOp::CustomUnitary { unitary, dim } => {
                 Self::check_custom_unitary(1 << n, unitary, *dim)?;
                 self.engine.apply(state, &[mat((0..n).collect(), unitary.to_vec())])?;
             }
         }
-        Ok(after)
+        Ok((after, jumps))
     }
 
     /// Fail unless `unitary` is a `dim` x `dim` unitary on a space of
@@ -364,7 +381,28 @@ impl<E: StateEngine> SimulationBackend<E> {
         } else {
             1.0
         };
-        QOpResult { purity, num_qubits: engine.num_qubits(state) }
+        QOpResult { purity, num_qubits: engine.num_qubits(state), jumps: self.jump_record(handle) }
+    }
+
+    /// The jumps in the trajectory of the state under `handle` since it was
+    /// prepared, if it is a sampled trajectory (the trajectory noise
+    /// method); `None` otherwise.
+    fn jump_record(&self, handle: QRegHandle) -> Option<u64> {
+        (self.noise_method == Some(NoiseMethod::Trajectory)).then(|| self.jumps_of(handle))
+    }
+
+    /// The jumps recorded for `handle` (0 if none).
+    fn jumps_of(&self, handle: QRegHandle) -> u64 {
+        self.jumps.get(&handle.0).copied().unwrap_or(0)
+    }
+
+    /// Record `count` jumps for `handle`.
+    fn set_jumps(&mut self, handle: QRegHandle, count: u64) {
+        if count > 0 {
+            self.jumps.insert(handle.0, count);
+        } else {
+            self.jumps.remove(&handle.0);
+        }
     }
 
     /// The purity of the state under `handle`, if known without computing it.
@@ -373,13 +411,20 @@ impl<E: StateEngine> SimulationBackend<E> {
         if self.engine.is_mixed(state) { self.purities.get(&handle.0).copied() } else { Some(1.0) }
     }
 
-    /// Store a state whose purity is `known` (if it is), returning its
+    /// Store a state whose purity is `known` (if it is) and whose
+    /// trajectory has had `jumps` since its preparation, returning its
     /// handle and metadata.
-    fn alloc_result(&mut self, state: E::State, known: Option<f64>) -> (QRegHandle, QOpResult) {
+    fn alloc_result(
+        &mut self,
+        state: E::State,
+        known: Option<f64>,
+        jumps: u64,
+    ) -> (QRegHandle, QOpResult) {
         let handle = self.alloc(state);
         if let Some(purity) = known {
             self.purities.insert(handle.0, purity);
         }
+        self.set_jumps(handle, jumps);
         (handle, self.op_result(handle))
     }
 
@@ -391,9 +436,10 @@ impl<E: StateEngine> SimulationBackend<E> {
         Ok((&self.engine, state))
     }
 
-    /// Remove the state under `handle`.
+    /// Remove the state under `handle`, with its purity and jump record.
     fn take_state(&mut self, handle: QRegHandle) -> Result<E::State, CqamError> {
         self.purities.remove(&handle.0);
+        self.jumps.remove(&handle.0);
         self.states.remove(&handle.0).ok_or_else(|| Self::unknown_handle(handle))
     }
 
@@ -514,6 +560,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             capabilities: self.capabilities.clone(),
             states: HashMap::new(),
             purities: HashMap::new(),
+            jumps: HashMap::new(),
             next_id: self.next_id,
             rng: self.rng.clone(),
             force_density_matrix: self.force_density_matrix,
@@ -536,6 +583,7 @@ impl<E: StateEngine> Clone for SimulationBackend<E> {
             })
             .collect();
         copy.purities = self.purities.clone();
+        copy.jumps = self.jumps.clone();
         copy
     }
 }
@@ -553,11 +601,12 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let mut state = self.engine.prepare(dist, num_qubits, force_mixed)?;
         // Prep noise: exact channels on a density matrix, or one sampled
         // trajectory of them on a statevector.
+        let mut jumps = 0;
         if let Some(noise) = self.noise_model.clone() {
             let channels = noise.prep_channels(self.engine.num_qubits(&state));
-            self.apply_noise(&mut state, &channels)?;
+            jumps = self.apply_noise(&mut state, &channels)?;
         }
-        Ok(self.alloc_result(state, None))
+        Ok(self.alloc_result(state, None, jumps))
     }
 
     fn prep_from_amplitudes(
@@ -568,7 +617,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             self.check_density_matrix_size("QENCODE", amplitudes.len().trailing_zeros() as u8)?;
         }
         let state = self.engine.prepare_amplitudes(amplitudes.to_vec())?;
-        Ok(self.alloc_result(state, None))
+        Ok(self.alloc_result(state, None, 0))
     }
 
     fn prep_mixed(
@@ -579,7 +628,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             self.check_density_matrix_size("QMIXED", state.len().trailing_zeros() as u8)?;
         }
         let state = self.engine.prepare_mixture(ensemble)?;
-        Ok(self.alloc_result(state, None))
+        Ok(self.alloc_result(state, None, 0))
     }
 
     fn apply_kernel(
@@ -627,8 +676,8 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         op: &RegisterOp<'_>,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let mut state = self.engine.duplicate(self.get_state(handle)?)?;
-        let purity = self.apply_op_to(&mut state, op, self.known_purity(handle))?;
-        Ok(self.alloc_result(state, purity))
+        let (purity, jumps) = self.apply_op_to(&mut state, op, self.known_purity(handle))?;
+        Ok(self.alloc_result(state, purity, self.jumps_of(handle) + jumps))
     }
 
     fn apply_in_place(
@@ -637,12 +686,16 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         ops: &[RegisterOp<'_>],
     ) -> Result<QOpResult, CqamError> {
         let mut purity = self.known_purity(handle);
+        let mut jumps = self.jumps_of(handle);
         let mut state = self.take_state(handle)?;
         let outcome = ops.iter().try_for_each(|op| {
-            purity = self.apply_op_to(&mut state, op, purity)?;
+            let (after, sampled) = self.apply_op_to(&mut state, op, purity)?;
+            purity = after;
+            jumps += sampled;
             Ok(())
         });
         self.states.insert(handle.0, state);
+        self.set_jumps(handle, jumps);
         if let Some(purity) = purity.filter(|_| outcome.is_ok()) {
             self.purities.insert(handle.0, purity);
         }
@@ -684,9 +737,10 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let (engine, state) = self.engine_and_state(handle)?;
         let collapsed = engine.measure(state, target_qubit, r)?;
         let outcome = self.read_out(collapsed, target_qubit);
+        let jumps = self.jumps_of(handle);
         let state = self.take_state(handle)?;
-        let (new_handle, result) = self.alloc_result(state, None);
-        Ok((new_handle, MeasResult { outcome, purity: result.purity }))
+        let (new_handle, result) = self.alloc_result(state, None, jumps);
+        Ok((new_handle, MeasResult { outcome, purity: result.purity, jumps: result.jumps }))
     }
 
     fn tensor_product(
@@ -711,11 +765,12 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         // Tr((a (x) b)^2) = Tr(a^2) Tr(b^2): each factor's purity is known,
         // or found on its 4^n entries instead of the product's 4^(n_a + n_b).
         let purity = self.purity(handle_a)? * self.purity(handle_b)?;
+        let jumps = self.jumps_of(handle_a) + self.jumps_of(handle_b);
         self.take_state(handle_a)?;
         if handle_b != handle_a {
             self.take_state(handle_b)?;
         }
-        Ok(self.alloc_result(result, Some(purity)))
+        Ok(self.alloc_result(result, Some(purity), jumps))
     }
 
     fn partial_trace(
@@ -729,7 +784,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             self.check_density_matrix_size("QPTRACE", num_qubits_a)?;
         }
         let result = self.engine.partial_trace(self.get_state(handle)?, num_qubits_a)?;
-        Ok(self.alloc_result(result, None))
+        Ok(self.alloc_result(result, None, self.jumps_of(handle)))
     }
 
     fn reset_qubit(
@@ -746,8 +801,9 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             let flip = Prim::Mat { targets: vec![target_qubit], controls: vec![], m: x };
             engine.apply(state, &[flip])?;
         }
+        let jumps = self.jumps_of(handle);
         let state = self.take_state(handle)?;
-        Ok(self.alloc_result(state, None))
+        Ok(self.alloc_result(state, None, jumps))
     }
 
     fn prep_product_state(
@@ -763,6 +819,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
                 limit: n as usize,
             });
         }
+        let mut jumps = self.jumps_of(handle);
         let mut state = self.take_state(handle)?;
 
         // One U3(theta, phi, 0) = [[cos(t/2), -sin(t/2)],
@@ -796,10 +853,10 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             let q = i as u8;
             let u3 = Prim::Mat { targets: vec![q], controls: vec![], m: gate };
             self.engine.apply(&mut state, &[u3])?;
-            self.inject_single_gate_noise(&mut state, q)?;
+            jumps += self.inject_single_gate_noise(&mut state, q)?;
         }
 
-        Ok(self.alloc_result(state, None))
+        Ok(self.alloc_result(state, None, jumps))
     }
 
     fn apply_teleportation_noise(&mut self, handle: QRegHandle) -> Result<(), CqamError> {
@@ -812,17 +869,21 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         }
         let p = 1.0 - fidelity; // depolarizing parameter
         let kraus = channels::depolarizing_single(p);
+        let jumps = self.jumps_of(handle);
         let mut state = self.take_state(handle)?;
         let n = self.engine.num_qubits(&state);
         let channels: Vec<Prim> = (0..n).map(|q| channel(&[q], kraus.clone())).collect();
         let outcome = self.apply_noise(&mut state, &channels);
         self.states.insert(handle.0, state);
-        outcome
+        self.set_jumps(handle, jumps + *outcome.as_ref().unwrap_or(&0));
+        outcome.map(|_| ())
     }
 
     fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError> {
         let state = self.engine.duplicate(self.get_state(handle)?)?;
-        Ok(self.alloc(state))
+        let copy = self.alloc(state);
+        self.set_jumps(copy, self.jumps_of(handle));
+        Ok(copy)
     }
 
     fn replace_state(&mut self, dst: QRegHandle, src: QRegHandle) -> Result<(), CqamError> {
@@ -830,9 +891,11 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             return Err(Self::unknown_handle(dst));
         }
         let purity = self.known_purity(src);
+        let jumps = self.jumps_of(src);
         let state = self.take_state(src)?;
         self.take_state(dst)?;
         self.states.insert(dst.0, state);
+        self.set_jumps(dst, jumps);
         if let Some(purity) = purity {
             self.purities.insert(dst.0, purity);
         }

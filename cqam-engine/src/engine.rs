@@ -75,13 +75,15 @@ pub trait StateEngine: Clone + Send + Sync {
     /// on a pure state: with p_k the squared norm of K_k |psi>, branch k is
     /// the first whose running sum p_0 + ... + p_k exceeds `r` (the last
     /// branch of non-zero weight if none does). Applies K_k and
-    /// renormalises. A mixed state is an error: apply the channel instead.
+    /// renormalises, and returns whether K_k is a quantum jump
+    /// ([`is_jump`](crate::prim::is_jump)). A mixed state is an error:
+    /// apply the channel instead.
     fn sample_channel(
         &self,
         state: &mut Self::State,
         channel: &Prim,
         r: f64,
-    ) -> Result<(), CqamError>;
+    ) -> Result<bool, CqamError>;
 
     /// Measure `qubit`: outcome 0 when `r` < P(qubit = 0), else 1. The state
     /// is projected onto the outcome and renormalised.
