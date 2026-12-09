@@ -285,8 +285,31 @@ fn the_gap_report_counts_uses_of_outcomes() {
         "{}",
         stdout
     );
+    assert!(
+        stdout.contains(
+            "decoherence monitor (ideal, purity or quantum jumps): 2 quantum operations read, \
+             0 below the threshold"
+        ),
+        "{}",
+        stdout
+    );
     let (_, stdout, _) = cli(&["--resources"]);
     assert!(stdout.contains("no mid-circuit outcome used while its circuit runs"), "{}", stdout);
+    // On the mock QPU the ideal monitor reads nothing.
+    let (status, stdout, stderr) = cli_on(program, &["--resources", "--backend", "mock"]);
+    assert_ne!(status, Some(0), "the branch on the outcome stops it: {}", stdout);
+    assert!(stderr.contains("cannot feed back"), "{}", stderr);
+    let gate = "ildi r0, 1\nqprep q0, zero\nqhadm q0, q0, r0\nqobserve h0, q0\nhalt\n";
+    let (status, stdout, stderr) = cli_on(gate, &["--resources", "--backend", "mock"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "decoherence monitor (none: the ideal monitor has no reading on this backend): 1 \
+             quantum operation unmonitored"
+        ),
+        "{}",
+        stdout
+    );
 }
 
 /// `--monitor` and the config file's `monitor` choose the decoherence

@@ -5,6 +5,7 @@
 
 use crate::shot::{EarlyStop, RunResult};
 use cqam_core::complex::C64;
+use cqam_core::config::DecoherenceMonitor;
 use cqam_core::register::HybridValue;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
@@ -46,8 +47,13 @@ pub fn describe_unhandled_trap(trap: &UnhandledTrap) -> String {
 }
 
 /// How to avoid the halt: the SETIV trap ID to handle, and for
-/// QuantumError the threshold that was crossed.
-pub fn unhandled_trap_hint(trap: &MaskableTrap, min_purity: f64) -> String {
+/// QuantumError the threshold that was crossed and what crossed it (the
+/// `monitor`'s reading).
+pub fn unhandled_trap_hint(
+    trap: &MaskableTrap,
+    min_purity: f64,
+    monitor: DecoherenceMonitor,
+) -> String {
     let setiv = match trap {
         MaskableTrap::Arithmetic => 0,
         MaskableTrap::QuantumError => 1,
@@ -55,9 +61,16 @@ pub fn unhandled_trap_hint(trap: &MaskableTrap, min_purity: f64) -> String {
     };
     match trap {
         MaskableTrap::QuantumError => format!(
-            "a register's purity fell below fidelity_threshold ({}); install a handler \
-             with SETIV {}, <label>, or lower fidelity_threshold",
-            min_purity, setiv
+            "{} fell below fidelity_threshold ({}); install a handler with SETIV {}, \
+             <label>, or lower fidelity_threshold",
+            match monitor {
+                DecoherenceMonitor::Ideal => {
+                    "a register's purity (0 once a trajectory has a quantum jump)"
+                }
+                DecoherenceMonitor::Predicted => "a register's estimated success probability",
+            },
+            min_purity,
+            setiv
         ),
         _ => format!("install a handler with SETIV {}, <label> to recover", setiv),
     }
@@ -194,7 +207,35 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
             plural(uses.addresses, "es"),
         ),
     };
-    vec![format!("  measurement feedback ({}): {}", tier, detail)]
+    vec![format!("  measurement feedback ({}): {}", tier, detail), monitor_line(ctx)]
+}
+
+/// The gap report's line on the decoherence monitor: which one the
+/// threshold applied to, and how many quantum operations it read (and
+/// found below the threshold), or could not read.
+fn monitor_line(ctx: &ExecutionContext) -> String {
+    let stats = &ctx.monitor_stats;
+    let monitor = ctx.config.monitor;
+    if stats.unread > 0 {
+        return format!(
+            "  decoherence monitor (none: the {} monitor has no reading on this backend): {} \
+             quantum operation{} unmonitored, so the QuantumError trap could not fire",
+            monitor.name(),
+            stats.unread,
+            plural(stats.unread, "s")
+        );
+    }
+    let tier = match monitor {
+        DecoherenceMonitor::Ideal => "ideal, purity or quantum jumps",
+        DecoherenceMonitor::Predicted => "emulated, success probability from calibration",
+    };
+    format!(
+        "  decoherence monitor ({}): {} quantum operation{} read, {} below the threshold",
+        tier,
+        stats.read,
+        plural(stats.read, "s"),
+        stats.below
+    )
 }
 
 /// `suffix` unless `n` is 1.

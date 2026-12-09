@@ -932,7 +932,11 @@ and samples the result, so a program can be tried there first.
 `CircuitBackend` rejects `qencode`, `qmixed` and state inspection with
 `QpuUnsupportedOperation`. A mid-circuit `qmeas` outcome is not known while
 the circuit runs, so its first use (a branch, a gate operand, an output)
-stops the program with `OutcomeUnavailable`.
+stops the program with `OutcomeUnavailable`. No purity is known either: after
+a quantum operation `df` is unknown under the default (ideal) decoherence
+monitor, and a branch on it stops the program with `MonitorUnavailable`;
+`--monitor predicted` estimates each register's success probability from the
+device's calibration, and `df` and the `QuantumError` trap follow it.
 Programs meant for hardware use these patterns instead:
 
 - **`qprepsm` instead of `qencode`**: product-state preparation for states

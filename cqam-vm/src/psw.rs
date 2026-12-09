@@ -79,6 +79,11 @@ pub struct ProgramStateWord {
     /// The tag the flags written now take: the executing instruction's
     /// inputs ([`MeasTag::NONE`] between instructions).
     pub write_tag: MeasTag,
+    /// Whether df's value is unknown: false, but an operation since the
+    /// last preparation left a state the selected decoherence monitor
+    /// could not read (a QPU, whose purity no one sees), so df may be
+    /// wrong. Reading df then stops the program.
+    pub df_unknown: bool,
 }
 
 impl ProgramStateWord {
@@ -175,7 +180,7 @@ impl ProgramStateWord {
         // DF is sticky: only set (pure->mixed transition, or a jump), never
         // cleared here.
         if reading < 1.0 - 1e-10 {
-            self.df = true;
+            self.mark_decohered();
         }
 
         // CF is transient: any new quantum kernel supersedes stale measurement signal.
@@ -189,6 +194,19 @@ impl ProgramStateWord {
     /// Mark that decoherence has occurred (sticky flag).
     pub fn mark_decohered(&mut self) {
         self.df = true;
+        self.df_unknown = false;
+    }
+
+    /// Update quantum state flags after an operation whose state the
+    /// selected decoherence monitor cannot read: as
+    /// [`update_from_qmeta`](Self::update_from_qmeta), but df, unless
+    /// already set, becomes unknown, and no trap can be raised.
+    pub fn mark_unmonitored(&mut self) {
+        self.qf = true;
+        self.cf = false;
+        if !self.df {
+            self.df_unknown = true;
+        }
     }
 
     /// Mark that a measurement result has been collapsed into a hybrid register.
@@ -204,6 +222,7 @@ impl ProgramStateWord {
     /// Clear the decoherence flag (e.g., after QPREP re-initialises the register).
     pub fn clear_decoherence(&mut self) {
         self.df = false;
+        self.df_unknown = false;
     }
 
     /// Clear all maskable trap/interrupt flags.

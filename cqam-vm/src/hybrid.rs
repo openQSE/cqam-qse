@@ -103,6 +103,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 // do the uses of outcomes counted before it.
                 worker_ctx.unhandled_traps.clear();
                 worker_ctx.outcome_uses = Default::default();
+                worker_ctx.monitor_stats = Default::default();
 
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
@@ -219,6 +220,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 for worker in fork_mgr.take_completed() {
                     ctx.unhandled_traps.extend(worker.unhandled_traps);
                     ctx.outcome_uses.add(&worker.outcome_uses);
+                    ctx.monitor_stats.add(&worker.monitor_stats);
                 }
                 joined?;
 

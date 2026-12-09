@@ -11,6 +11,7 @@ mod parse_warnings;
 mod program_checks;
 mod qpreps_integration_tests;
 mod qpu_integration;
+mod qpu_monitor;
 mod run_tests;
 mod shared_section_tests;
 mod shots_and_limits;

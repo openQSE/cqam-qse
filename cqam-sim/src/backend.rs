@@ -1018,6 +1018,10 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         Ok(self.known_purity(handle).unwrap_or_else(|| self.engine.purity(state)))
     }
 
+    fn esp(&self, handle: QRegHandle) -> Option<f64> {
+        self.states.contains_key(&handle.0).then(|| self.record_of(handle).esp)
+    }
+
     fn is_pure(&self, handle: QRegHandle) -> Result<bool, CqamError> {
         Ok(!self.engine.is_mixed(self.get_state(handle)?))
     }

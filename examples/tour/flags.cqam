@@ -18,13 +18,15 @@
 # jumps and stores only, which change none. It then prints them and
 # compares the quantum ones with the table it expects.
 #
-# qubits: 2; runs on: simulator, qpu
+# qubits: 2; runs on: simulator (df after a quantum operation is the
+# decoherence monitor's: no QPU reports a state's purity, so there the
+# program stops at its first branch on df, and a device's calibration
+# predicts some error after any gate, so df would differ from the table)
 # expect: isub 7 - 7      zf=1 nf=0 of=0
 # expect: qprep bell      qf=1 sf=1 ef=1 if=0 df=0 cf=0
 # expect: qobserve        qf=0 sf=0 ef=0 if=0 df=1 cf=1
 # expect: hreduce         qf=0 sf=0 ef=0 if=0 df=1 cf=0
 # expect: check: ok
-# also: --backend mock
 #! qubits 2
 
 .data

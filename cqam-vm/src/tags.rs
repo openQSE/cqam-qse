@@ -14,7 +14,7 @@
 //! the program as written.
 
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{InstrClass, Instruction, ProcId, ReduceFn};
+use cqam_core::instruction::{FlagId, InstrClass, Instruction, ProcId, ReduceFn};
 use cqam_core::register::RegFile;
 use cqam_core::tag::MeasTag;
 
@@ -35,6 +35,39 @@ pub enum UseKind {
     Output,
     /// A load or store at an address computed from an outcome.
     Address,
+}
+
+/// How a thread's quantum operations met the selected decoherence monitor.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MonitorStats {
+    /// Operations whose state the monitor read.
+    pub read: u64,
+    /// Of those, the ones it read below the threshold (each raised the
+    /// quantum-error trap).
+    pub below: u64,
+    /// Operations whose state it could not read (no trap could fire).
+    pub unread: u64,
+}
+
+impl MonitorStats {
+    /// Count an operation the monitor read as `reading` (`None`: could
+    /// not), against `threshold` (0: no check).
+    pub fn count(&mut self, reading: Option<f64>, threshold: f64) {
+        match reading {
+            Some(r) => {
+                self.read += 1;
+                self.below += u64::from(threshold > 0.0 && r < threshold);
+            }
+            None => self.unread += 1,
+        }
+    }
+
+    /// Add another thread's counts.
+    pub fn add(&mut self, other: &MonitorStats) {
+        self.read += other.read;
+        self.below += other.below;
+        self.unread += other.unread;
+    }
 }
 
 /// How a thread has used mid-circuit measurement outcomes: the number of
@@ -84,6 +117,23 @@ pub fn unavailable(instruction: impl Into<String>, tag: MeasTag) -> CqamError {
         instruction: instruction.into(),
         cycle: tag.latest().unwrap_or_default(),
     }
+}
+
+/// [`CqamError::MonitorUnavailable`] if `instr` reads df while it is
+/// unknown (see [`ProgramStateWord::df_unknown`](crate::psw::ProgramStateWord::df_unknown)).
+pub fn check_df_read(ctx: &ExecutionContext, instr: &Instruction) -> Result<(), CqamError> {
+    if !ctx.psw.df_unknown {
+        return Ok(());
+    }
+    let mut reads_df = false;
+    instr.for_each_flag_read(|flag| reads_df |= flag == FlagId::Df);
+    if reads_df {
+        return Err(CqamError::MonitorUnavailable {
+            instruction: instr.to_string(),
+            monitor: ctx.config.monitor.name().to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// The tag of register `index` of `file` (Q registers hold no classical

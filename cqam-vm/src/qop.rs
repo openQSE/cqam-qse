@@ -5,6 +5,7 @@
 
 use crate::context::ExecutionContext;
 use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
+use cqam_core::config::DecoherenceMonitor;
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
@@ -67,15 +68,25 @@ fn take_required_qreg(ctx: &mut ExecutionContext, q: u8) -> Result<QRegHandle, C
 }
 
 /// The flags an operation that leaves a state the decoherence monitors read
-/// as `readings` sets: the decoherence flags from the selected monitor's
-/// reading, and its intent flags (SF, EF, IF).
-fn finish_qop(
+/// as `readings` (on `backend`) sets: the decoherence flags from the
+/// selected monitor's reading, and its intent flags (SF, EF, IF). A
+/// monitor with no reading there (the ideal one on a QPU, which sees no
+/// purity) leaves df unknown and raises no trap.
+fn finish_qop<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
+    backend: &B,
     readings: MonitorReadings,
     (sf, ef, inf): (bool, bool, bool),
 ) {
-    let reading = readings.reading(ctx.config.monitor);
-    ctx.psw.update_from_qmeta(reading, ctx.config.min_purity);
+    let reading = match ctx.config.monitor {
+        DecoherenceMonitor::Ideal if !backend.reports_purity() => None,
+        monitor => readings.reading(monitor),
+    };
+    ctx.monitor_stats.count(reading, ctx.config.min_purity);
+    match reading {
+        Some(reading) => ctx.psw.update_from_qmeta(reading, ctx.config.min_purity),
+        None => ctx.psw.mark_unmonitored(),
+    }
     ctx.psw.sf = sf;
     ctx.psw.ef = ef;
     ctx.psw.inf = inf;
@@ -308,7 +319,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             let (handle, result) = backend.prep_from_amplitudes(&psi)?;
             ctx.set_qreg(*dst, handle, backend);
-            finish_qop(ctx, result.readings(), (true, false, false));
+            finish_qop(ctx, backend, result.readings(), (true, false, false));
             Ok(())
         }
 
@@ -345,7 +356,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 handle,
                 &[RegisterOp::SingleGate { qubit, gate }],
             )?;
-            finish_qop(ctx, result.readings(), (true, false, false));
+            finish_qop(ctx, backend, result.readings(), (true, false, false));
             Ok(())
         }
 
@@ -373,7 +384,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
-            finish_qop(ctx, meas.readings(), (false, false, false));
+            finish_qop(ctx, backend, meas.readings(), (false, false, false));
             ctx.psw.mark_decohered();
             ctx.psw.mark_collapsed();
             ctx.psw.set_zf(meas.outcome == 0);
@@ -405,7 +416,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             })?;
 
             ctx.set_qreg(*dst, new_handle, backend);
-            finish_qop(ctx, result.readings(), (false, false, false));
+            finish_qop(ctx, backend, result.readings(), (false, false, false));
             Ok(())
         }
 
@@ -452,7 +463,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 handle,
                 &[RegisterOp::CustomUnitary { unitary: &unitary, dim: dim_val }],
             )?;
-            finish_qop(ctx, result.readings(), (true, true, false));
+            finish_qop(ctx, backend, result.readings(), (true, true, false));
             Ok(())
         }
 
@@ -533,7 +544,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let (handle, result) = backend.prep_mixed(&refs)?;
 
             ctx.set_qreg(*dst, handle, backend);
-            finish_qop(ctx, result.readings(), (true, false, false));
+            finish_qop(ctx, backend, result.readings(), (true, false, false));
             Ok(())
         }
 
@@ -558,7 +569,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.take_qreg(*src);
             backend.release(handle);
             ctx.set_qreg(*dst, new_handle, backend);
-            finish_qop(ctx, result.readings(), (false, false, false));
+            finish_qop(ctx, backend, result.readings(), (false, false, false));
             Ok(())
         }
 
@@ -578,7 +589,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let (new_handle, result) = backend.reset_qubit(handle, qubit)?;
 
             ctx.set_qreg(*dst, new_handle, backend);
-            finish_qop(ctx, result.readings(), (false, false, false));
+            finish_qop(ctx, backend, result.readings(), (false, false, false));
             Ok(())
         }
 
@@ -644,7 +655,7 @@ fn apply_two_qubit_gate<B: QuantumBackend + ?Sized>(
     }
     let ops = [RegisterOp::TwoQubitGate { qubit_a, qubit_b, gate }];
     let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
-    finish_qop(ctx, result.readings(), intent);
+    finish_qop(ctx, backend, result.readings(), intent);
     Ok(())
 }
 
@@ -659,7 +670,7 @@ fn apply_kernel<B: QuantumBackend + ?Sized>(
 ) -> Result<(), CqamError> {
     let ops = [RegisterOp::Kernel { kernel, params }];
     let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
-    finish_qop(ctx, result.readings(), kernel_intent(kernel));
+    finish_qop(ctx, backend, result.readings(), kernel_intent(kernel));
     Ok(())
 }
 
@@ -760,7 +771,7 @@ fn prep_product<B: QuantumBackend + ?Sized>(
     let old_handle = take_required_qreg(ctx, dst)?;
     let (new_handle, result) = backend.prep_product_state(old_handle, &pairs)?;
     ctx.set_qreg(dst, new_handle, backend);
-    finish_qop(ctx, result.readings(), (any_beta_nonzero, false, false));
+    finish_qop(ctx, backend, result.readings(), (any_beta_nonzero, false, false));
     Ok(())
 }
 
@@ -787,7 +798,7 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
         .collect();
     // An empty mask leaves the state as it was, mixed or not.
     let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
-    finish_qop(ctx, result.readings(), intent);
+    finish_qop(ctx, backend, result.readings(), intent);
     Ok(())
 }
 

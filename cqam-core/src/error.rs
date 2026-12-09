@@ -122,6 +122,9 @@ pub enum CqamError {
     /// dynamic circuits): `instruction` used the outcome measured at
     /// `cycle`.
     OutcomeUnavailable { instruction: String, cycle: usize },
+    /// `instruction` read DF while its value depended on a decoherence
+    /// monitor (`monitor`, by name) that has no reading on this backend.
+    MonitorUnavailable { instruction: String, monitor: String },
     /// QPU shot budget exhausted.
     QpuShotBudgetExhausted { budget: u32, used: u32 },
     /// QPU calibration data error.
@@ -270,6 +273,13 @@ impl fmt::Display for CqamError {
                 "{} uses the outcome of the qmeas at cycle {}, which this backend cannot feed \
                  back while the circuit runs (no mid-circuit feedback); the simulator can",
                 instruction, cycle
+            ),
+            CqamError::MonitorUnavailable { instruction, monitor } => write!(
+                f,
+                "{} reads df, which this backend cannot know: the {} decoherence monitor has \
+                 no reading here (a QPU reports no purity; --monitor predicted estimates \
+                 decoherence from the device's calibration)",
+                instruction, monitor
             ),
             CqamError::QpuShotBudgetExhausted { budget, used } => {
                 write!(f, "QPU shot budget exhausted: used {}/{}", used, budget)

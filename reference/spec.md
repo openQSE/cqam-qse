@@ -316,6 +316,18 @@ If the reading falls below `SimConfig::fidelity_threshold`, the VM sets
 checked; neither is a preparation (`qprep`, which clears DF), only the first
 operation after it.
 
+A monitor may have no reading: the ideal one on a backend that sees no state
+(`QuantumBackend::reports_purity` false: the QPUs), or the predicted one
+without calibration. Then no trap is raised, and DF, unless already set,
+becomes unknown until the next preparation: an instruction that reads it
+stops the program with `MonitorUnavailable` rather than act on a value no
+device produced. On a QPU the circuit backend keeps the predicted monitor's
+ESP when it is selected: each operation is compiled on its own and the
+estimated fidelity of its native circuit (gate and readout errors from the
+device's calibration) multiplies its register's ESP. `cqam-run --resources`
+reports, in the hardware-gap report, how many operations the monitor read,
+found below the threshold, or could not read.
+
 The jump record is the trajectory noise method's monitor. A trajectory stays a
 pure state whatever errors it suffers, so its purity is always 1; instead, the
 simulator counts the quantum jumps sampled in it since the register's

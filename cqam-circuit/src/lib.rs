@@ -17,6 +17,7 @@
 //! - State inspection methods (purity, diagonal_probs, etc.) are unsupported.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use rand::SeedableRng;
 use rand::{Rng as _, RngCore};
@@ -38,7 +39,8 @@ use cqam_micro::native_map::clbits_read;
 pub use cqam_micro::pass::OptLevel;
 use cqam_micro::pipeline::CompilationPipeline;
 use cqam_qpu::traits::{
-    CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics, TargetOutcome,
+    CalibrationData, CircuitQuantumBackend, ConvergenceCriterion, QpuBackend, QpuMetrics,
+    TargetOutcome,
 };
 
 // =============================================================================
@@ -222,6 +224,13 @@ pub struct CircuitBackend<Q: QpuBackend> {
     /// Draws for sample-mode observations: seeded from entropy until
     /// `set_rng_seed`, and advanced by every draw.
     rng: ChaCha8Rng,
+    /// Each register's estimated success probability (the predicted
+    /// decoherence monitor), when it is kept
+    /// ([`set_predicted_monitor`](Self::set_predicted_monitor)): absent
+    /// for a register means 1.
+    esp: Option<HashMap<u64, f64>>,
+    /// The device's calibration, fetched once for the estimates.
+    calibration: Option<Arc<dyn CalibrationData>>,
 }
 
 /// A backend's observations, and how many of them the shot budget ended
@@ -261,6 +270,83 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             metrics: QpuMetrics::default(),
             observations: ObservationCount::default(),
             rng: ChaCha8Rng::from_entropy(),
+            esp: None,
+            calibration: None,
+        }
+    }
+
+    /// Keep each register's estimated success probability from the
+    /// device's calibration (the predicted decoherence monitor), or stop.
+    /// Each operation is compiled on its own, as the register's circuit
+    /// will be, and its native gates' estimated fidelity
+    /// ([`CalibrationData::estimate_circuit_fidelity`]) multiplies the
+    /// register's estimate. Compiling an operation twice costs time, so
+    /// it is off unless the predicted monitor is selected.
+    pub fn set_predicted_monitor(&mut self, on: bool) {
+        self.esp = on.then(HashMap::new);
+    }
+
+    /// The device's calibration, fetched on first use.
+    fn calibration(&mut self) -> Result<Arc<dyn CalibrationData>, CqamError> {
+        if self.calibration.is_none() {
+            self.calibration = Some(Arc::from(self.qpu.calibration()?));
+        }
+        Ok(self.calibration.clone().expect("fetched"))
+    }
+
+    /// The chance, by calibration, that `op` runs without error: the
+    /// estimated fidelity of its native circuit, compiled on its own with
+    /// its wires numbered from 0. Routing between it and its neighbours is
+    /// not counted, so the estimate is optimistic on sparse hardware.
+    fn op_success(&mut self, op: &Op) -> Result<f64, CqamError> {
+        let mut op = op.clone();
+        let mut index: HashMap<QWire, u32> = HashMap::new();
+        visit_wires(&mut op, |w| {
+            let next = index.len() as u32;
+            *w = QWire(*index.entry(*w).or_insert(next));
+        });
+        let mut program = MicroProgram::new(index.len() as u32);
+        program.push(op);
+        let calibration = self.calibration()?;
+        let native = self
+            .pipeline
+            .synthesize(&program, Some(calibration.as_ref()))
+            .map_err(CqamError::from)?;
+        Ok(calibration.estimate_circuit_fidelity(&native))
+    }
+
+    /// [`op_success`](Self::op_success) if estimates are kept, else
+    /// `None`. Called before the op changes anything, so an error leaves
+    /// the registers as they were.
+    fn predict(&mut self, op: &Op) -> Result<Option<f64>, CqamError> {
+        if self.esp.is_none() { Ok(None) } else { self.op_success(op).map(Some) }
+    }
+
+    /// Multiply register `h`'s estimate by `success` (an op's
+    /// [`predict`](Self::predict)ion), returning it; `None` if estimates
+    /// are not kept.
+    fn scale_esp(&mut self, h: u64, success: Option<f64>) -> Option<f64> {
+        let esp = self.esp_of(h)? * success?;
+        self.set_esp(h, esp);
+        Some(esp)
+    }
+
+    /// Register `h`'s estimate, if estimates are kept.
+    fn esp_of(&self, h: u64) -> Option<f64> {
+        self.esp.as_ref().map(|m| m.get(&h).copied().unwrap_or(1.0))
+    }
+
+    /// Forget register `h`'s estimate.
+    fn release_esp(&mut self, h: u64) {
+        if let Some(m) = self.esp.as_mut() {
+            m.remove(&h);
+        }
+    }
+
+    /// Record `esp` for register `h`, if estimates are kept.
+    fn set_esp(&mut self, h: u64, esp: f64) {
+        if let Some(m) = self.esp.as_mut() {
+            m.insert(h, esp);
         }
     }
 
@@ -330,6 +416,9 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         if let Some(traced) = self.handle_traced.get(&old.0).cloned() {
             self.handle_traced.insert(new_id, traced);
         }
+        if let Some(esp) = self.esp_of(old.0) {
+            self.set_esp(new_id, esp);
+        }
         self.mark_evolved(old);
         self.mark_evolved(QRegHandle(new_id));
     }
@@ -348,11 +437,14 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let wire = self.validate_qubit(handle, target_qubit)?;
         let num_qubits = self.handle_num_qubits[&handle.0];
-        self.ensure_buffer().push(Op::Gate1q(ApplyGate1q { wire, gate }));
+        let op = Op::Gate1q(ApplyGate1q { wire, gate });
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     /// Buffer `gate` on qubits `qubit_a` and `qubit_b` of `handle`.
@@ -366,11 +458,14 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         let wire_a = self.validate_qubit(handle, qubit_a)?;
         let wire_b = self.validate_qubit(handle, qubit_b)?;
         let num_qubits = self.handle_num_qubits[&handle.0];
-        self.ensure_buffer().push(Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate }));
+        let op = Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate });
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     /// Take the ops on `wires` (the observed register's, its traced-out
@@ -441,13 +536,16 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         _force_mixed: bool,
     ) -> Result<(QRegHandle, QOpResult), CqamError> {
         let wires = self.wire_allocator.alloc(num_qubits);
+        let op = Op::Prep(Prepare { wires: wires.clone(), dist });
+        let success = self.predict(&op)?;
         let buf = self.ensure_buffer();
         buf.num_wires = buf.num_wires.max(wires.last().map(|w| w.0 + 1).unwrap_or(0));
-        buf.push(Op::Prep(Prepare { wires: wires.clone(), dist }));
+        buf.push(op);
 
         let handle = self.alloc_handle(wires, num_qubits);
         self.handle_dist.insert(handle.0, dist);
-        Ok((handle, QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(handle.0, success);
+        Ok((handle, QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     fn prep_from_amplitudes(
@@ -488,15 +586,16 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
 
         // Emit Op::PrepProduct into the circuit buffer
         let prep_wires: Vec<QWire> = wires[..amplitudes.len()].to_vec();
-        self.ensure_buffer().push(Op::PrepProduct(PrepProduct {
-            wires: prep_wires,
-            amplitudes: amplitudes.to_vec(),
-        }));
+        let op =
+            Op::PrepProduct(PrepProduct { wires: prep_wires, amplitudes: amplitudes.to_vec() });
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
 
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     // =========================================================================
@@ -512,16 +611,15 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let wires = self.validate_handle(handle)?.clone();
         let num_qubits = self.handle_num_qubits[&handle.0];
 
-        self.ensure_buffer().push(Op::Kernel(ApplyKernel {
-            wires: wires.clone(),
-            kernel,
-            params: params.clone(),
-        }));
+        let op = Op::Kernel(ApplyKernel { wires: wires.clone(), kernel, params: params.clone() });
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
 
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     fn apply_single_gate(
@@ -584,13 +682,15 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
 
         let wires = self.handle_wires[&handle.0].clone();
-        self.ensure_buffer()
-            .push(Op::CustomUnitary { wires: wires.clone(), matrix: unitary.to_vec() });
+        let op = Op::CustomUnitary { wires: wires.clone(), matrix: unitary.to_vec() };
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
 
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     // =========================================================================
@@ -690,6 +790,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.handle_num_qubits.remove(&handle.0);
         self.handle_dist.remove(&handle.0);
         self.evolved_handles.remove(&handle.0);
+        self.release_esp(handle.0);
 
         Ok(result)
     }
@@ -701,13 +802,16 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     ) -> Result<(QRegHandle, MeasResult), CqamError> {
         let wire = self.validate_qubit(handle, target_qubit)?;
 
-        // Log warning about mid-circuit measurement limitation
-        // (Phase 3: mid-circuit measurement returns dummy outcome)
-        self.ensure_buffer().push(Op::MeasQubit { wire });
+        // The outcome is not known until the circuit runs (see
+        // mid_circuit_feedback); its readout's error counts in the estimate.
+        let op = Op::MeasQubit { wire };
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
 
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
+        let esp = self.scale_esp(new_id, success);
 
         Ok((
             QRegHandle(new_id),
@@ -715,7 +819,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
                 outcome: 0, // a placeholder: see mid_circuit_feedback
                 purity: 1.0,
                 jumps: None,
-                esp: None,
+                esp,
             },
         ))
     }
@@ -739,6 +843,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let num_qubits = nq_a + nq_b;
         let mut traced = self.handle_traced.remove(&handle_a.0).unwrap_or_default();
         traced.extend(self.handle_traced.remove(&handle_b.0).unwrap_or_default());
+        let esp = self.esp_of(handle_a.0).zip(self.esp_of(handle_b.0)).map(|(a, b)| a * b);
+        self.release_esp(handle_a.0);
+        self.release_esp(handle_b.0);
 
         // Invalidate consumed source handles
         self.handle_wires.remove(&handle_a.0);
@@ -757,7 +864,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         }
         // Mark as evolved since the composite register should not be cloned
         self.evolved_handles.insert(handle.0);
-        Ok((handle, QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        if let Some(esp) = esp {
+            self.set_esp(handle.0, esp);
+        }
+        Ok((handle, QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     /// The register's first `num_qubits_a` qubits; the others are traced
@@ -788,9 +898,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.handle_wires.insert(new_id, wires[..keep].to_vec());
         self.handle_num_qubits.insert(new_id, num_qubits_a);
         self.handle_traced.insert(new_id, traced);
+        let esp = self.esp_of(new_id);
         Ok((
             QRegHandle(new_id),
-            QOpResult { purity: 1.0, num_qubits: num_qubits_a, jumps: None, esp: None },
+            QOpResult { purity: 1.0, num_qubits: num_qubits_a, jumps: None, esp },
         ))
     }
 
@@ -802,12 +913,15 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let wire = self.validate_qubit(handle, target_qubit)?;
         let num_qubits = self.handle_num_qubits[&handle.0];
 
-        self.ensure_buffer().push(Op::Reset(Reset { wire }));
+        let op = Op::Reset(Reset { wire });
+        let success = self.predict(&op)?;
+        self.ensure_buffer().push(op);
 
         let new_id = self.next_handle;
         self.next_handle += 1;
         self.derive_handle(handle, new_id);
-        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp: None }))
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
     // =========================================================================
@@ -837,11 +951,14 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let old_dist = self.handle_dist.get(&handle.0).copied().unwrap_or(DistId::Zero);
 
         let new_wires = self.wire_allocator.alloc(old_nq);
+        let op = Op::Prep(Prepare { wires: new_wires.clone(), dist: old_dist });
+        let success = self.predict(&op)?;
         let buf = self.ensure_buffer();
         buf.num_wires = buf.num_wires.max(new_wires.last().map(|w| w.0 + 1).unwrap_or(0));
-        buf.push(Op::Prep(Prepare { wires: new_wires.clone(), dist: old_dist }));
+        buf.push(op);
 
         let new_handle = self.alloc_handle(new_wires, old_nq);
+        self.scale_esp(new_handle.0, success);
         Ok(new_handle)
     }
 
@@ -852,8 +969,12 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let num_qubits = self.handle_num_qubits[&src.0];
         let dist = self.handle_dist.get(&src.0).copied();
         let evolved = self.evolved_handles.contains(&src.0);
+        let esp = self.esp_of(src.0);
         self.release(src);
         self.release(dst);
+        if let Some(esp) = esp {
+            self.set_esp(dst.0, esp);
+        }
         self.handle_wires.insert(dst.0, wires);
         if let Some(traced) = traced {
             self.handle_traced.insert(dst.0, traced);
@@ -874,6 +995,15 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.handle_num_qubits.remove(&handle.0);
         self.handle_dist.remove(&handle.0);
         self.evolved_handles.remove(&handle.0);
+        self.release_esp(handle.0);
+    }
+
+    fn reports_purity(&self) -> bool {
+        false
+    }
+
+    fn esp(&self, handle: QRegHandle) -> Option<f64> {
+        self.handle_wires.contains_key(&handle.0).then(|| self.esp_of(handle.0)).flatten()
     }
 
     fn num_qubits(&self, handle: QRegHandle) -> Result<u8, CqamError> {
@@ -953,6 +1083,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         copy.handle_num_qubits.clear();
         copy.handle_dist.clear();
         copy.evolved_handles.clear();
+        if let Some(esp) = copy.esp.as_mut() {
+            esp.clear();
+        }
         copy.observations = ObservationCount::default();
         copy.fork_rng(thread_id);
         copy
@@ -1019,6 +1152,8 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
             metrics: self.metrics.clone(),
             observations: self.observations,
             rng: self.rng.clone(),
+            esp: self.esp.clone(),
+            calibration: self.calibration.clone(),
         }
     }
 }
@@ -1750,7 +1885,7 @@ mod tests {
         ) -> Result<Option<cqam_qpu::traits::RawResults>, CqamError> {
             Ok(None)
         }
-        fn calibration(&self) -> Result<Box<dyn cqam_qpu::traits::CalibrationData>, CqamError> {
+        fn calibration(&self) -> Result<Box<dyn CalibrationData>, CqamError> {
             self.inner.calibration()
         }
     }

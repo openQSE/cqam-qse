@@ -20,6 +20,7 @@ use crate::shot::{
 };
 use crate::simconfig::{BackendChoice, SimConfig};
 use cqam_circuit::CircuitBackend;
+use cqam_core::config::DecoherenceMonitor;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::native_ir::NativeGateSet;
@@ -34,6 +35,7 @@ use cqam_sim::engine::StateEngine;
 use cqam_sim::noise::{NoiseMethod, NoiseModel};
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::fork::ForkManager;
+use cqam_vm::isr::{MaskableTrap, Trap};
 use cqam_vm::step::{self, StepOutcome};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -545,7 +547,21 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
     shared: &SharedSection,
     mut backend: CircuitBackend<Q>,
 ) -> Result<RunResult, CqamError> {
+    let monitor = config.monitor.unwrap_or_default();
+    backend.set_predicted_monitor(monitor == DecoherenceMonitor::Predicted);
     let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
+    let ctx = result.ctx();
+    let handled = ctx.isr_table.get_handler(&Trap::Maskable(MaskableTrap::QuantumError)).is_some();
+    let unread = ctx.monitor_stats.unread;
+    if handled && unread > 0 {
+        result.notes.push(format!(
+            "the program handles QuantumError, but the {} decoherence monitor has no reading on \
+             a QPU, so the trap could not fire ({} quantum operation(s) unmonitored); \
+             --monitor predicted estimates decoherence from the device's calibration",
+            monitor.name(),
+            unread
+        ));
+    }
     let count = backend.observation_count();
     if count.unconverged > 0 {
         result.notes.push(format!(

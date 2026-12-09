@@ -87,6 +87,7 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
     }
     let pc = ctx.pc;
     let instr = &program[pc];
+    tags::check_df_read(ctx, instr)?;
     // What the instruction writes takes the tag of what it reads (see
     // crate::tags); the tags are skipped until a qmeas has run.
     if ctx.tags_live {

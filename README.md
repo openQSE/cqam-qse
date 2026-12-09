@@ -630,7 +630,13 @@ everything the simulator does:
   mid-circuit feedback), so a program that uses one while the circuit runs
   (to branch, as a gate's operand, or to print it) stops there with an
   error, instead of being handed a made-up value;
-- there is no state to inspect, so the fidelity check never fires;
+- there is no state to inspect, so the ideal decoherence monitor has nothing
+  to read: after a quantum operation df is unknown and a branch on it stops
+  the program, and a `QuantumError` handler cannot fire (a note says so).
+  `--monitor predicted` estimates each register's success probability from
+  the device's calibration instead (each operation compiled on its own, its
+  native gates' and readouts' errors multiplied), and the trap and df follow
+  that;
 - `--noise` and `--noise-method` are errors; `--shots`, `--density-matrix`,
   `--engine` and `--precision` have no effect (a warning says so).
 

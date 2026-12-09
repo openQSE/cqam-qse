@@ -87,12 +87,14 @@ impl MonitorReadings {
     /// error: for [`Ideal`](DecoherenceMonitor::Ideal) the purity, or 0
     /// once the trajectory has jumped; for
     /// [`Predicted`](DecoherenceMonitor::Predicted) the estimated success
-    /// probability (1 without calibration).
-    pub fn reading(&self, monitor: DecoherenceMonitor) -> f64 {
+    /// probability, `None` without calibration. (Whether the purity is
+    /// one at all is the backend's to say:
+    /// [`QuantumBackend::reports_purity`].)
+    pub fn reading(&self, monitor: DecoherenceMonitor) -> Option<f64> {
         match monitor {
-            DecoherenceMonitor::Ideal if self.jumps.is_some_and(|n| n > 0) => 0.0,
-            DecoherenceMonitor::Ideal => self.purity,
-            DecoherenceMonitor::Predicted => self.esp.unwrap_or(1.0),
+            DecoherenceMonitor::Ideal if self.jumps.is_some_and(|n| n > 0) => Some(0.0),
+            DecoherenceMonitor::Ideal => Some(self.purity),
+            DecoherenceMonitor::Predicted => self.esp,
         }
     }
 }
@@ -371,7 +373,7 @@ pub trait QuantumBackend: Send {
                     Err(CqamError::QpuUnsupportedOperation { .. }) => 1.0,
                     other => other?,
                 };
-                Ok(QOpResult { purity, num_qubits, jumps: None, esp: None })
+                Ok(QOpResult { purity, num_qubits, jumps: None, esp: self.esp(handle) })
             }
         }
     }
@@ -515,6 +517,19 @@ pub trait QuantumBackend: Send {
     /// it unavailable and stops at the first use of it.
     fn mid_circuit_feedback(&self) -> bool {
         true
+    }
+
+    /// Whether [`QOpResult::purity`] is the state's purity. A backend that
+    /// sees no state (a QPU) reports 1 and says false: the ideal
+    /// decoherence monitor has nothing to read there.
+    fn reports_purity(&self) -> bool {
+        true
+    }
+
+    /// The estimated success probability of the state under `handle`, as
+    /// [`QOpResult::esp`] reports it; `None` without calibration.
+    fn esp(&self, _handle: QRegHandle) -> Option<f64> {
+        None
     }
 
     /// What this backend is, the precision it computes in, and its limits.

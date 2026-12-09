@@ -635,7 +635,8 @@ impl AppState {
     }
 
     fn add_trap_hint(&mut self, trap: &UnhandledTrap) {
-        let hint = unhandled_trap_hint(&trap.trap, self.engine.ctx().config.min_purity);
+        let config = &self.engine.ctx().config;
+        let hint = unhandled_trap_hint(&trap.trap, config.min_purity, config.monitor);
         self.add_diagnostic(format!("   {}", hint));
     }
 

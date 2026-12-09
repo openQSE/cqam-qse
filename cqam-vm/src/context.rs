@@ -13,7 +13,7 @@ use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
-use crate::tags::{self, OutcomeUses, UseKind};
+use crate::tags::{self, MonitorStats, OutcomeUses, UseKind};
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
@@ -136,6 +136,9 @@ pub struct ExecutionContext {
 
     /// How this thread has used mid-circuit measurement outcomes.
     pub outcome_uses: OutcomeUses,
+
+    /// How this thread's quantum operations met the decoherence monitor.
+    pub monitor_stats: MonitorStats,
 }
 
 impl ExecutionContext {
@@ -173,6 +176,7 @@ impl ExecutionContext {
             cmem_tags: BTreeMap::new(),
             cmem_write_tag: MeasTag::NONE,
             outcome_uses: OutcomeUses::default(),
+            monitor_stats: MonitorStats::default(),
             program,
         };
         ctx.resolve_labels();

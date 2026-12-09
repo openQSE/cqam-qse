@@ -369,7 +369,10 @@ fn main() {
             };
             eprintln!("error: {}", line);
             if !hinted.contains(&trap.trap) {
-                eprintln!("  {}", unhandled_trap_hint(&trap.trap, ctx.config.min_purity));
+                eprintln!(
+                    "  {}",
+                    unhandled_trap_hint(&trap.trap, ctx.config.min_purity, ctx.config.monitor)
+                );
                 hinted.push(trap.trap.clone());
             }
         }
