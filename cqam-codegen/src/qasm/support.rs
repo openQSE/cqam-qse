@@ -1,7 +1,8 @@
 //! What the QASM output does not implement.
 //!
 //! Many CQAM instructions have no OpenQASM 3.0 equivalent: classical
-//! memory, jumps, threads, hybrid reductions. The emitter writes them as
+//! memory, jumps (but forward ones the emitter writes as `if`s), threads,
+//! hybrid reductions. The emitter writes them as
 //! `// @cqam...` comments, so the program still reads in order, but the
 //! QASM then does not do what the CQAM program does. [`unsupported`] says
 //! which instructions those are, and why; [`emit_qasm`](super::emit_qasm)

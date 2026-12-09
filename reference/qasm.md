@@ -45,7 +45,8 @@ A CQAM quantum register holds a handle, and `qtensor` gives it a state of
 another size: `qtensor q2, q0, q1` makes q2 the qubits of q0 and q1. An
 OpenQASM register has one name and a fixed size. So the emitter follows
 each register through the program, in order (as the QASM runs: jumps are
-comments there), and names the QASM register it is at each point:
+comments there, or `if`s over code that keeps every register's name, §4.9),
+and names the QASM register it is at each point:
 
 - `q{n}` at first, declared as above;
 - after `qtensor`, an alias of its sources' qubits, the first source's
@@ -168,7 +169,24 @@ Complex operations are lowered to paired float operations:
 | `nop` | nothing |
 | `target:` | `// @cqam.label target` |
 
-OpenQASM 3 has no jumps or labels: jumps are comments, and the QASM does
+OpenQASM 3 has no jumps or labels, but it branches on classical values. A
+`jif` forward over straight code is written as an `if` on its predicate
+register:
+
+| Shape | CQAM | QASM |
+|-------|------|------|
+| skip | `jif r3, end`, *then*, `end:` | `if (R3 == 0) {` *then* `}` |
+| either | `jif r3, other`, *then*, `jmp end`, `other:`, *else*, `end:` | `if (R3 == 0) {` *then* `} else {` *else* `}` |
+| correction | `jif r3, other`, `jmp end`, `other:`, *else*, `end:` | `if (R3 != 0) {` *else* `}` |
+
+A correction by a mid-circuit outcome (`qmeas r3, ...`, then a gate when
+it read 1) takes the last shape, which a device with dynamic circuits
+runs. Straight code has no label, jump, call, return, `halt`, thread
+instruction, interrupt or host call, and no preparation that needs fresh
+qubits or `qtensor` alias (their declarations cannot go in a block, and
+the registers after it would depend on the branch taken); the label
+between the blocks must be the `jif`'s target alone. The label at the end
+stays a comment. Every other jump is a comment, and there the QASM does
 not branch where the program does.
 
 ### 4.10 Quantum State Preparation
@@ -381,7 +399,8 @@ defines the subroutines it calls.
 
 An instruction with no OpenQASM 3.0 equivalent is written as a comment, so
 the output still reads in program order, but the QASM then does not do
-what the program does: classical memory, jumps, calls and returns,
+what the program does: classical memory, jumps (but those of §4.9's
+`if`s), calls and returns,
 comparisons that set the PSW flags (`icmp`, `icmpi`), the machine
 configuration (`iqcfg`, `iccfg`, `itid`), threads, hybrid reductions,
 interrupts, host calls, `prob` and `sample` observations, quantum memory,

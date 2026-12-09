@@ -10,10 +10,12 @@ use super::helpers::{emit_comparison, hreduce_dst_file};
 use super::indexed::Indexed;
 use super::layout::{Layout, QReg, Step, sized};
 use super::scan::scan_registers;
+use super::structured::{self, Branch};
 use super::support::{Unsupported, unsupported};
 use super::types::{EmitConfig, EmitMode, QasmFormat};
 use cqam_core::instruction::{Instruction, ObserveMode};
 use cqam_core::parser::ParsedProgram;
+use std::collections::HashMap;
 
 // ---------------------------------------------------------------------------
 // QasmFormat implementation for Instruction
@@ -575,19 +577,30 @@ pub fn emit_qasm(program: &ParsedProgram, config: &EmitConfig) -> Emitted {
 /// The QASM of `program`, and what it does not implement.
 fn emit(program: &[Instruction], config: &EmitConfig) -> Emitted {
     let layout = Layout::of(program, config.register_qubits());
+    let branches = structured::branches(program, &layout);
+    // The jumps of a branch written as an `if` are implemented.
+    let in_if = |index: usize| branches.values().any(|b| b.span.contains(&index));
     let unsupported = program
         .iter()
         .zip(&layout.steps)
         .enumerate()
+        .filter(|&(index, (instr, _))| {
+            !(matches!(instr, Instruction::Jif { .. } | Instruction::Jmp { .. }) && in_if(index))
+        })
         .filter_map(|(index, (instr, step))| {
             unsupported(instr, step).map(|reason| Unsupported { index, reason })
         })
         .collect();
-    Emitted { qasm: emit_lines(program, &layout, config), unsupported }
+    Emitted { qasm: emit_lines(program, &layout, &branches, config), unsupported }
 }
 
 /// The QASM text of [`emit`], the registers as `layout` gives them.
-fn emit_lines(program: &[Instruction], layout: &Layout, config: &EmitConfig) -> String {
+fn emit_lines(
+    program: &[Instruction],
+    layout: &Layout,
+    branches: &HashMap<usize, Branch>,
+    config: &EmitConfig,
+) -> String {
     let qubits = config.register_qubits();
     // 1. Scan, and the registers that follow from the sizes
     let mut used = scan_registers(program);
@@ -641,12 +654,22 @@ fn emit_lines(program: &[Instruction], layout: &Layout, config: &EmitConfig) -> 
 
     // 2b. Body. A fragment declares the fresh qubits where it needs them
     // (in the global scope, which takes qubit declarations): it has no
-    // declarations of its own.
-    for (instr, step) in program.iter().zip(&layout.steps) {
+    // declarations of its own. A forward branch over straight code is an
+    // `if` (structured); other jumps are comments.
+    let mut index = 0;
+    while index < program.len() {
+        if let Some(branch) = branches.get(&index) {
+            let lines_of = |i: usize| instruction_lines(&program[i], config, &layout.steps[i]);
+            lines.extend(structured::if_lines(branch, lines_of));
+            index = branch.span.end;
+            continue;
+        }
+        let step = &layout.steps[index];
         if let (EmitMode::Fragment, Some(fresh)) = (config.mode, &step.declare) {
             lines.push(format!("qubit[{}] {};", fresh.qubits, fresh.name));
         }
-        lines.extend(instruction_lines(instr, config, step));
+        lines.extend(instruction_lines(&program[index], config, step));
+        index += 1;
     }
 
     // 2c. Footer (standalone only)

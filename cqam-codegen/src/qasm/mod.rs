@@ -12,6 +12,7 @@ mod helpers;
 mod indexed;
 mod layout;
 mod scan;
+mod structured;
 mod support;
 mod types;
 
