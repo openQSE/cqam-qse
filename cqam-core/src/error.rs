@@ -119,8 +119,8 @@ pub enum CqamError {
     QpuUnsupportedOperation { operation: String, detail: String },
     /// An instruction used the outcome of a mid-circuit measurement that the
     /// backend cannot feed back while the circuit runs (a QPU without
-    /// dynamic circuits): `instruction` used the outcome measured at
-    /// `cycle`.
+    /// dynamic circuits), nor postselect: `instruction` used the outcome
+    /// measured at `cycle`.
     OutcomeUnavailable { instruction: String, cycle: usize },
     /// `instruction` read DF while its value depended on a decoherence
     /// monitor (`monitor`, by name) that has no reading on this backend.
@@ -271,7 +271,8 @@ impl fmt::Display for CqamError {
             CqamError::OutcomeUnavailable { instruction, cycle } => write!(
                 f,
                 "{} uses the outcome of the qmeas at cycle {}, which this backend cannot feed \
-                 back while the circuit runs (no mid-circuit feedback); the simulator can",
+                 back while the circuit runs (no mid-circuit feedback), nor postselect (its \
+                 circuit has run, or more than 64 outcomes are pending); the simulator can",
                 instruction, cycle
             ),
             CqamError::MonitorUnavailable { instruction, monitor } => write!(

@@ -95,9 +95,7 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
     if ctx.tags_live {
         let input = tags::input_tag(ctx, instr);
         if let Some(kind) = tags::use_kind(ctx, instr, input) {
-            if input.is_unavailable() {
-                return Err(tags::unavailable(instr.to_string(), input));
-            }
+            tags::resolve(ctx, backend, || instr.to_string(), input)?;
             ctx.outcome_uses.count(kind);
             if matches!(kind, UseKind::Branch | UseKind::Quantum) {
                 feedforward::react(ctx, backend, input)?;

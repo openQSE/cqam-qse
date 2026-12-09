@@ -31,3 +31,23 @@ fn a_write_takes_the_write_tag() {
     regs.set(2, 0).unwrap();
     assert_eq!(regs.tag(2), MeasTag::NONE, "overwritten untagged");
 }
+
+#[test]
+fn a_pending_outcome_is_unavailable_and_postselectable_by_its_slot() {
+    let a = MeasTag::pending(3, 0);
+    let b = MeasTag::pending(5, 7);
+    assert!(a.is_unavailable() && a.is_measured());
+    assert_eq!(a.postselectable(), Some(1));
+    let joined = a.join(b);
+    assert_eq!(joined.latest(), Some(5));
+    assert_eq!(joined.postselectable(), Some(1 | 1 << 7), "both slots");
+    // An unavailable outcome without a slot spoils it: nothing can fix it.
+    let spoiled = joined.join(MeasTag::outcome(4, false));
+    assert!(spoiled.is_unavailable());
+    assert_eq!(spoiled.postselectable(), None);
+    // Available outcomes need nothing.
+    assert_eq!(MeasTag::outcome(2, true).postselectable(), None);
+    assert_eq!(a.join(MeasTag::outcome(9, true)).postselectable(), Some(1));
+    // Past slot 63 it has none.
+    assert_eq!(MeasTag::pending(1, 64), MeasTag::outcome(1, false));
+}

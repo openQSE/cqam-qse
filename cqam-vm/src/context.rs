@@ -17,7 +17,7 @@ use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
 use crate::structure::Structures;
-use crate::tags::{self, OutcomeUses, UseKind};
+use crate::tags::{self, OutcomeUses, Postselection, UseKind};
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
@@ -154,6 +154,9 @@ pub struct ExecutionContext {
     /// What the program alone says about each live register (see
     /// [`crate::structure`]).
     pub structures: Structures,
+
+    /// The unavailable outcomes this thread's uses fixed by postselection.
+    pub postselection: Postselection,
 }
 
 impl ExecutionContext {
@@ -195,6 +198,7 @@ impl ExecutionContext {
             parity_stats: ParityStats::default(),
             feedforward: Feedforward::default(),
             structures: Structures::default(),
+            postselection: Postselection::default(),
             program,
         };
         ctx.resolve_labels();

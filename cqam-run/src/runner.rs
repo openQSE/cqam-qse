@@ -550,6 +550,22 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
     let monitor = config.monitor.unwrap_or_default();
     backend.set_predicted_monitor(monitor == DecoherenceMonitor::Predicted);
     let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
+    let post = &result.ctx.postselection;
+    if post.outcomes > 0 {
+        let shots = if post.shots_run > 0 {
+            format!(
+                "{} of the {} shots their circuits ran were kept",
+                post.shots_kept, post.shots_run
+            )
+        } else {
+            "their circuits did not run".to_string()
+        };
+        result.notes.push(format!(
+            "{} mid-circuit outcome(s) the program used were fixed at 0 by postselection (no \
+             mid-circuit feedback): its results are those of the path they pick; {shots}",
+            post.outcomes
+        ));
+    }
     let ctx = result.ctx();
     let handled = ctx.isr_table.get_handler(&Trap::Maskable(MaskableTrap::QuantumError)).is_some();
     let unread = ctx.monitor_stats.unread;

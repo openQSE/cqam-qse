@@ -7,10 +7,15 @@
 //!   circuit runs only at the register's observation, so the outcome is not
 //!   known when the program reads it. `measure_qubit` returns a placeholder
 //!   (0) and [`mid_circuit_feedback`](QuantumBackend::mid_circuit_feedback)
-//!   is false: the VM tags the outcome unavailable and stops at its first
-//!   use (a branch, a gate operand, an output) with
-//!   `CqamError::OutcomeUnavailable`. Dynamic circuits are deferred to
-//!   Phase 5.
+//!   is false: the VM tags the outcome unavailable. The first 64 such
+//!   measurements get a postselection slot: when the program uses an
+//!   outcome (a branch, a gate operand, an output), the VM fixes it at the
+//!   placeholder ([`postselect`](QuantumBackend::postselect)), and the
+//!   observation of its circuit keeps only the shots where it read 0. The
+//!   program's results are then those of the path 0 picks, at the cost of
+//!   the discarded shots. Past 64, or once its circuit has run, a use
+//!   stops the program with `CqamError::OutcomeUnavailable`. Dynamic
+//!   circuits are deferred to Phase 5.
 //! - `ObserveMode::Prob` is approximated from shot counts.
 //! - A partial trace (`qptrace`) leaves the dropped qubits in the circuit,
 //!   unmeasured: their ops stay part of the kept register's history.
@@ -231,6 +236,33 @@ pub struct CircuitBackend<Q: QpuBackend> {
     esp: Option<HashMap<u64, f64>>,
     /// The device's calibration, fetched once for the estimates.
     calibration: Option<Arc<dyn CalibrationData>>,
+    /// The mid-circuit measurements postselection can fix, by slot.
+    slots: Vec<Slot>,
+    /// The slot of the latest mid-circuit measurement, if it got one.
+    last_slot: Option<u8>,
+    /// Bumped whenever the wires are numbered afresh, so that a slot never
+    /// names a later circuit's measurement.
+    epoch: u32,
+    /// The shots postselection kept, and those its circuits ran, since the
+    /// VM last took them.
+    postselected_shots: (u64, u64),
+}
+
+/// The slots a run has: one per mid-circuit measurement, up to 64 (a
+/// measurement tag keeps them in a 64-bit mask).
+const SLOTS: usize = 64;
+
+/// A mid-circuit measurement postselection can fix: the `nth` measurement
+/// of `wire` in the circuit of `epoch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Slot {
+    epoch: u32,
+    wire: QWire,
+    nth: u32,
+    /// Fixed at 0: its circuit keeps the shots where it read 0.
+    fixed: bool,
+    /// Its circuit has run (or been dropped): too late to fix it.
+    done: bool,
 }
 
 /// A backend's observations, and how many of them the shot budget ended
@@ -272,7 +304,54 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             rng: ChaCha8Rng::from_entropy(),
             esp: None,
             calibration: None,
+            slots: Vec::new(),
+            last_slot: None,
+            epoch: 0,
+            postselected_shots: (0, 0),
         }
+    }
+
+    /// The classical bits of `program` (its op order, [`clbits_read`]),
+    /// as a mask, that read the fixed measurements among those of the
+    /// circuit about to run on the wires `observed`; each slot of those
+    /// is done.
+    ///
+    /// # Errors
+    ///
+    /// `QpuSubmissionFailed` if a fixed measurement's bit is past 63.
+    fn postselection_mask(&mut self, observed: &HashSet<QWire>) -> Result<u64, CqamError> {
+        let Some(buffer) = self.buffer.as_ref() else { return Ok(0) };
+        let (mut clbit, mut mask) = (0u32, 0u64);
+        let mut nth: HashMap<QWire, u32> = HashMap::new();
+        for op in &buffer.ops {
+            let mut wires = Vec::new();
+            visit_wires(&mut op.clone(), |w| wires.push(*w));
+            if !wires.is_empty() && !wires.iter().any(|w| observed.contains(w)) {
+                continue;
+            }
+            if let Op::MeasQubit { wire } = *op {
+                let k = nth.entry(wire).or_default();
+                let epoch = self.epoch;
+                let found = self
+                    .slots
+                    .iter_mut()
+                    .find(|s| s.epoch == epoch && s.wire == wire && s.nth == *k && !s.done);
+                if let Some(slot) = found {
+                    slot.done = true;
+                    if slot.fixed {
+                        mask |= 1u64.checked_shl(clbit).ok_or_else(|| {
+                            CqamError::QpuSubmissionFailed {
+                                provider: "circuit backend".to_string(),
+                                detail: "a postselected measurement's bit is past 63".to_string(),
+                            }
+                        })?;
+                    }
+                }
+                *k += 1;
+            }
+            clbit += clbits_read(op);
+        }
+        Ok(mask)
     }
 
     /// Keep each register's estimated success probability from the
@@ -515,6 +594,8 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
 
         if kept.is_empty() {
             self.wire_allocator.reset();
+            // The wires are numbered afresh: no slot names one of them.
+            self.epoch += 1;
         } else {
             let mut rest = MicroProgram::new(self.wire_allocator.next_wire);
             rest.ops = kept;
@@ -713,6 +794,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // register's own qubits are measured.
         let mut history = wires.clone();
         history.extend(self.handle_traced.get(&handle.0).into_iter().flatten());
+        let postselect = self.postselection_mask(&history.iter().copied().collect())?;
         self.ensure_buffer().push(Op::Measure(Observe { wires, mode, ctx0, ctx1 }));
         let buffer = self.take_register_circuit(&history);
 
@@ -729,14 +811,34 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // distribution: all the mode asks for. The other modes estimate
         // probabilities and may take the whole budget.
         let sample = matches!(mode, ObserveMode::Sample);
-        let budget = if sample { self.shot_budget.min(1) } else { self.shot_budget };
+        // Postselection may discard the one shot a sample needs.
+        let budget =
+            if sample && postselect == 0 { self.shot_budget.min(1) } else { self.shot_budget };
         // PROB wants one probability, its target's: only it must converge.
         let target = matches!(mode, ObserveMode::Prob).then(|| {
             let (shift, mask) = register_bits(&buffer);
             TargetOutcome { shift, mask, value: ctx0 as u64 }
         });
         let convergence = ConvergenceCriterion { target, ..self.convergence.clone() };
-        let raw = self.qpu.submit(&native_circuit, &convergence, budget)?;
+        let mut raw = self.qpu.submit(&native_circuit, &convergence, budget)?;
+        if postselect != 0 {
+            // The shots where every fixed measurement read 0, the path the
+            // program followed.
+            let run = raw.total_shots;
+            raw.counts.retain(|&outcome, _| outcome & postselect == 0);
+            raw.total_shots = raw.counts.values().sum();
+            self.postselected_shots.0 += u64::from(raw.total_shots);
+            self.postselected_shots.1 += u64::from(run);
+            if raw.total_shots == 0 && run > 0 {
+                return Err(CqamError::QpuSubmissionFailed {
+                    provider: "circuit backend".to_string(),
+                    detail: format!(
+                        "postselection kept none of the {run} shots: no shot read the \
+                         mid-circuit outcomes the program used as 0"
+                    ),
+                });
+            }
+        }
         let counts = register_counts(&buffer, &raw.counts);
 
         // Update metrics. A sample estimates nothing that could fail to
@@ -806,7 +908,18 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         // mid_circuit_feedback); its readout's error counts in the estimate.
         let op = Op::MeasQubit { wire };
         let success = self.predict(&op)?;
-        self.ensure_buffer().push(op);
+        let buffer = self.ensure_buffer();
+        let nth = buffer
+            .ops
+            .iter()
+            .filter(|op| matches!(op, Op::MeasQubit { wire: w } if *w == wire))
+            .count() as u32;
+        buffer.push(op);
+        self.last_slot = (self.slots.len() < SLOTS).then(|| {
+            let slot = Slot { epoch: self.epoch, wire, nth, fixed: false, done: false };
+            self.slots.push(slot);
+            (self.slots.len() - 1) as u8
+        });
 
         let new_id = self.next_handle;
         self.next_handle += 1;
@@ -1027,6 +1140,25 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         n.min(255) as u8
     }
 
+    fn measurement_slot(&self) -> Option<u8> {
+        self.last_slot
+    }
+
+    fn postselect(&mut self, slot: u8) -> Result<bool, CqamError> {
+        let epoch = self.epoch;
+        Ok(match self.slots.get_mut(usize::from(slot)) {
+            Some(s) if s.epoch == epoch && !s.done => {
+                s.fixed = true;
+                true
+            }
+            _ => false,
+        })
+    }
+
+    fn take_postselected_shots(&mut self) -> (u64, u64) {
+        std::mem::take(&mut self.postselected_shots)
+    }
+
     fn mid_circuit_feedback(&self) -> bool {
         false
     }
@@ -1087,6 +1219,11 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             esp.clear();
         }
         copy.observations = ObservationCount::default();
+        // The worker's slots are its own; none names thread 0's wires.
+        copy.slots.clear();
+        copy.last_slot = None;
+        copy.epoch += 1;
+        copy.postselected_shots = (0, 0);
         copy.fork_rng(thread_id);
         copy
     }
@@ -1154,6 +1291,10 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
             rng: self.rng.clone(),
             esp: self.esp.clone(),
             calibration: self.calibration.clone(),
+            slots: self.slots.clone(),
+            last_slot: self.last_slot,
+            epoch: self.epoch,
+            postselected_shots: self.postselected_shots,
         }
     }
 }

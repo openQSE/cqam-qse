@@ -15,6 +15,7 @@
 
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{InstrClass, Instruction, ProcId, ReduceFn};
+use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::RegFile;
 use cqam_core::tag::MeasTag;
 
@@ -74,6 +75,65 @@ impl OutcomeUses {
         self.outputs += other.outputs;
         self.addresses += other.addresses;
     }
+}
+
+/// How the run fixed unavailable outcomes by postselection (the emulated
+/// tier of measurement feedback on a backend without it).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Postselection {
+    /// Uses of unavailable outcomes postselection resolved.
+    pub uses: u64,
+    /// The outcomes fixed at 0.
+    pub outcomes: u64,
+    /// This thread's fixed slots (the backend's numbering).
+    fixed: u64,
+    /// The shots the fixed outcomes' circuits kept, and those they ran
+    /// (taken from the backend after each observation).
+    pub shots_kept: u64,
+    /// See `shots_kept`.
+    pub shots_run: u64,
+}
+
+impl Postselection {
+    /// Add another thread's counts.
+    pub fn add(&mut self, other: &Postselection) {
+        self.uses += other.uses;
+        self.outcomes += other.outcomes;
+        self.shots_kept += other.shots_kept;
+        self.shots_run += other.shots_run;
+    }
+}
+
+/// Make the value tagged `tag` that `instruction` uses available: nothing
+/// if it is; else fix the unavailable outcomes it depends on at their
+/// placeholders by postselection ([`QuantumBackend::postselect`]).
+///
+/// # Errors
+///
+/// [`unavailable`] if some outcome cannot be fixed: it has no slot, or its
+/// circuit has run.
+pub fn resolve<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    instruction: impl FnOnce() -> String,
+    tag: MeasTag,
+) -> Result<(), CqamError> {
+    if !tag.is_unavailable() {
+        return Ok(());
+    }
+    let Some(slots) = tag.postselectable() else {
+        return Err(unavailable(instruction(), tag));
+    };
+    for slot in (0..64u8).filter(|&s| (slots >> s) & 1 == 1) {
+        if !backend.postselect(slot)? {
+            return Err(unavailable(instruction(), tag));
+        }
+    }
+    let p = &mut ctx.postselection;
+    p.uses += 1;
+    p.outcomes += u64::from((slots & !p.fixed).count_ones());
+    p.fixed |= slots;
+    Ok(())
 }
 
 /// The error for `instruction`'s use of an outcome tagged `tag`, which is

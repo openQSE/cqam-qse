@@ -284,10 +284,21 @@ report.
 
 A backend without mid-circuit feedback (`QuantumBackend::mid_circuit_feedback`
 false: the QPU backends) runs a register's circuit only when it is observed,
-so a `qmeas` outcome is not known when the program reads it. Its tag marks
-it unavailable; computing with it is allowed, but its first use stops the
-program with `OutcomeUnavailable`, naming the instruction and the cycle of
-the measurement, instead of letting the program act on a placeholder.
+so a `qmeas` outcome is not known when the program reads it: the program
+reads the placeholder 0, and the tag marks the outcome unavailable.
+Computing with it is allowed. A use emulates feedback by postselection,
+when the backend can (`QuantumBackend::measurement_slot`, a slot per
+measurement, at most 64 per run): each unavailable outcome the used value
+depends on is fixed at 0 (`QuantumBackend::postselect`), and the
+observation of its circuit keeps only the shots where every fixed outcome
+read 0. The program's results are then exactly those of the path the
+placeholders pick, conditioned on it; the cost is the shots discarded, 1/P
+of them for a path of probability P, which `--resources` reports with the
+count of outcomes fixed (both join thread 0's at `hmerge`). A use the
+backend cannot postselect (the outcome has no slot, or its circuit has
+run), and a store of such a value to shared memory, stops the program with
+`OutcomeUnavailable`, naming the instruction and the cycle of the
+measurement, instead of letting the program act on a placeholder.
 
 **Feedforward latency.** A branch on an outcome and a quantum operation
 that takes one are reactions: the controller carries them out while the
@@ -550,7 +561,8 @@ carry the dependence as they carry the bits. A flush, or a rotation, over
 bits that depend on outcomes is a reaction to them, whatever their values
 on this run: it is counted as a quantum use of the outcomes, waits for
 them under the feedforward latency, and on a backend without mid-circuit
-feedback stops the program with `OutcomeUnavailable`. A measurement read
+feedback fixes them by postselection (or stops the program with
+`OutcomeUnavailable` when it cannot). A measurement read
 through such bits carries their outcomes' tag. `qframe` itself is not a
 use: on a QPU a program whose corrections stay in the frame until its
 measurements runs without feedback. The values `qinfo` reads are the

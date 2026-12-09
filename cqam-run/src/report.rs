@@ -188,7 +188,7 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     let tier = if feedback {
         "ideal, each outcome known at once"
     } else {
-        "none, the first use stops the run"
+        "emulated, an outcome used is fixed at 0 by postselection"
     };
     let detail = match uses.total() {
         0 => "no mid-circuit outcome used while its circuit runs".to_string(),
@@ -207,14 +207,43 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
             plural(uses.addresses, "es"),
         ),
     };
-    let mut lines =
-        vec![format!("  measurement feedback ({}): {}", tier, detail), monitor_line(ctx)];
+    let mut lines = vec![format!("  measurement feedback ({}): {}", tier, detail)];
+    lines.extend(postselection_line(ctx));
+    lines.push(monitor_line(ctx));
     lines.extend(agreement_line(ctx));
     lines.extend(feedforward_line(ctx));
     lines.extend(parity_line(ctx, feedback));
     lines.extend(structure_line(ctx, feedback));
     lines.extend(frame_line(ctx));
     lines
+}
+
+/// The gap report's line on postselection, if the run fixed outcomes by
+/// it: how many, for how many uses, and the shots it kept (its cost:
+/// 1 / P(path) shots for the ones the program needs).
+fn postselection_line(ctx: &ExecutionContext) -> Option<String> {
+    let p = &ctx.postselection;
+    if p.outcomes == 0 {
+        return None;
+    }
+    let shots = if p.shots_run == 0 {
+        "no circuit of theirs ran".to_string()
+    } else {
+        format!(
+            "{} of {} shots kept ({:.1}%, the probability of the path)",
+            p.shots_kept,
+            p.shots_run,
+            100.0 * p.shots_kept as f64 / p.shots_run as f64
+        )
+    };
+    Some(format!(
+        "  postselection (emulated feedback): {} outcome{} fixed at 0 for {} use{}; {}",
+        p.outcomes,
+        plural(p.outcomes, "s"),
+        p.uses,
+        plural(p.uses, "s"),
+        shots
+    ))
 }
 
 /// The gap report's line on the Pauli frame, if the run recorded any

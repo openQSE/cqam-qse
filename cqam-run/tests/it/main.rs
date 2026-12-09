@@ -9,6 +9,7 @@ mod error_cases;
 mod examples_run;
 mod parity_measurement;
 mod parse_warnings;
+mod postselection;
 mod program_checks;
 mod qpreps_integration_tests;
 mod qpu_integration;

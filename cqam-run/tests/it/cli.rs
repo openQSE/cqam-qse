@@ -295,10 +295,27 @@ fn the_gap_report_counts_uses_of_outcomes() {
     );
     let (_, stdout, _) = cli(&["--resources"]);
     assert!(stdout.contains("no mid-circuit outcome used while its circuit runs"), "{}", stdout);
-    // On the mock QPU the ideal monitor reads nothing.
+    // On the mock QPU the outcome is fixed at 0 by postselection: |0>
+    // reads 0 on every shot.
     let (status, stdout, stderr) = cli_on(program, &["--resources", "--backend", "mock"]);
-    assert_ne!(status, Some(0), "the branch on the outcome stops it: {}", stdout);
-    assert!(stderr.contains("cannot feed back"), "{}", stderr);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "measurement feedback (emulated, an outcome used is fixed at 0 by postselection): \
+             2 uses"
+        ),
+        "{}",
+        stdout
+    );
+    assert!(
+        stdout.contains("postselection (emulated feedback): 1 outcome fixed at 0 for 2 uses;"),
+        "{}",
+        stdout
+    );
+    assert!(
+        stderr.contains("note: 1 mid-circuit outcome(s) the program used were fixed"),
+        "{stderr}"
+    );
     let gate = "ildi r0, 1\nqprep q0, zero\nqhadm q0, q0, r0\nqobserve h0, q0\nhalt\n";
     // With noise, the simulator compares the predicted monitor's alarms
     // with the ideal one's.
@@ -391,7 +408,8 @@ fn the_gap_report_counts_uses_of_outcomes() {
     );
     // Teleportation with its corrections in the Pauli frame, then Ry(-1)
     // on the teleported Ry(1)|0>: the angle waits for the outcomes, which
-    // the mock QPU cannot feed back; without that rotation it runs.
+    // the mock QPU fixes by postselection; without that rotation it needs
+    // nothing.
     let teleport = "#! qubits 3\nildi r10, 0\nildi r11, 1\nildi r12, 2\nqprep q0, zero\n\
                     fldi f0, 1\nqrot q0, q0, r10, y, f0\nqhadm q0, q0, r12\n\
                     qcnot q0, q0, r11, r12\nqcnot q0, q0, r10, r11\nqhadm q0, q0, r11\n\
@@ -410,12 +428,13 @@ fn the_gap_report_counts_uses_of_outcomes() {
         "{}",
         stdout
     );
-    let (status, _, stderr) = cli_on(&program, &["--backend", "mock", "--seed", "1"]);
-    assert_ne!(status, Some(0));
+    let (status, stdout, stderr) =
+        cli_on(&program, &["--resources", "--backend", "mock", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{}", stderr);
     assert!(
-        stderr.contains("qrot q0, q0, r12, y, f1 (under the Pauli frame) uses the outcome"),
+        stdout.contains("postselection (emulated feedback): 2 outcomes fixed at 0 for 1 use;"),
         "{}",
-        stderr
+        stdout
     );
     let program = format!("{teleport}qmeas r0, q0, r12\nhalt\n");
     let (status, stdout, stderr) = cli_on(&program, &["--resources", "--backend", "mock"]);

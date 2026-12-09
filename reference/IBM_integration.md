@@ -931,8 +931,10 @@ and samples the result, so a program can be tried there first.
 
 `CircuitBackend` rejects `qencode`, `qmixed` and state inspection with
 `QpuUnsupportedOperation`. A mid-circuit `qmeas` outcome is not known while
-the circuit runs, so its first use (a branch, a gate operand, an output)
-stops the program with `OutcomeUnavailable`. No purity is known either: after
+the circuit runs, so a use of it (a branch, a gate operand, an output)
+fixes it at 0 by postselection: the observation of its circuit keeps only
+the shots where it read 0. A use after that circuit has run stops the
+program with `OutcomeUnavailable`. No purity is known either: after
 a quantum operation `df` is unknown under the default (ideal) decoherence
 monitor, and a branch on it stops the program with `MonitorUnavailable`;
 `--monitor predicted` estimates each register's success probability from the

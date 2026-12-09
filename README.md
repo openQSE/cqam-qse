@@ -287,7 +287,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
-| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; the Pauli frame's corrections and the reactions it could not avoid; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
+| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; the outcomes fixed by postselection on a QPU, and the shots it kept; the Pauli frame's corrections and the reactions it could not avoid; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
 | `--verbose` | Print configuration and execution summary |
 | `--version` | Show version |
 | `--help` | Show help message |
@@ -648,9 +648,14 @@ everything the simulator does:
   state a gate has changed (`qptrace` works: the qubits it drops are never
   measured);
 - a `qmeas` outcome is not known until the circuit runs (there is no
-  mid-circuit feedback), so a program that uses one while the circuit runs
-  (to branch, as a gate's operand, or to print it) stops there with an
-  error, instead of being handed a made-up value;
+  mid-circuit feedback). A program that uses one while the circuit runs
+  (to branch, as a gate's operand, or to print it) gets 0, and the outcome
+  is fixed there by postselection: the observation of its circuit keeps
+  only the shots where it read 0, so the results are those of the path 0
+  picks, at the cost of the shots discarded (a note and `--resources` say
+  how many were kept). A use after its circuit has run, or past 64 pending
+  outcomes, stops the program with an error instead of handing it a
+  made-up value;
 - `qmeasp` runs as a device without native parity measurement does: CNOTs
   gather the parity onto the highest selected qubit, it is read out, and
   the CNOTs are undone (2(k - 1) CNOTs for k qubits, each with its error;
@@ -662,8 +667,8 @@ everything the simulator does:
   not the state;
 - a correction kept in the Pauli frame (`qframe`) needs no feedback while
   Clifford gates and measurements follow; a rotation or another operation
-  that must wait for its outcomes stops the program there, as a branch
-  would;
+  that must wait for its outcomes fixes them by postselection, as a branch
+  does;
   `--monitor predicted` estimates each register's success probability from
   the device's calibration instead (each operation compiled on its own, its
   native gates' and readouts' errors multiplied), and the trap and df follow

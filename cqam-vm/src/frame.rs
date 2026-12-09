@@ -89,9 +89,7 @@ fn react<B: QuantumBackend + ?Sized>(
     instruction: &Instruction,
     tag: MeasTag,
 ) -> Result<(), CqamError> {
-    if tag.is_unavailable() {
-        return Err(tags::unavailable(format!("{instruction} (under the Pauli frame)"), tag));
-    }
+    tags::resolve(ctx, backend, || format!("{instruction} (under the Pauli frame)"), tag)?;
     if tag.is_measured() {
         ctx.outcome_uses.count(UseKind::Quantum);
         feedforward::react(ctx, backend, tag)?;

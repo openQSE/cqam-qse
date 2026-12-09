@@ -584,9 +584,37 @@ pub trait QuantumBackend: Send {
     /// circuit runs, so the program can act on it (mid-circuit feedback).
     /// A simulator's does. A backend whose outcomes do not returns a
     /// placeholder from [`measure_qubit`](Self::measure_qubit); the VM tags
-    /// it unavailable and stops at the first use of it.
+    /// it unavailable, and a use of it is either postselected (see
+    /// [`Self::postselect`]) or stops the program.
     fn mid_circuit_feedback(&self) -> bool {
         true
+    }
+
+    /// The postselection slot of the mid-circuit measurement just made (by
+    /// [`measure_qubit`](Self::measure_qubit), or the readout of
+    /// [`measure_parity`](Self::measure_parity)) on a backend without
+    /// mid-circuit feedback: the slot [`Self::postselect`] fixes its
+    /// outcome through. `None` if it cannot (the default; or no slot is
+    /// left).
+    fn measurement_slot(&self) -> Option<u8> {
+        None
+    }
+
+    /// Fix the outcome of the mid-circuit measurement in `slot` to the
+    /// placeholder its [`measure_qubit`](Self::measure_qubit) returned, 0:
+    /// the circuit it belongs to keeps only the shots where it read 0, and
+    /// the program's results are those of the path that outcome chooses
+    /// (the F1 emulation by postselection). `false` if that is no longer
+    /// possible: the circuit has run.
+    fn postselect(&mut self, _slot: u8) -> Result<bool, CqamError> {
+        Ok(false)
+    }
+
+    /// The shots postselection has kept since the last call, and the shots
+    /// the circuits it filtered ran: (kept, run). The VM takes them after
+    /// each observation.
+    fn take_postselected_shots(&mut self) -> (u64, u64) {
+        (0, 0)
     }
 
     /// Seconds of device time this backend's operations have taken: gates

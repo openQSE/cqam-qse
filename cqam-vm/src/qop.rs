@@ -89,6 +89,19 @@ fn finish_qop<B: QuantumBackend + ?Sized>(
     ctx.psw.inf = inf;
 }
 
+/// The tag of the outcome of the mid-circuit measurement just made: this
+/// cycle's; unavailable on a backend without feedback, with the slot
+/// postselection can fix it through, if it has one.
+fn outcome_tag<B: QuantumBackend + ?Sized>(ctx: &ExecutionContext, backend: &B) -> MeasTag {
+    if backend.mid_circuit_feedback() {
+        return MeasTag::outcome(ctx.cycle_count, true);
+    }
+    match backend.measurement_slot() {
+        Some(slot) => MeasTag::pending(ctx.cycle_count, slot),
+        None => MeasTag::outcome(ctx.cycle_count, false),
+    }
+}
+
 /// Execute a quantum instruction using the given backend.
 ///
 /// Returns `Ok(())` on success, or `Err(CqamError)` on runtime errors. On
@@ -177,6 +190,9 @@ fn execute<B: QuantumBackend + ?Sized>(
             let flip = frame::index_mask(frame::of(ctx, handle, n).x, n);
             let c0 = if *mode == ObserveMode::Prob { c0 ^ flip as usize } else { c0 };
             let obs_result = backend.observe(handle, *mode, c0, c1)?;
+            let (kept, run) = backend.take_postselected_shots();
+            ctx.postselection.shots_kept += kept;
+            ctx.postselection.shots_run += run;
             // observe consumes the handle; no need to release
             if flip != 0 {
                 ctx.structures.frame_stats.outcomes += 1;
@@ -416,9 +432,7 @@ fn execute<B: QuantumBackend + ?Sized>(
             // owe the frame's outcomes).
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
-            let feedback = backend.mid_circuit_feedback();
-            let outcome_tag =
-                MeasTag::outcome(ctx.cycle_count, feedback).join(pauli.tag_of_x(qubit_mask));
+            let outcome_tag = outcome_tag(ctx, backend).join(pauli.tag_of_x(qubit_mask));
             ctx.set_write_tag(inputs.join(outcome_tag));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
@@ -452,9 +466,7 @@ fn execute<B: QuantumBackend + ?Sized>(
             // As for QMEAS: the outcome, and zf from it, are tagged.
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
-            let feedback = backend.mid_circuit_feedback();
-            let outcome_tag =
-                MeasTag::outcome(ctx.cycle_count, feedback).join(pauli.tag_of_x(mask));
+            let outcome_tag = outcome_tag(ctx, backend).join(pauli.tag_of_x(mask));
             ctx.set_write_tag(inputs.join(outcome_tag));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);

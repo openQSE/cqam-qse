@@ -302,13 +302,14 @@ fn run_on_mock(source: &str) -> Result<(), CqamError> {
     run_program_with_config(program, &mock_qpu_config()).map(|_| ())
 }
 
-/// A branch on a mid-circuit outcome stops the program on a QPU: the
-/// outcome is not known while the circuit runs.
+/// A branch on a mid-circuit outcome whose circuit has run stops the
+/// program on a QPU: the outcome was not known while the circuit ran, and
+/// it is too late to postselect it.
 #[test]
 fn a_branch_on_a_mid_circuit_outcome_is_refused_on_a_qpu() {
     let err = run_on_mock(
-        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\niadd r3, r2, r2\njif r3, done\n\
-         done:\nqobserve h0, q0\nhalt\n",
+        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\niadd r3, r2, r2\nqobserve h0, q0\n\
+         jif r3, done\ndone:\nhalt\n",
     )
     .unwrap_err();
     match err {
@@ -320,11 +321,12 @@ fn a_branch_on_a_mid_circuit_outcome_is_refused_on_a_qpu() {
     }
 }
 
-/// Printing a mid-circuit outcome is refused too: the value would be made up.
+/// Printing such an outcome is refused too: the value would be made up.
 #[test]
 fn printing_a_mid_circuit_outcome_is_refused_on_a_qpu() {
     let err = run_on_mock(
-        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\nimov r0, r2\necall print_int\nhalt\n",
+        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\nqobserve h0, q0\nimov r0, r2\n\
+         ecall print_int\nhalt\n",
     );
     assert!(matches!(err, Err(CqamError::OutcomeUnavailable { .. })), "{:?}", err);
 }
