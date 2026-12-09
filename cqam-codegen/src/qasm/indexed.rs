@@ -1,8 +1,8 @@
 //! Gates on qubits that registers name.
 //!
 //! CQAM gives the qubits of `qcnot`, `qcz`, `qswap`, `qrot`, `qreset` and
-//! `qmeas` as R registers, and those of `qhadm`, `qflip` and `qphase` as a
-//! mask in an R register, all known at run time. OpenQASM 3 only requires
+//! `qmeas` as R registers, and those of `qhadm`, `qflip`, `qphase` and
+//! `qmeasp` as a mask in an R register, all known at run time. OpenQASM 3 only requires
 //! implementations to index a quantum register with a constant, and lets
 //! them refuse an index of non-`const` type. So each such gate is a call of
 //! a subroutine that compares the register with each qubit's constant
@@ -22,7 +22,27 @@
 //! first ends the program on such an index (`end;`, which "immediately
 //! terminates the program, no matter what scope it is called from"),
 //! so nothing after it runs either; the QASM cannot report an error. The VM
-//! accepts any mask: bits past the register select nothing.
+//! accepts any mask for a gate: bits past the register select nothing. A
+//! parity mask must select some qubit and none past the register.
+//!
+//! `qmeasp` measures a parity as a device without native parity
+//! measurement does: CNOTs from the other selected qubits onto the highest
+//! one, a measurement of it, and the same CNOTs again. The highest selected
+//! qubit is t when `(m >> t) == 1`:
+//!
+//! ```text
+//! def measure_parity(qubit[2] q, int[64] m) -> bit {
+//!     if (m <= 0 || m >= 4) { end; }
+//!     bit b;
+//!     if ((m >> 0) == 1) { b = measure q[0]; }
+//!     if ((m >> 1) == 1) {
+//!         if (((m >> 0) & 1) == 1) { cx q[0], q[1]; }
+//!         b = measure q[1];
+//!         if (((m >> 0) & 1) == 1) { cx q[0], q[1]; }
+//!     }
+//!     return b;
+//! }
+//! ```
 //!
 //! ```text
 //! def cx_at(qubit[2] q, int[64] a, int[64] b) {
@@ -49,6 +69,7 @@ pub(super) enum Indexed {
     Rz,
     Reset,
     Measure,
+    Parity,
     HMask,
     XMask,
     ZMask,
@@ -66,6 +87,7 @@ impl Indexed {
             Instruction::QRot { axis: RotAxis::Z, .. } => Indexed::Rz,
             Instruction::QReset { .. } => Indexed::Reset,
             Instruction::QMeas { .. } => Indexed::Measure,
+            Instruction::QMeasP { .. } => Indexed::Parity,
             Instruction::QHadM { .. } => Indexed::HMask,
             Instruction::QFlip { .. } => Indexed::XMask,
             Instruction::QPhase { .. } => Indexed::ZMask,
@@ -84,6 +106,7 @@ impl Indexed {
             Indexed::Rz => "rz_at",
             Indexed::Reset => "reset_at",
             Indexed::Measure => "measure_at",
+            Indexed::Parity => "measure_parity",
             Indexed::HMask => "h_mask",
             Indexed::XMask => "x_mask",
             Indexed::ZMask => "z_mask",
@@ -137,6 +160,39 @@ impl Indexed {
                 lines.push("}".to_string());
                 return lines;
             }
+            Indexed::Parity => {
+                // A mask selecting no qubit, or one past the register (a
+                // negative one has bit 63), is refused.
+                let refused = match qubits {
+                    0..63 => format!("m <= 0 || m >= {}", 1u64 << qubits),
+                    63 => "m <= 0".to_string(),
+                    _ => "m == 0".to_string(),
+                };
+                let mut lines = vec![
+                    format!("def {name}(qubit[{qubits}] q, int[64] m) -> bit {{"),
+                    end_unless_valid(refused),
+                    "    bit b;".to_string(),
+                ];
+                for t in 0..qubits.min(64) {
+                    let ladder: Vec<String> = (0..t)
+                        .map(|c| {
+                            format!("        if (((m >> {c}) & 1) == 1) {{ cx q[{c}], q[{t}]; }}")
+                        })
+                        .collect();
+                    if ladder.is_empty() {
+                        lines.push(format!("    if ((m >> {t}) == 1) {{ b = measure q[{t}]; }}"));
+                        continue;
+                    }
+                    lines.push(format!("    if ((m >> {t}) == 1) {{"));
+                    lines.extend(ladder.iter().cloned());
+                    lines.push(format!("        b = measure q[{t}];"));
+                    lines.extend(ladder);
+                    lines.push("    }".to_string());
+                }
+                lines.push("    return b;".to_string());
+                lines.push("}".to_string());
+                return lines;
+            }
             Indexed::HMask | Indexed::XMask | Indexed::ZMask => {
                 // Bit i of the mask selects qubit i; a 64-bit mask reaches
                 // qubits 0 to 63.
@@ -157,7 +213,7 @@ impl Indexed {
     /// The register `instr` applies its gate to.
     pub(super) fn register(instr: &Instruction) -> u8 {
         match *instr {
-            Instruction::QMeas { src_q, .. } => src_q,
+            Instruction::QMeas { src_q, .. } | Instruction::QMeasP { src_q, .. } => src_q,
             Instruction::QCnot { dst, .. }
             | Instruction::QCz { dst, .. }
             | Instruction::QSwap { dst, .. }
@@ -185,8 +241,9 @@ impl Indexed {
                 format!("{name}({q}, R{qubit_reg}, F{angle_freg});")
             }
             Instruction::QReset { qubit_reg, .. } => format!("{name}({q}, R{qubit_reg});"),
-            Instruction::QMeas { dst_r, qubit_reg, .. } => {
-                format!("R{dst_r} = int[64]({name}({q}, R{qubit_reg}));")
+            Instruction::QMeas { dst_r, qubit_reg: reg, .. }
+            | Instruction::QMeasP { dst_r, mask_reg: reg, .. } => {
+                format!("R{dst_r} = int[64]({name}({q}, R{reg}));")
             }
             Instruction::QHadM { mask_reg, .. }
             | Instruction::QFlip { mask_reg, .. }

@@ -128,8 +128,9 @@ opcode_table! {
     QCZ = 0x4D,
     QSWAP = 0x4E,
 
-    // -- Mixed-state, partial-trace, reset, and float math (0x4F-0x57) --------
+    // -- Mixed-state, parity, partial-trace, reset, and float math (0x4F-0x57) -
     QMIXED = 0x4F,
+    QMEASP = 0x50,
     QPREPN = 0x51,
     FSIN = 0x52,
     FCOS = 0x53,

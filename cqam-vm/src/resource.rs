@@ -243,8 +243,9 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
             interference: 0.0,
         },
 
-        // Partial measurement: 2 cycles, collapses one qubit
-        Instruction::QMeas { .. } => ResourceDelta {
+        // Partial or parity measurement: 2 cycles, collapses one qubit (or
+        // one parity)
+        Instruction::QMeas { .. } | Instruction::QMeasP { .. } => ResourceDelta {
             time: 2,
             space: 1,
             superposition: 0.0,

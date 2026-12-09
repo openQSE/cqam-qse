@@ -7,6 +7,7 @@ mod cli;
 mod engine_choice;
 mod error_cases;
 mod examples_run;
+mod parity_measurement;
 mod parse_warnings;
 mod program_checks;
 mod qpreps_integration_tests;

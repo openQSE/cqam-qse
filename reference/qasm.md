@@ -249,6 +249,7 @@ observation does not exist in the ISA.
 |------|------|
 | `qobserve h0, q1, 0, r0, r0` | `H0 = measure q1;` (mode=`dist`). `prob` and `sample` modes emit annotation comments. Destructive: q1 is consumed. |
 | `qmeas r3, q0, r0` | `R3 = int[64](measure_at(q0, R0));`: `measure_at` measures the qubit R0 names and returns the bit, cast to the integer register |
+| `qmeasp r3, q0, r1` | `R3 = int[64](measure_parity(q0, R1));`: `measure_parity` gathers the parity of the qubits mask R1 selects onto the highest of them with `cx`, measures it and undoes the `cx`s; a mask selecting none, or a qubit past the register, ends the program |
 
 ### 4.14 Mixed-State / Structural Operations
 

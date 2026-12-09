@@ -138,7 +138,7 @@ pub(super) fn unsupported(instr: &Instruction, step: &Step) -> Option<String> {
         | Instruction::QSwap { dst, src, .. }
         | Instruction::QRot { dst, src, .. }
         | Instruction::QReset { dst, src, .. } => moved(*dst, *src),
-        Instruction::QMeas { .. } => None,
+        Instruction::QMeas { .. } | Instruction::QMeasP { .. } => None,
         // `++` refuses a register with itself, as the VM does.
         Instruction::QTensor { src0, src1, .. } => (src0 == src1).then(|| {
             format!(

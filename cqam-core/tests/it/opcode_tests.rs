@@ -1555,6 +1555,25 @@ fn roundtrip_qmeas_zero_values() {
     assert_eq!(roundtrip(&instr), instr);
 }
 
+/// qmeasp has qmeas's layout under its own opcode, its mask register where
+/// qmeas has its qubit register.
+#[test]
+fn roundtrip_qmeasp() {
+    let labels = HashMap::new();
+    for instr in [
+        Instruction::QMeasP { dst_r: 3, src_q: 1, mask_reg: 2 },
+        Instruction::QMeasP { dst_r: 15, src_q: 7, mask_reg: 15 },
+        Instruction::QMeasP { dst_r: 0, src_q: 0, mask_reg: 0 },
+    ] {
+        assert_eq!(roundtrip(&instr), instr);
+    }
+    let meas = encode(&Instruction::QMeas { dst_r: 3, src_q: 1, qubit_reg: 2 }, &labels).unwrap();
+    let parity = encode(&Instruction::QMeasP { dst_r: 3, src_q: 1, mask_reg: 2 }, &labels).unwrap();
+    assert_eq!(parity >> 24, u32::from(op::QMEASP));
+    assert_eq!(parity & 0x00FF_FFFF, meas & 0x00FF_FFFF);
+    assert!(encode(&Instruction::QMeasP { dst_r: 0, src_q: 0, mask_reg: 16 }, &labels).is_err());
+}
+
 #[test]
 fn mnemonic_phase5a_ops() {
     assert_eq!(mnemonic(op::QCNOT), Some("QCNOT"));

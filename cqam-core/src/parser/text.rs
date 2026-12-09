@@ -680,6 +680,13 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             let qubit_reg = o.reg(2, RegFile::R)?;
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
         }
+        "QMEASP" => {
+            let o = Operands::exactly(&ops, 3, "QMEASP", line_num)?;
+            let dst_r = o.reg(0, RegFile::R)?;
+            let src_q = o.reg(1, RegFile::Q)?;
+            let mask_reg = o.reg(2, RegFile::R)?;
+            Ok(Instruction::QMeasP { dst_r, src_q, mask_reg })
+        }
         "QTENSOR" => {
             let o = Operands::exactly(&ops, 3, "QTENSOR", line_num)?;
             let dst = o.reg(0, RegFile::Q)?;

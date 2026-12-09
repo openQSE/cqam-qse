@@ -19,7 +19,7 @@ use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::{
     DIST_FLOOR, KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
-    RegisterOp, check_basis_index,
+    RegisterOp, check_basis_index, parity_qubits,
 };
 use cqam_engine::engine::{Capabilities, StateEngine};
 use cqam_engine::prim::Prim;
@@ -797,6 +797,38 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let outcome = self.read_out(collapsed, target_qubit);
         // A wrong readout is an error the outcome carries forward.
         let readout = NoiseRecord { jumps: 0, esp: self.readout_success(target_qubit) };
+        let record = self.record_of(handle).then(readout);
+        let state = self.take_state(handle)?;
+        let (new_handle, result) = self.alloc_result(state, None, record);
+        let (purity, jumps, esp) = (result.purity, result.jumps, result.esp);
+        Ok((new_handle, MeasResult { outcome, purity, jumps, esp }))
+    }
+
+    /// The ideal parity measurement: the projector itself. The engine
+    /// gathers the parity onto the highest selected qubit with CNOTs that
+    /// carry no noise, measures it and undoes the gathering, which is the
+    /// projector exactly; only the readout errs, as a native parity
+    /// readout would. (A device without one pays for the CNOTs: the
+    /// trait's default.)
+    fn measure_parity(
+        &mut self,
+        handle: QRegHandle,
+        mask: u64,
+    ) -> Result<(QRegHandle, MeasResult), CqamError> {
+        let (n, _) = self.shape(handle)?;
+        let qubits = parity_qubits(mask, n, "QMEASP")?;
+        let (&target, others) = qubits.split_last().expect("parity_qubits selects some qubit");
+        let ladder: Vec<Prim> = others
+            .iter()
+            .map(|&c| Prim::Perm { targets: vec![target], controls: vec![c], table: vec![1, 0] })
+            .collect();
+        let r = self.rng.r#gen();
+        let (engine, state) = self.engine_and_state(handle)?;
+        engine.apply(state, &ladder)?;
+        let collapsed = engine.measure(state, target, r)?;
+        engine.apply(state, &ladder)?;
+        let outcome = self.read_out(collapsed, target);
+        let readout = NoiseRecord { jumps: 0, esp: self.readout_success(target) };
         let record = self.record_of(handle).then(readout);
         let state = self.take_state(handle)?;
         let (new_handle, result) = self.alloc_result(state, None, record);

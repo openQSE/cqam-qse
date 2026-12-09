@@ -115,7 +115,30 @@ pub enum ObserveResult {
     Sample(i64),
 }
 
-/// Result of a single-qubit measurement (QMEAS).
+/// The qubits of an `n`-qubit register that a parity mask selects (bit i:
+/// qubit i), in increasing order. An empty mask selects nothing to measure,
+/// and a bit past the register a qubit that is not there: both are errors
+/// of `instruction`.
+pub fn parity_qubits(mask: u64, n: u8, instruction: &str) -> Result<Vec<u8>, CqamError> {
+    if mask == 0 {
+        return Err(CqamError::TypeMismatch {
+            instruction: instruction.to_string(),
+            detail: "the mask selects no qubit, so there is no parity to measure".to_string(),
+        });
+    }
+    let highest = 63 - mask.leading_zeros() as usize;
+    if highest >= usize::from(n) {
+        return Err(CqamError::QuantumIndexOutOfRange {
+            instruction: instruction.to_string(),
+            index: highest,
+            limit: usize::from(n),
+        });
+    }
+    Ok((0..n).filter(|&q| (mask >> q) & 1 == 1).collect())
+}
+
+/// Result of a single-qubit measurement (QMEAS) or a parity measurement
+/// (QMEASP).
 #[derive(Debug, Clone)]
 pub struct MeasResult {
     /// Measurement outcome: 0 or 1.
@@ -407,6 +430,53 @@ pub trait QuantumBackend: Send {
         handle: QRegHandle,
         target_qubit: u8,
     ) -> Result<(QRegHandle, MeasResult), CqamError>;
+
+    /// Measure the joint parity of the qubits `mask` selects (bit i: qubit
+    /// i): the projective measurement {(I + Z_m)/2, (I - Z_m)/2}, outcome
+    /// 0 for even parity. Like [`Self::measure_qubit`] it returns a new
+    /// handle for the post-measurement state and invalidates the old one.
+    ///
+    /// Maps to: QMEASP
+    /// The default is what a device without native parity measurement runs,
+    /// with no ancilla: CNOTs from the other selected qubits onto the
+    /// highest one gather the parity there, that qubit is measured, and the
+    /// same CNOTs undo the gathering. For k qubits, 2(k - 1) CNOTs and one
+    /// readout, each with its error. A backend that can project exactly
+    /// overrides it.
+    fn measure_parity(
+        &mut self,
+        handle: QRegHandle,
+        mask: u64,
+    ) -> Result<(QRegHandle, MeasResult), CqamError> {
+        let qubits = parity_qubits(mask, self.num_qubits(handle)?, "QMEASP")?;
+        let (&target, others) = qubits.split_last().expect("parity_qubits selects some qubit");
+        let ladder: Vec<RegisterOp<'_>> = others
+            .iter()
+            .map(|&c| RegisterOp::TwoQubitGate { qubit_a: c, qubit_b: target, gate: Gate2q::Cx })
+            .collect();
+        // Each step's handle replaces the one before; `handle` itself is
+        // released only once the measurement has consumed its successor.
+        let mut current = handle;
+        for op in &ladder {
+            let (next, _) = self.apply(current, op)?;
+            if current != handle {
+                self.release(current);
+            }
+            current = next;
+        }
+        let (measured, mut result) = self.measure_qubit(current, target)?;
+        if current != handle {
+            self.release(handle);
+        }
+        current = measured;
+        for op in &ladder {
+            let (next, after) = self.apply(current, op)?;
+            self.release(current);
+            current = next;
+            (result.purity, result.jumps, result.esp) = (after.purity, after.jumps, after.esp);
+        }
+        Ok((current, result))
+    }
 
     // =========================================================================
     // Composite operations

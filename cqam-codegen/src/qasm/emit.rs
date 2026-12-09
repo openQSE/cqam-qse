@@ -339,6 +339,7 @@ fn instruction_lines(instr: &Instruction, config: &EmitConfig, step: &Step) -> V
         | Instruction::QCnot { .. }
         | Instruction::QRot { .. }
         | Instruction::QMeas { .. }
+        | Instruction::QMeasP { .. }
         | Instruction::QCz { .. }
         | Instruction::QSwap { .. }
         | Instruction::QReset { .. } => {

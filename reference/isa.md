@@ -209,6 +209,7 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qswap` | dst, src, a_reg, b_reg | Q[dst] = SWAP on Q[src], qubits R[a_reg] and R[b_reg] | Q2Q |
 | `qrot` | dst, src, qubit_reg, axis, angle_freg | Q[dst] = rotation about axis (x, y or z) by F[angle_freg] on qubit R[qubit_reg] of Q[src] | QROT_FMT |
 | `qmeas` | dst_r, src_q, qubit_reg | R[dst_r] = outcome of measuring qubit R[qubit_reg]; Q[src_q] keeps the collapsed state | QMEAS_FMT |
+| `qmeasp` | dst_r, src_q, mask_reg | R[dst_r] = parity of the qubits R[mask_reg] selects (0 even, zf set; 1 odd); Q[src_q] keeps the projected state, coherent within the parity sector; an empty mask or a bit past the register is an error | QMEAS_FMT |
 | `qreset` | dst, src, qubit_reg | Q[dst] = Q[src] with qubit R[qubit_reg] reset to \|0>; Q[src] consumed unless dst = src | QRS |
 | `qtensor` | dst, src0, src1 | Q[dst] = Q[src0] ⊗ Q[src1]; both sources consumed; src0 = src1 would copy the state: the assembler refuses it, and the VM refuses it from a binary | QTT |
 | `qptrace` | dst, src, na_reg | Q[dst] = Q[src] with all but its first R[na_reg] qubits traced out; Q[src] consumed unless dst = src | QPT |
@@ -306,7 +307,7 @@ following formats.
 | **QMK** | opcode[8] | dst_q[3] src_q[3] _[4] mask_reg[4] _[10] | `qhadm`, `qflip`, `qphase` |
 | **Q2Q** | opcode[8] | dst[3] src[3] ctrl_reg[4] tgt_reg[4] _[10] | `qcnot`, `qcz`, `qswap` |
 | **QROT_FMT** | opcode[8] | dst[3] src[3] qubit_reg[4] axis[2] angle_freg[4] _[8] | `qrot` |
-| **QMEAS_FMT** | opcode[8] | dst_r[4] src_q[3] qubit_reg[4] _[13] | `qmeas` |
+| **QMEAS_FMT** | opcode[8] | dst_r[4] src_q[3] qubit_reg[4] _[13] | `qmeas`, `qmeasp` (mask_reg in the qubit_reg field) |
 | **QTT** | opcode[8] | dst[3] src0[3] src1[3] _[15] | `qtensor` |
 | **QCU** | opcode[8] | dst[3] src[3] base_reg[4] dim_reg[4] _[10] | `qcustom` |
 | **QMX** | opcode[8] | dst[3] base_reg[4] count_reg[4] _[13] | `qmixed` |
@@ -408,8 +409,8 @@ inspecting the state, and `qobserve`, `qload` and `qstore` clear them.
 | `SF` | 5 | `psw.sf` | quantum op intent | Superposition: kernels `unit`, `entg`, `qfft`, `qift`, `diff`, `grov`, `drot`, `ctlu`; `qhadm`, `qrot`, `qencode`, `qmixed`, `qpreps`/`qprepsm`, `qcustom`; `qprep` of a superposed distribution |
 | `EF` | 6 | `psw.ef` | quantum op intent | Entanglement: kernels `entg`, `ctlu`; `qcnot`, `qcz`, `qcustom`; `qprep bell`/`ghzs` |
 | `HF` | 7 | `psw.hf` | `hfork`/`hmerge` | Hybrid mode: set by `hfork` and `hmerge`, never cleared |
-| `DF` | 8 | `psw.df` | measurement | Decohered: set by `qobserve`, `qmeas`, an operation leaving a mixed state, or a quantum jump under the trajectory noise method; cleared by a preparation |
-| `CF` | 9 | `psw.cf` | measurement | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
+| `DF` | 8 | `psw.df` | measurement | Decohered: set by `qobserve`, `qmeas`, `qmeasp`, an operation leaving a mixed state, or a quantum jump under the trajectory noise method; cleared by a preparation |
+| `CF` | 9 | `psw.cf` | measurement | Collapsed: set by `qobserve`, `qmeas` and `qmeasp`; cleared by `hreduce` and by later quantum operations |
 | `FK` | 10 | `psw.forked` | `hfork` | Forked: set by `hfork`, cleared by `hmerge` |
 | `MG` | 11 | `psw.merged` | `hmerge` | Merged: set by `hmerge`, cleared by `hfork` |
 | `IF` | 12 | `psw.inf` | quantum op intent | Interference: kernels `qfft`, `qift`, `diff`, `grov`, `phsh`, `diag` |

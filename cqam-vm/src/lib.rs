@@ -60,6 +60,7 @@ pub mod decoherence;
 pub mod ecall;
 pub mod executor;
 pub mod fork;
+pub mod gaps;
 pub mod histogram_fmt;
 pub mod hybrid;
 pub mod isr;

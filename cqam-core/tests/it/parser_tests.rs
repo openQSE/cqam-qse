@@ -1543,6 +1543,15 @@ fn test_parse_qmeas_max_regs() {
 }
 
 #[test]
+fn test_parse_qmeasp() {
+    let instr = parse_instruction("qmeasp r4, q2, r5").unwrap();
+    assert_eq!(instr, Instruction::QMeasP { dst_r: 4, src_q: 2, mask_reg: 5 });
+    assert_eq!(instr.to_string(), "qmeasp r4, q2, r5");
+    assert!(parse_instruction("qmeasp r4, q2").is_err());
+    assert!(parse_instruction("qmeasp r4, r2, r5").is_err());
+}
+
+#[test]
 fn test_parse_qmeas_missing_operand() {
     assert!(parse_instruction("QMEAS R0, Q1").is_err());
 }

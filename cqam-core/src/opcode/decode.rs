@@ -440,12 +440,18 @@ fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruct
             Ok(Instruction::QRot { dst, src, qubit_reg, axis, angle_freg })
         }
 
-        // -- QMEAS-format (partial measurement) -----------------------------------
+        // -- QMEAS-format (partial and parity measurement) ------------------------
         op::QMEAS => {
             let dst_r = extract_reg4(word, 20);
             let src_q = extract_reg3(word, 17);
             let qubit_reg = extract_reg4(word, 13);
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
+        }
+        op::QMEASP => {
+            let dst_r = extract_reg4(word, 20);
+            let src_q = extract_reg3(word, 17);
+            let mask_reg = extract_reg4(word, 13);
+            Ok(Instruction::QMeasP { dst_r, src_q, mask_reg })
         }
 
         // -- QQQ-format (tensor product) ------------------------------------------

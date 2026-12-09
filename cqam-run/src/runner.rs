@@ -646,6 +646,7 @@ fn is_stochastic(instr: &Instruction) -> bool {
     matches!(
         instr,
         Instruction::QMeas { .. }
+            | Instruction::QMeasP { .. }
             | Instruction::QReset { .. }
             | Instruction::QObserve { mode: ObserveMode::Sample, .. }
     )

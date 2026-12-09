@@ -91,6 +91,7 @@ fn accepts_mixed_file_quantum_operands() {
         Instruction::QRot { dst: 0, src: 1, qubit_reg: 2, axis: RotAxis::Y, angle_freg: 3 }
     );
     assert_eq!(ok("qmeas r1, q0, r2"), Instruction::QMeas { dst_r: 1, src_q: 0, qubit_reg: 2 });
+    assert_eq!(ok("qmeasp r1, q0, r2"), Instruction::QMeasP { dst_r: 1, src_q: 0, mask_reg: 2 });
     assert_eq!(ok("qpreps q0, z2, 2"), Instruction::QPreps { dst: 0, z_start: 2, count: 2 });
     assert_eq!(
         ok("qprepn q1, bell, r4"),

@@ -1519,6 +1519,10 @@ fn test_indexed_gates_are_calls() {
             Instruction::QMeas { dst_r: 7, src_q: 2, qubit_reg: 1 },
             "R7 = int[64](measure_at(q2, R1));",
         ),
+        (
+            Instruction::QMeasP { dst_r: 7, src_q: 2, mask_reg: 1 },
+            "R7 = int[64](measure_parity(q2, R1));",
+        ),
         (Instruction::QHadM { dst: 0, src: 0, mask_reg: 6 }, "h_mask(q0, R6);"),
         (Instruction::QFlip { dst: 0, src: 0, mask_reg: 6 }, "x_mask(q0, R6);"),
         (Instruction::QPhase { dst: 0, src: 0, mask_reg: 6 }, "z_mask(q0, R6);"),
@@ -1564,6 +1568,38 @@ fn test_gate_subroutines() {
     assert!(definitions.contains("    if (((m >> 2) & 1) == 1) { x q[2]; }\n}"), "{definitions}");
     assert!(!definitions.contains("cz_at") && !definitions.contains("h_mask"));
     assert_eq!(emit_gate_definitions(&program, &EmitConfig::fragment()), "");
+}
+
+/// A parity is measured as on a device without native parity measurement:
+/// a CNOT ladder onto the highest selected qubit, its measurement, and the
+/// ladder again. A mask selecting nothing, or a qubit past the register,
+/// ends the program, as it stops the VM.
+#[test]
+fn test_parity_subroutine() {
+    use cqam_codegen::qasm::emit_gate_definitions;
+    let program = parse_program("qmeasp r2, q0, r0\n").unwrap().instructions;
+    let config = EmitConfig { qubits: Some(3), ..EmitConfig::standalone() };
+    let expected = "\
+def measure_parity(qubit[3] q, int[64] m) -> bit {
+    if (m <= 0 || m >= 8) { end; }
+    bit b;
+    if ((m >> 0) == 1) { b = measure q[0]; }
+    if ((m >> 1) == 1) {
+        if (((m >> 0) & 1) == 1) { cx q[0], q[1]; }
+        b = measure q[1];
+        if (((m >> 0) & 1) == 1) { cx q[0], q[1]; }
+    }
+    if ((m >> 2) == 1) {
+        if (((m >> 0) & 1) == 1) { cx q[0], q[2]; }
+        if (((m >> 1) & 1) == 1) { cx q[1], q[2]; }
+        b = measure q[2];
+        if (((m >> 0) & 1) == 1) { cx q[0], q[2]; }
+        if (((m >> 1) & 1) == 1) { cx q[1], q[2]; }
+    }
+    return b;
+}";
+    let definitions = emit_gate_definitions(&program, &config);
+    assert!(definitions.contains(expected), "{definitions}");
 }
 
 /// No example's QASM indexes a register with anything but a constant, which

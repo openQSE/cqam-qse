@@ -364,6 +364,18 @@ pub enum Instruction {
     /// (projected and renormalized, NOT consumed).
     QMeas { dst_r: u8, src_q: u8, qubit_reg: u8 },
 
+    /// Measure the joint parity of some qubits of a quantum register.
+    ///
+    /// `R[dst_r] = parity(Q[src_q], mask=R[mask_reg])`
+    /// The projective measurement {(I + Z_m)/2, (I - Z_m)/2}, Z_m the
+    /// product of Z on the qubits the mask selects (bit i: qubit i). The
+    /// outcome, 0 for even parity and 1 for odd, goes to `R[dst_r]`, and
+    /// zf is set on even parity. The register keeps the projected state
+    /// (NOT consumed): within each parity sector the qubits stay coherent,
+    /// as a stabilizer measurement leaves them. An empty mask, or one with
+    /// a bit past the register, is an error.
+    QMeasP { dst_r: u8, src_q: u8, mask_reg: u8 },
+
     /// Tensor product of two quantum registers.
     ///
     /// `Q[dst] = Q[src0] tensor Q[src1]`
@@ -619,6 +631,7 @@ impl Instruction {
             | Instruction::QSwap { .. }
             | Instruction::QRot { .. }
             | Instruction::QMeas { .. }
+            | Instruction::QMeasP { .. }
             | Instruction::QTensor { .. }
             | Instruction::QCustom { .. }
             | Instruction::QMixed { .. }
@@ -793,8 +806,9 @@ impl Instruction {
             | Instruction::QReset { dst, src, qubit_reg: reg } => {
                 vec![(Q, *dst), (Q, *src), (R, *reg)]
             }
-            Instruction::QMeas { dst_r, src_q, qubit_reg } => {
-                vec![(R, *dst_r), (Q, *src_q), (R, *qubit_reg)]
+            Instruction::QMeas { dst_r, src_q, qubit_reg: reg }
+            | Instruction::QMeasP { dst_r, src_q, mask_reg: reg } => {
+                vec![(R, *dst_r), (Q, *src_q), (R, *reg)]
             }
             Instruction::QTensor { dst, src0, src1 } => vec![(Q, *dst), (Q, *src0), (Q, *src1)],
             Instruction::QXch { qa, qb } => vec![(Q, *qa), (Q, *qb)],
@@ -976,7 +990,8 @@ impl Instruction {
             | Instruction::QPhase { src, mask_reg: reg, .. }
             | Instruction::QPtrace { src, num_qubits_a_reg: reg, .. }
             | Instruction::QReset { src, qubit_reg: reg, .. }
-            | Instruction::QMeas { src_q: src, qubit_reg: reg, .. } => {
+            | Instruction::QMeas { src_q: src, qubit_reg: reg, .. }
+            | Instruction::QMeasP { src_q: src, mask_reg: reg, .. } => {
                 run(Q, *src, 1);
                 run(R, *reg, 1);
             }

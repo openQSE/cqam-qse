@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::decoherence::MonitorStats;
 use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
+use crate::gaps::ParityStats;
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
@@ -140,6 +141,9 @@ pub struct ExecutionContext {
 
     /// How this thread's quantum operations met the decoherence monitor.
     pub monitor_stats: MonitorStats,
+
+    /// The parity measurements this thread made.
+    pub parity_stats: ParityStats,
 }
 
 impl ExecutionContext {
@@ -178,6 +182,7 @@ impl ExecutionContext {
             cmem_write_tag: MeasTag::NONE,
             outcome_uses: OutcomeUses::default(),
             monitor_stats: MonitorStats::default(),
+            parity_stats: ParityStats::default(),
             program,
         };
         ctx.resolve_labels();

@@ -14,6 +14,7 @@ mod hybrid_tests;
 mod interrupt_tests;
 mod jump_monitor;
 mod measurement_tags;
+mod parity_measurement;
 mod predicted_monitor;
 mod psw_tests;
 mod qop_tests;

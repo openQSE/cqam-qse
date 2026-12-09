@@ -107,7 +107,7 @@ syn keyword cqamQuantumOp QCNOT QCZ QSWAP QROT QCUSTOM
 " =============================================================================
 " Quantum observation, measurement, composite
 " =============================================================================
-syn keyword cqamQuantumOp QOBSERVE QMEAS QRESET
+syn keyword cqamQuantumOp QOBSERVE QMEAS QMEASP QRESET
 syn keyword cqamQuantumOp QTENSOR QPTRACE QSTORE QLOAD
 syn keyword cqamQuantumOp QXCH
 

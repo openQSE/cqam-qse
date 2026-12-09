@@ -313,6 +313,30 @@ fn the_gap_report_counts_uses_of_outcomes() {
         "{}",
         stdout
     );
+    // A parity measurement: the projector on the simulator, a ladder on
+    // the mock QPU.
+    let parity =
+        "#! qubits 2\nqprep q0, bell\nildi r1, 3\nqmeasp r0, q0, r1\nqobserve h0, q0\nhalt\n";
+    let (status, stdout, stderr) = cli_on(parity, &["--resources"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "parity measurement (ideal, a projector): 1 parity measurement of up to 2 qubits; \
+             without native parity measurement, a device's ladders take 2 CNOTs"
+        ),
+        "{}",
+        stdout
+    );
+    let (status, stdout, stderr) = cli_on(parity, &["--resources", "--backend", "mock"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "parity measurement (emulated, a CNOT ladder around one readout): 1 parity \
+             measurement of up to 2 qubits; the ladders take 2 CNOTs"
+        ),
+        "{}",
+        stdout
+    );
     let (status, stdout, stderr) = cli_on(gate, &["--resources", "--backend", "mock"]);
     assert_eq!(status, Some(0), "{}", stderr);
     assert!(

@@ -57,6 +57,9 @@ The full lifecycle of a hybrid computation in CQAM:
    Q[src] is consumed. `qmeas`
    measures a single qubit and stores the 0/1 result in an integer register;
    the remaining qubits retain their coherence and the register is not consumed.
+   `qmeasp` measures the joint parity of the qubits a mask selects (a
+   stabilizer measurement): the register keeps each parity sector's
+   superposition.
 5. **Structural operations.** `qptrace` computes the partial trace over
    subsystem B, producing a reduced density matrix. `qreset` resets a single
    qubit to |0>. `qstore` and `qload` move quantum state to and from QMEM via
@@ -386,7 +389,7 @@ in parallel, so treat it as a pessimistic bound.
 A quantum section (from the instruction that prepares a register to the
 `qobserve` that ends it) is resampled from its final distribution only when
 one run of it determines that distribution. A section that draws random
-outcomes cannot be: one with a `qmeas`, a `qreset` or a `qobserve ... sample`
+outcomes cannot be: one with a `qmeas`, a `qmeasp`, a `qreset` or a `qobserve ... sample`
 in it, and every section under the trajectory noise method. Each shot replays
 such a section from where it started. Every shot draws its own measurement
 outcomes and noise from a seed derived from `rng_seed`, the section and the
@@ -630,6 +633,10 @@ everything the simulator does:
   mid-circuit feedback), so a program that uses one while the circuit runs
   (to branch, as a gate's operand, or to print it) stops there with an
   error, instead of being handed a made-up value;
+- `qmeasp` runs as a device without native parity measurement does: CNOTs
+  gather the parity onto the highest selected qubit, it is read out, and
+  the CNOTs are undone (2(k - 1) CNOTs for k qubits, each with its error;
+  the simulator projects exactly);
 - there is no state to inspect, so the ideal decoherence monitor has nothing
   to read: after a quantum operation df is unknown and a branch on it stops
   the program, and a `QuantumError` handler cannot fire (a note says so).

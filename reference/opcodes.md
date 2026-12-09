@@ -32,7 +32,7 @@ decode error at that word's address.
 | QMK | `[opcode:8][dst_q:3][src_q:3][_:4][mask_reg:4][_:10]` | `qhadm`, `qflip`, `qphase` |
 | Q2Q | `[opcode:8][dst_q:3][src_q:3][ctrl_reg:4][tgt_reg:4][_:10]` | `qcnot`, `qcz`, `qswap` |
 | QROT_FMT | `[opcode:8][dst_q:3][src_q:3][qubit_reg:4][axis:2][angle_freg:4][_:8]` | `qrot` |
-| QMEAS_FMT | `[opcode:8][dst_r:4][src_q:3][qubit_reg:4][_:13]` | `qmeas` |
+| QMEAS_FMT | `[opcode:8][dst_r:4][src_q:3][qubit_reg:4][_:13]` | `qmeas`, `qmeasp` (mask_reg in the qubit_reg field) |
 | QTT | `[opcode:8][dst_q:3][src0_q:3][src1_q:3][_:15]` | `qtensor` |
 | QCU | `[opcode:8][dst_q:3][src_q:3][base_addr_reg:4][dim_reg:4][_:10]` | `qcustom` |
 | QMX | `[opcode:8][dst_q:3][base_addr_reg:4][count_reg:4][_:13]` | `qmixed` |
@@ -127,6 +127,7 @@ decode error at that word's address.
 | 0x4D | `qcz`      | Q2Q    | Q[dst] = CZ(Q[src], ctrl=R[ctrl_reg], tgt=R[tgt_reg]) |
 | 0x4E | `qswap`    | Q2Q    | Q[dst] = SWAP(Q[src], a=R[qubit_a_reg], b=R[qubit_b_reg]) |
 | 0x4F | `qmixed`   | QMX    | Q[dst] = sum_i w_i |psi_i><psi_i|; data in CMEM[R[base]], count=R[count] |
+| 0x50 | `qmeasp`   | QMEAS_FMT | R[dst] = parity of the qubits R[mask_reg] selects (0 even, ZF set); Q[src] keeps the projected state; non-destructive |
 | 0x51 | `qprepn`   | QPN    | Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]) |
 | 0x52 | `fsin`     | RR     | F[dst] = sin(F[src]) |
 | 0x53 | `fcos`     | RR     | F[dst] = cos(F[src]) |

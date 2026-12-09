@@ -230,15 +230,20 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
             encode_qrot(op::QROT, *dst, *src, *qubit_reg, u8::from(*axis), *angle_freg)
         }
 
-        // -- QMEAS-format (partial measurement) -----------------------------------
-        Instruction::QMeas { dst_r, src_q, qubit_reg } => {
+        // -- QMEAS-format (partial and parity measurement) ------------------------
+        Instruction::QMeas { dst_r, src_q, qubit_reg: reg }
+        | Instruction::QMeasP { dst_r, src_q, mask_reg: reg } => {
+            let (code, name) = match instr {
+                Instruction::QMeas { .. } => (op::QMEAS, "qubit_reg"),
+                _ => (op::QMEASP, "mask_reg"),
+            };
             validate_reg4(*dst_r, "dst_r")?;
             validate_reg3(*src_q, "src_q")?;
-            validate_reg4(*qubit_reg, "qubit_reg")?;
-            Ok(((op::QMEAS as u32) << 24)
+            validate_reg4(*reg, name)?;
+            Ok(((code as u32) << 24)
                 | ((*dst_r as u32) << 20)
                 | ((*src_q as u32) << 17)
-                | ((*qubit_reg as u32) << 13))
+                | ((*reg as u32) << 13))
         }
 
         // -- QQQ-format (tensor product: 3 Q-register fields) --------------------

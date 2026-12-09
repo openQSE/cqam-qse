@@ -210,7 +210,33 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     let mut lines =
         vec![format!("  measurement feedback ({}): {}", tier, detail), monitor_line(ctx)];
     lines.extend(agreement_line(ctx));
+    lines.extend(parity_line(ctx, feedback));
     lines
+}
+
+/// The gap report's line on parity measurements (`qmeasp`), if the run
+/// made any: on the simulator (`ideal`) the projector itself, on a QPU a
+/// CNOT ladder around one readout, and the CNOTs the ladders take.
+fn parity_line(ctx: &ExecutionContext, ideal: bool) -> Option<String> {
+    let p = &ctx.parity_stats;
+    if p.measurements == 0 {
+        return None;
+    }
+    let (tier, cost) = if ideal {
+        ("ideal, a projector", "without native parity measurement, a device's ladders take")
+    } else {
+        ("emulated, a CNOT ladder around one readout", "the ladders take")
+    };
+    Some(format!(
+        "  parity measurement ({}): {} parity measurement{} of up to {} qubits; {} {} CNOT{}",
+        tier,
+        p.measurements,
+        plural(p.measurements, "s"),
+        p.widest,
+        cost,
+        p.ladder_cnots,
+        plural(p.ladder_cnots, "s")
+    ))
 }
 
 /// The gap report's line on how the predicted monitor's alarms matched the

@@ -100,8 +100,8 @@ inspection, and `qobserve`, `qload` and `qstore` clear them:
 | QF | 4 | Quantum section active: set by preparations and gates, cleared by `qobserve` |
 | SF | 5 | Superposition intended by the last quantum operation |
 | EF | 6 | Entanglement intended by the last quantum operation |
-| DF | 8 | Decohered: set by `qobserve`, `qmeas`, an operation leaving a mixed state, or a quantum jump under the trajectory noise method; cleared by a preparation |
-| CF | 9 | Collapsed: set by `qobserve` and `qmeas`; cleared by `hreduce` and by later quantum operations |
+| DF | 8 | Decohered: set by `qobserve`, `qmeas`, `qmeasp`, an operation leaving a mixed state, or a quantum jump under the trajectory noise method; cleared by a preparation |
+| CF | 9 | Collapsed: set by `qobserve`, `qmeas` and `qmeasp`; cleared by `hreduce` and by later quantum operations |
 | IF | 12 | Interference intended by the last quantum operation |
 | AF | 13 | Atomic section: set on a thread during its turn between `hatms` and `hatme` |
 | NW | 14 | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction applied |
@@ -242,10 +242,24 @@ physical basis and is not supported by the ISA.
   measurement, stores the 0/1 outcome in an integer register. The quantum
   register is updated to the post-measurement state (projected and renormalized)
   but is not fully consumed; remaining qubits retain their coherence.
+- **Parity measurement (`qmeasp`):** Measures the joint parity of the qubits
+  a mask selects (bit i: qubit i), the projective measurement
+  {(I + Z_m)/2, (I - Z_m)/2} with Z_m the product of their Z operators. The
+  outcome, 0 for even parity, goes to an integer register and sets ZF when
+  even. The register keeps the projected state, coherent within the parity
+  sector: on (|00> + |01> + |10> + |11>)/2 even parity leaves
+  (|00> + |11>)/sqrt 2, where measuring both qubits would leave a basis
+  state. A mask selecting no qubit, or one past the register, is an error.
+  The simulator projects exactly; only the readout errs, as a native parity
+  measurement's would. Backends without one (the QPU path) run the trait's
+  default: CNOTs from the other selected qubits onto the highest gather the
+  parity there, it is measured, and the CNOTs are undone, 2(k - 1) CNOTs and
+  one readout for k qubits. The hardware-gap report counts parity
+  measurements and those CNOTs.
 - **Deterministic measurement:** `measure_deterministic()` returns argmax of
   |alpha_k|^2 or rho_kk (for testing only; not exposed as an ISA instruction).
 
-**Measurement tags.** A `qmeas` outcome, and the zf it sets, carry a tag:
+**Measurement tags.** A `qmeas` or `qmeasp` outcome, and the zf it sets, carry a tag:
 the cycle of the measurement. Every R, F, Z and H register, the flags zf,
 nf, of and pf, and every CMEM cell carry a tag, and a value an instruction
 writes takes the join of the tags of what the instruction read: its source
@@ -297,7 +311,7 @@ registers report purity = 1.0 by definition.
 
 Fidelity monitoring: after each quantum operation that leaves a state
 (kernels, gates, `qencode`, `qmixed`, `qtensor`, `qptrace`, `qreset`,
-`qmeas`, `qpreps`/`qprepsm`), the VM reads the register's decoherence
+`qmeas`, `qmeasp`, `qpreps`/`qprepsm`), the VM reads the register's decoherence
 monitor, the one `VmConfig::monitor` selects (`--monitor`):
 
 - `ideal` (the default): its purity, or 0 once its trajectory has jumped.
@@ -373,8 +387,9 @@ modes are destructive: Q[src] is consumed (set to None) and PSW.DF is marked.
 Mode 2 is reserved: a mode 2 word does not decode.
 
 When partial classical information is needed without fully consuming a quantum
-register, use `qmeas` to measure individual qubits. The register is updated to
-the post-measurement (projected) state but is not set to None.
+register, use `qmeas` to measure individual qubits, or `qmeasp` to measure a
+parity of several. The register is updated to the post-measurement
+(projected) state but is not set to None.
 
 ### 6.6 Masked Gate Operations
 
@@ -399,6 +414,7 @@ are silently ignored.
 | `qswap` | SWAP gate: swaps qubits at R[qubit_a_reg] and R[qubit_b_reg]. |
 | `qrot` | Parameterized single-qubit rotation R_axis(theta): axis in {X=0,Y=1,Z=2}, theta from F[angle_freg], qubit from R[qubit_reg]. |
 | `qmeas` | Measure one qubit: R[dst_r] = 0 or 1; Q[src_q] updated to post-measurement state (not consumed). |
+| `qmeasp` | Measure the parity of the qubits R[mask_reg] selects: R[dst_r] = 0 (even, ZF set) or 1; Q[src_q] keeps the projected state (not consumed). |
 
 ### 6.8 Mixed-State Operations
 
@@ -893,6 +909,20 @@ holds for every rule of the move rule (§6.1) below.
   sigma --qmeas(dst_r, src_q, qubit_reg)--> sigma[R[dst_r] := outcome as i64,
                                                     Q[src_q] := qr',
                                                     PC := PC + 1]
+```
+
+**Parity Measurement (`qmeasp`):**
+```
+    Q[src_q] != NULL     m = R[mask_reg] != 0     m < 2^n
+    (outcome, qr') = measure_parity(Q[src_q], m)
+  -------------------------------------------------------
+  sigma --qmeasp(dst_r, src_q, mask_reg)--> sigma[R[dst_r] := outcome as i64,
+                                                     Q[src_q] := qr',
+                                                     PSW.ZF := (outcome == 0),
+                                                     PC := PC + 1]
+
+  P(outcome) = Tr(Pi_outcome rho),  qr' = Pi_outcome rho Pi_outcome / P(outcome),
+  Pi_0 = (I + Z_m)/2,  Pi_1 = (I - Z_m)/2,  Z_m = prod_{i: bit i of m} Z_i
 ```
 
 **CNOT Gate (`qcnot`):**

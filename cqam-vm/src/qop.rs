@@ -11,7 +11,8 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
 use cqam_core::kernel_spec::table_range;
 use cqam_core::quantum_backend::{
-    KernelParams, MonitorReadings, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
+    KernelParams, MonitorReadings, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
+    RegisterOp, parity_qubits,
 };
 use cqam_core::register::{HybridValue, RegFile};
 use cqam_core::tag::MeasTag;
@@ -368,6 +369,37 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             // Old handle consumed by measure_qubit
 
             // The outcome, and zf from it, are tagged with this cycle.
+            let inputs = ctx.iregs.write_tag();
+            ctx.tags_live = true;
+            let feedback = backend.mid_circuit_feedback();
+            ctx.set_write_tag(inputs.join(MeasTag::outcome(ctx.cycle_count, feedback)));
+            ctx.iregs.set(*dst_r, meas.outcome as i64)?;
+            ctx.qregs[*src_q as usize] = Some(new_handle);
+
+            finish_qop(ctx, backend, meas.readings(), (false, false, false));
+            ctx.psw.mark_decohered();
+            ctx.psw.mark_collapsed();
+            ctx.psw.set_zf(meas.outcome == 0);
+            ctx.set_write_tag(inputs);
+            Ok(())
+        }
+
+        Instruction::QMeasP { dst_r, src_q, mask_reg } => {
+            let mask = ctx.iregs.get(*mask_reg)? as u64;
+            let handle = take_required_qreg(ctx, *src_q)?;
+            let n = backend.num_qubits(handle)?;
+            let qubits = match parity_qubits(mask, n, "QMEASP") {
+                Ok(qubits) => qubits.len(),
+                Err(e) => {
+                    ctx.qregs[*src_q as usize] = Some(handle);
+                    return Err(e);
+                }
+            };
+
+            let (new_handle, meas) = backend.measure_parity(handle, mask)?;
+            ctx.parity_stats.count(qubits);
+
+            // As for QMEAS: the outcome, and zf from it, are tagged.
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
             let feedback = backend.mid_circuit_feedback();

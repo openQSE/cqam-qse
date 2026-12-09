@@ -73,7 +73,9 @@ translate to QASM statements. The gates take their qubits from integer
 registers, known at run time, so each becomes a call of a subroutine that
 compares the registers with every qubit index: `qcnot`, `qcz`, `qswap`,
 `qrot`, `qreset` and `qmeas` (`cx_at(q0, R0, R1);`), and the masked gates
-`qhadm`, `qflip` and `qphase` (`h_mask(q0, R2);`). A standalone program
+`qhadm`, `qflip` and `qphase` (`h_mask(q0, R2);`), and the parity
+measurement `qmeasp` (`R0 = int[64](measure_parity(q0, R1));`, a CNOT
+ladder around one measurement). A standalone program
 defines the subroutines it calls. Instructions with no QASM equivalent —
 classical memory, jumps, flag comparisons, threads, hybrid reductions,
 interrupts, host calls, `prob` and `sample` observations and the others
