@@ -448,6 +448,67 @@ are silently ignored.
 | `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. The same register twice is refused, as it would copy the state: a parse error, or a type error at run time from a binary. |
 | `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 9 qubits); otherwise an error. |
 
+### 6.9 Structure Tracking (`qinfo`, `qinfof`)
+
+A QPU cannot report which of a register's qubits are entangled, or which hold
+a definite value: that would take tomography. The program says much of it,
+though, and the VM keeps what it says for each live register, from the
+instructions applied to it and their operands, never from its state, so the
+same on every backend:
+
+- **Blocks**, a partition of its qubits such that no two blocks are
+  entangled. `zero`, `uniform` and the `init` kernel give each qubit its own
+  block; `bell` joins qubits 0 and 1, `ghz` all of them. One-qubit gates
+  change no block, nor do `qpreps` and `qprepsm` (a U3 on each of their
+  qubits). A two-qubit gate joins its qubits' blocks, unless one of them is
+  in a known basis state, where the gate acts on the other alone (a CNOT
+  controlled by a known qubit is X or nothing; a CZ with a known qubit is Z
+  or nothing). A kernel joins the qubits it mixes: `entg` is a CNOT from
+  qubit 0 to qubit 1, `qfft`/`qift` and `diag`/`perm` join their range,
+  `drot` and `phsh` (products of one-qubit phases) nothing, the others the
+  whole register. `qmeasp` joins the masked qubits that are not known. `qmeas` and `qreset` give their qubit a block of its own, `qswap`
+  exchanges two qubits' places, `qtensor` puts its sources' blocks side by
+  side, and `qptrace` keeps its first qubits' blocks. `qencode`, `qmixed` and
+  `qcustom` may entangle anything: one block.
+- **Known qubits**, in a computational basis state whose value the program
+  determines, and their values. `zero` prepares every qubit known as 0 (and
+  `bell` the qubits past the pair); `qflip` flips known values; diagonal
+  operations (`qphase`, `qcz`, Z rotations, `phsh`, `diag`) keep them;
+  `qreset` sets its qubit known as 0; any other operation on a qubit forgets
+  it. A measured qubit is in a basis state, but its value is the outcome,
+  not the program's: it is not known.
+
+The blocks may be coarser than the state's (two CNOTs that undo each other
+still join their qubits; `uniform` followed by H on every qubit is |0...0>,
+not known), never finer: two qubits in different blocks are never entangled.
+`qxch`, `qstore` and `qload` move a register's structure with it; a register
+whose history is not known (none is, in practice) counts as one block,
+nothing known.
+
+`qinfo rD, qS, sel, rA` reads it into R[rD], qubit i at bit i (qubits 0 to
+63): `block` (0) the mask of the qubits in qubit R[rA]'s block, itself
+included, an error if R[rA] is not a qubit of the register; `known` (1) the
+mask of the known qubits; `values` (2) their values, 0 elsewhere. ZF and NF
+are set from the result, as by `imov`. A value computed from a mid-circuit
+outcome that shapes a register's structure (a mask, a qubit index) taints
+it: `qinfo`'s result carries the outcome's measurement tag, so a use of it
+while the outcome's circuit runs is a use of the outcome. `qinfo` is not a
+quantum operation for the outcome-use count or the decoherence monitor, and
+emits no QASM.
+
+`qptrace` uses the blocks: a trace whose kept and dropped qubits share no
+block is **certified** lossless: from a pure state it leaves a pure one, on
+any backend. The hardware-gap report counts the partial traces and the
+certified ones; on the simulator it also checks the others against the
+purity before and after, and counts those that were lossless after all
+(where the tracking was coarser than the state) and those that were not.
+
+`qinfof fD, qS` reads the selected decoherence monitor (§6.3) on Q[qS] now
+into F[fD], in [0, 1]: what `min_purity` is compared with after a quantum
+operation. A monitor with no reading there (the ideal one on a QPU, the
+predicted one without calibration) stops the program with
+`MonitorUnavailable`. It updates no flag.
+
 ## 7. Float Math Instructions
 
 CQAM provides four transcendental float operations for use in angle computations
@@ -944,6 +1005,26 @@ holds for every rule of the move rule (§6.1) below.
 
   P(outcome) = Tr(Pi_outcome rho),  qr' = Pi_outcome rho Pi_outcome / P(outcome),
   Pi_0 = (I + Z_m)/2,  Pi_1 = (I - Z_m)/2,  Z_m = prod_{i: bit i of m} Z_i
+```
+
+**Structure Query (`qinfo`):**
+```
+    Q[src_q] != NULL     S = structure(Q[src_q])  (§6.9)
+    v = block_S(R[arg_reg])  if sel = block,  R[arg_reg] < n
+        known_S              if sel = known
+        values_S             if sel = values
+  -------------------------------------------------------
+  sigma --qinfo(dst_r, src_q, sel, arg_reg)--> sigma[R[dst_r] := v,
+                                                     PSW.ZF := (v == 0),
+                                                     PSW.NF := (v < 0),
+                                                     PC := PC + 1]
+```
+
+**Monitor Query (`qinfof`):**
+```
+    Q[src_q] != NULL     m = monitor(Q[src_q]) defined
+  -------------------------------------------------------
+  sigma --qinfof(dst_f, src_q)--> sigma[F[dst_f] := m, PC := PC + 1]
 ```
 
 **CNOT Gate (`qcnot`):**

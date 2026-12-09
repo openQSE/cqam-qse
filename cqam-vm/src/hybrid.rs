@@ -106,6 +106,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 worker_ctx.monitor_stats = Default::default();
                 worker_ctx.parity_stats = Default::default();
                 worker_ctx.feedforward = ctx.feedforward.for_worker();
+                worker_ctx.structures = Default::default();
 
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
@@ -225,6 +226,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     ctx.monitor_stats.add(&worker.monitor_stats);
                     ctx.parity_stats.add(&worker.parity_stats);
                     ctx.feedforward.join(&worker.feedforward);
+                    ctx.structures.stats.add(&worker.structures.stats);
                 }
                 joined?;
 

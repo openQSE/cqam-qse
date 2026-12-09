@@ -1555,6 +1555,25 @@ fn roundtrip_qmeas_zero_values() {
     assert_eq!(roundtrip(&instr), instr);
 }
 
+#[test]
+fn roundtrip_qinfo_and_qinfof() {
+    for sel in InfoSel::ALL {
+        for instr in [
+            Instruction::QInfo { dst_r: 3, src_q: 5, sel, arg_reg: 9 },
+            Instruction::QInfo { dst_r: 15, src_q: 7, sel, arg_reg: 15 },
+        ] {
+            assert_eq!(roundtrip(&instr), instr);
+        }
+    }
+    let instr = Instruction::QInfoF { dst_f: 14, src_q: 6 };
+    assert_eq!(roundtrip(&instr), instr);
+    // Selectors 3 to 7 are unassigned.
+    let word = (u32::from(op::QINFO) << 24) | (5 << 14);
+    assert!(decode(word).is_err());
+    let labels = HashMap::new();
+    assert!(encode(&Instruction::QInfoF { dst_f: 16, src_q: 0 }, &labels).is_err());
+}
+
 /// qmeasp has qmeas's layout under its own opcode, its mask register where
 /// qmeas has its qubit register.
 #[test]

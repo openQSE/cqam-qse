@@ -6,10 +6,11 @@
 use crate::context::ExecutionContext;
 use crate::decoherence;
 use crate::feedforward;
+use crate::structure;
 use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
+use cqam_core::instruction::{DistId, FileSel, InfoSel, Instruction, KernelId, RotAxis};
 use cqam_core::kernel_spec::table_range;
 use cqam_core::quantum_backend::{
     KernelParams, MonitorReadings, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
@@ -87,8 +88,23 @@ fn finish_qop<B: QuantumBackend + ?Sized>(
 
 /// Execute a quantum instruction using the given backend.
 ///
-/// Returns `Ok(())` on success, or `Err(CqamError)` on runtime errors.
+/// Returns `Ok(())` on success, or `Err(CqamError)` on runtime errors. On
+/// success the registers' tracked structure follows (see
+/// [`crate::structure`]).
 pub fn execute_qop<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    instr: &Instruction,
+    backend: &mut B,
+) -> Result<(), CqamError> {
+    let pending = structure::before(ctx, instr, backend);
+    execute(ctx, instr, backend)?;
+    if let Some(pending) = pending {
+        structure::after(ctx, pending, backend);
+    }
+    Ok(())
+}
+
+fn execute<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
     instr: &Instruction,
     backend: &mut B,
@@ -415,6 +431,41 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             ctx.psw.mark_collapsed();
             ctx.psw.set_zf(meas.outcome == 0);
             ctx.set_write_tag(inputs);
+            Ok(())
+        }
+
+        Instruction::QInfo { dst_r, src_q, sel, arg_reg } => {
+            let handle = require_qreg(ctx, *src_q)?;
+            let n = backend.num_qubits(handle)?;
+            let s = ctx.structures.of(handle, n);
+            let value = match sel {
+                InfoSel::Block => {
+                    let raw = ctx.iregs.get(*arg_reg)?;
+                    let qubit = qubit_arg(raw, n, "QINFO")?;
+                    s.block_mask(qubit).unwrap_or(0)
+                }
+                InfoSel::Known => s.known(),
+                InfoSel::Values => s.values(),
+            } as i64;
+            // The result owes what the structure owes to outcomes.
+            let inputs = ctx.iregs.write_tag();
+            ctx.set_write_tag(inputs.join(s.tag()));
+            ctx.iregs.set(*dst_r, value)?;
+            ctx.set_write_tag(inputs);
+            ctx.psw.update_from_arithmetic(value);
+            Ok(())
+        }
+
+        Instruction::QInfoF { dst_f, src_q } => {
+            let handle = require_qreg(ctx, *src_q)?;
+            let readings = backend.monitor_readings(handle)?;
+            let monitor = ctx.config.monitor;
+            let value = decoherence::reading(monitor, backend.reports_purity(), &readings)
+                .ok_or_else(|| CqamError::MonitorUnavailable {
+                    instruction: instr.to_string(),
+                    monitor: monitor.name().to_string(),
+                })?;
+            ctx.fregs.set(*dst_f, value)?;
             Ok(())
         }
 

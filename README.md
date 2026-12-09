@@ -64,6 +64,10 @@ The full lifecycle of a hybrid computation in CQAM:
    subsystem B, producing a reduced density matrix. `qreset` resets a single
    qubit to |0>. `qstore` and `qload` move quantum state to and from QMEM via
    quantum teleportation (each operation consumes the source and one Bell pair).
+   `qinfo` reads what the program alone says about a register: which qubits
+   may be entangled with a given one, and which are in a basis state the
+   program determines, with their values; `qinfof` reads its decoherence
+   monitor now.
 6. **Classical post-processing.** `hreduce` applies one of 17 reduction
    functions (mean, mode, variance, magnitude, phase, expectation value, etc.)
    to extract a classical scalar from a measurement distribution, depositing it
@@ -280,7 +284,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
-| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
+| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
 | `--verbose` | Print configuration and execution summary |
 | `--version` | Show version |
 | `--help` | Show help message |
@@ -650,7 +654,9 @@ everything the simulator does:
   the simulator projects exactly);
 - there is no state to inspect, so the ideal decoherence monitor has nothing
   to read: after a quantum operation df is unknown and a branch on it stops
-  the program, and a `QuantumError` handler cannot fire (a note says so).
+  the program, as does a `qinfof`, and a `QuantumError` handler cannot fire
+  (a note says so). `qinfo` works on every backend: it reads the program,
+  not the state.
   `--monitor predicted` estimates each register's success probability from
   the device's calibration instead (each operation compiled on its own, its
   native gates' and readouts' errors multiplied), and the trap and df follow

@@ -362,6 +362,33 @@ fn the_gap_report_counts_uses_of_outcomes() {
         "{}",
         stdout
     );
+    // Partial traces: one the blocks certify (|00>, one qubit dropped), one
+    // they cannot (two CNOTs that undo each other still join the qubits),
+    // which the simulator finds lossless and the mock QPU cannot check.
+    let traces = "#! qubits 2\nildi r0, 0\nildi r1, 1\nqprep q2, zero\nqptrace q3, q2, r1\n\
+                  qobserve h1, q3\nqprep q0, zero\nqhadm q0, q0, r1\nqcnot q0, q0, r0, r1\n\
+                  qcnot q0, q0, r0, r1\nqptrace q1, q0, r1\nqobserve h0, q1\nhalt\n";
+    let (status, stdout, stderr) = cli_on(traces, &["--resources"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "structure tracking (emulated, from the program alone): 2 partial traces, 1 \
+             certified lossless by the tracked blocks; of the other 1, 1 lossless after all \
+             (the blocks were coarser than the state), 0 not"
+        ),
+        "{}",
+        stdout
+    );
+    let (status, stdout, stderr) = cli_on(traces, &["--resources", "--backend", "mock"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "structure tracking (emulated, from the program alone): 2 partial traces, 1 \
+             certified lossless by the tracked blocks; the other 1 unchecked (no state to read)"
+        ),
+        "{}",
+        stdout
+    );
     let (status, stdout, stderr) = cli_on(gate, &["--resources", "--backend", "mock"]);
     assert_eq!(status, Some(0), "{}", stderr);
     assert!(

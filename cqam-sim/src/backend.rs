@@ -18,8 +18,8 @@ use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
 use cqam_core::quantum_backend::{
-    DIST_FLOOR, KernelParams, MeasResult, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
-    RegisterOp, check_basis_index, parity_qubits,
+    DIST_FLOOR, KernelParams, MeasResult, MonitorReadings, ObserveResult, QOpResult, QRegHandle,
+    QuantumBackend, RegisterOp, check_basis_index, parity_qubits,
 };
 use cqam_engine::engine::{Capabilities, StateEngine};
 use cqam_engine::prim::Prim;
@@ -1064,6 +1064,17 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
 
     fn clock(&self) -> f64 {
         self.clock
+    }
+
+    fn monitor_readings(&self, handle: QRegHandle) -> Result<MonitorReadings, CqamError> {
+        let purity = self.purity(handle)?;
+        let record = self.record_of(handle);
+        let trajectory = self.noise_method == Some(NoiseMethod::Trajectory);
+        Ok(MonitorReadings {
+            purity,
+            jumps: trajectory.then_some(record.jumps),
+            esp: Some(record.esp),
+        })
     }
 
     fn feedforward_latency(&self) -> f64 {

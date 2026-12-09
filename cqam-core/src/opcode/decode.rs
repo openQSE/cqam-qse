@@ -447,6 +447,20 @@ fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruct
             let qubit_reg = extract_reg4(word, 13);
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
         }
+        // -- QINFO-format: [opcode:8][dst_r:4][src_q:3][sel:3][arg_reg:4][_:10] --
+        op::QINFO => {
+            let dst_r = extract_reg4(word, 20);
+            let src_q = extract_reg3(word, 17);
+            let sel = InfoSel::try_from(((word >> 14) & 0x7) as u8)?;
+            let arg_reg = extract_reg4(word, 10);
+            Ok(Instruction::QInfo { dst_r, src_q, sel, arg_reg })
+        }
+        // -- QINFOF-format: [opcode:8][dst_f:4][src_q:3][_:17] -------------------
+        op::QINFOF => {
+            let dst_f = extract_reg4(word, 20);
+            let src_q = extract_reg3(word, 17);
+            Ok(Instruction::QInfoF { dst_f, src_q })
+        }
         op::QMEASP => {
             let dst_r = extract_reg4(word, 20);
             let src_q = extract_reg3(word, 17);

@@ -246,6 +246,23 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
                 | ((*reg as u32) << 13))
         }
 
+        // -- QINFO and QINFOF formats --------------------------------------------
+        Instruction::QInfo { dst_r, src_q, sel, arg_reg } => {
+            validate_reg4(*dst_r, "dst_r")?;
+            validate_reg3(*src_q, "src_q")?;
+            validate_reg4(*arg_reg, "arg_reg")?;
+            Ok(((op::QINFO as u32) << 24)
+                | ((*dst_r as u32) << 20)
+                | ((*src_q as u32) << 17)
+                | ((u8::from(*sel) as u32) << 14)
+                | ((*arg_reg as u32) << 10))
+        }
+        Instruction::QInfoF { dst_f, src_q } => {
+            validate_reg4(*dst_f, "dst_f")?;
+            validate_reg3(*src_q, "src_q")?;
+            Ok(((op::QINFOF as u32) << 24) | ((*dst_f as u32) << 20) | ((*src_q as u32) << 17))
+        }
+
         // -- QQQ-format (tensor product: 3 Q-register fields) --------------------
         Instruction::QTensor { dst, src0, src1 } => encode_qqq(op::QTENSOR, *dst, *src0, *src1),
 

@@ -169,6 +169,8 @@ pub fn use_kind(ctx: &ExecutionContext, instr: &Instruction, input: MeasTag) -> 
         | Instruction::ZStrx { addr_reg, .. } => {
             ctx.iregs.tag(*addr_reg).is_measured().then_some(UseKind::Address)
         }
+        // Queries of the host's bookkeeping, not of the state.
+        Instruction::QInfo { .. } | Instruction::QInfoF { .. } => None,
         _ if instr.class() == InstrClass::Quantum => Some(UseKind::Quantum),
         _ => None,
     }

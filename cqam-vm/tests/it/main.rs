@@ -23,3 +23,4 @@ mod qpreps_tests;
 mod resource_tests;
 mod spmd_monitor;
 mod spmd_traps;
+mod structure_tracking;

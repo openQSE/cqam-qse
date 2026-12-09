@@ -212,7 +212,39 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     lines.extend(agreement_line(ctx));
     lines.extend(feedforward_line(ctx));
     lines.extend(parity_line(ctx, feedback));
+    lines.extend(structure_line(ctx, feedback));
     lines
+}
+
+/// The gap report's line on structure tracking, if the run traced qubits
+/// out: how many partial traces the tracked blocks certified lossless and,
+/// on the simulator (`exact`), how many of the others were lossless after
+/// all (where the tracking is coarser than the state).
+fn structure_line(ctx: &ExecutionContext, exact: bool) -> Option<String> {
+    let t = &ctx.structures.stats;
+    if t.traces == 0 {
+        return None;
+    }
+    let uncertified = t.traces - t.certified;
+    let rest = if uncertified == 0 {
+        String::new()
+    } else if exact {
+        format!(
+            "; of the other {}, {} lossless after all (the blocks were coarser than the state), \
+             {} not",
+            uncertified, t.lossless_uncertified, t.lossy
+        )
+    } else {
+        format!("; the other {} unchecked (no state to read)", uncertified)
+    };
+    Some(format!(
+        "  structure tracking (emulated, from the program alone): {} partial trace{}, {} \
+         certified lossless by the tracked blocks{}",
+        t.traces,
+        plural(t.traces, "s"),
+        t.certified,
+        rest
+    ))
 }
 
 /// The gap report's line on feedforward latency, if the run reacted to

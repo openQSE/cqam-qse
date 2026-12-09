@@ -614,6 +614,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         | Instruction::QRot { .. }
         | Instruction::QMeas { .. }
         | Instruction::QMeasP { .. }
+        | Instruction::QInfo { .. }
+        | Instruction::QInfoF { .. }
         | Instruction::QTensor { .. }
         | Instruction::QCustom { .. }
         | Instruction::QCz { .. }

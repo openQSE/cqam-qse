@@ -204,6 +204,10 @@ impl fmt::Display for Instruction {
             Instruction::QMeasP { dst_r, src_q, mask_reg } => {
                 write!(f, "qmeasp r{}, q{}, r{}", dst_r, src_q, mask_reg)
             }
+            Instruction::QInfo { dst_r, src_q, sel, arg_reg } => {
+                write!(f, "qinfo r{}, q{}, {}, r{}", dst_r, src_q, sel, arg_reg)
+            }
+            Instruction::QInfoF { dst_f, src_q } => write!(f, "qinfof f{}, q{}", dst_f, src_q),
             Instruction::QTensor { dst, src0, src1 } => {
                 write!(f, "qtensor q{}, q{}, q{}", dst, src0, src1)
             }

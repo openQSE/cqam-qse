@@ -260,6 +260,8 @@ observation does not exist in the ISA.
 | `qload q0, 10` | `// QLOAD q0 from QMEM[10] [no QASM equivalent]` |
 | `qstore q0, 10` | `// QSTORE q0 to QMEM[10] [no QASM equivalent]` |
 | `qxch q0, q1` | `// @cqam.qxch Q0 <-> Q1 [handle swap, no gates]` (no QASM equivalent) |
+| `qinfo r0, q1, known, r2` | `// @cqam.qinfo R0 = known(Q1, R2)` (no QASM equivalent: a query of the VM's bookkeeping) |
+| `qinfof f0, q1` | `// @cqam.qinfof F0 = monitor(Q1)` (no QASM equivalent: a decoherence monitor reading) |
 
 ### 4.15 Hybrid Operations
 

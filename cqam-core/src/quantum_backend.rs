@@ -624,6 +624,15 @@ pub trait QuantumBackend: Send {
         None
     }
 
+    /// What the decoherence monitors read on the state under `handle` now,
+    /// as an operation leaving it would report (`qinfof`). The default
+    /// takes [`Self::purity`] (1 where [`Self::reports_purity`] is false:
+    /// no monitor reads it there) and [`Self::esp`], and no jump record.
+    fn monitor_readings(&self, handle: QRegHandle) -> Result<MonitorReadings, CqamError> {
+        let purity = if self.reports_purity() { self.purity(handle)? } else { 1.0 };
+        Ok(MonitorReadings { purity, jumps: None, esp: self.esp(handle) })
+    }
+
     /// What this backend is, the precision it computes in, and its limits.
     /// Default: "unknown", f64, and [`QuantumBackend::max_qubits`] for
     /// both kinds of state.

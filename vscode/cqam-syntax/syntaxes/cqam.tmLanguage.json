@@ -128,7 +128,7 @@
         },
         {
           "name": "keyword.other.opcode.quantum.cqam",
-          "match": "(?i)\\b(?:QPREPSM|QPREPS|QPREPR|QPREPN|QPREP|QKERNELF|QKERNELZ|QKERNEL|QOBSERVE|QLOAD|QSTORE|QHADM|QFLIP|QPHASE|QCNOT|QCZ|QSWAP|QROT|QMEASP|QMEAS|QTENSOR|QCUSTOM|QENCODE|QMIXED|QPTRACE|QRESET|QXCH)\\b"
+          "match": "(?i)\\b(?:QPREPSM|QPREPS|QPREPR|QPREPN|QPREP|QKERNELF|QKERNELZ|QKERNEL|QOBSERVE|QLOAD|QSTORE|QHADM|QFLIP|QPHASE|QCNOT|QCZ|QSWAP|QROT|QMEASP|QMEAS|QTENSOR|QCUSTOM|QENCODE|QMIXED|QPTRACE|QRESET|QXCH|QINFOF|QINFO)\\b"
         },
         {
           "name": "keyword.other.opcode.hybrid.cqam",
@@ -154,7 +154,7 @@
     },
     "mode-constants": {
       "name": "support.constant.mode.cqam",
-      "match": "(?i)\\b(?:DIST|PROB|SAMPLE)\\b"
+      "match": "(?i)\\b(?:DIST|PROB|SAMPLE|BLOCK|KNOWN|VALUES)\\b"
     },
     "dist-constants": {
       "name": "support.constant.dist.cqam",

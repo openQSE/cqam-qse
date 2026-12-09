@@ -142,6 +142,7 @@ opcode_table! {
     // -- Product state preparation (0x5D-0x5E) --------------------------------
     QPREPS = 0x5D,
     QPREPSM = 0x5E,
+    QINFO = 0x5F,
 
     // -- Configuration query (0x58) -------------------------------------------
     IQCFG = 0x58,
@@ -170,6 +171,9 @@ opcode_table! {
     JMPFN = 0x68,
     JGT = 0x69,
     JLE = 0x6A,
+
+    // -- Quantum queries, float form (0x6B) -----------------------------------
+    QINFOF = 0x6B,
 
     // -- Hybrid operations (0x38-0x3B) ----------------------------------------
     HFORK = 0x38,

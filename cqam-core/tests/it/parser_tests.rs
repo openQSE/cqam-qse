@@ -1543,6 +1543,25 @@ fn test_parse_qmeas_max_regs() {
 }
 
 #[test]
+fn test_parse_qinfo() {
+    let instr = parse_instruction("qinfo r1, q2, block, r3").unwrap();
+    assert_eq!(instr, Instruction::QInfo { dst_r: 1, src_q: 2, sel: InfoSel::Block, arg_reg: 3 });
+    assert_eq!(instr.to_string(), "qinfo r1, q2, block, r3");
+    for (text, sel) in
+        [("KNOWN", InfoSel::Known), ("values", InfoSel::Values), ("1", InfoSel::Known)]
+    {
+        let instr = parse_instruction(&format!("qinfo r0, q0, {text}, r0")).unwrap();
+        assert_eq!(instr, Instruction::QInfo { dst_r: 0, src_q: 0, sel, arg_reg: 0 });
+    }
+    assert!(parse_instruction("qinfo r0, q0, frame, r0").is_err());
+    assert!(parse_instruction("qinfo r0, q0, known").is_err());
+    let instr = parse_instruction("qinfof f2, q1").unwrap();
+    assert_eq!(instr, Instruction::QInfoF { dst_f: 2, src_q: 1 });
+    assert_eq!(instr.to_string(), "qinfof f2, q1");
+    assert!(parse_instruction("qinfof r2, q1").is_err());
+}
+
+#[test]
 fn test_parse_qmeasp() {
     let instr = parse_instruction("qmeasp r4, q2, r5").unwrap();
     assert_eq!(instr, Instruction::QMeasP { dst_r: 4, src_q: 2, mask_reg: 5 });

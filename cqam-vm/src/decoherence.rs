@@ -121,12 +121,9 @@ impl Agreement {
 /// monitors read it and a threshold is set, compare their alarms.
 pub fn update(ctx: &mut ExecutionContext, reports_purity: bool, readings: MonitorReadings) {
     let threshold = ctx.config.min_purity;
-    let ideal = readings.reading(DecoherenceMonitor::Ideal).filter(|_| reports_purity);
-    let predicted = readings.reading(DecoherenceMonitor::Predicted);
-    let reading = match ctx.config.monitor {
-        DecoherenceMonitor::Ideal => ideal,
-        DecoherenceMonitor::Predicted => predicted,
-    };
+    let ideal = reading(DecoherenceMonitor::Ideal, reports_purity, &readings);
+    let predicted = reading(DecoherenceMonitor::Predicted, reports_purity, &readings);
+    let reading = reading(ctx.config.monitor, reports_purity, &readings);
     ctx.monitor_stats.count(reading, threshold);
     if let (Some(ideal), Some(predicted), true) = (ideal, predicted, threshold > 0.0) {
         let cycle = ctx.cycle_count;
@@ -135,6 +132,19 @@ pub fn update(ctx: &mut ExecutionContext, reports_purity: bool, readings: Monito
     match reading {
         Some(reading) => ctx.psw.update_from_qmeta(reading, threshold),
         None => ctx.psw.mark_unmonitored(),
+    }
+}
+
+/// The reading of `monitor` on a state the readings describe, on a backend
+/// that does or does not report purity; `None` if it has none there.
+pub fn reading(
+    monitor: DecoherenceMonitor,
+    reports_purity: bool,
+    readings: &MonitorReadings,
+) -> Option<f64> {
+    match monitor {
+        DecoherenceMonitor::Ideal if !reports_purity => None,
+        monitor => readings.reading(monitor),
     }
 }
 

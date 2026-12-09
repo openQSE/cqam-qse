@@ -473,6 +473,12 @@ fn instruction_lines(instr: &Instruction, config: &EmitConfig, step: &Step) -> V
         Instruction::QXch { qa, qb } => {
             vec![format!("// @cqam.qxch Q{} <-> Q{} [handle swap, no gates]", qa, qb)]
         }
+        Instruction::QInfo { dst_r, src_q, sel, arg_reg } => {
+            vec![format!("// @cqam.qinfo R{} = {}(Q{}, R{})", dst_r, sel, src_q, arg_reg)]
+        }
+        Instruction::QInfoF { dst_f, src_q } => {
+            vec![format!("// @cqam.qinfof F{} = monitor(Q{})", dst_f, src_q)]
+        }
     }
 }
 

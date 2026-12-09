@@ -92,6 +92,11 @@ fn accepts_mixed_file_quantum_operands() {
     );
     assert_eq!(ok("qmeas r1, q0, r2"), Instruction::QMeas { dst_r: 1, src_q: 0, qubit_reg: 2 });
     assert_eq!(ok("qmeasp r1, q0, r2"), Instruction::QMeasP { dst_r: 1, src_q: 0, mask_reg: 2 });
+    assert_eq!(
+        ok("qinfo r1, q0, block, r2"),
+        Instruction::QInfo { dst_r: 1, src_q: 0, sel: InfoSel::Block, arg_reg: 2 }
+    );
+    assert_eq!(ok("qinfof f1, q0"), Instruction::QInfoF { dst_f: 1, src_q: 0 });
     assert_eq!(ok("qpreps q0, z2, 2"), Instruction::QPreps { dst: 0, z_start: 2, count: 2 });
     assert_eq!(
         ok("qprepn q1, bell, r4"),

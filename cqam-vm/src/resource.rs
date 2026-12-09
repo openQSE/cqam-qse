@@ -377,6 +377,11 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
         // QXCH: pure handle swap, zero quantum cost
         Instruction::QXch { .. } => ResourceDelta { time: 1, space: 0, ..Default::default() },
 
+        // QINFO, QINFOF: queries of the host's bookkeeping, no quantum cost
+        Instruction::QInfo { .. } | Instruction::QInfoF { .. } => {
+            ResourceDelta { time: 1, space: 0, ..Default::default() }
+        }
+
         // No-op / labels: zero cost
         Instruction::Nop | Instruction::Label(_) => ResourceDelta::default(),
     }

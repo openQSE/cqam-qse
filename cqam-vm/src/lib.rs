@@ -70,6 +70,7 @@ pub mod psw;
 pub mod qop;
 pub mod resource;
 pub mod step;
+pub mod structure;
 mod sync;
 pub mod tags;
 pub mod thread_pool;

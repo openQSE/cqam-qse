@@ -376,6 +376,22 @@ pub enum Instruction {
     /// a bit past the register, is an error.
     QMeasP { dst_r: u8, src_q: u8, mask_reg: u8 },
 
+    /// Query what the program alone says about a quantum register: its
+    /// tracked structure, kept from the instructions applied to it, never
+    /// from its state (see [`InfoSel`]).
+    ///
+    /// `R[dst_r] = info(Q[src_q], sel, R[arg_reg])`
+    /// ZF/NF are set from the result, as by `imov`. `Q[src_q]` is unchanged.
+    QInfo { dst_r: u8, src_q: u8, sel: InfoSel, arg_reg: u8 },
+
+    /// Read the selected decoherence monitor on a quantum register now.
+    ///
+    /// `F[dst_f] = monitor(Q[src_q])`, in [0, 1]: what the quantum-error
+    /// threshold is compared with (the purity, or 0 after a quantum jump;
+    /// or the estimated success probability). A monitor with no reading on
+    /// the backend is an error (`MonitorUnavailable`). No PSW update.
+    QInfoF { dst_f: u8, src_q: u8 },
+
     /// Tensor product of two quantum registers.
     ///
     /// `Q[dst] = Q[src0] tensor Q[src1]`
@@ -632,6 +648,8 @@ impl Instruction {
             | Instruction::QRot { .. }
             | Instruction::QMeas { .. }
             | Instruction::QMeasP { .. }
+            | Instruction::QInfo { .. }
+            | Instruction::QInfoF { .. }
             | Instruction::QTensor { .. }
             | Instruction::QCustom { .. }
             | Instruction::QMixed { .. }
@@ -807,9 +825,11 @@ impl Instruction {
                 vec![(Q, *dst), (Q, *src), (R, *reg)]
             }
             Instruction::QMeas { dst_r, src_q, qubit_reg: reg }
-            | Instruction::QMeasP { dst_r, src_q, mask_reg: reg } => {
+            | Instruction::QMeasP { dst_r, src_q, mask_reg: reg }
+            | Instruction::QInfo { dst_r, src_q, arg_reg: reg, .. } => {
                 vec![(R, *dst_r), (Q, *src_q), (R, *reg)]
             }
+            Instruction::QInfoF { dst_f, src_q } => vec![(F, *dst_f), (Q, *src_q)],
             Instruction::QTensor { dst, src0, src1 } => vec![(Q, *dst), (Q, *src0), (Q, *src1)],
             Instruction::QXch { qa, qb } => vec![(Q, *qa), (Q, *qb)],
 
@@ -991,10 +1011,12 @@ impl Instruction {
             | Instruction::QPtrace { src, num_qubits_a_reg: reg, .. }
             | Instruction::QReset { src, qubit_reg: reg, .. }
             | Instruction::QMeas { src_q: src, qubit_reg: reg, .. }
-            | Instruction::QMeasP { src_q: src, mask_reg: reg, .. } => {
+            | Instruction::QMeasP { src_q: src, mask_reg: reg, .. }
+            | Instruction::QInfo { src_q: src, arg_reg: reg, .. } => {
                 run(Q, *src, 1);
                 run(R, *reg, 1);
             }
+            Instruction::QInfoF { src_q, .. } => run(Q, *src_q, 1),
             Instruction::QCnot { src, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
             | Instruction::QCz { src, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
             | Instruction::QSwap { src, qubit_a_reg: a, qubit_b_reg: b, .. }
@@ -1549,6 +1571,65 @@ impl ObserveMode {
             ObserveMode::Prob => "prob",
             ObserveMode::Sample => "sample",
         }
+    }
+}
+
+/// What `qinfo` reads of a register's tracked structure. Masks have bit i
+/// for qubit i (qubits 0..64).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum InfoSel {
+    /// The qubits that may be entangled with qubit `R[arg_reg]` (its
+    /// block, itself included). A qubit outside the register is an error.
+    Block = 0,
+    /// The qubits in a computational basis state the program determines.
+    Known = 1,
+    /// Those qubits' values (0 for the others).
+    Values = 2,
+}
+
+impl InfoSel {
+    /// Every selector, by value.
+    pub const ALL: [InfoSel; 3] = [InfoSel::Block, InfoSel::Known, InfoSel::Values];
+
+    /// The text-format name.
+    pub fn name(self) -> &'static str {
+        match self {
+            InfoSel::Block => "block",
+            InfoSel::Known => "known",
+            InfoSel::Values => "values",
+        }
+    }
+
+    /// The selector a name (any case) or number names.
+    pub fn parse(token: &str) -> Option<Self> {
+        let token = token.trim();
+        if let Ok(v) = token.parse::<u8>() {
+            return Self::try_from(v).ok();
+        }
+        Self::ALL.into_iter().find(|s| s.name().eq_ignore_ascii_case(token))
+    }
+}
+
+impl TryFrom<u8> for InfoSel {
+    type Error = CqamError;
+    fn try_from(v: u8) -> Result<Self, CqamError> {
+        Self::ALL
+            .get(usize::from(v))
+            .copied()
+            .ok_or(CqamError::InvalidId { domain: "InfoSel", value: v })
+    }
+}
+
+impl From<InfoSel> for u8 {
+    fn from(v: InfoSel) -> u8 {
+        v as u8
+    }
+}
+
+impl fmt::Display for InfoSel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
     }
 }
 

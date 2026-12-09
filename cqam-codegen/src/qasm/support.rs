@@ -103,6 +103,9 @@ pub(super) fn unsupported(instr: &Instruction, step: &Step) -> Option<String> {
             none("the machine configuration has")
         }
         Instruction::Ecall { .. } => none("a host call has"),
+        Instruction::QInfo { .. } | Instruction::QInfoF { .. } => {
+            none("a query of the VM's bookkeeping or decoherence monitor has")
+        }
         Instruction::ICmp { .. } | Instruction::ICmpI { .. } => none("the PSW flags have"),
         Instruction::Jmp { .. }
         | Instruction::Jif { .. }

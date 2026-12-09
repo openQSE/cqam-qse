@@ -680,6 +680,20 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             let qubit_reg = o.reg(2, RegFile::R)?;
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
         }
+        "QINFO" => {
+            let o = Operands::exactly(&ops, 4, "QINFO", line_num)?;
+            let dst_r = o.reg(0, RegFile::R)?;
+            let src_q = o.reg(1, RegFile::Q)?;
+            let sel = o.value(2, "selector", crate::instruction::InfoSel::parse)?;
+            let arg_reg = o.reg(3, RegFile::R)?;
+            Ok(Instruction::QInfo { dst_r, src_q, sel, arg_reg })
+        }
+        "QINFOF" => {
+            let o = Operands::exactly(&ops, 2, "QINFOF", line_num)?;
+            let dst_f = o.reg(0, RegFile::F)?;
+            let src_q = o.reg(1, RegFile::Q)?;
+            Ok(Instruction::QInfoF { dst_f, src_q })
+        }
         "QMEASP" => {
             let o = Operands::exactly(&ops, 3, "QMEASP", line_num)?;
             let dst_r = o.reg(0, RegFile::R)?;

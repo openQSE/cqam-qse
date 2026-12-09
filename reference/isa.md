@@ -216,6 +216,8 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qcustom` | dst, src, base_reg, dim_reg | Q[dst] = U Q[src] U†, U (dimension R[dim_reg]) read from CMEM at R[base_reg] | QCU |
 | `qmixed` | dst, base_reg, count_reg | Q[dst] = Σ w_i \|ψ_i><ψ_i\|, R[count_reg] weighted states read from CMEM at R[base_reg] | QMX |
 | `qxch` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as `nop` | `q2` |
+| `qinfo` | dst_r, src_q, sel, arg_reg | R[dst_r] = what the program alone says about Q[src_q], by sel: `block` (0), the mask of the qubits that may be entangled with qubit R[arg_reg]; `known` (1), the mask of the qubits in a basis state the program determines; `values` (2), their values. zf and nf as by `imov`; Q[src_q] unchanged; a qubit past the register is an error | QINFO_FMT |
+| `qinfof` | dst_f, src_q | F[dst_f] = the selected decoherence monitor's reading on Q[src_q] now (purity, or 0 after a quantum jump; or the estimated success probability); a monitor with no reading is an error (`MonitorUnavailable`); no PSW update | QINFOF_FMT |
 
 **A state moves; it is never copied.** An instruction that transforms the state
 in Q[src] into Q[dst] (the kernels, the masked gates, `qcnot`, `qcz`, `qswap`, `qrot`,
@@ -223,6 +225,17 @@ in Q[src] into Q[dst] (the kernels, the masked gates, `qcnot`, `qcz`, `qswap`, `
 differs, the state moves: Q[dst] receives the result, its previous state is released,
 and Q[src] is left empty, on every backend. `qkernel qfft, q1, q0, r0, r1` is
 therefore `q1 = QFT(q0)` with q0 consumed; to keep a state, prepare it again.
+
+**Structure queries.** The VM keeps, for each live register, what its
+instructions alone say about it, never reading its state, so the same on every
+backend (spec.md §6.9): a partition of its qubits into blocks no two of which
+are entangled, and the qubits in a computational basis state the program
+determines, with their values. `qinfo` reads it, so a program can skip a
+disentangling step, pick a cheaper protocol, or check its own assumptions. The
+blocks may be coarser than the state's (two CNOTs that undo each other still
+join their qubits), never finer. A value computed from a mid-circuit outcome
+(a mask, a qubit index) that shapes the structure lends its measurement tag to
+`qinfo`'s result.
 
 **`qstore` and `qload` implement quantum teleportation.** Each operation consumes one Bell
 pair from the VM's Bell pair budget (default 256, configurable via `VmConfig`). When a
@@ -317,6 +330,8 @@ following formats.
 | **QPS** | opcode[8] | dst[3] z_start[3] count[3] _[15] | `qpreps` (z_start + 2·count <= 8) |
 | **QPSM** | opcode[8] | dst[3] base_reg[4] count_reg[4] _[13] | `qprepsm` |
 | **`q2`** | opcode[8] | qa[3] qb[3] _[18] | `qxch` |
+| **QINFO_FMT** | opcode[8] | dst_r[4] src_q[3] sel[3] arg_reg[4] _[10] | `qinfo` (sel 3 to 7 do not decode) |
+| **QINFOF_FMT** | opcode[8] | dst_f[4] src_q[3] _[17] | `qinfof` |
 | **L** | opcode[8] | label_id[16] _[8] | `label` pseudo-instruction |
 
 ### 3.2 Opcode byte assignments
@@ -339,6 +354,7 @@ following formats.
 | 0x58 | Qubit-count query (`iqcfg`) |
 | 0x59-0x5C | Thread-identity and atomic section instructions (`iccfg`, `itid`, `hatms`, `hatme`) |
 | 0x5D-0x5E | Product-state preparation (`qpreps`, `qprepsm`) |
+| 0x5F | Structure query (`qinfo`) |
 | 0x60-0x62 | Integer increment/decrement/move (`iinc`, `idec`, `imov`) |
 | 0x63 | Float register move (`fmov`) |
 | 0x64 | Complex register move (`zmov`) |
@@ -348,6 +364,7 @@ following formats.
 | 0x68 | Flag-conditional jump, negated sense (`jmpfn`) |
 | 0x69 | Signed greater-than jump (`jgt`) |
 | 0x6A | Signed less-or-equal jump (`jle`) |
+| 0x6B | Decoherence monitor query (`qinfof`) |
 
 ---
 

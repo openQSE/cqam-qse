@@ -16,6 +16,7 @@ use crate::gaps::ParityStats;
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
+use crate::structure::Structures;
 use crate::tags::{self, OutcomeUses, UseKind};
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
@@ -149,6 +150,10 @@ pub struct ExecutionContext {
     /// When this thread's outcomes were read out, and its reactions to
     /// them (see [`crate::feedforward`]).
     pub feedforward: Feedforward,
+
+    /// What the program alone says about each live register (see
+    /// [`crate::structure`]).
+    pub structures: Structures,
 }
 
 impl ExecutionContext {
@@ -189,6 +194,7 @@ impl ExecutionContext {
             monitor_stats: MonitorStats::default(),
             parity_stats: ParityStats::default(),
             feedforward: Feedforward::default(),
+            structures: Structures::default(),
             program,
         };
         ctx.resolve_labels();
