@@ -1567,7 +1567,14 @@ fn roundtrip_qinfo_and_qinfof() {
     }
     let instr = Instruction::QInfoF { dst_f: 14, src_q: 6 };
     assert_eq!(roundtrip(&instr), instr);
-    // Selectors 3 to 7 are unassigned.
+    for instr in [
+        Instruction::QFrame { src_q: 7, x_reg: 15, z_reg: 0 },
+        Instruction::QFrame { src_q: 0, x_reg: 0, z_reg: 15 },
+        Instruction::QFrame { src_q: 3, x_reg: 9, z_reg: 4 },
+    ] {
+        assert_eq!(roundtrip(&instr), instr);
+    }
+    // Selectors 5 to 7 are unassigned.
     let word = (u32::from(op::QINFO) << 24) | (5 << 14);
     assert!(decode(word).is_err());
     let labels = HashMap::new();

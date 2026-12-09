@@ -172,8 +172,9 @@ opcode_table! {
     JGT = 0x69,
     JLE = 0x6A,
 
-    // -- Quantum queries, float form (0x6B) -----------------------------------
+    // -- Quantum queries, float form, and the Pauli frame (0x6B-0x6C) --------
     QINFOF = 0x6B,
+    QFRAME = 0x6C,
 
     // -- Hybrid operations (0x38-0x3B) ----------------------------------------
     HFORK = 0x38,

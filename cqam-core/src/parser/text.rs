@@ -688,6 +688,13 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             let arg_reg = o.reg(3, RegFile::R)?;
             Ok(Instruction::QInfo { dst_r, src_q, sel, arg_reg })
         }
+        "QFRAME" => {
+            let o = Operands::exactly(&ops, 3, "QFRAME", line_num)?;
+            let src_q = o.reg(0, RegFile::Q)?;
+            let x_reg = o.reg(1, RegFile::R)?;
+            let z_reg = o.reg(2, RegFile::R)?;
+            Ok(Instruction::QFrame { src_q, x_reg, z_reg })
+        }
         "QINFOF" => {
             let o = Operands::exactly(&ops, 2, "QINFOF", line_num)?;
             let dst_f = o.reg(0, RegFile::F)?;

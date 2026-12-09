@@ -109,7 +109,7 @@ syn keyword cqamQuantumOp QCNOT QCZ QSWAP QROT QCUSTOM
 " =============================================================================
 syn keyword cqamQuantumOp QOBSERVE QMEAS QMEASP QRESET
 syn keyword cqamQuantumOp QTENSOR QPTRACE QSTORE QLOAD
-syn keyword cqamQuantumOp QXCH QINFO QINFOF
+syn keyword cqamQuantumOp QXCH QINFO QINFOF QFRAME
 
 " =============================================================================
 " Hybrid register operations
@@ -143,7 +143,7 @@ syn keyword cqamKernelId  DROT PHSH CTLU DIAG PERM
 " Observe modes and qinfo selectors
 " =============================================================================
 syn keyword cqamMode      DIST PROB SAMPLE
-syn keyword cqamMode      BLOCK KNOWN VALUES
+syn keyword cqamMode      BLOCK KNOWN VALUES XFRAME ZFRAME
 
 " =============================================================================
 " HREDUCE functions

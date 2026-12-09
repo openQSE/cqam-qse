@@ -42,8 +42,9 @@ decode error at that word's address.
 | QPS | `[opcode:8][dst_q:3][z_start:3][count:3][_:15]` | `qpreps` (z_start + 2*count <= 8) |
 | QPSM | `[opcode:8][dst_q:3][r_base:4][r_count:4][_:13]` | `qprepsm` |
 | `q2` | `[opcode:8][qa:3][qb:3][_:18]` | `qxch` |
-| QINFO_FMT | `[opcode:8][dst_r:4][src_q:3][sel:3][arg_reg:4][_:10]` | `qinfo` (sel 0 block, 1 known, 2 values; 3 to 7 do not decode) |
+| QINFO_FMT | `[opcode:8][dst_r:4][src_q:3][sel:3][arg_reg:4][_:10]` | `qinfo` (sel 0 block, 1 known, 2 values, 3 xframe, 4 zframe; 5 to 7 do not decode) |
 | QINFOF_FMT | `[opcode:8][dst_f:4][src_q:3][_:17]` | `qinfof` |
+| QFRAME_FMT | `[opcode:8][src_q:3][x_reg:4][z_reg:4][_:13]` | `qframe` |
 | L | `[opcode:8][label_id:16][_:8]` | `label` pseudo |
 
 ## 3. Opcode Table
@@ -144,7 +145,7 @@ decode error at that word's address.
 | 0x5C | `hatme`    | N      | Atomic section end: next thread's turn; the last commits the snapshot; barrier resume |
 | 0x5D | `qpreps`   | QPS    | Product state on qubits 0..count of Q[dst] from amplitude pairs Z[z_start + 2i], Z[z_start + 2i + 1] (z0-z7) |
 | 0x5E | `qprepsm`  | QPSM   | Product state on R[count_reg] qubits of Q[dst] from four CMEM cells per qubit at R[base_reg] + 4i |
-| 0x5F | `qinfo`    | QINFO_FMT | R[dst] = tracked structure of Q[src] by sel (block of qubit R[arg_reg], known qubits, their values); ZF/NF updated; Q[src] unchanged |
+| 0x5F | `qinfo`    | QINFO_FMT | R[dst] = tracked structure of Q[src] by sel (block of qubit R[arg_reg], known qubits, their values, the Pauli frame's x or z bits); ZF/NF updated; Q[src] unchanged |
 | 0x60 | `iinc`     | RR     | R[dst] = R[src] + 1; ZF/NF/OF updated |
 | 0x61 | `idec`     | RR     | R[dst] = R[src] - 1; ZF/NF/OF updated |
 | 0x62 | `imov`     | RR     | R[dst] = R[src]; ZF/NF updated, OF cleared |
@@ -157,8 +158,9 @@ decode error at that word's address.
 | 0x69 | `jgt`      | J      | if ZF=0 AND NF==OF: PC = addr24 (signed greater-than) |
 | 0x6A | `jle`      | J      | if ZF=1 OR NF!=OF: PC = addr24 (signed less-or-equal) |
 | 0x6B | `qinfof`   | QINFOF_FMT | F[dst] = the selected decoherence monitor's reading on Q[src]; no PSW update |
+| 0x6C | `qframe`   | QFRAME_FMT | Q[src]'s Pauli frame ^= (x: R[x_reg], z: R[z_reg]); the state is unchanged; no PSW update |
 
-Unassigned: 0x3F, 0x6C-0xFF.
+Unassigned: 0x3F, 0x6D-0xFF.
 
 ## 4. Distribution IDs (`qprep` / `qprepr` / `qprepn` dist field)
 

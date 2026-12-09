@@ -263,6 +263,16 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
             Ok(((op::QINFOF as u32) << 24) | ((*dst_f as u32) << 20) | ((*src_q as u32) << 17))
         }
 
+        Instruction::QFrame { src_q, x_reg, z_reg } => {
+            validate_reg3(*src_q, "src_q")?;
+            validate_reg4(*x_reg, "x_reg")?;
+            validate_reg4(*z_reg, "z_reg")?;
+            Ok(((op::QFRAME as u32) << 24)
+                | ((*src_q as u32) << 21)
+                | ((*x_reg as u32) << 17)
+                | ((*z_reg as u32) << 13))
+        }
+
         // -- QQQ-format (tensor product: 3 Q-register fields) --------------------
         Instruction::QTensor { dst, src0, src1 } => encode_qqq(op::QTENSOR, *dst, *src0, *src1),
 

@@ -216,7 +216,8 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qcustom` | dst, src, base_reg, dim_reg | Q[dst] = U Q[src] U†, U (dimension R[dim_reg]) read from CMEM at R[base_reg] | QCU |
 | `qmixed` | dst, base_reg, count_reg | Q[dst] = Σ w_i \|ψ_i><ψ_i\|, R[count_reg] weighted states read from CMEM at R[base_reg] | QMX |
 | `qxch` | qa, qb | Swap Q-file handles between Q[qa] and Q[qb]; zero-cost, no gates emitted; self-swap encodes as `nop` | `q2` |
-| `qinfo` | dst_r, src_q, sel, arg_reg | R[dst_r] = what the program alone says about Q[src_q], by sel: `block` (0), the mask of the qubits that may be entangled with qubit R[arg_reg]; `known` (1), the mask of the qubits in a basis state the program determines; `values` (2), their values. zf and nf as by `imov`; Q[src_q] unchanged; a qubit past the register is an error | QINFO_FMT |
+| `qinfo` | dst_r, src_q, sel, arg_reg | R[dst_r] = what the program alone says about Q[src_q], by sel: `block` (0), the mask of the qubits that may be entangled with qubit R[arg_reg]; `known` (1), the mask of the qubits in a basis state the program determines; `values` (2), their values; `xframe` (3) and `zframe` (4), the Pauli frame's x and z bits. zf and nf as by `imov`; Q[src_q] unchanged; a qubit past the register is an error | QINFO_FMT |
+| `qframe` | src_q, x_reg, z_reg | Record the Paulis X^R[x_reg] Z^R[z_reg] (bit i: qubit i) in Q[src_q]'s Pauli frame instead of applying them: they act on its results as if applied; a bit past the register is an error; no PSW update | QFRAME_FMT |
 | `qinfof` | dst_f, src_q | F[dst_f] = the selected decoherence monitor's reading on Q[src_q] now (purity, or 0 after a quantum jump; or the estimated success probability); a monitor with no reading is an error (`MonitorUnavailable`); no PSW update | QINFOF_FMT |
 
 **A state moves; it is never copied.** An instruction that transforms the state
@@ -236,6 +237,16 @@ blocks may be coarser than the state's (two CNOTs that undo each other still
 join their qubits), never finer. A value computed from a mid-circuit outcome
 (a mask, a qubit index) that shapes the structure lends its measurement tag to
 `qinfo`'s result.
+
+**The Pauli frame.** `qframe` keeps a correction, X and Z on the qubits two
+masks select, as bits instead of gates (spec.md §6.10). Clifford gates carry
+it through (`qhadm`, `qcnot`, `qcz`, `qswap`, `qflip`, `qphase`, `entg`),
+measurements read through it (`qmeas`, `qmeasp`, `qobserve`), a rotation
+under it runs by -theta, and any other operation applies it first, as gates.
+Applied or kept, the results are the same; kept, a correction that depends on
+an outcome waits for it only where a rotation or such an operation needs it,
+and needs no mid-circuit feedback otherwise. The values `qinfo` reads are the
+state's, before the frame: the program's are `values` XOR `xframe`.
 
 **`qstore` and `qload` implement quantum teleportation.** Each operation consumes one Bell
 pair from the VM's Bell pair budget (default 256, configurable via `VmConfig`). When a
@@ -330,8 +341,9 @@ following formats.
 | **QPS** | opcode[8] | dst[3] z_start[3] count[3] _[15] | `qpreps` (z_start + 2·count <= 8) |
 | **QPSM** | opcode[8] | dst[3] base_reg[4] count_reg[4] _[13] | `qprepsm` |
 | **`q2`** | opcode[8] | qa[3] qb[3] _[18] | `qxch` |
-| **QINFO_FMT** | opcode[8] | dst_r[4] src_q[3] sel[3] arg_reg[4] _[10] | `qinfo` (sel 3 to 7 do not decode) |
+| **QINFO_FMT** | opcode[8] | dst_r[4] src_q[3] sel[3] arg_reg[4] _[10] | `qinfo` (sel 5 to 7 do not decode) |
 | **QINFOF_FMT** | opcode[8] | dst_f[4] src_q[3] _[17] | `qinfof` |
+| **QFRAME_FMT** | opcode[8] | src_q[3] x_reg[4] z_reg[4] _[13] | `qframe` |
 | **L** | opcode[8] | label_id[16] _[8] | `label` pseudo-instruction |
 
 ### 3.2 Opcode byte assignments
@@ -365,6 +377,7 @@ following formats.
 | 0x69 | Signed greater-than jump (`jgt`) |
 | 0x6A | Signed less-or-equal jump (`jle`) |
 | 0x6B | Decoherence monitor query (`qinfof`) |
+| 0x6C | Pauli frame correction (`qframe`) |
 
 ---
 

@@ -342,7 +342,8 @@ fn instruction_lines(instr: &Instruction, config: &EmitConfig, step: &Step) -> V
         | Instruction::QMeasP { .. }
         | Instruction::QCz { .. }
         | Instruction::QSwap { .. }
-        | Instruction::QReset { .. } => {
+        | Instruction::QReset { .. }
+        | Instruction::QFrame { .. } => {
             let kind = Indexed::of(instr).expect("a gate on indexed qubits");
             vec![kind.call(instr, reg(Indexed::register(instr)), config.register_qubits())]
         }

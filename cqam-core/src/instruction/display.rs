@@ -208,6 +208,9 @@ impl fmt::Display for Instruction {
                 write!(f, "qinfo r{}, q{}, {}, r{}", dst_r, src_q, sel, arg_reg)
             }
             Instruction::QInfoF { dst_f, src_q } => write!(f, "qinfof f{}, q{}", dst_f, src_q),
+            Instruction::QFrame { src_q, x_reg, z_reg } => {
+                write!(f, "qframe q{}, r{}, r{}", src_q, x_reg, z_reg)
+            }
             Instruction::QTensor { dst, src0, src1 } => {
                 write!(f, "qtensor q{}, q{}, q{}", dst, src0, src1)
             }

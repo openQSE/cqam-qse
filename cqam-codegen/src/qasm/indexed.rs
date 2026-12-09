@@ -73,6 +73,7 @@ pub(super) enum Indexed {
     HMask,
     XMask,
     ZMask,
+    Frame,
 }
 
 impl Indexed {
@@ -91,6 +92,7 @@ impl Indexed {
             Instruction::QHadM { .. } => Indexed::HMask,
             Instruction::QFlip { .. } => Indexed::XMask,
             Instruction::QPhase { .. } => Indexed::ZMask,
+            Instruction::QFrame { .. } => Indexed::Frame,
             _ => return None,
         })
     }
@@ -110,6 +112,7 @@ impl Indexed {
             Indexed::HMask => "h_mask",
             Indexed::XMask => "x_mask",
             Indexed::ZMask => "z_mask",
+            Indexed::Frame => "pauli_frame",
         }
     }
 
@@ -193,6 +196,26 @@ impl Indexed {
                 lines.push("}".to_string());
                 return lines;
             }
+            Indexed::Frame => {
+                // The frame's corrections, applied at once: Z where z has a
+                // bit, then X where x has one. A bit past the register (a
+                // negative mask has bit 63) is refused, as the VM refuses it.
+                let refused = |m: &str| match qubits {
+                    0..63 => format!("{m} < 0 || {m} >= {}", 1u64 << qubits),
+                    63 => format!("{m} < 0"),
+                    _ => "false".to_string(),
+                };
+                let cases = (0..qubits.min(64))
+                    .flat_map(|i| {
+                        [
+                            format!("if (((z >> {i}) & 1) == 1) {{ z q[{i}]; }}"),
+                            format!("if (((x >> {i}) & 1) == 1) {{ x q[{i}]; }}"),
+                        ]
+                    })
+                    .collect();
+                let refused = format!("{} || {}", refused("x"), refused("z"));
+                ("int[64] x, int[64] z", Some(refused), cases)
+            }
             Indexed::HMask | Indexed::XMask | Indexed::ZMask => {
                 // Bit i of the mask selects qubit i; a 64-bit mask reaches
                 // qubits 0 to 63.
@@ -222,6 +245,7 @@ impl Indexed {
             | Instruction::QHadM { dst, .. }
             | Instruction::QFlip { dst, .. }
             | Instruction::QPhase { dst, .. } => dst,
+            Instruction::QFrame { src_q, .. } => src_q,
             _ => unreachable!("Indexed::of names only these instructions"),
         }
     }
@@ -248,6 +272,7 @@ impl Indexed {
             Instruction::QHadM { mask_reg, .. }
             | Instruction::QFlip { mask_reg, .. }
             | Instruction::QPhase { mask_reg, .. } => format!("{name}({q}, R{mask_reg});"),
+            Instruction::QFrame { x_reg, z_reg, .. } => format!("{name}({q}, R{x_reg}, R{z_reg});"),
             _ => unreachable!("Indexed::of names only these instructions"),
         }
     }

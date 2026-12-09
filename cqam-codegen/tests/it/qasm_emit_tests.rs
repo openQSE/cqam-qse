@@ -1523,6 +1523,7 @@ fn test_indexed_gates_are_calls() {
             Instruction::QMeasP { dst_r: 7, src_q: 2, mask_reg: 1 },
             "R7 = int[64](measure_parity(q2, R1));",
         ),
+        (Instruction::QFrame { src_q: 1, x_reg: 4, z_reg: 5 }, "pauli_frame(q1, R4, R5);"),
         (Instruction::QHadM { dst: 0, src: 0, mask_reg: 6 }, "h_mask(q0, R6);"),
         (Instruction::QFlip { dst: 0, src: 0, mask_reg: 6 }, "x_mask(q0, R6);"),
         (Instruction::QPhase { dst: 0, src: 0, mask_reg: 6 }, "z_mask(q0, R6);"),
@@ -1568,6 +1569,26 @@ fn test_gate_subroutines() {
     assert!(definitions.contains("    if (((m >> 2) & 1) == 1) { x q[2]; }\n}"), "{definitions}");
     assert!(!definitions.contains("cz_at") && !definitions.contains("h_mask"));
     assert_eq!(emit_gate_definitions(&program, &EmitConfig::fragment()), "");
+}
+
+/// A Pauli frame's corrections are applied at once: the same results, as
+/// the frame stands for them. A mask past the register ends the program,
+/// as it stops the VM.
+#[test]
+fn test_pauli_frame_subroutine() {
+    use cqam_codegen::qasm::emit_gate_definitions;
+    let program = parse_program("qframe q0, r1, r2\n").unwrap().instructions;
+    let config = EmitConfig { qubits: Some(2), ..EmitConfig::standalone() };
+    let expected = "\
+def pauli_frame(qubit[2] q, int[64] x, int[64] z) {
+    if (x < 0 || x >= 4 || z < 0 || z >= 4) { end; }
+    if (((z >> 0) & 1) == 1) { z q[0]; }
+    if (((x >> 0) & 1) == 1) { x q[0]; }
+    if (((z >> 1) & 1) == 1) { z q[1]; }
+    if (((x >> 1) & 1) == 1) { x q[1]; }
+}";
+    let definitions = emit_gate_definitions(&program, &config);
+    assert!(definitions.contains(expected), "{definitions}");
 }
 
 /// A parity is measured as on a device without native parity measurement:

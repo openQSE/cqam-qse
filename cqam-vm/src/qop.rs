@@ -6,11 +6,14 @@
 use crate::context::ExecutionContext;
 use crate::decoherence;
 use crate::feedforward;
+use crate::frame;
 use crate::structure;
 use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{DistId, FileSel, InfoSel, Instruction, KernelId, RotAxis};
+use cqam_core::instruction::{
+    DistId, FileSel, InfoSel, Instruction, KernelId, ObserveMode, RotAxis,
+};
 use cqam_core::kernel_spec::table_range;
 use cqam_core::quantum_backend::{
     KernelParams, MonitorReadings, ObserveResult, QOpResult, QRegHandle, QuantumBackend,
@@ -96,6 +99,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
     instr: &Instruction,
     backend: &mut B,
 ) -> Result<(), CqamError> {
+    frame::flush_before(ctx, instr, backend)?;
     let pending = structure::before(ctx, instr, backend);
     execute(ctx, instr, backend)?;
     if let Some(pending) = pending {
@@ -168,14 +172,32 @@ fn execute<B: QuantumBackend + ?Sized>(
             let handle = take_required_qreg(ctx, *src_q)?;
             let c0 = ctx.iregs.get(*ctx0)? as usize;
             let c1 = ctx.iregs.get(*ctx1)? as usize;
+            // The frame's X relabels the basis states (its Z is a phase).
+            let n = backend.num_qubits(handle)?;
+            let flip = frame::index_mask(frame::of(ctx, handle, n).x, n);
+            let c0 = if *mode == ObserveMode::Prob { c0 ^ flip as usize } else { c0 };
             let obs_result = backend.observe(handle, *mode, c0, c1)?;
             // observe consumes the handle; no need to release
+            if flip != 0 {
+                ctx.structures.frame_stats.outcomes += 1;
+            }
 
+            let relabel = |pairs: Vec<(u64, f64)>| -> Vec<(u64, f64)> {
+                let mut pairs: Vec<(u64, f64)> =
+                    pairs.into_iter().map(|(k, p)| (k ^ flip, p)).collect();
+                pairs.sort_by_key(|&(k, _)| k);
+                pairs
+            };
             let hval = match obs_result {
+                ObserveResult::Dist(pairs) if flip != 0 => HybridValue::Dist(relabel(pairs)),
                 ObserveResult::Dist(pairs) => HybridValue::Dist(pairs),
+                ObserveResult::DeviceDist(dist) if flip != 0 => {
+                    HybridValue::Dist(relabel(dist.0.read()?))
+                }
                 ObserveResult::DeviceDist(dist) => HybridValue::DeviceDist(dist),
                 ObserveResult::Prob(p) => HybridValue::Float(p),
                 ObserveResult::Sample(k) => {
+                    let k = k ^ flip as i64;
                     ctx.psw.set_zf(k == 0);
                     HybridValue::Int(k)
                 }
@@ -350,6 +372,7 @@ fn execute<B: QuantumBackend + ?Sized>(
             let handle = require_qreg(ctx, *src)?;
             let n = backend.num_qubits(handle)?;
             let qubit = qubit_arg(qubit_raw, n, "QROT")?;
+            let theta = frame::rotation(ctx, backend, instr, (handle, qubit), *axis, theta)?;
 
             let gate = match *axis {
                 RotAxis::X => Gate1q::Rx(Param::Resolved(theta)),
@@ -382,15 +405,21 @@ fn execute<B: QuantumBackend + ?Sized>(
                 }
             };
 
-            let (new_handle, meas) = backend.measure_qubit(handle, qubit)?;
+            let pauli = frame::of(ctx, handle, n);
+            let (new_handle, mut meas) = backend.measure_qubit(handle, qubit)?;
             // Old handle consumed by measure_qubit
             feedforward::measured(ctx, ctx.cycle_count, backend.clock());
+            let qubit_mask = 1u64.checked_shl(u32::from(qubit)).unwrap_or(0);
+            meas.outcome = frame::correct_outcome(ctx, meas.outcome, pauli.x, qubit_mask);
 
-            // The outcome, and zf from it, are tagged with this cycle.
+            // The outcome, and zf from it, are tagged with this cycle (and
+            // owe the frame's outcomes).
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
             let feedback = backend.mid_circuit_feedback();
-            ctx.set_write_tag(inputs.join(MeasTag::outcome(ctx.cycle_count, feedback)));
+            let outcome_tag =
+                MeasTag::outcome(ctx.cycle_count, feedback).join(pauli.tag_of_x(qubit_mask));
+            ctx.set_write_tag(inputs.join(outcome_tag));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
@@ -414,15 +443,19 @@ fn execute<B: QuantumBackend + ?Sized>(
                 }
             };
 
-            let (new_handle, meas) = backend.measure_parity(handle, mask)?;
+            let pauli = frame::of(ctx, handle, n);
+            let (new_handle, mut meas) = backend.measure_parity(handle, mask)?;
             ctx.parity_stats.count(qubits);
             feedforward::measured(ctx, ctx.cycle_count, backend.clock());
+            meas.outcome = frame::correct_outcome(ctx, meas.outcome, pauli.x, mask);
 
             // As for QMEAS: the outcome, and zf from it, are tagged.
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
             let feedback = backend.mid_circuit_feedback();
-            ctx.set_write_tag(inputs.join(MeasTag::outcome(ctx.cycle_count, feedback)));
+            let outcome_tag =
+                MeasTag::outcome(ctx.cycle_count, feedback).join(pauli.tag_of_x(mask));
+            ctx.set_write_tag(inputs.join(outcome_tag));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
@@ -446,13 +479,31 @@ fn execute<B: QuantumBackend + ?Sized>(
                 }
                 InfoSel::Known => s.known(),
                 InfoSel::Values => s.values(),
+                InfoSel::XFrame => s.frame().x,
+                InfoSel::ZFrame => s.frame().z,
             } as i64;
-            // The result owes what the structure owes to outcomes.
+            // The result owes what the structure owes to outcomes, and the
+            // frame's bits what the frame owes.
+            let owed = match sel {
+                InfoSel::XFrame | InfoSel::ZFrame => s.tag().join(s.frame().tag),
+                _ => s.tag(),
+            };
             let inputs = ctx.iregs.write_tag();
-            ctx.set_write_tag(inputs.join(s.tag()));
+            ctx.set_write_tag(inputs.join(owed));
             ctx.iregs.set(*dst_r, value)?;
             ctx.set_write_tag(inputs);
             ctx.psw.update_from_arithmetic(value);
+            Ok(())
+        }
+
+        Instruction::QFrame { src_q, x_reg, z_reg } => {
+            let handle = require_qreg(ctx, *src_q)?;
+            let n = backend.num_qubits(handle)?;
+            let x = ctx.iregs.get(*x_reg)? as u64;
+            let z = ctx.iregs.get(*z_reg)? as u64;
+            frame::check_masks(x, z, n)?;
+            // The frame itself changes with the structure (crate::structure).
+            ctx.structures.frame_stats.corrections += 1;
             Ok(())
         }
 

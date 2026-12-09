@@ -97,6 +97,7 @@ fn accepts_mixed_file_quantum_operands() {
         Instruction::QInfo { dst_r: 1, src_q: 0, sel: InfoSel::Block, arg_reg: 2 }
     );
     assert_eq!(ok("qinfof f1, q0"), Instruction::QInfoF { dst_f: 1, src_q: 0 });
+    assert_eq!(ok("qframe q1, r2, r3"), Instruction::QFrame { src_q: 1, x_reg: 2, z_reg: 3 });
     assert_eq!(ok("qpreps q0, z2, 2"), Instruction::QPreps { dst: 0, z_start: 2, count: 2 });
     assert_eq!(
         ok("qprepn q1, bell, r4"),

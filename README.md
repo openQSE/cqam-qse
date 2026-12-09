@@ -67,7 +67,10 @@ The full lifecycle of a hybrid computation in CQAM:
    `qinfo` reads what the program alone says about a register: which qubits
    may be entangled with a given one, and which are in a basis state the
    program determines, with their values; `qinfof` reads its decoherence
-   monitor now.
+   monitor now. `qframe` keeps a Pauli correction as bits, in the register's
+   Pauli frame, instead of applying it: Clifford gates carry it and
+   measurements read through it, so an outcome-dependent correction needs
+   no mid-circuit feedback until an operation that cannot pass it.
 6. **Classical post-processing.** `hreduce` applies one of 17 reduction
    functions (mean, mode, variance, magnitude, phase, expectation value, etc.)
    to extract a classical scalar from a measurement distribution, depositing it
@@ -284,7 +287,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
-| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
+| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; the Pauli frame's corrections and the reactions it could not avoid; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
 | `--verbose` | Print configuration and execution summary |
 | `--version` | Show version |
 | `--help` | Show help message |
@@ -656,7 +659,11 @@ everything the simulator does:
   to read: after a quantum operation df is unknown and a branch on it stops
   the program, as does a `qinfof`, and a `QuantumError` handler cannot fire
   (a note says so). `qinfo` works on every backend: it reads the program,
-  not the state.
+  not the state;
+- a correction kept in the Pauli frame (`qframe`) needs no feedback while
+  Clifford gates and measurements follow; a rotation or another operation
+  that must wait for its outcomes stops the program there, as a branch
+  would;
   `--monitor predicted` estimates each register's success probability from
   the device's calibration instead (each operation compiled on its own, its
   native gates' and readouts' errors multiplied), and the trap and df follow

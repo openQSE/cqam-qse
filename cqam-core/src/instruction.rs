@@ -392,6 +392,15 @@ pub enum Instruction {
     /// the backend is an error (`MonitorUnavailable`). No PSW update.
     QInfoF { dst_f: u8, src_q: u8 },
 
+    /// Record Pauli corrections in a quantum register's Pauli frame instead
+    /// of applying them: the frame's x bits ^= `R[x_reg]`, its z bits ^=
+    /// `R[z_reg]` (bit i: qubit i). The register then stands for
+    /// X^x Z^z applied to its state. Clifford gates carry the frame through,
+    /// measurements correct their outcomes by it, and an operation it cannot
+    /// pass applies it first (see the VM's `frame` module). `Q[src_q]`'s
+    /// state is unchanged; no PSW update.
+    QFrame { src_q: u8, x_reg: u8, z_reg: u8 },
+
     /// Tensor product of two quantum registers.
     ///
     /// `Q[dst] = Q[src0] tensor Q[src1]`
@@ -650,6 +659,7 @@ impl Instruction {
             | Instruction::QMeasP { .. }
             | Instruction::QInfo { .. }
             | Instruction::QInfoF { .. }
+            | Instruction::QFrame { .. }
             | Instruction::QTensor { .. }
             | Instruction::QCustom { .. }
             | Instruction::QMixed { .. }
@@ -830,6 +840,9 @@ impl Instruction {
                 vec![(R, *dst_r), (Q, *src_q), (R, *reg)]
             }
             Instruction::QInfoF { dst_f, src_q } => vec![(F, *dst_f), (Q, *src_q)],
+            Instruction::QFrame { src_q, x_reg, z_reg } => {
+                vec![(Q, *src_q), (R, *x_reg), (R, *z_reg)]
+            }
             Instruction::QTensor { dst, src0, src1 } => vec![(Q, *dst), (Q, *src0), (Q, *src1)],
             Instruction::QXch { qa, qb } => vec![(Q, *qa), (Q, *qb)],
 
@@ -1017,6 +1030,11 @@ impl Instruction {
                 run(R, *reg, 1);
             }
             Instruction::QInfoF { src_q, .. } => run(Q, *src_q, 1),
+            Instruction::QFrame { src_q, x_reg, z_reg } => {
+                run(Q, *src_q, 1);
+                run(R, *x_reg, 1);
+                run(R, *z_reg, 1);
+            }
             Instruction::QCnot { src, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
             | Instruction::QCz { src, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
             | Instruction::QSwap { src, qubit_a_reg: a, qubit_b_reg: b, .. }
@@ -1586,11 +1604,16 @@ pub enum InfoSel {
     Known = 1,
     /// Those qubits' values (0 for the others).
     Values = 2,
+    /// The Pauli frame's x bits: the qubits an X is pending on.
+    XFrame = 3,
+    /// The Pauli frame's z bits: the qubits a Z is pending on.
+    ZFrame = 4,
 }
 
 impl InfoSel {
     /// Every selector, by value.
-    pub const ALL: [InfoSel; 3] = [InfoSel::Block, InfoSel::Known, InfoSel::Values];
+    pub const ALL: [InfoSel; 5] =
+        [InfoSel::Block, InfoSel::Known, InfoSel::Values, InfoSel::XFrame, InfoSel::ZFrame];
 
     /// The text-format name.
     pub fn name(self) -> &'static str {
@@ -1598,6 +1621,8 @@ impl InfoSel {
             InfoSel::Block => "block",
             InfoSel::Known => "known",
             InfoSel::Values => "values",
+            InfoSel::XFrame => "xframe",
+            InfoSel::ZFrame => "zframe",
         }
     }
 

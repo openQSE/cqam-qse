@@ -226,7 +226,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     ctx.monitor_stats.add(&worker.monitor_stats);
                     ctx.parity_stats.add(&worker.parity_stats);
                     ctx.feedforward.join(&worker.feedforward);
-                    ctx.structures.stats.add(&worker.structures.stats);
+                    ctx.structures.add_stats(&worker.structures);
                 }
                 joined?;
 

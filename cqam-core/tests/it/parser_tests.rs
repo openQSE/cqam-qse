@@ -1554,6 +1554,18 @@ fn test_parse_qinfo() {
         assert_eq!(instr, Instruction::QInfo { dst_r: 0, src_q: 0, sel, arg_reg: 0 });
     }
     assert!(parse_instruction("qinfo r0, q0, frame, r0").is_err());
+    for (text, sel) in
+        [("xframe", InfoSel::XFrame), ("ZFRAME", InfoSel::ZFrame), ("4", InfoSel::ZFrame)]
+    {
+        let instr = parse_instruction(&format!("qinfo r0, q0, {text}, r0")).unwrap();
+        assert_eq!(instr, Instruction::QInfo { dst_r: 0, src_q: 0, sel, arg_reg: 0 });
+    }
+    assert!(parse_instruction("qinfo r0, q0, 5, r0").is_err());
+    let instr = parse_instruction("qframe q3, r1, r2").unwrap();
+    assert_eq!(instr, Instruction::QFrame { src_q: 3, x_reg: 1, z_reg: 2 });
+    assert_eq!(instr.to_string(), "qframe q3, r1, r2");
+    assert!(parse_instruction("qframe q3, r1").is_err());
+    assert!(parse_instruction("qframe r3, r1, r2").is_err());
     assert!(parse_instruction("qinfo r0, q0, known").is_err());
     let instr = parse_instruction("qinfof f2, q1").unwrap();
     assert_eq!(instr, Instruction::QInfoF { dst_f: 2, src_q: 1 });

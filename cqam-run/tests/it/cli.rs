@@ -389,6 +389,45 @@ fn the_gap_report_counts_uses_of_outcomes() {
         "{}",
         stdout
     );
+    // Teleportation with its corrections in the Pauli frame, then Ry(-1)
+    // on the teleported Ry(1)|0>: the angle waits for the outcomes, which
+    // the mock QPU cannot feed back; without that rotation it runs.
+    let teleport = "#! qubits 3\nildi r10, 0\nildi r11, 1\nildi r12, 2\nqprep q0, zero\n\
+                    fldi f0, 1\nqrot q0, q0, r10, y, f0\nqhadm q0, q0, r12\n\
+                    qcnot q0, q0, r11, r12\nqcnot q0, q0, r10, r11\nqhadm q0, q0, r11\n\
+                    qmeas r6, q0, r10\nqmeas r7, q0, r11\nishl r6, r6, 2\nishl r7, r7, 2\n\
+                    qframe q0, r7, r6\nfldi f1, 0\nfsub f1, f1, f0\n";
+    let undo = "qrot q0, q0, r12, y, f1\n";
+    let program = format!("{teleport}{undo}qmeas r0, q0, r12\nhalt\n");
+    let (status, stdout, stderr) = cli_on(&program, &["--resources", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "pauli frame (emulated, corrections kept as bits): 1 correction recorded, 0 \
+             measurement results corrected; 0 flushes before operations it cannot pass (0 \
+             Pauli gates; 0 waiting for outcomes), 1 rotation whose angle waits for outcomes"
+        ),
+        "{}",
+        stdout
+    );
+    let (status, _, stderr) = cli_on(&program, &["--backend", "mock", "--seed", "1"]);
+    assert_ne!(status, Some(0));
+    assert!(
+        stderr.contains("qrot q0, q0, r12, y, f1 (under the Pauli frame) uses the outcome"),
+        "{}",
+        stderr
+    );
+    let program = format!("{teleport}qmeas r0, q0, r12\nhalt\n");
+    let (status, stdout, stderr) = cli_on(&program, &["--resources", "--backend", "mock"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "pauli frame (emulated, corrections kept as bits): 1 correction recorded, 0 \
+             measurement results corrected; nothing it could not pass"
+        ),
+        "{}",
+        stdout
+    );
     let (status, stdout, stderr) = cli_on(gate, &["--resources", "--backend", "mock"]);
     assert_eq!(status, Some(0), "{}", stderr);
     assert!(

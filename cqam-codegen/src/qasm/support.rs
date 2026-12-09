@@ -133,6 +133,8 @@ pub(super) fn unsupported(instr: &Instruction, step: &Step) -> Option<String> {
         Instruction::QObserve { mode: ObserveMode::Dist, .. } => None,
         Instruction::QObserve { mode, .. } => none(&format!("{} observation has", mode.name())),
         Instruction::QLoad { .. } | Instruction::QStore { .. } => none("quantum memory (QMEM) has"),
+        // The frame's corrections, applied at once: the same results.
+        Instruction::QFrame { .. } => None,
         Instruction::QHadM { dst, src, .. }
         | Instruction::QFlip { dst, src, .. }
         | Instruction::QPhase { dst, src, .. }

@@ -461,6 +461,13 @@ fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruct
             let src_q = extract_reg3(word, 17);
             Ok(Instruction::QInfoF { dst_f, src_q })
         }
+        // -- QFRAME-format: [opcode:8][src_q:3][x_reg:4][z_reg:4][_:13] ---------
+        op::QFRAME => {
+            let src_q = extract_reg3(word, 21);
+            let x_reg = extract_reg4(word, 17);
+            let z_reg = extract_reg4(word, 13);
+            Ok(Instruction::QFrame { src_q, x_reg, z_reg })
+        }
         op::QMEASP => {
             let dst_r = extract_reg4(word, 20);
             let src_q = extract_reg3(word, 17);

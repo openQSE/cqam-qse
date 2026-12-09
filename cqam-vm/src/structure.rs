@@ -39,6 +39,7 @@ use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
 use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
+use crate::frame::FrameStats;
 
 /// One register's structure (see the module documentation).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +52,115 @@ pub struct Structure {
     values: u64,
     /// The join of the tags of every value that shaped it.
     tag: MeasTag,
+    /// Its Pauli frame (see [`crate::frame`]).
+    frame: Frame,
+}
+
+/// A register's Pauli frame: the Paulis X^x Z^z (bit q: qubit q) pending on
+/// its state. The program's state is the frame applied to the register's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Frame {
+    /// The qubits an X is pending on.
+    pub x: u64,
+    /// The qubits a Z is pending on.
+    pub z: u64,
+    /// The qubits whose x bit may depend on a mid-circuit outcome: what
+    /// it is on another run, or on a QPU (where the outcome is not known
+    /// while the circuit runs), is not what it is here.
+    pub dep_x: u64,
+    /// The same for the z bits.
+    pub dep_z: u64,
+    /// The join of the tags of the outcomes they depend on.
+    pub tag: MeasTag,
+}
+
+/// The mask `m` with bits `a` and `b` exchanged.
+fn exchange(m: u64, a: u8, b: u8) -> u64 {
+    let (ba, bb) = (m & bit(a) != 0, m & bit(b) != 0);
+    (m & !(bit(a) | bit(b))) | if ba { bit(b) } else { 0 } | if bb { bit(a) } else { 0 }
+}
+
+/// Copy bit `from` of `m` into bit `to` (OR).
+fn spread(m: u64, from: u8, to: u8) -> u64 {
+    if m & bit(from) != 0 { m | bit(to) } else { m }
+}
+
+impl Frame {
+    /// The tag a value computed from the x bits of `mask` owes.
+    pub fn tag_of_x(&self, mask: u64) -> MeasTag {
+        if self.dep_x & mask != 0 { self.tag } else { MeasTag::NONE }
+    }
+
+    /// The Paulis on the qubits of `x` and `z` are gone (applied, or made
+    /// irrelevant): their bits are 0 on every run.
+    pub fn clear(&mut self, x: u64, z: u64) {
+        self.x &= !x;
+        self.z &= !z;
+        self.dep_x &= !x;
+        self.dep_z &= !z;
+        if self.dep_x == 0 && self.dep_z == 0 {
+            self.tag = MeasTag::NONE;
+        }
+    }
+
+    /// H on the qubits of `mask`: X and Z exchange.
+    fn hadamard(&mut self, mask: u64) {
+        let swap = |x: &mut u64, z: &mut u64| {
+            let (xm, zm) = (*x & mask, *z & mask);
+            *x = (*x & !mask) | zm;
+            *z = (*z & !mask) | xm;
+        };
+        swap(&mut self.x, &mut self.z);
+        swap(&mut self.dep_x, &mut self.dep_z);
+    }
+
+    /// CNOT from `c` to `t`: X_c becomes X_c X_t, Z_t becomes Z_c Z_t.
+    fn cnot(&mut self, c: u8, t: u8) {
+        if self.x & bit(c) != 0 {
+            self.x ^= bit(t);
+        }
+        if self.z & bit(t) != 0 {
+            self.z ^= bit(c);
+        }
+        self.dep_x = spread(self.dep_x, c, t);
+        self.dep_z = spread(self.dep_z, t, c);
+    }
+
+    /// CZ on `a` and `b`: X_a becomes X_a Z_b, and X_b X_b Z_a.
+    fn cz(&mut self, a: u8, b: u8) {
+        if self.x & bit(a) != 0 {
+            self.z ^= bit(b);
+        }
+        if self.x & bit(b) != 0 {
+            self.z ^= bit(a);
+        }
+        if self.dep_x & bit(a) != 0 {
+            self.dep_z |= bit(b);
+        }
+        if self.dep_x & bit(b) != 0 {
+            self.dep_z |= bit(a);
+        }
+    }
+
+    /// Exchange qubits `a` and `b`.
+    fn swap(&mut self, a: u8, b: u8) {
+        self.x = exchange(self.x, a, b);
+        self.z = exchange(self.z, a, b);
+        self.dep_x = exchange(self.dep_x, a, b);
+        self.dep_z = exchange(self.dep_z, a, b);
+    }
+
+    /// `qframe`: X^x Z^z recorded; if the masks owe outcomes (`tag`), any
+    /// bit of the `n` qubits may depend on them.
+    fn record(&mut self, x: u64, z: u64, tag: MeasTag, n: u8) {
+        self.x ^= x;
+        self.z ^= z;
+        if tag.is_measured() {
+            self.dep_x |= range(0, n);
+            self.dep_z |= range(0, n);
+            self.tag = self.tag.join(tag);
+        }
+    }
 }
 
 /// Bit `q` of a 64-bit mask, or 0 past it.
@@ -61,13 +171,25 @@ fn bit(q: u8) -> u64 {
 impl Structure {
     /// `n` qubits in a product state, none known.
     pub fn product(n: u8) -> Self {
-        Self { block: (0..n).collect(), known: 0, values: 0, tag: MeasTag::NONE }
+        Self {
+            block: (0..n).collect(),
+            known: 0,
+            values: 0,
+            tag: MeasTag::NONE,
+            frame: Frame::default(),
+        }
     }
 
     /// `n` qubits that may all be entangled, none known: what is assumed
     /// of a register whose history is not known.
     pub fn opaque(n: u8) -> Self {
-        Self { block: vec![0; usize::from(n)], known: 0, values: 0, tag: MeasTag::NONE }
+        Self {
+            block: vec![0; usize::from(n)],
+            known: 0,
+            values: 0,
+            tag: MeasTag::NONE,
+            frame: Frame::default(),
+        }
     }
 
     /// The structure of `dist` prepared on `n` qubits.
@@ -110,6 +232,18 @@ impl Structure {
     /// The join of the tags of the values that shaped it.
     pub fn tag(&self) -> MeasTag {
         self.tag
+    }
+
+    /// Its Pauli frame.
+    pub fn frame(&self) -> Frame {
+        self.frame
+    }
+
+    /// Apply the frame's Paulis on the qubits of `x` and `z` to the state:
+    /// an X flips a known value; none is pending there any more.
+    pub(crate) fn flush(&mut self, x: u64, z: u64) {
+        self.values ^= x & self.frame.x & self.known;
+        self.frame.clear(x, z);
     }
 
     fn is_known(&self, q: u8) -> bool {
@@ -181,6 +315,7 @@ impl Structure {
         if ka {
             self.set(b, va);
         }
+        self.frame.swap(a, b);
     }
 
     /// The structure of `self` (x) `other`: the blocks side by side.
@@ -194,6 +329,13 @@ impl Structure {
             known: self.known | shift(other.known),
             values: self.values | shift(other.values),
             tag: self.tag.join(other.tag),
+            frame: Frame {
+                x: self.frame.x | shift(other.frame.x),
+                z: self.frame.z | shift(other.frame.z),
+                dep_x: self.frame.dep_x | shift(other.frame.dep_x),
+                dep_z: self.frame.dep_z | shift(other.frame.dep_z),
+                tag: self.frame.tag.join(other.frame.tag),
+            },
         }
     }
 
@@ -209,6 +351,12 @@ impl Structure {
             known: self.known & keep,
             values: self.values & keep,
             tag: self.tag,
+            // Paulis on dropped qubits do not change the kept ones' state.
+            frame: {
+                let mut frame = self.frame;
+                frame.clear(!keep, !keep);
+                frame
+            },
         };
         (s, certified)
     }
@@ -245,6 +393,8 @@ pub struct Structures {
     by_handle: HashMap<u64, Structure>,
     /// The counts for the gap report.
     pub stats: StructureStats,
+    /// The Pauli frames' counts for the gap report.
+    pub frame_stats: FrameStats,
 }
 
 impl Structures {
@@ -255,6 +405,17 @@ impl Structures {
             Some(s) if s.num_qubits() == n => s.clone(),
             _ => Structure::opaque(n),
         }
+    }
+
+    /// The tracked structure of `handle`, if any.
+    pub(crate) fn get_mut(&mut self, handle: QRegHandle) -> Option<&mut Structure> {
+        self.by_handle.get_mut(&handle.0)
+    }
+
+    /// Add a worker thread's counts.
+    pub fn add_stats(&mut self, other: &Structures) {
+        self.stats.add(&other.stats);
+        self.frame_stats.add(&other.frame_stats);
     }
 
     fn take(&mut self, handle: QRegHandle, n: u8) -> Structure {
@@ -285,9 +446,18 @@ enum Change {
         mask: u64,
         diagonal: bool,
     },
-    /// One-qubit gates, not diagonal, on the qubits of the mask (`qhadm`,
-    /// `qpreps`): no block changes, and their values are forgotten.
+    /// One-qubit gates, not diagonal, on the qubits of the mask (`qpreps`):
+    /// no block changes, and their values are forgotten.
     Local(u64),
+    /// H on the qubits of the mask: as [`Change::Local`], and the frame's X
+    /// and Z exchange there.
+    Hadamard(u64),
+    /// `qframe`: Paulis recorded in the frame, with the tag of the masks.
+    Frame {
+        x: u64,
+        z: u64,
+        tag: MeasTag,
+    },
     /// X on the qubits of the mask.
     Flip(u64),
     /// A rotation of qubit `q` about `axis`.
@@ -318,8 +488,37 @@ pub struct Pending {
 }
 
 /// The mask of qubits `first..first + count`.
-fn range(first: u8, count: u8) -> u64 {
+pub(crate) fn range(first: u8, count: u8) -> u64 {
     (first..first.saturating_add(count)).fold(0, |m, q| m | bit(q))
+}
+
+/// The qubits of an `n`-qubit register the kernel `instr` acts on, as a
+/// mask: `qfft`/`qift`'s and `diag`/`perm`'s range, else all; `None` if its
+/// operands are not valid (it will fail).
+pub(crate) fn kernel_qubits(ctx: &ExecutionContext, instr: &Instruction, n: u8) -> Option<u64> {
+    let r = |reg: u8| ctx.iregs.get(reg).ok();
+    let q = |reg: u8| -> Option<u8> { u8::try_from(r(reg)?).ok() };
+    let Instruction::QKernel { kernel, ctx0, ctx1, ctx2, .. } = *instr else {
+        return Some(range(0, n));
+    };
+    Some(match kernel {
+        KernelId::Fourier | KernelId::FourierInv => {
+            let first = q(ctx0)?;
+            let count = match q(ctx1)? {
+                0 => n.checked_sub(first)?,
+                count => count,
+            };
+            range(first, count)
+        }
+        KernelId::DiagonalUnitary | KernelId::Permutation => match ctx2 {
+            Some(reg) => {
+                let (first, count) = table_range(kernel, r(ctx1)?, r(reg)?, n).ok()?;
+                range(first, count)
+            }
+            None => range(0, n),
+        },
+        _ => range(0, n),
+    })
 }
 
 /// The change `instr` will make, read before it runs; `None` if it changes
@@ -358,30 +557,19 @@ pub fn before<B: QuantumBackend + ?Sized>(
             new(dst, Change::OpaqueNew)
         }
         Instruction::QCustom { dst, src, .. } => on(src, dst, Change::Opaque),
-        Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 } => {
+        Instruction::QKernel { dst, src, kernel, .. } => {
             let n = source(src)?.1;
             let change = match kernel {
                 KernelId::Init => Change::Init,
                 KernelId::Entangle => Change::Cnot(0, 1),
                 KernelId::Rotate | KernelId::PhaseShift => Change::Keep,
-                KernelId::Fourier | KernelId::FourierInv => {
-                    let first = q(ctx0)?;
-                    let count = match q(ctx1)? {
-                        0 => n.checked_sub(first)?,
-                        count => count,
-                    };
-                    Change::Mix { mask: range(first, count), diagonal: false }
-                }
-                KernelId::DiagonalUnitary | KernelId::Permutation => {
-                    let mask = match ctx2 {
-                        Some(reg) => {
-                            let (first, count) = table_range(kernel, r(ctx1)?, r(reg)?, n).ok()?;
-                            range(first, count)
-                        }
-                        None => range(0, n),
-                    };
-                    Change::Mix { mask, diagonal: kernel == KernelId::DiagonalUnitary }
-                }
+                KernelId::Fourier
+                | KernelId::FourierInv
+                | KernelId::DiagonalUnitary
+                | KernelId::Permutation => Change::Mix {
+                    mask: kernel_qubits(ctx, instr, n)?,
+                    diagonal: kernel == KernelId::DiagonalUnitary,
+                },
                 _ => Change::Opaque,
             };
             on(src, dst, change)
@@ -397,7 +585,7 @@ pub fn before<B: QuantumBackend + ?Sized>(
             on(src, dst, change)
         }
         Instruction::QHadM { dst, src, mask_reg } => {
-            on(src, dst, Change::Local(r(mask_reg)? as u64))
+            on(src, dst, Change::Hadamard(r(mask_reg)? as u64))
         }
         Instruction::QFlip { dst, src, mask_reg } => {
             on(src, dst, Change::Flip(r(mask_reg)? as u64))
@@ -438,6 +626,9 @@ pub fn before<B: QuantumBackend + ?Sized>(
                 .flatten();
             on(src, dst, Change::Ptrace(k, purity))
         }
+        Instruction::QFrame { src_q, x_reg, z_reg } => {
+            on(src_q, src_q, Change::Frame { x: r(x_reg)? as u64, z: r(z_reg)? as u64, tag })
+        }
         Instruction::QObserve { src_q, .. } => {
             Some(Pending { change: Change::Observe, sources: vec![source(src_q)?], dst: None, tag })
         }
@@ -452,6 +643,9 @@ pub fn after<B: QuantumBackend + ?Sized>(
     backend: &B,
 ) {
     let Pending { change, sources, dst, tag } = pending;
+    // A correction's tag goes to the frame, not to what qinfo reads of
+    // the blocks and known qubits.
+    let frame_change = matches!(change, Change::Frame { .. });
     let mut taken: Vec<Structure> =
         sources.iter().map(|&(h, n)| ctx.structures.take(h, n)).collect();
     let Some(dst) = dst else { return };
@@ -488,7 +682,9 @@ pub fn after<B: QuantumBackend + ?Sized>(
             s
         }
     };
-    s.tag = s.tag.join(tag);
+    if !frame_change {
+        s.tag = s.tag.join(tag);
+    }
     ctx.structures.by_handle.insert(handle.0, s);
     prune(ctx);
 }
@@ -497,7 +693,9 @@ pub fn after<B: QuantumBackend + ?Sized>(
 fn apply(s: &mut Structure, change: Change) {
     let n = s.num_qubits();
     match change {
-        Change::Opaque => *s = Structure { tag: s.tag, ..Structure::opaque(n) },
+        // The frame was applied on the qubits it could not pass (see
+        // crate::frame::flush_before).
+        Change::Opaque => *s = Structure { tag: s.tag, frame: s.frame, ..Structure::opaque(n) },
         Change::Init => *s = Structure { tag: s.tag, ..Structure::product(n) },
         Change::Mix { mask, diagonal } => {
             s.join((0..n).filter(|&q| mask & bit(q) != 0));
@@ -507,6 +705,11 @@ fn apply(s: &mut Structure, change: Change) {
         }
         Change::Keep => {}
         Change::Local(mask) => s.forget(mask),
+        Change::Hadamard(mask) => {
+            s.forget(mask);
+            s.frame.hadamard(mask);
+        }
+        Change::Frame { x, z, tag } => s.frame.record(x, z, tag, n),
         Change::Flip(mask) => s.values ^= mask & s.known,
         Change::Rot(q, axis) => {
             if axis != RotAxis::Z {
@@ -514,6 +717,7 @@ fn apply(s: &mut Structure, change: Change) {
             }
         }
         Change::Cnot(c, t) => {
+            s.frame.cnot(c, t);
             if s.is_known(c) {
                 // A known control: X on the target, or nothing.
                 if s.values & bit(c) != 0 {
@@ -525,6 +729,7 @@ fn apply(s: &mut Structure, change: Change) {
             }
         }
         Change::Cz(a, b) => {
+            s.frame.cz(a, b);
             // CZ with a qubit in a known state is Z or I on the other.
             if !s.is_known(a) && !s.is_known(b) {
                 s.join([a, b]);
@@ -534,6 +739,8 @@ fn apply(s: &mut Structure, change: Change) {
         Change::Measure(q) => {
             s.split(q);
             s.forget(bit(q));
+            // Z on a qubit in a basis state is a phase.
+            s.frame.clear(0, bit(q));
         }
         // A parity measurement entangles the qubits not known; the known
         // ones only fix a sign.
@@ -544,6 +751,7 @@ fn apply(s: &mut Structure, change: Change) {
         Change::Reset(q) => {
             s.split(q);
             s.set(q, false);
+            s.frame.clear(bit(q), bit(q));
         }
         Change::Prepare(_)
         | Change::OpaqueNew

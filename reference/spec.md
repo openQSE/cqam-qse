@@ -488,7 +488,8 @@ nothing known.
 `qinfo rD, qS, sel, rA` reads it into R[rD], qubit i at bit i (qubits 0 to
 63): `block` (0) the mask of the qubits in qubit R[rA]'s block, itself
 included, an error if R[rA] is not a qubit of the register; `known` (1) the
-mask of the known qubits; `values` (2) their values, 0 elsewhere. ZF and NF
+mask of the known qubits; `values` (2) their values, 0 elsewhere;
+`xframe` (3) and `zframe` (4) the Pauli frame's bits (§6.10). ZF and NF
 are set from the result, as by `imov`. A value computed from a mid-circuit
 outcome that shapes a register's structure (a mask, a qubit index) taints
 it: `qinfo`'s result carries the outcome's measurement tag, so a use of it
@@ -508,6 +509,57 @@ into F[fD], in [0, 1]: what `min_purity` is compared with after a quantum
 operation. A monitor with no reading there (the ideal one on a QPU, the
 predicted one without calibration) stops the program with
 `MonitorUnavailable`. It updates no flag.
+
+### 6.10 The Pauli Frame (`qframe`)
+
+Teleportation, gate injection, error correction and measurement-based
+computation end their steps with a Pauli correction that depends on an
+outcome. Applied as a gate, it waits for the outcome (feedforward latency,
+§6.2) and needs mid-circuit feedback. Kept as bits, it waits only where an
+operation cannot pass it.
+
+Each register has a frame, X^x Z^z with x and z masks (bit i: qubit i): the
+program's state is the frame applied to the register's. `qframe qS, rX, rZ`
+XORs R[rX] into x and R[rZ] into z; a bit past the register is an error. It
+touches no state and updates no flag. Then:
+
+- **Clifford gates carry it**, as U P U^dagger: `qhadm` exchanges x and z
+  on its qubits; `qcnot` (and `entg`, the CNOT(0, 1)) sets x_t ^= x_c and
+  z_c ^= z_t; `qcz` sets z_a ^= x_b and z_b ^= x_a; `qswap` exchanges two
+  qubits' bits; `qflip` and `qphase` leave it (a Pauli commutes with
+  another up to a phase).
+- **Measurements read through it**: `qmeas` XORs x_q into its outcome,
+  `qmeasp` the parity of the x bits it covers; `qobserve` relabels its
+  result, basis state k reading as k XOR the x bits (`prob` reads the
+  index's relabelled state). Z is a phase on a measured qubit: `qmeas`
+  drops z_q, and `qreset` both bits. `qptrace` keeps the kept qubits'
+  bits; `qtensor` places the frames side by side; the frame moves with the
+  register through `qxch`, `qstore` and `qload`.
+- **A rotation** whose axis the frame anticommutes with (Z for `qrot ... x`,
+  X for `z`, X or Z but not both for `y`) runs by -theta: no gate.
+- **Any other operation** applies the frame first, as Z then X gates, on
+  the qubits it acts on: a kernel other than `init` (which discards its
+  input) and `entg` (on its range for `qfft`, `qift`, `diag` and `perm`;
+  only the X part for the diagonal `drot`, `phsh` and `diag`), `qcustom`,
+  and `qpreps`/`qprepsm`. This is a flush.
+
+The frame also keeps which bits may depend on outcomes: a mask computed
+from one (tagged, §6.2) may have any bit, so `qframe` with tagged masks
+makes every bit of the register depend on them, and the Clifford rules
+carry the dependence as they carry the bits. A flush, or a rotation, over
+bits that depend on outcomes is a reaction to them, whatever their values
+on this run: it is counted as a quantum use of the outcomes, waits for
+them under the feedforward latency, and on a backend without mid-circuit
+feedback stops the program with `OutcomeUnavailable`. A measurement read
+through such bits carries their outcomes' tag. `qframe` itself is not a
+use: on a QPU a program whose corrections stay in the frame until its
+measurements runs without feedback. The values `qinfo` reads are the
+state's; the program's are `values` XOR `xframe`.
+
+The hardware-gap report counts the corrections recorded, the measurement
+results the frame changed, the flushes (with their Pauli gates, and those
+that waited for outcomes), and the rotations whose angle waited for
+outcomes.
 
 ## 7. Float Math Instructions
 
@@ -1013,11 +1065,21 @@ holds for every rule of the move rule (§6.1) below.
     v = block_S(R[arg_reg])  if sel = block,  R[arg_reg] < n
         known_S              if sel = known
         values_S             if sel = values
+        x of frame(Q[src_q]) if sel = xframe
+        z of frame(Q[src_q]) if sel = zframe
   -------------------------------------------------------
   sigma --qinfo(dst_r, src_q, sel, arg_reg)--> sigma[R[dst_r] := v,
                                                      PSW.ZF := (v == 0),
                                                      PSW.NF := (v < 0),
                                                      PC := PC + 1]
+```
+
+**Pauli Frame Correction (`qframe`):**
+```
+    Q[src_q] != NULL     x = R[x_reg]     z = R[z_reg]     x, z < 2^n
+  -------------------------------------------------------
+  sigma --qframe(src_q, x_reg, z_reg)--> sigma[frame(Q[src_q]) := frame(Q[src_q]) XOR (x, z),
+                                                PC := PC + 1]
 ```
 
 **Monitor Query (`qinfof`):**

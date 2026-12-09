@@ -262,6 +262,7 @@ observation does not exist in the ISA.
 | `qxch q0, q1` | `// @cqam.qxch Q0 <-> Q1 [handle swap, no gates]` (no QASM equivalent) |
 | `qinfo r0, q1, known, r2` | `// @cqam.qinfo R0 = known(Q1, R2)` (no QASM equivalent: a query of the VM's bookkeeping) |
 | `qinfof f0, q1` | `// @cqam.qinfof F0 = monitor(Q1)` (no QASM equivalent: a decoherence monitor reading) |
+| `qframe q0, r1, r2` | `pauli_frame(q0, R1, R2);`: applies the correction at once, `z` on the qubits R2 selects, then `x` on those R1 selects; the results are those of the frame. A bit past the register ends the program |
 
 ### 4.15 Hybrid Operations
 

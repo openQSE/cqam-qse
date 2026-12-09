@@ -213,7 +213,42 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     lines.extend(feedforward_line(ctx));
     lines.extend(parity_line(ctx, feedback));
     lines.extend(structure_line(ctx, feedback));
+    lines.extend(frame_line(ctx));
     lines
+}
+
+/// The gap report's line on the Pauli frame, if the run recorded any
+/// correction in it: the corrections kept as bits, the results they
+/// changed, and the reactions the frame could not avoid.
+fn frame_line(ctx: &ExecutionContext) -> Option<String> {
+    let f = &ctx.structures.frame_stats;
+    if f.corrections == 0 {
+        return None;
+    }
+    let reactions = if f.flushes + f.rotations == 0 {
+        "nothing it could not pass".to_string()
+    } else {
+        format!(
+            "{} flush{} before operations it cannot pass ({} Pauli gate{}; {} waiting for \
+             outcomes), {} rotation{} whose angle waits for outcomes",
+            f.flushes,
+            plural(f.flushes, "es"),
+            f.paulis,
+            plural(f.paulis, "s"),
+            f.waiting_flushes,
+            f.rotations,
+            plural(f.rotations, "s")
+        )
+    };
+    Some(format!(
+        "  pauli frame (emulated, corrections kept as bits): {} correction{} recorded, {} \
+         measurement result{} corrected; {}",
+        f.corrections,
+        plural(f.corrections, "s"),
+        f.outcomes,
+        plural(f.outcomes, "s"),
+        reactions
+    ))
 }
 
 /// The gap report's line on structure tracking, if the run traced qubits
