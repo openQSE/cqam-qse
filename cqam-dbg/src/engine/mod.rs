@@ -178,6 +178,8 @@ pub struct BackendInfo {
     pub seed: u64,
     /// Purity below which QuantumError is raised (0 = off).
     pub fidelity_threshold: f64,
+    /// The decoherence monitor the threshold applies to.
+    pub monitor: cqam_core::config::DecoherenceMonitor,
     /// Largest density matrix the simulator will allocate, in bytes.
     pub density_matrix_limit: Option<u64>,
 }
@@ -529,6 +531,7 @@ impl DebuggerEngine {
             noise,
             seed: self.seed,
             fidelity_threshold: self.ctx.config.min_purity,
+            monitor: self.ctx.config.monitor,
             density_matrix_limit: self.sim_config.density_matrix_limit(),
         }
     }

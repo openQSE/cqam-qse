@@ -271,6 +271,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--noise <model\|path>` | Built-in noise modality name or path to a custom `.toml` file (see Noise Models) |
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
 | `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |
+| `--monitor <m>` | Decoherence monitor the fidelity threshold applies to: `ideal` (default: purity, or a trajectory's jumps) or `predicted` (estimated success probability from calibration); see Traps and the fidelity check |
 | `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU; needs a build with `--features gpu`) |
 | `--precision <p>` | Arithmetic of the `wgpu` engine: `f32` (default), `df64` (emulated double) or `f64` (native, where the GPU has it) |
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
@@ -298,6 +299,7 @@ shots               = 1000   # shot count (equivalent to --shots 1000)
 noise_model         = "superconducting"  # built-in noise modality
 noise_method        = "density-matrix"  # noise simulation method
 idle_noise          = false  # idle qubits decay during each gate (gates run one at a time)
+monitor             = "ideal"  # decoherence monitor: "ideal" or "predicted"
 engine              = "cpu"  # simulation engine: "cpu" or "wgpu" (GPU)
 # precision         = "f32"  # wgpu arithmetic: "f32" (default), "df64" or "f64"; not with "cpu"
 bell_pair_budget    = 256    # Bell pairs available for QSTORE/QLOAD teleportation; 0 = unlimited
@@ -487,7 +489,16 @@ Under the trajectory method each trajectory is a pure state, whose purity
 says nothing; the simulator records its quantum jumps instead (an error event:
 a Pauli, a decay, a dephasing event, not the no-jump branch of a channel), and
 `QuantumError` fires at a register's first jump since its preparation, as `df`
-is set then. QPU backends report neither purity nor jumps. Arithmetic
+is set then. QPU backends report neither purity nor jumps.
+
+Purity and jumps are the *ideal* monitor: what a simulator knows and no QPU
+reports. `--monitor predicted` (`monitor = "predicted"`) applies the threshold
+to what hardware can offer instead: the estimated success probability (ESP)
+from calibration, the product over the register's noise since its preparation
+(each gate's, idling's and mid-circuit readout's) of its chance of no error.
+It costs nothing and is the same under both noise methods, but it is blind to
+the state: a bit flip on |+> changes nothing, yet counts against it. A
+preparation itself is not checked; the first operation after it is. Arithmetic
 traps (e.g. division by zero) and `SyncFailure` follow the same rule. Worker
 threads in an `hfork` region obey it too: an unhandled trap halts the worker,
 `cqam-run` reports it after `hmerge`, and threads waiting at a barrier for a
@@ -645,6 +656,7 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 | `--noise <model\|path>` | Built-in noise profile or `.toml` file (see Noise Models) |
 | `--noise-method <m>` | `density-matrix` or `trajectory`; auto-selected from the register size if omitted |
 | `--seed <n>` | RNG seed for measurements and noise trajectories (random if omitted) |
+| `--monitor <m>` | Decoherence monitor: `ideal` (default) or `predicted` |
 | `--max-dm-gib <n>` | Largest density matrix in GiB (default 8; 0 = unlimited) |
 
 The debugger uses `cqam-run`'s configuration and defaults, so by default a

@@ -10,12 +10,13 @@
 //!
 //! ```toml
 //! fidelity_threshold = 0.95
+//! monitor            = "ideal"     # or "predicted"
 //! max_cycles         = 1000000
 //! enable_interrupts  = true
 //! default_qubits     = 2
 //! ```
 
-use cqam_core::config::VmConfig;
+use cqam_core::config::{DecoherenceMonitor, VmConfig};
 use cqam_core::error::CqamError;
 use cqam_core::parser::ProgramMetadata;
 use cqam_core::quantum_backend::Precision;
@@ -56,6 +57,14 @@ impl From<&str> for Secret {
     fn from(value: &str) -> Self {
         Secret(value.to_string())
     }
+}
+
+/// A config file's `monitor`: a monitor's name.
+fn deserialize_monitor<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<DecoherenceMonitor>, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    DecoherenceMonitor::parse(&name).map(Some).map_err(serde::de::Error::custom)
 }
 
 /// A noise method's name: `auto` (`None`: chosen from the register size),
@@ -136,6 +145,13 @@ pub struct SimConfig {
     /// quantum jump (an error event) instead.
     #[serde(default = "default_fidelity_threshold")]
     pub fidelity_threshold: Option<f64>,
+
+    /// The decoherence monitor `fidelity_threshold` applies to: `ideal`
+    /// (a register's purity, or its trajectory's jumps; the default) or
+    /// `predicted` (the estimated success probability from the noise
+    /// model's calibration).
+    #[serde(default, deserialize_with = "deserialize_monitor")]
+    pub monitor: Option<DecoherenceMonitor>,
 
     /// Maximum number of instructions to execute before forcing a halt.
     ///
@@ -269,6 +285,7 @@ impl Default for SimConfig {
     fn default() -> Self {
         SimConfig {
             fidelity_threshold: Some(0.95),
+            monitor: None,
             max_cycles: Some(DEFAULT_MAX_CYCLES),
             enable_interrupts: Some(true),
             default_qubits: None, // use VM default (2 qubits)
@@ -390,6 +407,7 @@ impl SimConfig {
         if let Some(threshold) = self.fidelity_threshold {
             vm.min_purity = threshold;
         }
+        vm.monitor = self.monitor.unwrap_or_default();
 
         if let Some(qubits) = self.default_qubits.or(metadata.qubits).or(self.file_qubits) {
             vm.default_qubits = qubits;

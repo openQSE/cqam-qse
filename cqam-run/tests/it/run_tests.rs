@@ -139,6 +139,7 @@ fn test_max_cycles_enforcement() {
 
     let config = SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(10),
         enable_interrupts: Some(false),
         default_qubits: None,
@@ -190,6 +191,7 @@ fn test_max_cycles_allows_short_programs() {
 
     let config = SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(100),
         enable_interrupts: Some(false),
         default_qubits: None,
@@ -291,6 +293,7 @@ fn test_maskable_trap_ignored_when_interrupts_disabled() {
 
     let config = SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(100),
         enable_interrupts: Some(false),
         default_qubits: None,
@@ -352,6 +355,7 @@ fn test_fidelity_threshold_wiring() {
 
     let config = SimConfig {
         fidelity_threshold: Some(0.85),
+        monitor: None,
         max_cycles: Some(100),
         enable_interrupts: Some(true),
         default_qubits: None,
@@ -468,6 +472,7 @@ fn test_pragma_qubits_applied() {
 
     let config = SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(100),
         enable_interrupts: Some(true),
         default_qubits: None, // no CLI override
@@ -513,6 +518,7 @@ fn test_cli_overrides_pragma() {
 
     let config = SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(100),
         enable_interrupts: Some(true),
         default_qubits: Some(3), // CLI override: 3 qubits

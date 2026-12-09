@@ -55,6 +55,7 @@ fn make_linear_backend(n: u32) -> CircuitBackend<MockQpuBackend> {
 fn mock_qpu_config() -> SimConfig {
     SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(5000),
         enable_interrupts: Some(true),
         default_qubits: Some(2),

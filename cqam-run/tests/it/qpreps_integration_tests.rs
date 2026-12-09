@@ -9,6 +9,7 @@ use cqam_run::simconfig::SimConfig;
 fn sim_config_3q() -> SimConfig {
     SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(5000),
         enable_interrupts: Some(true),
         default_qubits: Some(3),
@@ -147,6 +148,7 @@ amps:
         enable_interrupts: Some(true),
         rng_seed: Some(0),
         fidelity_threshold: None,
+        monitor: None,
         force_density_matrix: false,
         default_threads: None,
         file_qubits: None,
@@ -216,6 +218,7 @@ amps:
         enable_interrupts: Some(true),
         rng_seed: Some(0),
         fidelity_threshold: None,
+        monitor: None,
         force_density_matrix: false,
         default_threads: None,
         file_qubits: None,

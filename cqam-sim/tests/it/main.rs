@@ -19,5 +19,6 @@ mod jump_record;
 mod kernel_tests;
 mod measurable_tests;
 mod noise_profiles;
+mod predicted_monitor;
 mod qdist_tests;
 mod statevector_tests;

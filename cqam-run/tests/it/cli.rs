@@ -289,6 +289,49 @@ fn the_gap_report_counts_uses_of_outcomes() {
     assert!(stdout.contains("no mid-circuit outcome used while its circuit runs"), "{}", stdout);
 }
 
+/// `--monitor` and the config file's `monitor` choose the decoherence
+/// monitor the fidelity threshold applies to; an unknown one is refused.
+#[test]
+fn the_decoherence_monitor_can_be_chosen() {
+    // Preparing 6 qubits in |0>, each flipped with the profile's thermal
+    // population 0.01, has an estimated success probability of
+    // 0.99^6 = 0.94, under the default threshold 0.95: the predicted
+    // monitor traps at the first operation after it, whatever the draw.
+    let program = "qprep q0, zero\nildi r0, 63\nqhadm q0, q0, r0\nqobserve h0, q0\nhalt\n";
+    let noisy = ["--noise", "superconducting", "--qubits", "6", "--seed", "1"];
+    let run = |args: &[&str]| cli_on(program, args);
+    let (status, _, stderr) = run(&[&noisy[..], &["--monitor", "predicted"]].concat());
+    assert_eq!(status, Some(3), "{}", stderr);
+    assert!(stderr.contains("QuantumError"), "{}", stderr);
+    let (status, _, stderr) = cli(&["--monitor", "predicted"]);
+    assert_eq!(status, Some(0), "noiseless: {}", stderr);
+    let (status, _, stderr) = cli(&["--monitor", "exact"]);
+    assert_ne!(status, Some(0));
+    assert!(stderr.contains("Unknown decoherence monitor 'exact'"), "{}", stderr);
+
+    let dir = std::env::temp_dir().join(format!("cqam-run-monitor-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = |text: &str| {
+        let path = dir.join(format!("c{}.toml", CALLS.fetch_add(1, Ordering::Relaxed)));
+        std::fs::write(&path, text).unwrap();
+        path.to_str().unwrap().to_string()
+    };
+    let predicted = config("monitor = \"predicted\"\n");
+    let (status, _, stderr) = run(&[&noisy[..], &["--config", &predicted]].concat());
+    assert_eq!(status, Some(3), "{}", stderr);
+    // At 0.9 the estimate (0.94) passes, but the density matrix's purity
+    // (0.98^6 = 0.89) does not: the command line overrides the file.
+    let lenient = config("monitor = \"predicted\"\nfidelity_threshold = 0.9\n");
+    let (status, _, stderr) = run(&[&noisy[..], &["--config", &lenient]].concat());
+    assert_eq!(status, Some(0), "{}", stderr);
+    let (status, _, stderr) =
+        run(&[&noisy[..], &["--config", &lenient, "--monitor", "ideal"]].concat());
+    assert_eq!(status, Some(3), "{}", stderr);
+    let (status, _, stderr) = cli(&["--config", &config("monitor = \"exact\"\n")]);
+    assert_ne!(status, Some(0));
+    assert!(stderr.contains("Unknown decoherence monitor 'exact'"), "{}", stderr);
+}
+
 /// A program's pragmas override the config file's defaults; the command
 /// line overrides both.
 #[test]

@@ -60,6 +60,18 @@ pub fn is_jump(k: &[C64]) -> bool {
     })
 }
 
+/// The probability that the channel with Kraus operators `kraus` (each
+/// d x d, row-major) causes no jump ([`is_jump`]) on the maximally mixed
+/// state: the sum over its no-jump operators of Tr(K^dagger K) / d. A
+/// figure of merit independent of the state, as calibration data gives:
+/// 1 - p for a Pauli channel that errs with probability p, 1 - gamma/2 for
+/// amplitude damping.
+pub fn no_jump_probability(kraus: &[Vec<C64>]) -> f64 {
+    let d = kraus.first().map_or(1.0, |k| (k.len() as f64).sqrt().round());
+    let weight = |k: &Vec<C64>| k.iter().map(|z| z.norm_sq()).sum::<f64>() / d;
+    kraus.iter().filter(|k| !is_jump(k)).map(weight).sum::<f64>().min(1.0)
+}
+
 impl Prim {
     /// The target qubits.
     pub fn targets(&self) -> &[u8] {

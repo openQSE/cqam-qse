@@ -297,10 +297,24 @@ registers report purity = 1.0 by definition.
 
 Fidelity monitoring: after each quantum operation that leaves a state
 (kernels, gates, `qencode`, `qmixed`, `qtensor`, `qptrace`, `qreset`,
-`qmeas`, `qpreps`/`qprepsm`), the VM reads the register's monitor: its
-purity, or 0 once its trajectory has jumped. If the reading falls below
-`SimConfig::fidelity_threshold`, the VM sets `int_quantum_err`; below 1, it
-sets DF. `qobserve` leaves no state and is not checked.
+`qmeas`, `qpreps`/`qprepsm`), the VM reads the register's decoherence
+monitor, the one `VmConfig::monitor` selects (`--monitor`):
+
+- `ideal` (the default): its purity, or 0 once its trajectory has jumped.
+  What a simulator knows and no QPU reports.
+- `predicted`: its estimated success probability (ESP), the product over the
+  noise since its preparation of each event's chance of no error. For a
+  channel that chance is the weight of its no-jump branches on the maximally
+  mixed state, sum Tr(K^dagger K)/d (1 - p for a Pauli channel of error p);
+  for a mid-circuit readout, 1 - (P(1|0) + P(0|1))/2. `qtensor` multiplies its
+  sources' ESPs and `qptrace` keeps its source's. It is what calibration
+  gives hardware for free; it does not depend on the state or the noise
+  method, and sees no drift.
+
+If the reading falls below `SimConfig::fidelity_threshold`, the VM sets
+`int_quantum_err`; below 1, it sets DF. `qobserve` leaves no state and is not
+checked; neither is a preparation (`qprep`, which clears DF), only the first
+operation after it.
 
 The jump record is the trajectory noise method's monitor. A trajectory stays a
 pure state whatever errors it suffers, so its purity is always 1; instead, the

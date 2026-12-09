@@ -19,6 +19,7 @@ use cqam_run::simconfig::{BackendChoice, SimConfig};
 fn mock_qpu_config() -> SimConfig {
     SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(5000),
         enable_interrupts: Some(true),
         default_qubits: Some(2),
@@ -55,6 +56,7 @@ fn mock_qpu_config() -> SimConfig {
 fn sim_config() -> SimConfig {
     SimConfig {
         fidelity_threshold: None,
+        monitor: None,
         max_cycles: Some(5000),
         enable_interrupts: Some(true),
         default_qubits: Some(2),

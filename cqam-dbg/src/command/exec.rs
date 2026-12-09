@@ -770,9 +770,10 @@ fn traps_report(app: &AppState) -> Vec<String> {
     }
     let threshold = engine.ctx().config.min_purity;
     lines.push(format!(
-        "fidelity_threshold: {}{}",
+        "fidelity_threshold: {}{}, on the {} decoherence monitor",
         threshold,
-        if threshold == 0.0 { " (QuantumError check off)" } else { "" }
+        if threshold == 0.0 { " (QuantumError check off)" } else { "" },
+        engine.ctx().config.monitor.name()
     ));
     if let Some(pending) = engine.pending_trap() {
         lines.push(format!(
@@ -855,9 +856,10 @@ fn backend_report(info: &BackendInfo) -> Vec<String> {
         }
     }
     lines.push(format!(
-        "fidelity_threshold: {}{}",
+        "fidelity_threshold: {}{}, on the {} decoherence monitor",
         info.fidelity_threshold,
-        if info.fidelity_threshold == 0.0 { " (QuantumError check off)" } else { "" }
+        if info.fidelity_threshold == 0.0 { " (QuantumError check off)" } else { "" },
+        info.monitor.name()
     ));
     lines.push(format!(
         "Density-matrix limit: {}",

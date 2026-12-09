@@ -10,6 +10,7 @@
 
 use crate::circuit_ir::{Gate1q, Gate2q};
 use crate::complex::C64;
+use crate::config::DecoherenceMonitor;
 use crate::error::CqamError;
 use crate::instruction::{DistId, KernelId, ObserveMode};
 use crate::register::DeviceDist;
@@ -56,6 +57,44 @@ pub struct QOpResult {
     /// method, whose states stay pure); `None` when there is no such
     /// record: no noise, the density-matrix method, a QPU.
     pub jumps: Option<u64>,
+    /// The estimated success probability of the state since it was
+    /// prepared, from the backend's calibration (a simulator's noise
+    /// model): the product of each noise event's chance of no error.
+    /// `None` without calibration.
+    pub esp: Option<f64>,
+}
+
+impl QOpResult {
+    /// What the decoherence monitors read on the state.
+    pub fn readings(&self) -> MonitorReadings {
+        MonitorReadings { purity: self.purity, jumps: self.jumps, esp: self.esp }
+    }
+}
+
+/// What the decoherence monitors read on the state an operation left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonitorReadings {
+    /// Its purity Tr(rho^2).
+    pub purity: f64,
+    /// Its trajectory's quantum jumps since preparation, if recorded.
+    pub jumps: Option<u64>,
+    /// Its estimated success probability, if the backend has calibration.
+    pub esp: Option<f64>,
+}
+
+impl MonitorReadings {
+    /// The reading of `monitor`, in [0, 1], 1 when it sees no sign of
+    /// error: for [`Ideal`](DecoherenceMonitor::Ideal) the purity, or 0
+    /// once the trajectory has jumped; for
+    /// [`Predicted`](DecoherenceMonitor::Predicted) the estimated success
+    /// probability (1 without calibration).
+    pub fn reading(&self, monitor: DecoherenceMonitor) -> f64 {
+        match monitor {
+            DecoherenceMonitor::Ideal if self.jumps.is_some_and(|n| n > 0) => 0.0,
+            DecoherenceMonitor::Ideal => self.purity,
+            DecoherenceMonitor::Predicted => self.esp.unwrap_or(1.0),
+        }
+    }
 }
 
 /// Result of a quantum observation (QOBSERVE).
@@ -84,6 +123,16 @@ pub struct MeasResult {
     /// The post-measurement state's jump record, as in
     /// [`QOpResult::jumps`].
     pub jumps: Option<u64>,
+    /// The post-measurement state's estimated success probability, its
+    /// readout included, as in [`QOpResult::esp`].
+    pub esp: Option<f64>,
+}
+
+impl MeasResult {
+    /// What the decoherence monitors read on the post-measurement state.
+    pub fn readings(&self) -> MonitorReadings {
+        MonitorReadings { purity: self.purity, jumps: self.jumps, esp: self.esp }
+    }
 }
 
 // =============================================================================
@@ -322,7 +371,7 @@ pub trait QuantumBackend: Send {
                     Err(CqamError::QpuUnsupportedOperation { .. }) => 1.0,
                     other => other?,
                 };
-                Ok(QOpResult { purity, num_qubits, jumps: None })
+                Ok(QOpResult { purity, num_qubits, jumps: None, esp: None })
             }
         }
     }

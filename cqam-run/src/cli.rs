@@ -3,6 +3,7 @@
 //! file's.
 
 use clap::Args;
+use cqam_core::config::DecoherenceMonitor;
 
 use crate::simconfig::{SimConfig, parse_noise_method};
 
@@ -38,6 +39,12 @@ pub struct SimArgs {
     /// Noise method: auto, density-matrix or trajectory [default: auto]
     #[arg(long, value_name = "METHOD", value_parser = |s: &str| parse_noise_method(s).map(|_| s.to_string()))]
     pub noise_method: Option<String>,
+
+    /// Decoherence monitor the fidelity threshold applies to: ideal (purity,
+    /// or a trajectory's jumps) or predicted (estimated success probability
+    /// from calibration) [default: ideal]
+    #[arg(long, value_name = "MONITOR", value_parser = DecoherenceMonitor::parse)]
+    pub monitor: Option<DecoherenceMonitor>,
 
     /// RNG seed for measurements and noise [default: random]
     #[arg(long, value_name = "N")]
@@ -82,6 +89,9 @@ impl SimArgs {
         }
         if let Some(method) = &self.noise_method {
             config.noise_method = Some(method.clone());
+        }
+        if let Some(monitor) = self.monitor {
+            config.monitor = Some(monitor);
         }
         if let Some(seed) = self.seed {
             config.rng_seed = Some(seed);
