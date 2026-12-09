@@ -127,6 +127,7 @@ fn decay_backend(method: NoiseMethod, idle: bool, seed: u64) -> SimulationBacken
         single_gate_time: 1e-7,
         readout_error: (0.0, 0.0),
         thermal_population: 0.0,
+        leakage_rate: 0.0,
         ..SuperconductingNoise::default()
     };
     let mut backend = SimulationBackend::new();

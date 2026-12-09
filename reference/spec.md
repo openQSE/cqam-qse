@@ -366,6 +366,18 @@ and dephases with T1 = T2 = `t_mem` (1 ms superconducting, 1 s
 trapped-ion, neutral-atom and spin); the photonic memory is the delay
 line. Without a noise model the memory is ideal.
 
+**Leakage as erasure.** A model may erase qubits (`NoiseModel::erasure`):
+after each gate, each qubit it touches leaks out of the qubit space with
+probability `rate`, and its state is lost; the device heralds the leak
+with probability `herald_efficiency`. The superconducting profile's
+`leakage_rate` is such a rate, with `erasure_herald_efficiency` (0 by
+default). The density-matrix method applies the erasure channel,
+(1 - p) rho + p I/2, whose heralds no one reads; the trajectory method
+samples each erasure (a uniformly random Pauli on the qubit, a jump on
+record) and its herald, which `qinfo ..., erased` reads (§6.9). Heralds
+follow a register's qubits through `qtensor` and `qptrace`; a reset spends
+its qubit's.
+
 ### 6.3 Fidelity Metrics
 
 Fidelity metrics are computed on `DensityMatrix` (Mixed registers). Pure
@@ -545,8 +557,14 @@ nothing known.
 63): `block` (0) the mask of the qubits in qubit R[rA]'s block, itself
 included, an error if R[rA] is not a qubit of the register; `known` (1) the
 mask of the known qubits; `values` (2) their values, 0 elsewhere;
-`xframe` (3) and `zframe` (4) the Pauli frame's bits (§6.10). ZF and NF
-are set from the result, as by `imov`. A value computed from a mid-circuit
+`xframe` (3) and `zframe` (4) the Pauli frame's bits (§6.10). `erased`
+(5) reads what the device says instead: the qubits whose erasure it
+heralded since the register's preparation (a reset spends a qubit's
+herald; `QuantumBackend::heralded_erasures`). The simulator samples the
+heralds under the trajectory method; the density-matrix method averages
+erasures over shots, and reading heralds there is an error, as it is on a
+backend that reports none. ZF and NF are set from the result, as by
+`imov`. A value computed from a mid-circuit
 outcome that shapes a register's structure (a mask, a qubit index) taints
 it: `qinfo`'s result carries the outcome's measurement tag, so a use of it
 while the outcome's circuit runs is a use of the outcome. `qinfo` is not a
@@ -1124,6 +1142,7 @@ holds for every rule of the move rule (§6.1) below.
         values_S             if sel = values
         x of frame(Q[src_q]) if sel = xframe
         z of frame(Q[src_q]) if sel = zframe
+        heralds(Q[src_q])    if sel = erased
   -------------------------------------------------------
   sigma --qinfo(dst_r, src_q, sel, arg_reg)--> sigma[R[dst_r] := v,
                                                      PSW.ZF := (v == 0),

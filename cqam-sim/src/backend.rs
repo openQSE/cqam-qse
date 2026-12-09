@@ -47,11 +47,14 @@ struct NoiseRecord {
     /// and of each mid-circuit readout's chance of being right. What
     /// calibration predicts, blind to the state.
     esp: f64,
+    /// The qubits whose erasure the device heralded (bit q: qubit q), under
+    /// the trajectory method ([`NoiseModel::erasure`]).
+    erased: u64,
 }
 
 impl NoiseRecord {
     /// No noise.
-    const CLEAN: NoiseRecord = NoiseRecord { jumps: 0, esp: 1.0 };
+    const CLEAN: NoiseRecord = NoiseRecord { jumps: 0, esp: 1.0, erased: 0 };
 
     /// The record of `channels` before any is sampled: no jumps, and the
     /// product of their chances of none.
@@ -63,14 +66,39 @@ impl NoiseRecord {
                 _ => 1.0,
             })
             .product();
-        NoiseRecord { jumps: 0, esp }
+        NoiseRecord { jumps: 0, esp, erased: 0 }
     }
 
-    /// This record followed by `next`.
+    /// This record followed by `next`, on the same qubits.
     fn then(self, next: NoiseRecord) -> NoiseRecord {
-        NoiseRecord { jumps: self.jumps + next.jumps, esp: self.esp * next.esp }
+        NoiseRecord {
+            jumps: self.jumps + next.jumps,
+            esp: self.esp * next.esp,
+            erased: self.erased | next.erased,
+        }
+    }
+
+    /// The record of the product of a register with this record and
+    /// `first_qubits` qubits, then one with `next`: its qubits follow.
+    fn tensor(self, first_qubits: u8, next: NoiseRecord) -> NoiseRecord {
+        let shifted = next.erased.checked_shl(u32::from(first_qubits)).unwrap_or(0);
+        self.then(next).with_erased(self.erased | shifted)
+    }
+
+    /// This record with `erased` the heralded qubits.
+    fn with_erased(self, erased: u64) -> NoiseRecord {
+        NoiseRecord { erased, ..self }
     }
 }
+
+/// The single-qubit Paulis I, X, Y and Z: an erased qubit's trajectory
+/// takes one at random.
+const PAULIS: [[C64; 4]; 4] = [
+    [C64::ONE, C64::ZERO, C64::ZERO, C64::ONE],
+    [C64::ZERO, C64::ONE, C64::ONE, C64::ZERO],
+    [C64::ZERO, C64(0.0, -1.0), C64(0.0, 1.0), C64::ZERO],
+    [C64::ONE, C64::ZERO, C64::ZERO, C64(-1.0, 0.0)],
+];
 
 /// Stores quantum states in a HashMap keyed by monotonically increasing handle IDs.
 /// Owns its own RNG for reproducible measurements.
@@ -264,6 +292,7 @@ impl<E: StateEngine> SimulationBackend<E> {
         let gate_time = noise.single_gate_time();
         self.clock += gate_time;
         let gate = self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
+        let gate = gate.then(self.inject_erasures(state, &[target_qubit])?);
         Ok(gate.then(self.inject_idle_noise(state, &[target_qubit], gate_time)?))
     }
 
@@ -280,7 +309,45 @@ impl<E: StateEngine> SimulationBackend<E> {
         self.clock += gate_time;
         let channels = noise.two_qubit_gate_channels(qubit_a, qubit_b, gate_time);
         let gate = self.apply_noise(state, &channels)?;
+        let gate = gate.then(self.inject_erasures(state, &[qubit_a, qubit_b])?);
         Ok(gate.then(self.inject_idle_noise(state, &[qubit_a, qubit_b], gate_time)?))
+    }
+
+    /// Leakage after a gate on `qubits`, as erasures, if the model has them
+    /// ([`NoiseModel::erasure`]): exactly on a density matrix (the erasure
+    /// channel, whose herald no one reads); sampled on a statevector under
+    /// the trajectory method, where an erased qubit takes a random Pauli (a
+    /// jump on record) and the device heralds it with the model's
+    /// efficiency. Returns what it leaves on record.
+    fn inject_erasures(
+        &mut self,
+        state: &mut E::State,
+        qubits: &[u8],
+    ) -> Result<NoiseRecord, CqamError> {
+        let Some(erasure) = self.noise_model.as_ref().and_then(|noise| noise.erasure()) else {
+            return Ok(NoiseRecord::CLEAN);
+        };
+        let kraus = channels::erasure(erasure.rate);
+        let channels: Vec<Prim> = qubits.iter().map(|&q| channel(&[q], kraus.clone())).collect();
+        if self.noise_method != Some(NoiseMethod::Trajectory) || self.engine.is_mixed(state) {
+            return self.apply_noise(state, &channels);
+        }
+        let mut record = NoiseRecord::expected(&channels);
+        for &q in qubits {
+            if self.rng.r#gen::<f64>() >= erasure.rate {
+                continue;
+            }
+            let pauli = PAULIS[self.rng.gen_range(0..4)];
+            self.engine.apply(
+                state,
+                &[Prim::Mat { targets: vec![q], controls: vec![], m: pauli.to_vec() }],
+            )?;
+            record.jumps += 1;
+            if self.rng.r#gen::<f64>() < erasure.herald_efficiency {
+                record.erased |= 1 << q;
+            }
+        }
+        Ok(record)
     }
 
     /// Apply idle decoherence to the qubits of `state` not in `busy`, if
@@ -822,7 +889,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let collapsed = engine.measure(state, target_qubit, r)?;
         let outcome = self.read_out(collapsed, target_qubit);
         // A wrong readout is an error the outcome carries forward.
-        let readout = NoiseRecord { jumps: 0, esp: self.readout_success(target_qubit) };
+        let readout = NoiseRecord { esp: self.readout_success(target_qubit), ..NoiseRecord::CLEAN };
         let record = self.record_of(handle).then(readout);
         let state = self.take_state(handle)?;
         let (new_handle, result) = self.alloc_result(state, None, record);
@@ -854,7 +921,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let collapsed = engine.measure(state, target, r)?;
         engine.apply(state, &ladder)?;
         let outcome = self.read_out(collapsed, target);
-        let readout = NoiseRecord { jumps: 0, esp: self.readout_success(target) };
+        let readout = NoiseRecord { esp: self.readout_success(target), ..NoiseRecord::CLEAN };
         let record = self.record_of(handle).then(readout);
         let state = self.take_state(handle)?;
         let (new_handle, result) = self.alloc_result(state, None, record);
@@ -884,7 +951,8 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         // Tr((a (x) b)^2) = Tr(a^2) Tr(b^2): each factor's purity is known,
         // or found on its 4^n entries instead of the product's 4^(n_a + n_b).
         let purity = self.purity(handle_a)? * self.purity(handle_b)?;
-        let record = self.record_of(handle_a).then(self.record_of(handle_b));
+        let first_qubits = self.engine.num_qubits(self.get_state(handle_a)?);
+        let record = self.record_of(handle_a).tensor(first_qubits, self.record_of(handle_b));
         self.take_state(handle_a)?;
         if handle_b != handle_a {
             self.take_state(handle_b)?;
@@ -903,7 +971,10 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             self.check_density_matrix_size("QPTRACE", num_qubits_a)?;
         }
         let result = self.engine.partial_trace(self.get_state(handle)?, num_qubits_a)?;
-        Ok(self.alloc_result(result, None, self.record_of(handle)))
+        // The heralds of the qubits kept.
+        let kept = 1u64.checked_shl(u32::from(num_qubits_a)).map_or(u64::MAX, |m| m - 1);
+        let record = self.record_of(handle);
+        Ok(self.alloc_result(result, None, record.with_erased(record.erased & kept)))
     }
 
     fn reset_qubit(
@@ -920,7 +991,9 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             let flip = Prim::Mat { targets: vec![target_qubit], controls: vec![], m: x };
             engine.apply(state, &[flip])?;
         }
+        // A reset qubit is in the qubit space again: its herald is spent.
         let record = self.record_of(handle);
+        let record = record.with_erased(record.erased & !(1u64 << target_qubit));
         let state = self.take_state(handle)?;
         Ok(self.alloc_result(state, None, record))
     }
@@ -996,6 +1069,26 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         self.states.insert(handle.0, state);
         self.set_record(handle, record.then(*outcome.as_ref().unwrap_or(&NoiseRecord::CLEAN)));
         outcome.map(|_| ())
+    }
+
+    /// The heralds on the state's record. Under the density-matrix method
+    /// a model that heralds erasures is an error: the method averages
+    /// erasures over shots, so no herald is seen.
+    fn heralded_erasures(&self, handle: QRegHandle) -> Result<u64, CqamError> {
+        self.get_state(handle)?;
+        let heralds = self
+            .noise_model
+            .as_ref()
+            .and_then(|noise| noise.erasure())
+            .is_some_and(|e| e.rate > 0.0 && e.herald_efficiency > 0.0);
+        if heralds && self.noise_method != Some(NoiseMethod::Trajectory) {
+            return Err(CqamError::ConfigError(
+                "erasure heralds: the density-matrix method averages erasures over shots, so \
+                 no herald is seen; use the trajectory method (--noise-method trajectory)"
+                    .to_string(),
+            ));
+        }
+        Ok(self.record_of(handle).erased)
     }
 
     fn store_in_memory(&mut self, handle: QRegHandle) -> Result<(), CqamError> {

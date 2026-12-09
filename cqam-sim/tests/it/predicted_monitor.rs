@@ -33,7 +33,12 @@ fn a_channel_s_chance_of_no_jump_is_its_calibration_figure() {
 
 /// The superconducting profile, with no preparation noise.
 fn noise() -> SuperconductingNoise {
-    SuperconductingNoise { single_gate_error: 0.01, thermal_population: 0.0, ..Default::default() }
+    SuperconductingNoise {
+        single_gate_error: 0.01,
+        thermal_population: 0.0,
+        leakage_rate: 0.0,
+        ..Default::default()
+    }
 }
 
 fn backend(method: NoiseMethod) -> SimulationBackend {

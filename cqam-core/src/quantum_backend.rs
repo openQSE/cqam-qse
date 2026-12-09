@@ -556,6 +556,17 @@ pub trait QuantumBackend: Send {
         Ok(())
     }
 
+    /// The qubits of the state under `handle` whose erasure (a leak out of
+    /// the qubit space) the device heralded since its preparation, bit q
+    /// for qubit q; a reset qubit's herald is spent. Default: an error, a
+    /// backend that reports no heralds.
+    fn heralded_erasures(&self, _handle: QRegHandle) -> Result<u64, CqamError> {
+        Err(CqamError::QpuUnsupportedOperation {
+            operation: "erasure heralds".to_string(),
+            detail: "this backend reports none".to_string(),
+        })
+    }
+
     /// `qstore` put the state under `handle` in quantum memory (QMEM): it
     /// decays from now as the memory does, not as the processor's idle
     /// qubits ([`wait`](Self::wait) passes it by). Default: nothing.

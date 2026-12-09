@@ -49,6 +49,19 @@ pub use spin::SpinQubitNoise;
 pub use superconducting::SuperconductingNoise;
 pub use trapped_ion::TrappedIonNoise;
 
+/// Leakage as erasure ([`NoiseModel::erasure`]): after each gate, each
+/// qubit it touches leaks out of the qubit space with probability `rate`,
+/// and its state is lost (the simulator depolarizes it fully). The device
+/// heralds a leak with probability `herald_efficiency`: erasure
+/// conversion, which tells a decoder where the error is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Erasure {
+    /// Probability per gate, per qubit it touches, of an erasure.
+    pub rate: f64,
+    /// Probability that an erasure is heralded.
+    pub herald_efficiency: f64,
+}
+
 /// Noise simulation method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoiseMethod {
@@ -156,6 +169,12 @@ pub trait NoiseModel: Send + Sync {
     /// 1.0 = perfect Bell pairs. Default: 1.0 (no teleportation noise).
     fn bell_pair_fidelity(&self) -> f64 {
         1.0
+    }
+
+    /// Leakage as erasure after each gate, if the model has it. Default:
+    /// none.
+    fn erasure(&self) -> Option<Erasure> {
+        None
     }
 
     /// The channel each qubit of a state in quantum memory (QMEM)

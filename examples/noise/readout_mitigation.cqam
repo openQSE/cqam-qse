@@ -26,20 +26,20 @@
 # Calibration also absorbs errors that act like misreadings: under the
 # superconducting profile the thermal excitation after a prep flips each
 # qubit with probability 0.01, which with readout errors of 0.01 and 0.02
-# gives e0 = 0.0197 and e1 = 0.0300. What it cannot tell from a
-# misreading it corrects as one: the X gates of the all-1 run err too,
-# the GHZ prep has none, and P(1..1) comes out 0.001 high. The
+# gives e0 = 0.0197 and e1 = 0.0302. What it cannot tell from a
+# misreading it corrects as one: the X gates of the all-1 run err and
+# leak too, the GHZ prep has none, and P(1..1) comes out 0.002 high. The
 # noise leaves the registers mixed, which the program expects: its
 # handler for the quantum_error trap (purity below fidelity_threshold)
 # just returns.
 #
 # qubits: 2..10 (iqcfg); runs on: simulator (with --noise), qpu
 # args: --noise superconducting
-# expect: qubit 0: P(read 1 | 0) = 0.0197, P(read 0 | 1) = 0.0300
+# expect: qubit 0: P(read 1 | 0) = 0.0197, P(read 0 | 1) = 0.0302
 # expect: P(0..0)      = 0.4437, mitigated 0.5000 (exact 0.5)
-# expect: P(1..1)      = 0.4173, mitigated 0.5010 (exact 0.5)
-# expect: <Z_0 Z_n-1>  = 0.9037, mitigated 1.0006 (exact 1)
-# expect: gamma = 1.4439: shot noise in mitigated values grows up to that much
+# expect: P(1..1)      = 0.4173, mitigated 0.5017 (exact 0.5)
+# expect: <Z_0 Z_n-1>  = 0.9037, mitigated 1.0011 (exact 1)
+# expect: gamma = 1.4481: shot noise in mitigated values grows up to that much
 # expect: check: ok
 # also: --noise trapped-ion
 # also: --noise superconducting --shots 4000

@@ -203,6 +203,16 @@ pub fn photon_loss(eta: f64) -> Vec<[C64; 4]> {
     amplitude_damping(1.0 - eta)
 }
 
+/// Kraus operators for an erasure with probability `p` whose herald is not
+/// read: the qubit is replaced by the maximally mixed state,
+///
+///   E(rho) = (1 - p) rho + p I/2,
+///
+/// a depolarizing channel of parameter 3p/4.
+pub fn erasure(p: f64) -> Vec<[C64; 4]> {
+    depolarizing_single(0.75 * p)
+}
+
 /// Kraus operators for a bit-flip channel.
 ///
 ///   E(rho) = (1 - p) rho + p X rho X

@@ -433,6 +433,14 @@ Each profile has a `t_mem` (1 ms superconducting, a 3D cavity memory; 1 s
 trapped-ion, neutral-atom and spin); the photonic memory is the delay
 line.
 
+Superconducting leakage (`leakage_rate`, per gate on each qubit it
+touches) is an erasure: the qubit's state is lost. Hardware that converts
+leaks into erasures it detects heralds them, with probability
+`erasure_herald_efficiency` (0 by default), and `qinfo rD, qS, erased, rA`
+reads the heralded qubits, so a decoder knows where its errors are. The
+trajectory method samples the heralds; the density-matrix method averages
+erasures over shots and has none to read.
+
 A quantum section (from the instruction that prepares a register to the
 `qobserve` that ends it) is resampled from its final distribution only when
 one run of it determines that distribution. A section that draws random

@@ -42,7 +42,7 @@ decode error at that word's address.
 | QPS | `[opcode:8][dst_q:3][z_start:3][count:3][_:15]` | `qpreps` (z_start + 2*count <= 8) |
 | QPSM | `[opcode:8][dst_q:3][r_base:4][r_count:4][_:13]` | `qprepsm` |
 | `q2` | `[opcode:8][qa:3][qb:3][_:18]` | `qxch` |
-| QINFO_FMT | `[opcode:8][dst_r:4][src_q:3][sel:3][arg_reg:4][_:10]` | `qinfo` (sel 0 block, 1 known, 2 values, 3 xframe, 4 zframe; 5 to 7 do not decode) |
+| QINFO_FMT | `[opcode:8][dst_r:4][src_q:3][sel:3][arg_reg:4][_:10]` | `qinfo` (sel 0 block, 1 known, 2 values, 3 xframe, 4 zframe, 5 erased; 6 and 7 do not decode) |
 | QINFOF_FMT | `[opcode:8][dst_f:4][src_q:3][_:17]` | `qinfof` |
 | QFRAME_FMT | `[opcode:8][src_q:3][x_reg:4][z_reg:4][_:13]` | `qframe` |
 | L | `[opcode:8][label_id:16][_:8]` | `label` pseudo |

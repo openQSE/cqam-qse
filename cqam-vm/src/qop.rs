@@ -512,6 +512,7 @@ fn execute<B: QuantumBackend + ?Sized>(
                 InfoSel::Values => s.values(),
                 InfoSel::XFrame => s.frame().x,
                 InfoSel::ZFrame => s.frame().z,
+                InfoSel::Erased => backend.heralded_erasures(handle)?,
             } as i64;
             // The result owes what the structure owes to outcomes, and the
             // frame's bits what the frame owes.

@@ -1,6 +1,6 @@
 //! Superconducting qubit noise model (IBM Eagle/Heron-class).
 
-use super::{NoiseModel, channels};
+use super::{Erasure, NoiseModel, channels};
 use crate::complex::C64;
 use serde::Deserialize;
 
@@ -35,8 +35,12 @@ pub struct SuperconductingNoise {
     pub t_mem: f64,
     /// ZZ crosstalk strength in radians per second. Not simulated.
     pub crosstalk_zz: f64,
-    /// Leakage probability per gate. Not simulated.
+    /// Leakage probability per gate, on each qubit it touches: an erasure
+    /// ([`NoiseModel::erasure`]).
     pub leakage_rate: f64,
+    /// Probability that a leak is heralded (erasure conversion and
+    /// detection). 0 by default: a plain transmon does not see its leaks.
+    pub erasure_herald_efficiency: f64,
     /// Thermal excited-state population at equilibrium.
     pub thermal_population: f64,
 }
@@ -56,6 +60,7 @@ impl Default for SuperconductingNoise {
             t_mem: 1e-3,
             crosstalk_zz: 2.0 * std::f64::consts::PI * 50e3,
             leakage_rate: 5e-4,
+            erasure_herald_efficiency: 0.0,
             thermal_population: 0.01,
         }
     }
@@ -145,10 +150,17 @@ impl NoiseModel for SuperconductingNoise {
     }
 
     fn unmodelled_parameters(&self) -> Vec<&'static str> {
-        [("crosstalk_zz", self.crosstalk_zz), ("leakage_rate", self.leakage_rate)]
+        [("crosstalk_zz", self.crosstalk_zz)]
             .into_iter()
             .filter(|&(_, value)| value != 0.0)
             .map(|(name, _)| name)
             .collect()
+    }
+
+    fn erasure(&self) -> Option<Erasure> {
+        (self.leakage_rate > 0.0).then_some(Erasure {
+            rate: self.leakage_rate,
+            herald_efficiency: self.erasure_herald_efficiency,
+        })
     }
 }

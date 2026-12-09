@@ -1608,12 +1608,23 @@ pub enum InfoSel {
     XFrame = 3,
     /// The Pauli frame's z bits: the qubits a Z is pending on.
     ZFrame = 4,
+    /// The qubits whose erasure the device heralded since the register's
+    /// preparation (a leak out of the qubit space it detected): what the
+    /// hardware says, not the program
+    /// ([`QuantumBackend::heralded_erasures`](crate::quantum_backend::QuantumBackend::heralded_erasures)).
+    Erased = 5,
 }
 
 impl InfoSel {
     /// Every selector, by value.
-    pub const ALL: [InfoSel; 5] =
-        [InfoSel::Block, InfoSel::Known, InfoSel::Values, InfoSel::XFrame, InfoSel::ZFrame];
+    pub const ALL: [InfoSel; 6] = [
+        InfoSel::Block,
+        InfoSel::Known,
+        InfoSel::Values,
+        InfoSel::XFrame,
+        InfoSel::ZFrame,
+        InfoSel::Erased,
+    ];
 
     /// The text-format name.
     pub fn name(self) -> &'static str {
@@ -1623,6 +1634,7 @@ impl InfoSel {
             InfoSel::Values => "values",
             InfoSel::XFrame => "xframe",
             InfoSel::ZFrame => "zframe",
+            InfoSel::Erased => "erased",
         }
     }
 

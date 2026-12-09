@@ -234,9 +234,9 @@ mod tests {
     #[test]
     fn unmodelled_parameters_are_reported() {
         let model = build_noise_model("superconducting").unwrap();
-        assert_eq!(model.unmodelled_parameters(), ["crosstalk_zz", "leakage_rate"]);
+        assert_eq!(model.unmodelled_parameters(), ["crosstalk_zz"]);
         let warning = unmodelled_parameters_warning(model.as_ref()).unwrap();
-        assert!(warning.contains("crosstalk_zz, leakage_rate"), "{}", warning);
+        assert!(warning.contains("sets crosstalk_zz, which"), "{}", warning);
 
         // Zero means "not set": nothing to warn about.
         let model = build_noise_model_from_toml(
