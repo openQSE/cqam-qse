@@ -8,7 +8,7 @@
 //! (from cqam-run), all of which are dependencies of this crate.
 
 use cqam_core::complex::C64;
-use cqam_core::error::CqamError;
+use cqam_core::error::{CqamError, NoPostselection};
 use cqam_core::instruction::{DistId, Instruction, ObserveMode};
 use cqam_core::native_ir::NativeGateSet;
 use cqam_core::quantum_backend::{ObserveResult, QuantumBackend};
@@ -313,7 +313,8 @@ fn a_branch_on_a_mid_circuit_outcome_is_refused_on_a_qpu() {
     )
     .unwrap_err();
     match err {
-        CqamError::OutcomeUnavailable { ref instruction, cycle } => {
+        CqamError::OutcomeUnavailable { ref instruction, cycle, why } => {
+            assert_eq!(why, NoPostselection::TooLate);
             assert!(instruction.contains("jif"), "{}", err);
             assert_eq!(cycle, 3, "the qmeas, the third instruction");
         }

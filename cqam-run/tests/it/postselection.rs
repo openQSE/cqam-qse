@@ -2,13 +2,18 @@
 //! use of a mid-circuit outcome fixes it at the placeholder 0, and the
 //! observation of its circuit keeps only the shots where it read 0.
 
+use cqam_core::error::{CqamError, NoPostselection};
 use cqam_core::register::HybridValue;
 use cqam_qpu::traits::ConvergenceCriterion;
-use cqam_run::runner::run_program_with_config;
+use cqam_run::runner::run_program_with_data;
 use cqam_run::shot::RunResult;
 use cqam_run::simconfig::{BackendChoice, SimConfig};
 
 fn on_mock(source: &str, qubits: u8) -> RunResult {
+    try_on_mock(source, qubits).expect("run")
+}
+
+fn try_on_mock(source: &str, qubits: u8) -> Result<RunResult, CqamError> {
     let config = SimConfig {
         default_qubits: Some(qubits),
         rng_seed: Some(7),
@@ -20,8 +25,14 @@ fn on_mock(source: &str, qubits: u8) -> RunResult {
         }),
         ..SimConfig::default()
     };
-    let program = cqam_core::parser::parse_program(source).expect("parse").instructions;
-    run_program_with_config(program, &config).expect("run")
+    let parsed = cqam_core::parser::parse_program(source).expect("parse");
+    run_program_with_data(
+        parsed.instructions,
+        &config,
+        &parsed.metadata,
+        &parsed.data_section,
+        &parsed.shared_section,
+    )
 }
 
 /// H0's distribution, as (outcome, probability) pairs.
@@ -133,4 +144,39 @@ fn a_fixed_outcome_can_be_used_after_its_circuit_ran() {
     assert_eq!(result.ctx.iregs.get(5).unwrap(), 7);
     let p = &result.ctx.postselection;
     assert_eq!((p.uses, p.outcomes), (2, 1));
+}
+
+/// A run has 64 postselection slots: the 65th mid-circuit measurement
+/// gets none, and a use of its outcome stops the program.
+#[test]
+fn the_sixty_fifth_outcome_has_no_slot() {
+    let program = |count: u32| {
+        format!(
+            "qprep q0, zero\nildi r0, 0\nildi r2, {count}\nagain:\nqmeas r1, q0, r0\nidec r2\n\
+             jnz again\njif r1, out\nout:\nhalt\n"
+        )
+    };
+    assert!(try_on_mock(&program(64), 2).is_ok());
+    match try_on_mock(&program(65), 2) {
+        Err(CqamError::OutcomeUnavailable { why, .. }) => assert_eq!(why, NoPostselection::NoSlot),
+        other => panic!("expected OutcomeUnavailable, got {:?}", other.err()),
+    }
+}
+
+/// A store of an unavailable outcome to shared memory is not
+/// postselected: another thread would act on it.
+#[test]
+fn a_store_to_shared_memory_is_not_postselected() {
+    let err = try_on_mock(
+        "#! threads 2\n.shared\nv:\n    .i64 0\n.code\nhfork\nqprep q0, zero\nildi r0, 0\n\
+         qmeas r1, q0, r0\nhatms\nistr r1, @v\nhatme\nhmerge\nhalt\n",
+        2,
+    );
+    match err {
+        Err(CqamError::OutcomeUnavailable { why, ref instruction, .. }) => {
+            assert_eq!(why, NoPostselection::SharedStore);
+            assert_eq!(instruction, "a store to shared memory");
+        }
+        other => panic!("expected OutcomeUnavailable, got {:?}", other.err()),
+    }
 }

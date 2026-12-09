@@ -14,6 +14,32 @@ use crate::register::RegFile;
 ///
 /// New variants may be added without a major version change, so a `match`
 /// outside this crate needs a `_` arm.
+/// Why postselection could not stand in for the feedback a use of a
+/// mid-circuit outcome needs (see [`CqamError::OutcomeUnavailable`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoPostselection {
+    /// The outcome has no postselection slot: the backend cannot
+    /// postselect, or the run had used all 64 slots when it was measured.
+    NoSlot,
+    /// The outcome's circuit ran before a use fixed it.
+    TooLate,
+    /// The use is a store to shared memory, which is not postselected.
+    SharedStore,
+}
+
+impl fmt::Display for NoPostselection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            NoPostselection::NoSlot => {
+                "the outcome has no postselection slot (the run had used all 64, or the backend \
+                 has none)"
+            }
+            NoPostselection::TooLate => "its circuit ran before a use fixed the outcome",
+            NoPostselection::SharedStore => "a store to shared memory is not postselected",
+        })
+    }
+}
+
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum CqamError {
@@ -119,9 +145,9 @@ pub enum CqamError {
     QpuUnsupportedOperation { operation: String, detail: String },
     /// An instruction used the outcome of a mid-circuit measurement that the
     /// backend cannot feed back while the circuit runs (a QPU without
-    /// dynamic circuits), nor postselect: `instruction` used the outcome
-    /// measured at `cycle`.
-    OutcomeUnavailable { instruction: String, cycle: usize },
+    /// dynamic circuits), nor postselect, for `why`: `instruction` used the
+    /// outcome measured at `cycle`.
+    OutcomeUnavailable { instruction: String, cycle: usize, why: NoPostselection },
     /// `instruction` read DF while its value depended on a decoherence
     /// monitor (`monitor`, by name) that has no reading on this backend.
     MonitorUnavailable { instruction: String, monitor: String },
@@ -268,13 +294,12 @@ impl fmt::Display for CqamError {
             CqamError::QpuUnsupportedOperation { operation, detail } => {
                 write!(f, "QPU unsupported operation {}: {}", operation, detail)
             }
-            CqamError::OutcomeUnavailable { instruction, cycle } => write!(
+            CqamError::OutcomeUnavailable { instruction, cycle, why } => write!(
                 f,
                 "{} uses the outcome of the qmeas at cycle {}, which this backend cannot feed \
-                 back while the circuit runs (no mid-circuit feedback), nor postselect (its \
-                 circuit ran before a use fixed it, or more than 64 outcomes are pending); the \
+                 back while the circuit runs (no mid-circuit feedback), nor postselect: {}; the \
                  simulator can",
-                instruction, cycle
+                instruction, cycle, why
             ),
             CqamError::MonitorUnavailable { instruction, monitor } => write!(
                 f,

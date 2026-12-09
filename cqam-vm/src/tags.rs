@@ -13,7 +13,7 @@
 //! [`OutcomeUses`]; they are what a QPU must support in real time to run
 //! the program as written.
 
-use cqam_core::error::CqamError;
+use cqam_core::error::{CqamError, NoPostselection};
 use cqam_core::instruction::{InstrClass, Instruction, ProcId, ReduceFn};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::RegFile;
@@ -122,11 +122,11 @@ pub fn resolve<B: QuantumBackend + ?Sized>(
         return Ok(());
     }
     let Some(slots) = tag.postselectable() else {
-        return Err(unavailable(instruction(), tag));
+        return Err(unavailable(instruction(), tag, NoPostselection::NoSlot));
     };
     for slot in (0..64u8).filter(|&s| (slots >> s) & 1 == 1) {
         if !backend.postselect(slot)? {
-            return Err(unavailable(instruction(), tag));
+            return Err(unavailable(instruction(), tag, NoPostselection::TooLate));
         }
     }
     let p = &mut ctx.postselection;
@@ -137,12 +137,18 @@ pub fn resolve<B: QuantumBackend + ?Sized>(
 }
 
 /// The error for `instruction`'s use of an outcome tagged `tag`, which is
-/// unavailable: [`CqamError::OutcomeUnavailable`], naming the latest
-/// measurement the value depends on.
-pub fn unavailable(instruction: impl Into<String>, tag: MeasTag) -> CqamError {
+/// unavailable and cannot be postselected, for `why`:
+/// [`CqamError::OutcomeUnavailable`], naming the latest measurement the
+/// value depends on.
+pub fn unavailable(
+    instruction: impl Into<String>,
+    tag: MeasTag,
+    why: NoPostselection,
+) -> CqamError {
     CqamError::OutcomeUnavailable {
         instruction: instruction.into(),
         cycle: tag.latest().unwrap_or_default(),
+        why,
     }
 }
 

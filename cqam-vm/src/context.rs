@@ -22,7 +22,7 @@ use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
 use cqam_core::constants::CMEM_SIZE;
-use cqam_core::error::CqamError;
+use cqam_core::error::{CqamError, NoPostselection};
 use cqam_core::instruction::{Instruction, address_target};
 use cqam_core::memory::{CMem, QMem};
 use cqam_core::parser::{DataSection, SharedSection};
@@ -369,7 +369,11 @@ impl ExecutionContext {
             && sm.contains(addr)
         {
             if self.cmem_write_tag.is_unavailable() {
-                return Err(tags::unavailable("a store to shared memory", self.cmem_write_tag));
+                return Err(tags::unavailable(
+                    "a store to shared memory",
+                    self.cmem_write_tag,
+                    NoPostselection::SharedStore,
+                ));
             }
             if self.cmem_write_tag.is_measured() {
                 self.outcome_uses.count(UseKind::Output);
