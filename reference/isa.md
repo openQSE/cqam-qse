@@ -210,7 +210,7 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | `qrot` | dst, src, qubit_reg, axis, angle_freg | Q[dst] = rotation about axis (x, y or z) by F[angle_freg] on qubit R[qubit_reg] of Q[src] | QROT_FMT |
 | `qmeas` | dst_r, src_q, qubit_reg | R[dst_r] = outcome of measuring qubit R[qubit_reg]; Q[src_q] keeps the collapsed state | QMEAS_FMT |
 | `qreset` | dst, src, qubit_reg | Q[dst] = Q[src] with qubit R[qubit_reg] reset to \|0>; Q[src] consumed unless dst = src | QRS |
-| `qtensor` | dst, src0, src1 | Q[dst] = Q[src0] ⊗ Q[src1]; both sources consumed | QTT |
+| `qtensor` | dst, src0, src1 | Q[dst] = Q[src0] ⊗ Q[src1]; both sources consumed; src0 = src1 would copy the state: the assembler refuses it, and the VM refuses it from a binary | QTT |
 | `qptrace` | dst, src, na_reg | Q[dst] = Q[src] with all but its first R[na_reg] qubits traced out; Q[src] consumed unless dst = src | QPT |
 | `qcustom` | dst, src, base_reg, dim_reg | Q[dst] = U Q[src] U†, U (dimension R[dim_reg]) read from CMEM at R[base_reg] | QCU |
 | `qmixed` | dst, base_reg, count_reg | Q[dst] = Σ w_i \|ψ_i><ψ_i\|, R[count_reg] weighted states read from CMEM at R[base_reg] | QMX |

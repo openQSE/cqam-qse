@@ -1564,6 +1564,16 @@ fn test_parse_qtensor() {
     );
 }
 
+/// A register tensored with itself would copy its state: refused, with a
+/// message that says so (the VM said "Uninitialized register").
+#[test]
+fn test_parse_qtensor_of_one_register_is_refused() {
+    let err = parse_instruction("qtensor q2, q0, q0").unwrap_err();
+    assert!(err.to_string().contains("no-cloning"), "{err}");
+    // The destination may be a source.
+    assert!(parse_instruction("qtensor q0, q0, q1").is_ok());
+}
+
 #[test]
 fn test_parse_qtensor_error() {
     assert!(parse_instruction("QTENSOR Q0, Q1").is_err());

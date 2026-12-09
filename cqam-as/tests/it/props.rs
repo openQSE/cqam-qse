@@ -94,6 +94,15 @@ proptest! {
     fn disassembly_parses_back((word, instruction) in instruction_word()) {
         let text = disassemble_one(word, None).unwrap();
         let parsed = parse_instruction(&text).map_err(|e| e.to_string());
+        // isa.md: a register tensored with itself decodes (as every
+        // opcode's zero word does) but does not assemble: it would copy
+        // the state.
+        if let Instruction::QTensor { src0, src1, .. } = instruction
+            && src0 == src1
+        {
+            prop_assert!(parsed.is_err_and(|e| e.contains("no-cloning")), "`{}`", text);
+            return Ok(());
+        }
         // isa.md: the parser writes a self-swap as nop, which the VM treats
         // the same.
         let expected = match instruction {
@@ -181,6 +190,11 @@ proptest! {
     ) {
         // isa.md: text writes a self-swap as nop, which the VM treats the
         // same.
+        // A register tensored with itself does not assemble: left out.
+        let words: Vec<_> = words
+            .into_iter()
+            .filter(|(_, i)| !matches!(i, Instruction::QTensor { src0, src1, .. } if src0 == src1))
+            .collect();
         let instructions: Vec<Instruction> = with_targets_inside(words)
             .into_iter()
             .map(|instruction| match instruction {

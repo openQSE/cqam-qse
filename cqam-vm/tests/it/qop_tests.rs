@@ -3613,6 +3613,26 @@ fn test_writing_back_to_the_source_updates_the_register_in_place() {
     assert_eq!(ctx.qregs[0], None);
 }
 
+/// QTENSOR of a register with itself is a type error that names cloning,
+/// and leaves the register as it was. It reported the second take of the
+/// register as "Uninitialized register: Q[0]".
+#[test]
+fn test_qtensor_of_one_register_is_refused() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend)
+        .unwrap();
+    let err =
+        execute_qop(&mut ctx, &Instruction::QTensor { dst: 2, src0: 0, src1: 0 }, &mut backend)
+            .unwrap_err();
+    assert!(
+        matches!(&err, CqamError::TypeMismatch { instruction, detail }
+            if instruction == "QTENSOR" && detail.contains("no-cloning")),
+        "{err:?}"
+    );
+    assert!(ctx.qregs[0].is_some() && ctx.qregs[2].is_none());
+}
+
 /// A QTENSOR the backend refuses leaves Q[src0] and Q[src1] as they were
 /// (the debugger stops on the error with the registers on show). It used to
 /// empty both.

@@ -369,7 +369,8 @@ pub enum Instruction {
     /// `Q[dst] = Q[src0] tensor Q[src1]`
     /// Both source registers are consumed (set to None).
     /// The resulting register has num_qubits(src0) + num_qubits(src1) qubits.
-    /// Traps if the combined qubit count exceeds MAX_QUBITS.
+    /// Traps if the combined qubit count exceeds MAX_QUBITS. `src0` and
+    /// `src1` must differ: a register with itself would copy its state.
     QTensor { dst: u8, src0: u8, src1: u8 },
 
     /// Apply a custom unitary matrix read from classical memory.

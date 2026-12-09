@@ -336,7 +336,7 @@ are silently ignored.
 | `qprepn` | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
 | `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; Q[src] is consumed unless dst = src; always Mixed. |
 | `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[dst] receives the result; Q[src] is consumed unless dst = src. |
-| `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
+| `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. The same register twice is refused, as it would copy the state: a parse error, or a type error at run time from a binary. |
 | `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 9 qubits); otherwise an error. |
 
 ## 7. Float Math Instructions
@@ -847,7 +847,7 @@ The traced-out qubits are discarded, and Q[src] is consumed (§6.1).
 
 **Tensor Product (`qtensor`):**
 ```
-    Q[src0] != NULL     Q[src1] != NULL
+    src0 != src1     Q[src0] != NULL     Q[src1] != NULL
     qr' = tensor_product(Q[src0], Q[src1])
   -------------------------------------------------------
   sigma --qtensor(dst, src0, src1)--> sigma[Q[dst] := qr',

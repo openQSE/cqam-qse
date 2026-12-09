@@ -369,6 +369,17 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
         }
 
         Instruction::QTensor { dst, src0, src1 } => {
+            // The parser refuses this; a binary may still hold it (every
+            // opcode's all-zero word decodes). Taking Q[src0] twice used to
+            // report the second take as an uninitialized register.
+            if src0 == src1 {
+                return Err(CqamError::TypeMismatch {
+                    instruction: "QTENSOR".to_string(),
+                    detail: format!(
+                        "Q[{src0}] with itself would copy its state, which no-cloning forbids"
+                    ),
+                });
+            }
             let h0 = take_required_qreg(ctx, *src0)?;
             // Without Q[src1], Q[src0] gets its state back.
             let h1 = take_required_qreg(ctx, *src1)

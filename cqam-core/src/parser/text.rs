@@ -680,13 +680,21 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             let qubit_reg = o.reg(2, RegFile::R)?;
             Ok(Instruction::QMeas { dst_r, src_q, qubit_reg })
         }
-        "QTENSOR" => parse_rrr(
-            &ops,
-            [RegFile::Q, RegFile::Q, RegFile::Q],
-            |dst, src0, src1| Instruction::QTensor { dst, src0, src1 },
-            "QTENSOR",
-            line_num,
-        ),
+        "QTENSOR" => {
+            let o = Operands::exactly(&ops, 3, "QTENSOR", line_num)?;
+            let dst = o.reg(0, RegFile::Q)?;
+            let src0 = o.reg(1, RegFile::Q)?;
+            let src1 = o.reg(2, RegFile::Q)?;
+            if src0 == src1 {
+                return Err(CqamError::ParseError {
+                    line: line_num,
+                    message: format!(
+                        "QTENSOR: q{src0} with itself would copy its state, which no-cloning forbids; the sources must be two registers"
+                    ),
+                });
+            }
+            Ok(Instruction::QTensor { dst, src0, src1 })
+        }
         "QCUSTOM" => {
             let o = Operands::exactly(&ops, 4, "QCUSTOM", line_num)?;
             let dst = o.reg(0, RegFile::Q)?;
