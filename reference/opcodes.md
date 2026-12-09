@@ -154,7 +154,7 @@ decode error at that word's address.
 | 0x69 | `jgt`      | J      | if ZF=0 AND NF==OF: PC = addr24 (signed greater-than) |
 | 0x6A | `jle`      | J      | if ZF=1 OR NF!=OF: PC = addr24 (signed less-or-equal) |
 
-Unassigned: 0x3F, 0x50, 0x5F, 0x6B-0xFF.
+Unassigned: 0x3F, 0x5F, 0x6B-0xFF.
 
 ## 4. Distribution IDs (`qprep` / `qprepr` / `qprepn` dist field)
 
