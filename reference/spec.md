@@ -49,8 +49,9 @@ Design philosophy:
 
 CMEM is accessed by `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` and their
 register-indirect variants (`ildx`, `istrx`, `fldx`, `fstrx`, `zldx`, `zstrx`).
-QMEM is accessed by `qload` and `qstore`. Both operations consume one Bell pair from
-`bell_pair_budget` (see section 2.5). The state exists in exactly one location
+QMEM is accessed by `qload` and `qstore`. Both operations consume a Bell pair from
+`bell_pair_budget` (see section 2.5), or more where sharing one is a heralded
+event that can fail. The state exists in exactly one location
 before and after each operation.
 
 ### 2.4 Call Stack
@@ -63,11 +64,15 @@ before and after each operation.
 ### 2.5 Bell Pair Budget
 
 - Type: `u32` (counter on ExecutionContext, initialized from VmConfig)
-- Each `qstore` or `qload` consumes one Bell pair (decrements by 1).
+- Each `qstore` or `qload` consumes one Bell pair (decrements by 1), or, where
+  sharing a pair is a heralded event that can fail (photonic fusion,
+  `NoiseModel::bell_pair_success`), one per attempt until one succeeds
+  (`QuantumBackend::share_bell_pair`): a geometric number, 1/p on average.
 - Default value: 256 (one Bell pair per QMEM slot).
 - A budget of 0 means unlimited: no budget check is performed.
-- When the budget is non-zero and reaches 0, the next `qstore` or `qload` sets
-  `psw.int_quantum_err = true` and fails with `CqamError::BellPairExhausted`.
+- When the budget is non-zero and cannot pay for a transfer's attempts, the
+  `qstore` or `qload` sets `psw.int_quantum_err = true` and fails with
+  `CqamError::BellPairExhausted`.
   The error stops the program: no QuantumError handler runs.
 - Configurable via the `bell_pair_budget` field in `VmConfig` / TOML config.
 

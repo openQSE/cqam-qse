@@ -1091,6 +1091,25 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         Ok(self.record_of(handle).erased)
     }
 
+    /// Attempts until one succeeds, each with the model's
+    /// [`NoiseModel::bell_pair_success`]: a geometric draw.
+    fn share_bell_pair(&mut self) -> Result<u32, CqamError> {
+        let p = self.noise_model.as_ref().map_or(1.0, |noise| noise.bell_pair_success());
+        if p >= 1.0 {
+            return Ok(1);
+        }
+        if p.is_nan() || p <= 0.0 {
+            return Err(CqamError::ConfigError(format!(
+                "the Bell pair success probability is {p}: no teleportation can succeed"
+            )));
+        }
+        let mut attempts = 1u32;
+        while self.rng.r#gen::<f64>() >= p {
+            attempts = attempts.saturating_add(1);
+        }
+        Ok(attempts)
+    }
+
     fn store_in_memory(&mut self, handle: QRegHandle) -> Result<(), CqamError> {
         self.get_state(handle)?;
         self.stored.insert(handle.0, self.clock);

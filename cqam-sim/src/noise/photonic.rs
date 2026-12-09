@@ -22,7 +22,9 @@ pub struct PhotonicNoise {
     pub hom_visibility: f64,
     /// Phase error standard deviation in radians.
     pub phase_error_std: f64,
-    /// Fusion success probability (for FBQC).
+    /// Fusion success probability (for FBQC): a fusion is heralded, and a
+    /// teleportation retries a failed one with a fresh pair
+    /// ([`NoiseModel::bell_pair_success`]).
     pub fusion_success_prob: f64,
     /// Feedforward latency in seconds: from a detection to the switch
     /// acting on it (see [`NoiseModel::feedforward_latency`]). Photons wait
@@ -76,8 +78,14 @@ impl NoiseModel for PhotonicNoise {
         }
     }
 
+    /// A heralded fusion's pair: photons distinguishable with probability
+    /// 1 - V leave the right and the wrong Bell state mixed, (1 + V)/2.
     fn bell_pair_fidelity(&self) -> f64 {
-        self.fusion_success_prob * self.detector_efficiency
+        (1.0 + self.hom_visibility) / 2.0
+    }
+
+    fn bell_pair_success(&self) -> f64 {
+        self.fusion_success_prob
     }
 
     // No kraus_prep: No thermal population for photonic qubits.

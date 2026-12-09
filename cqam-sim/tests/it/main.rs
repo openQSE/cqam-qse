@@ -17,6 +17,7 @@ mod erasure;
 mod feedforward_clock;
 mod gpu_engine;
 mod grover_correctness_tests;
+mod heralded_fusion;
 mod jump_record;
 mod kernel_tests;
 mod measurable_tests;

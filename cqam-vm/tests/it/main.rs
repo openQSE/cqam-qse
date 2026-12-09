@@ -3,6 +3,7 @@
 //! file and, on macOS, a check of each new executable on its first run.
 //! A new test file goes here, as a module.
 
+mod bell_pairs;
 mod cond_jump_tests;
 mod context_tests;
 mod dataflow_e2e_tests;

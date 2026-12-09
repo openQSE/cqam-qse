@@ -171,6 +171,13 @@ pub trait NoiseModel: Send + Sync {
         1.0
     }
 
+    /// Probability that one attempt to share a Bell pair succeeds, a
+    /// heralded event: a failed attempt costs its pair, and the
+    /// teleportation tries again. Default: 1.
+    fn bell_pair_success(&self) -> f64 {
+        1.0
+    }
+
     /// Leakage as erasure after each gate, if the model has it. Default:
     /// none.
     fn erasure(&self) -> Option<Erasure> {

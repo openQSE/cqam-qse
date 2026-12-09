@@ -248,15 +248,10 @@ fn execute<B: QuantumBackend + ?Sized>(
             // Teleportation semantics: MOVE from QMEM[addr] to Q[dst] (consumes QMEM slot)
             let handle = ctx.qmem.take(*addr).ok_or(CqamError::EmptyQMemSlot { addr: *addr })?;
 
-            // Check Bell pair budget (0 = unlimited)
-            if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {
-                // Put handle back before returning error
+            // Spend the Bell pairs; on failure the state stays in QMEM.
+            if let Err(e) = spend_bell_pairs(ctx, backend, "QLOAD") {
                 ctx.qmem.store(*addr, handle);
-                ctx.psw.int_quantum_err = true;
-                return Err(CqamError::BellPairExhausted { instruction: "QLOAD".to_string() });
-            }
-            if ctx.config.bell_pair_budget != 0 {
-                ctx.bell_pair_budget -= 1;
+                return Err(e);
             }
 
             // Release old Q register occupant if any
@@ -284,14 +279,7 @@ fn execute<B: QuantumBackend + ?Sized>(
             // Teleportation semantics: MOVE from Q[src] to QMEM[addr] (consumes source)
             let handle = require_qreg(ctx, *src_q)?;
 
-            // Check Bell pair budget (0 = unlimited)
-            if ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0 {
-                ctx.psw.int_quantum_err = true;
-                return Err(CqamError::BellPairExhausted { instruction: "QSTORE".to_string() });
-            }
-            if ctx.config.bell_pair_budget != 0 {
-                ctx.bell_pair_budget -= 1;
-            }
+            spend_bell_pairs(ctx, backend, "QSTORE")?;
 
             // Release old QMEM occupant if any
             if let Some(old) = ctx.qmem.take(*addr) {
@@ -869,6 +857,35 @@ fn prep_qreg<B: QuantumBackend + ?Sized>(
     // nw is sticky until a named preparation, as df is.
     ctx.psw.norm_warn = false;
     ctx.psw.cf = false;
+    Ok(())
+}
+
+/// Spend the Bell pairs of one teleportation (`qstore`, `qload`): every
+/// attempt the backend took to share one
+/// ([`QuantumBackend::share_bell_pair`]), from the budget (0: unlimited).
+/// A budget that cannot pay for them raises the quantum error interrupt
+/// and fails with `BellPairExhausted`.
+fn spend_bell_pairs<B: QuantumBackend + ?Sized>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    instruction: &str,
+) -> Result<(), CqamError> {
+    let exhausted = |ctx: &mut ExecutionContext| {
+        ctx.bell_pair_budget = 0;
+        ctx.psw.int_quantum_err = true;
+        Err(CqamError::BellPairExhausted { instruction: instruction.to_string() })
+    };
+    let limited = ctx.config.bell_pair_budget != 0;
+    if limited && ctx.bell_pair_budget == 0 {
+        return exhausted(ctx);
+    }
+    let attempts = backend.share_bell_pair()?;
+    if limited {
+        if ctx.bell_pair_budget < attempts {
+            return exhausted(ctx);
+        }
+        ctx.bell_pair_budget -= attempts;
+    }
     Ok(())
 }
 

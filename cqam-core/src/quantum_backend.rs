@@ -567,6 +567,13 @@ pub trait QuantumBackend: Send {
         })
     }
 
+    /// Share a Bell pair for a teleportation (`qstore`, `qload`): the
+    /// attempts it took, each costing a pair, until one succeeded (a
+    /// heralded event, as photonic fusion is). Default: 1.
+    fn share_bell_pair(&mut self) -> Result<u32, CqamError> {
+        Ok(1)
+    }
+
     /// `qstore` put the state under `handle` in quantum memory (QMEM): it
     /// decays from now as the memory does, not as the processor's idle
     /// qubits ([`wait`](Self::wait) passes it by). Default: nothing.

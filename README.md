@@ -1138,7 +1138,10 @@ noise model is active. Its default implementation is a no-op (perfect Bell
 pairs). `store_in_memory` and `load_from_memory` mark a state's stay in
 QMEM, so the simulator decays it as the memory does; their defaults do
 nothing. Each noise modality provides a `bell_pair_fidelity()` value that
-controls the strength of the depolarizing channel applied during teleportation.
+controls the strength of the depolarizing channel applied during teleportation,
+and a `bell_pair_success()`: under the photonic profile a fusion succeeds with
+`fusion_success_prob`, heralded, and `share_bell_pair` retries a failed one,
+each attempt costing a pair of the budget.
 `clone_state` is used by `qstore` and `qload`, and by a masked gate with an
 empty mask whose destination differs from its source.
 
