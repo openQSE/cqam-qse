@@ -24,7 +24,7 @@
   <text class="m" x="36" y="72">r0–r15</text>      <text x="124" y="72">16 × i64</text>
   <text class="m" x="36" y="94">f0–f15</text>      <text x="124" y="94">16 × f64</text>
   <text class="m" x="36" y="116">z0–z15</text>     <text x="124" y="116">16 × complex <tspan class="dim">(f64, f64)</tspan></text>
-  <text class="m" x="36" y="138">CMEM</text>       <text x="124" y="138">65,536 × i64</text>
+  <text class="m" x="36" y="138">CMEM</text>       <text x="124" y="138">1,048,576 × i64 <tspan class="dim">(2²⁰ cells, 8 MiB)</tspan></text>
   <text class="m" x="36" y="160">call stack</text> <text x="124" y="160">return addresses of call and interrupt entry</text>
   <text class="m" x="36" y="182">ISR</text>        <text x="124" y="182">setiv handlers: arithmetic, quantum error, sync failure</text>
 

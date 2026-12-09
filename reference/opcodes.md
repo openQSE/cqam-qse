@@ -298,6 +298,7 @@ CMEM[base + 3 + 2*k]  : im(amplitude[k])
 Entries are read consecutively for `R[count_reg]` statevectors. The resulting
 density matrix is rho = sum_i w_i |psi_i><psi_i|, renormalized so Tr(rho) = 1.
 
-`R[count_reg]` must be 1..=16384 and each `dim` at least 1, and all entries
-must fit in CMEM (65536 cells, counted from the base); otherwise `qmixed`
+`R[count_reg]` must be 1..=262144 (a quarter of CMEM) and each `dim` at least
+1, and all entries must fit in CMEM (2^20 cells, counted from the base);
+otherwise `qmixed`
 fails with an error naming it.

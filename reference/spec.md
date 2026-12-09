@@ -332,7 +332,7 @@ are silently ignored.
 
 | Instruction | Description |
 |-------------|-------------|
-| `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed, and updates the PSW from it as `qkernel` does (`update_qmeta`: DF if the state is not pure, the `min_purity` interrupt). The count must be 1..=16384, each dim at least 1, and the entries must fit in CMEM (65536 cells); otherwise an error. |
+| `qmixed` | Build rho = sum_i w_i |psi_i><psi_i| from CMEM. Always produces Mixed, and updates the PSW from it as `qkernel` does (`update_qmeta`: DF if the state is not pure, the `min_purity` interrupt). The count must be 1..=262144 (a quarter of CMEM), each dim at least 1, and the entries must fit in CMEM (2^20 cells); otherwise an error. |
 | `qprepn` | Prepare with runtime-specified qubit count: Q[dst] = new_state(dist, num_qubits=R[qubit_count_reg]). |
 | `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; Q[src] is consumed unless dst = src; always Mixed. |
 | `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[dst] receives the result; Q[src] is consumed unless dst = src. |
