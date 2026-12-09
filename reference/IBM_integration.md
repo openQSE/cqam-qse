@@ -930,7 +930,9 @@ and samples the result, so a program can be tried there first.
 ## 11. Hardware-Compatible Patterns
 
 `CircuitBackend` rejects `qencode`, `qmixed` and state inspection with
-`QpuUnsupportedOperation`, and a mid-circuit `qmeas` always returns 0.
+`QpuUnsupportedOperation`. A mid-circuit `qmeas` outcome is not known while
+the circuit runs, so its first use (a branch, a gate operand, an output)
+stops the program with `OutcomeUnavailable`.
 Programs meant for hardware use these patterns instead:
 
 - **`qprepsm` instead of `qencode`**: product-state preparation for states

@@ -451,6 +451,15 @@ pub trait QuantumBackend: Send {
     /// Used by IQCfg, QPrepN, QTensor for limit checks.
     fn max_qubits(&self) -> u8;
 
+    /// Whether a `qmeas` outcome reaches the program while the register's
+    /// circuit runs, so the program can act on it (mid-circuit feedback).
+    /// A simulator's does. A backend whose outcomes do not returns a
+    /// placeholder from [`measure_qubit`](Self::measure_qubit); the VM tags
+    /// it unavailable and stops at the first use of it.
+    fn mid_circuit_feedback(&self) -> bool {
+        true
+    }
+
     /// What this backend is, the precision it computes in, and its limits.
     /// Default: "unknown", f64, and [`QuantumBackend::max_qubits`] for
     /// both kinds of state.

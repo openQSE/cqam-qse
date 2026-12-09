@@ -362,7 +362,8 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             // The outcome, and zf from it, are tagged with this cycle.
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
-            ctx.set_write_tag(inputs.join(MeasTag::outcome(ctx.cycle_count, true)));
+            let feedback = backend.mid_circuit_feedback();
+            ctx.set_write_tag(inputs.join(MeasTag::outcome(ctx.cycle_count, feedback)));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 

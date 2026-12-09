@@ -266,6 +266,13 @@ or a store to shared memory), or a memory access at an address from an
 outcome. These are what a QPU must do in real time, while the circuit
 runs, to run the program as written.
 
+A backend without mid-circuit feedback (`QuantumBackend::mid_circuit_feedback`
+false: the QPU backends) runs a register's circuit only when it is observed,
+so a `qmeas` outcome is not known when the program reads it. Its tag marks
+it unavailable; computing with it is allowed, but its first use stops the
+program with `OutcomeUnavailable`, naming the instruction and the cycle of
+the measurement, instead of letting the program act on a placeholder.
+
 ### 6.3 Fidelity Metrics
 
 Fidelity metrics are computed on `DensityMatrix` (Mixed registers). Pure

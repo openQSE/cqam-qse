@@ -613,8 +613,10 @@ everything the simulator does:
 - `qencode` and `qmixed` fail with an error, as do `qstore` and `qload` of a
   state a gate has changed (`qptrace` works: the qubits it drops are never
   measured);
-- `qmeas` always gives 0 (there is no mid-circuit feedback), so a program
-  that branches on it does not run as it does on the simulator;
+- a `qmeas` outcome is not known until the circuit runs (there is no
+  mid-circuit feedback), so a program that uses one while the circuit runs
+  (to branch, as a gate's operand, or to print it) stops there with an
+  error, instead of being handed a made-up value;
 - there is no state to inspect, so the fidelity check never fires;
 - `--noise` and `--noise-method` are errors; `--shots`, `--density-matrix`,
   `--engine` and `--precision` have no effect (a warning says so).

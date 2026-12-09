@@ -250,28 +250,26 @@ fn test_empty_circuit_qprep_qobserve() {
 }
 
 // =============================================================================
-// Test 7: QMEAS mid-circuit inserts op and returns dummy outcome 0
+// Test 7: QMEAS mid-circuit: no feedback, so its outcome is a placeholder the
+// VM refuses to use
 // =============================================================================
 
 /// `CircuitBackend::measure_qubit()` inserts a `MeasQubit` op into the circuit
-/// IR and returns a dummy measurement outcome of 0 (the real measurement is
-/// deferred to the QPU at observe time).
+/// IR and returns a placeholder outcome of 0 (the real measurement happens
+/// on the QPU at observe time); `mid_circuit_feedback` is false, so the VM
+/// marks the outcome unavailable.
 ///
 /// The key behaviors verified:
 /// - `measure_qubit` does not return an error
-/// - The dummy outcome is 0
+/// - the backend reports no mid-circuit feedback
 /// - `observe()` can still be called after a mid-circuit measurement
 #[test]
-fn test_qmeas_mid_circuit_returns_dummy_zero() {
+fn test_qmeas_mid_circuit_has_no_feedback() {
     let mut cb = make_test_backend(8);
+    assert!(!cb.mid_circuit_feedback());
     let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
     let (h2, meas_result) = cb.measure_qubit(h, 0).unwrap();
-    // Dummy outcome must be 0 (see circuit_backend.rs known limitations)
-    assert_eq!(
-        meas_result.outcome, 0,
-        "mid-circuit measurement must return dummy outcome 0; got {}",
-        meas_result.outcome
-    );
+    assert_eq!(meas_result.outcome, 0, "the placeholder");
     // Can still observe after a mid-circuit measurement
     let observe_result = cb.observe(h2, ObserveMode::Dist, 0, 0);
     assert!(
@@ -295,6 +293,49 @@ fn test_qmeas_mid_circuit_observe_is_dist() {
         "observe() after mid-circuit QMEAS must return Dist; got: {:?}",
         result
     );
+}
+
+/// Run `source` on the mock QPU.
+fn run_on_mock(source: &str) -> Result<(), CqamError> {
+    let program = cqam_core::parser::parse_program(source).expect("parse").instructions;
+    run_program_with_config(program, &mock_qpu_config()).map(|_| ())
+}
+
+/// A branch on a mid-circuit outcome stops the program on a QPU: the
+/// outcome is not known while the circuit runs.
+#[test]
+fn a_branch_on_a_mid_circuit_outcome_is_refused_on_a_qpu() {
+    let err = run_on_mock(
+        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\niadd r3, r2, r2\njif r3, done\n\
+         done:\nqobserve h0, q0\nhalt\n",
+    )
+    .unwrap_err();
+    match err {
+        CqamError::OutcomeUnavailable { ref instruction, cycle } => {
+            assert!(instruction.contains("jif"), "{}", err);
+            assert_eq!(cycle, 3, "the qmeas, the third instruction");
+        }
+        other => panic!("expected OutcomeUnavailable, got {:?}", other),
+    }
+}
+
+/// Printing a mid-circuit outcome is refused too: the value would be made up.
+#[test]
+fn printing_a_mid_circuit_outcome_is_refused_on_a_qpu() {
+    let err = run_on_mock(
+        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\nimov r0, r2\necall print_int\nhalt\n",
+    );
+    assert!(matches!(err, Err(CqamError::OutcomeUnavailable { .. })), "{:?}", err);
+}
+
+/// An outcome nothing uses, or only computes with, does not stop the run.
+#[test]
+fn an_unused_mid_circuit_outcome_runs_on_a_qpu() {
+    let ok = run_on_mock(
+        "qprep q0, zero\nildi r1, 0\nqmeas r2, q0, r1\niadd r3, r2, r2\nistr r3, 50\n\
+         qobserve h0, q0\nhalt\n",
+    );
+    assert!(ok.is_ok(), "{:?}", ok);
 }
 
 // =============================================================================

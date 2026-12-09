@@ -13,6 +13,7 @@
 //! [`OutcomeUses`]; they are what a QPU must support in real time to run
 //! the program as written.
 
+use cqam_core::error::CqamError;
 use cqam_core::instruction::{InstrClass, Instruction, ProcId, ReduceFn};
 use cqam_core::register::RegFile;
 use cqam_core::tag::MeasTag;
@@ -64,6 +65,16 @@ impl OutcomeUses {
     /// All the uses.
     pub fn total(&self) -> u64 {
         self.branches + self.quantum + self.outputs + self.addresses
+    }
+}
+
+/// The error for `instruction`'s use of an outcome tagged `tag`, which is
+/// unavailable: [`CqamError::OutcomeUnavailable`], naming the latest
+/// measurement the value depends on.
+pub fn unavailable(instruction: impl Into<String>, tag: MeasTag) -> CqamError {
+    CqamError::OutcomeUnavailable {
+        instruction: instruction.into(),
+        cycle: tag.latest().unwrap_or_default(),
     }
 }
 

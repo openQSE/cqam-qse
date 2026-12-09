@@ -92,6 +92,9 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
     if ctx.tags_live {
         let input = tags::input_tag(ctx, instr);
         if let Some(kind) = tags::use_kind(ctx, instr, input) {
+            if input.is_unavailable() {
+                return Err(tags::unavailable(instr.to_string(), input));
+            }
             ctx.outcome_uses.count(kind);
         }
         ctx.set_write_tag(input);

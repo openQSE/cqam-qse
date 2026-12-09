@@ -3,9 +3,14 @@
 //!
 //! # Known limitations
 //!
-//! - Mid-circuit measurement (`measure_qubit`) returns a dummy outcome (0) and
-//!   does not support classical feedback. Programs that branch on QMEAS results
-//!   will behave incorrectly. This is deferred to Phase 5 (dynamic circuits).
+//! - Mid-circuit measurement (`measure_qubit`) has no classical feedback: the
+//!   circuit runs only at the register's observation, so the outcome is not
+//!   known when the program reads it. `measure_qubit` returns a placeholder
+//!   (0) and [`mid_circuit_feedback`](QuantumBackend::mid_circuit_feedback)
+//!   is false: the VM tags the outcome unavailable and stops at its first
+//!   use (a branch, a gate operand, an output) with
+//!   `CqamError::OutcomeUnavailable`. Dynamic circuits are deferred to
+//!   Phase 5.
 //! - `ObserveMode::Prob` is approximated from shot counts.
 //! - A partial trace (`qptrace`) leaves the dropped qubits in the circuit,
 //!   unmeasured: their ops stay part of the kept register's history.
@@ -707,7 +712,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         Ok((
             QRegHandle(new_id),
             MeasResult {
-                outcome: 0, // PLACEHOLDER -- see known limitations in module doc
+                outcome: 0, // a placeholder: see mid_circuit_feedback
                 purity: 1.0,
             },
         ))
@@ -885,6 +890,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     fn max_qubits(&self) -> u8 {
         let n = self.qpu.max_qubits();
         n.min(255) as u8
+    }
+
+    fn mid_circuit_feedback(&self) -> bool {
+        false
     }
 
     fn capabilities(&self) -> Capabilities {

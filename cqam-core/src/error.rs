@@ -117,6 +117,11 @@ pub enum CqamError {
     QpuQubitAllocationFailed { required: u32, available: u32 },
     /// Operation not supported by the QPU backend.
     QpuUnsupportedOperation { operation: String, detail: String },
+    /// An instruction used the outcome of a mid-circuit measurement that the
+    /// backend cannot feed back while the circuit runs (a QPU without
+    /// dynamic circuits): `instruction` used the outcome measured at
+    /// `cycle`.
+    OutcomeUnavailable { instruction: String, cycle: usize },
     /// QPU shot budget exhausted.
     QpuShotBudgetExhausted { budget: u32, used: u32 },
     /// QPU calibration data error.
@@ -260,6 +265,12 @@ impl fmt::Display for CqamError {
             CqamError::QpuUnsupportedOperation { operation, detail } => {
                 write!(f, "QPU unsupported operation {}: {}", operation, detail)
             }
+            CqamError::OutcomeUnavailable { instruction, cycle } => write!(
+                f,
+                "{} uses the outcome of the qmeas at cycle {}, which this backend cannot feed \
+                 back while the circuit runs (no mid-circuit feedback); the simulator can",
+                instruction, cycle
+            ),
             CqamError::QpuShotBudgetExhausted { budget, used } => {
                 write!(f, "QPU shot budget exhausted: used {}/{}", used, budget)
             }

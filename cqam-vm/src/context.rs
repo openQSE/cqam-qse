@@ -13,7 +13,7 @@ use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
-use crate::tags::{OutcomeUses, UseKind};
+use crate::tags::{self, OutcomeUses, UseKind};
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
@@ -342,6 +342,9 @@ impl ExecutionContext {
         if let Some(ref sm) = self.shared_memory
             && sm.contains(addr)
         {
+            if self.cmem_write_tag.is_unavailable() {
+                return Err(tags::unavailable("a store to shared memory", self.cmem_write_tag));
+            }
             if self.cmem_write_tag.is_measured() {
                 self.outcome_uses.count(UseKind::Output);
             }
