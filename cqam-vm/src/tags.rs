@@ -66,6 +66,14 @@ impl OutcomeUses {
     pub fn total(&self) -> u64 {
         self.branches + self.quantum + self.outputs + self.addresses
     }
+
+    /// Add another thread's uses.
+    pub fn add(&mut self, other: &OutcomeUses) {
+        self.branches += other.branches;
+        self.quantum += other.quantum;
+        self.outputs += other.outputs;
+        self.addresses += other.addresses;
+    }
 }
 
 /// The error for `instruction`'s use of an outcome tagged `tag`, which is

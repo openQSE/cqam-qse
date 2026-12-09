@@ -99,8 +99,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 // Workers get a reference to shared memory for load/store interception
                 worker_ctx.shared_memory = Some(Arc::clone(&shared_mem));
 
-                // Traps recorded before the fork belong to thread 0.
+                // Traps recorded before the fork belong to thread 0, and so
+                // do the uses of outcomes counted before it.
                 worker_ctx.unhandled_traps.clear();
+                worker_ctx.outcome_uses = Default::default();
 
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
@@ -216,6 +218,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 // 0's, even when another worker failed.
                 for worker in fork_mgr.take_completed() {
                     ctx.unhandled_traps.extend(worker.unhandled_traps);
+                    ctx.outcome_uses.add(&worker.outcome_uses);
                 }
                 joined?;
 

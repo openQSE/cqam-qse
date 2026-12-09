@@ -121,3 +121,18 @@ fn a_table_written_from_an_outcome_tags_a_kernel() {
     ));
     assert_eq!(ctx.outcome_uses.quantum, 1);
 }
+
+#[test]
+fn every_thread_s_uses_are_counted_at_hmerge() {
+    // Each of 3 threads measures and branches on its outcome once; thread 0
+    // also does so once before the fork.
+    let source = "#! qubits 2\nqprep q0, zero\nildi r0, 0\nqmeas r1, q0, r0\njif r1, a\na:\nqobserve h0, q0\nhfork\n\
+                  qprep q1, zero\nqmeas r2, q1, r0\njif r2, b\nb:\nqobserve h1, q1\nhmerge\nhalt\n";
+    let parsed = parse_program(source).expect("parse");
+    let mut ctx = ExecutionContext::new(parsed.instructions);
+    ctx.thread_count = 3;
+    let mut backend = SimulationBackend::new();
+    backend.set_rng_seed(1);
+    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend).expect("run");
+    assert_eq!(ctx.outcome_uses.branches, 4, "1 before the fork, 1 per thread in it");
+}

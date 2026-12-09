@@ -264,7 +264,9 @@ classical registers is a use of an outcome, counted by kind: a branch
 a table from an outcome: feedback into the state), an output (an `ecall`,
 or a store to shared memory), or a memory access at an address from an
 outcome. These are what a QPU must do in real time, while the circuit
-runs, to run the program as written.
+runs, to run the program as written. A worker's uses join thread 0's at
+`hmerge`, and `cqam-run --resources` prints them in its hardware-gap
+report.
 
 A backend without mid-circuit feedback (`QuantumBackend::mid_circuit_feedback`
 false: the QPU backends) runs a register's circuit only when it is observed,

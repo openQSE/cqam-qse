@@ -6,6 +6,7 @@
 use crate::shot::{EarlyStop, RunResult};
 use cqam_core::complex::C64;
 use cqam_core::register::HybridValue;
+use cqam_vm::context::ExecutionContext;
 use cqam_vm::isr::{MaskableTrap, UnhandledTrap};
 
 /// Exit status of `cqam-run` when an unhandled trap halted the program.
@@ -160,6 +161,45 @@ pub fn print_report(result: &RunResult, print_state: bool, print_psw: bool, prin
         println!("\n=== Resource Tracker ===");
         println!("{:?}", ctx.resource_tracker);
     }
+}
+
+/// The hardware-gap report printed with the resources (`--resources`): one
+/// line per architectural feature, saying which tier served it (ideal: the
+/// simulator's reference behaviour; emulated: software standing in for
+/// hardware; none) and how much the program relied on it. `feedback` is
+/// whether the backend feeds mid-circuit outcomes back while the circuit
+/// runs: the simulator does (ideal); the QPU backends do not, and a run
+/// there stops at the first use of an outcome.
+pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
+    let uses = &ctx.outcome_uses;
+    let tier = if feedback {
+        "ideal, each outcome known at once"
+    } else {
+        "none, the first use stops the run"
+    };
+    let detail = match uses.total() {
+        0 => "no mid-circuit outcome used while its circuit runs".to_string(),
+        n => format!(
+            "{} use{} of mid-circuit outcomes while their circuit runs: {} branch{}, {} quantum \
+             operand{}, {} output{}, {} address{}",
+            n,
+            plural(n, "s"),
+            uses.branches,
+            plural(uses.branches, "es"),
+            uses.quantum,
+            plural(uses.quantum, "s"),
+            uses.outputs,
+            plural(uses.outputs, "s"),
+            uses.addresses,
+            plural(uses.addresses, "es"),
+        ),
+    };
+    vec![format!("  measurement feedback ({}): {}", tier, detail)]
+}
+
+/// `suffix` unless `n` is 1.
+fn plural(n: u64, suffix: &str) -> &str {
+    if n == 1 { "" } else { suffix }
 }
 
 /// One line per outcome of a shot histogram: the basis state in binary, its

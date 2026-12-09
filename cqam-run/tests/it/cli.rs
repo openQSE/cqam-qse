@@ -267,6 +267,28 @@ fn the_old_report_flags_still_work() {
     assert_eq!(stdout, expected);
 }
 
+/// `--resources` reports the hardware gaps: here, the uses of mid-circuit
+/// outcomes, by kind.
+#[test]
+fn the_gap_report_counts_uses_of_outcomes() {
+    let program = "ildi r0, 0\nqprep q0, zero\nqmeas r1, q0, r0\njif r1, done\n\
+                   qflip q0, q0, r1\ndone:\nqobserve h0, q0\nhalt\n";
+    let (status, stdout, stderr) = cli_on(program, &["--resources", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(stdout.contains("=== Hardware Gaps ==="), "{}", stdout);
+    assert!(
+        stdout.contains(
+            "measurement feedback (ideal, each outcome known at once): 2 uses of mid-circuit \
+             outcomes while their circuit runs: 1 branch, 1 quantum operand, 0 outputs, \
+             0 addresses"
+        ),
+        "{}",
+        stdout
+    );
+    let (_, stdout, _) = cli(&["--resources"]);
+    assert!(stdout.contains("no mid-circuit outcome used while its circuit runs"), "{}", stdout);
+}
+
 /// A program's pragmas override the config file's defaults; the command
 /// line overrides both.
 #[test]

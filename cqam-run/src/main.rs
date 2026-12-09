@@ -11,7 +11,7 @@ use cqam_qpu::traits::ConvergenceCriterion;
 use cqam_run::cli::SimArgs;
 use cqam_run::loader::load_program;
 use cqam_run::report::{
-    EXIT_CYCLE_LIMIT, EXIT_UNHANDLED_TRAP, describe_early_stop, describe_unhandled_trap,
+    EXIT_CYCLE_LIMIT, EXIT_UNHANDLED_TRAP, describe_early_stop, describe_unhandled_trap, gap_lines,
     print_report, unhandled_trap_hint,
 };
 use cqam_run::runner::run_program_with_data;
@@ -343,6 +343,13 @@ fn main() {
     }
 
     print_report(&result, cli.print_state, cli.psw, cli.resources);
+    if cli.resources {
+        let feedback = matches!(config.backend_choice(), BackendChoice::Simulation);
+        println!("\n=== Hardware Gaps ===");
+        for line in gap_lines(result.ctx(), feedback) {
+            println!("{}", line);
+        }
+    }
     for note in &result.notes {
         eprintln!("note: {}", note);
     }
