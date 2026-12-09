@@ -1,0 +1,272 @@
+# examples/hybrid/magic_state_t.cqam
+# T gates by magic-state injection: a non-Clifford gate made of a CNOT, a
+# measurement and feedback, and what a device without feedback pays
+# instead.
+#
+# A T gate, diag(1, e^{i pi/4}), on a data qubit a|0> + b|1> takes an
+# ancilla in the magic state T|+> = (|0> + e^{i pi/4}|1>)/sqrt(2), which
+# a factory distils: a CNOT from the data onto the ancilla, then a
+# measurement of the ancilla. Reading 0 leaves a|0> + e^{i pi/4} b|1>, T
+# applied; reading 1 leaves T^dagger, and an S (a Clifford gate) turns it
+# into T. Each reading is 0 or 1 with probability 1/2.
+#
+# The program applies U = (T H)^t (H first; t T gates) to |0> on the
+# data, undoes U with direct gates, and reads the data: it must read 0.
+# It does so in the three tiers a device can offer:
+#
+#   feedback: one ancilla, reset after each T, and an S when it read 1.
+#     Two qubits and t CNOTs. Each S must come before the next T (S
+#     commutes with T, not with the H between them), so the t
+#     corrections form a chain of t reactions, each waiting for the
+#     feedforward latency: --noise with --resources reports the stalls.
+#   deferred: no feedback. Each T has its own ancilla and the S is
+#     controlled by it (a ctlu kernel): 1 + t qubits and 2t two-qubit
+#     gates, t of them controlled-S, itself a non-Clifford gate. Deferral
+#     spends what injection was meant to save.
+#   postselection: no feedback and no correction. Only the runs where
+#     every ancilla reads 0 are kept: a fraction 2^-t.
+#
+# The ancillas are qubits 0 .. t-1 and the data qubit is t, the last (ctlu
+# acts on the bottom qubits). The factory's magic states are one qprepsm.
+# With n qubits, t = n - 1.
+#
+# On a QPU without feedback (--backend mock) the feedback tier's readings
+# are not available while its circuit runs, so its corrections are
+# postselected: the VM keeps the shots where each reading is 0, half per
+# T, and the gap report (--resources) says so. A device with dynamic
+# circuits (--qpu-device dynamic) does no better here: it conditions a
+# qflip, qphase or qhadm on outcomes, and the S is a branch around a qrot.
+#
+# qubits: 4 (t = qubits - 1 T gates); runs on: simulator, qpu (feedback by postselection)
+# expect: t = 3 T gates in U = (T H)^3; reaction depth 3
+# expect: feedback: 2 qubits, 3 two-qubit gates, 3 reactions, 1 of them an S; P(data reads 0) = 1.0000
+# expect: deferred: 4 qubits, 6 two-qubit gates (3 controlled-S); P(data reads 0) = 1.0000
+# expect: postselection: 4 qubits, 3 two-qubit gates; kept 0.1250 (2^-3 = 0.1250); P(data reads 0 | kept) = 1.0000
+# expect: check: ok
+# also: --qubits 6
+# also: --backend mock
+#! qubits 4
+
+.data
+magic:                          # T|+>, as qprepsm reads it
+    .qstate 0.7071067811865476, 0, 0.5, 0.5
+s_gate:                         # ctlu's block: S = drot by pi/2, on the last qubit
+    .i64 5, 0                   #   sub-kernel drot, power 0
+    .f64 1.5707963267948966, 0  #   theta
+    .i64 1                      #   target: the bottom qubit
+tolerance:
+    .f64 1e-9
+kept_tolerance:                 # on the kept fraction: on a QPU it is a shot estimate
+    .f64 1e-3                   #   (squared: 0.03, three standard errors at 1000 shots)
+head_fmt:
+    .ascii "t = %d T gates in U = (T H)^%d; reaction depth %d\n"
+feedback_fmt:
+    .ascii "feedback: 2 qubits, %d two-qubit gates, %d reactions, %d of them an S; P(data reads 0) = %.4f\n"
+deferred_fmt:
+    .ascii "deferred: %d qubits, %d two-qubit gates (%d controlled-S); P(data reads 0) = %.4f\n"
+post_fmt:
+    .ascii "postselection: %d qubits, %d two-qubit gates; kept %.4f (2^-%d = %.4f); P(data reads 0 | kept) = %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+factory:                        # the t ancillas' magic states (filled in)
+    .f64 0
+
+.code
+    ildi r10, 0
+    ildi r11, 1
+    iqcfg r12                  # n qubits
+    isub r13, r12, r11         # t = n - 1 T gates
+    imov r14, r13              # the data qubit: t, the last
+    fldi f10, 1
+    fatan2 f10, f10, f10       # f10 = pi/4
+    fldi f11, 0
+    fsub f11, f11, f10         # f11 = -pi/4
+    fadd f12, f10, f10         # f12 = pi/2
+    ildi r9, 0                 # r9 = tiers that passed
+
+    call fill_factory          # r15 = the data qubit's mask
+    imov r2, r13
+    imov r3, r13
+    imov r4, r13               # reaction depth: one per T, H between them
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+
+# -- feedback: one ancilla (qubit 0), reset after each T; data is qubit 1.
+    ildi r2, 2
+    qprepn q0, zero, r2
+    ildi r5, 2                 # the data qubit's mask
+    ildi r7, 0                 # T gates applied
+    ildi r8, 0                 # corrections
+fb_gate:
+    qhadm q0, q0, r5           # H on the data
+    ildi r1, @magic
+    qprepsm q0, r1, r11        # the ancilla: T|+>
+    qcnot q0, q0, r11, r10     # CNOT data -> ancilla
+    qmeas r3, q0, r10
+    jif r3, fb_correct
+    jmp fb_reset
+fb_correct:
+    qrot q0, q0, r11, z, f12   # read 1: T^dagger applied; S makes it T
+    iinc r8
+fb_reset:
+    qreset q0, q0, r10
+    iinc r7
+    icmp r7, r13
+    jlt fb_gate
+    ildi r6, 1                 # undo U on qubit 1
+    call undo
+    qobserve h0, q0, prob, r10 # P(ancilla 0, data 0); the ancilla is reset
+    hreduce realp, h0, f1
+    call passed
+    imov r2, r13
+    imov r3, r13
+    imov r4, r8
+    ildi r0, @feedback_fmt
+    ildi r1, @feedback_fmt.strlen
+    ecall print_str
+
+# -- deferred: an ancilla per T, the S controlled by it.
+    ildi r4, 1
+    call circuit
+    call data_zero
+    call passed
+    imov r2, r12
+    iadd r3, r13, r13
+    imov r4, r13
+    ildi r0, @deferred_fmt
+    ildi r1, @deferred_fmt.strlen
+    ecall print_str
+
+# -- postselection: no corrections; keep the runs where every ancilla reads
+# 0. The data qubit is the last, the basis state's lowest bit: the kept
+# runs end in basis state 0 or 1.
+    ildi r4, 0
+    call circuit
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f6      # P(every ancilla reads 0, data reads 0)
+    call circuit
+    qobserve h0, q0, prob, r11
+    hreduce realp, h0, f5      # P(every ancilla reads 0, data reads 1)
+    fadd f5, f5, f6            # kept: P(every ancilla reads 0)
+    fdiv f3, f6, f5            # P(data reads 0 | kept)
+    fmov f1, f3
+    call passed
+    fldi f2, 1                 # 2^-t
+    fldi f4, 2
+    imov r7, r13
+halve:
+    fdiv f2, f2, f4
+    idec r7
+    icmpi r7, 0
+    jgt halve
+    fsub f4, f5, f2            # kept is 2^-t
+    fmul f4, f4, f4
+    fldm f7, @kept_tolerance
+    flt r7, f4, f7
+    iadd r9, r9, r7
+    fmov f1, f5
+    imov r2, r12
+    imov r3, r13
+    imov r4, r13
+    ildi r0, @post_fmt
+    ildi r1, @post_fmt.strlen
+    ecall print_str
+
+    ildi r7, 4                 # three tiers and the kept fraction
+    ieq r7, r9, r7
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r7, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# fill_factory: t copies of the magic state at @factory; r15 = 1 << t,
+# the data qubit's mask.
+fill_factory:
+    ildi r15, 1
+    ildi r6, @factory
+    ildi r7, 0
+copy:
+    ildi r5, @magic
+    ildi r8, 4
+cell:
+    fldx f0, r5
+    fstrx f0, r6
+    iinc r5
+    iinc r6
+    idec r8
+    icmpi r8, 0
+    jgt cell
+    iadd r15, r15, r15
+    iinc r7
+    icmp r7, r13
+    jlt copy
+    ret
+
+# circuit: q0 = U on the data, by injection with an ancilla per T, the
+# ancillas still unread; with the S corrections controlled by them if r4
+# is 1. Then U undone on the data.
+circuit:
+    qprep q0, zero
+    ildi r1, @factory
+    qprepsm q0, r1, r13        # qubits 0 .. t-1: the factory's T|+>
+    ildi r7, 0
+def_gate:
+    qhadm q0, q0, r15          # H on the data
+    qcnot q0, q0, r14, r7      # CNOT data -> ancilla r7
+    jif r4, def_correct
+    jmp def_next
+def_correct:
+    ildi r1, @s_gate
+    qkernel ctlu, q0, q0, r7, r1   # S on the data if ancilla r7 is 1
+def_next:
+    iinc r7
+    icmp r7, r13
+    jlt def_gate
+    imov r6, r14
+    call undo
+    ret
+
+# undo: U^dagger = (H T^dagger)^t on qubit r6 of q0.
+undo:
+    ildi r7, 1
+    ildi r5, 0
+    imov r3, r6
+mask:
+    jif r3, shift
+    jmp undo_gate
+shift:
+    iadd r7, r7, r7
+    idec r3
+    jmp mask
+undo_gate:
+    qrot q0, q0, r6, z, f11    # T^dagger
+    qhadm q0, q0, r7           # H
+    iinc r5
+    icmp r5, r13
+    jlt undo_gate
+    ret
+
+# data_zero: f1 = P(the data qubit of q0 reads 0); q0 is consumed.
+data_zero:
+    qswap q0, q0, r14, r10     # the data to qubit 0
+    qptrace q0, q0, r11
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    ret
+
+# passed: r9 += 1 if f1 is 1 within the tolerance.
+passed:
+    fldi f7, 1
+    fsub f7, f1, f7
+    fmul f7, f7, f7
+    fldm f8, @tolerance
+    flt r7, f7, f8
+    iadd r9, r9, r7
+    ret
