@@ -272,7 +272,8 @@ impl fmt::Display for CqamError {
                 f,
                 "{} uses the outcome of the qmeas at cycle {}, which this backend cannot feed \
                  back while the circuit runs (no mid-circuit feedback), nor postselect (its \
-                 circuit has run, or more than 64 outcomes are pending); the simulator can",
+                 circuit ran before a use fixed it, or more than 64 outcomes are pending); the \
+                 simulator can",
                 instruction, cycle
             ),
             CqamError::MonitorUnavailable { instruction, monitor } => write!(

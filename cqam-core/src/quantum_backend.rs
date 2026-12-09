@@ -604,8 +604,9 @@ pub trait QuantumBackend: Send {
     /// placeholder its [`measure_qubit`](Self::measure_qubit) returned, 0:
     /// the circuit it belongs to keeps only the shots where it read 0, and
     /// the program's results are those of the path that outcome chooses
-    /// (the F1 emulation by postselection). `false` if that is no longer
-    /// possible: the circuit has run.
+    /// (the F1 emulation by postselection). `true` again for a slot already
+    /// fixed, even once its circuit has run; `false` if its circuit ran
+    /// before it was fixed.
     fn postselect(&mut self, _slot: u8) -> Result<bool, CqamError> {
         Ok(false)
     }

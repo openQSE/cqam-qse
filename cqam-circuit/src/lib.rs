@@ -1145,9 +1145,13 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
     }
 
     fn postselect(&mut self, slot: u8) -> Result<bool, CqamError> {
-        let epoch = self.epoch;
+        // A slot names one measurement for the whole run. One fixed before
+        // its circuit ran stays fixed: its circuit kept only the shots where
+        // it read 0. One whose circuit was dropped unobserved can take any
+        // value. One whose circuit ran unfiltered is too late.
         Ok(match self.slots.get_mut(usize::from(slot)) {
-            Some(s) if s.epoch == epoch && !s.done => {
+            Some(s) if s.fixed => true,
+            Some(s) if !s.done => {
                 s.fixed = true;
                 true
             }

@@ -117,3 +117,20 @@ fn branch_driven_teleportation_runs_on_a_qpu_by_postselection() {
     }
     assert_eq!(result.ctx.postselection.outcomes, 2);
 }
+
+/// An outcome fixed before its circuit ran stays fixed: a use after the
+/// observation agrees with the shots kept.
+#[test]
+fn a_fixed_outcome_can_be_used_after_its_circuit_ran() {
+    let result = on_mock(
+        &format!(
+            "{BELL}imov r0, r1\necall print_int\nqobserve h0, q0\njif r1, out\nildi r5, 7\n\
+             out:\nhalt\n"
+        ),
+        2,
+    );
+    assert_eq!(dist(&result).iter().map(|e| e.0).collect::<Vec<_>>(), vec![0]);
+    assert_eq!(result.ctx.iregs.get(5).unwrap(), 7);
+    let p = &result.ctx.postselection;
+    assert_eq!((p.uses, p.outcomes), (2, 1));
+}
