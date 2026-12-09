@@ -549,7 +549,8 @@ phase of arg(alpha), where:
 Each U3 decomposes to 5 native gates (Rz, SX, Rz, SX, Rz).
 
 **PSW flags:** SF is set when some qubit has a nonzero beta; NW (`norm_warn`)
-is set if any amplitude pair required normalization (auto-corrected); a pair
+is set if any amplitude pair required normalization (auto-corrected), and
+stays set until a named preparation (`qprep`, `qprepr`, `qprepn`); a pair
 (alpha, beta) = (0, 0) sets `trap_arith` and the instruction fails with an
 error, which stops the program.
 

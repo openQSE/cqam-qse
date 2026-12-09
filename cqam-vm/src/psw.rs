@@ -67,8 +67,10 @@ pub struct ProgramStateWord {
 
     // --- QPREPS/QPREPSM warning flags ---
     /// Normalization warning: set when QPREPS/QPREPSM received unnormalized
-    /// amplitudes that were auto-corrected. Cleared at the start of each
-    /// QPREPS/QPREPSM execution.
+    /// amplitudes that were auto-corrected. Sticky, as IEEE 754 status
+    /// flags are: a later QPREPS/QPREPSM that needs no correction leaves
+    /// it set, so a program that loads many states checks it once. A named
+    /// preparation (QPREP, QPREPR, QPREPN) clears it, as it clears df.
     pub norm_warn: bool,
 
     // --- Measurement tags ---

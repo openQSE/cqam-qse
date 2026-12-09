@@ -322,24 +322,30 @@ fn test_qprepsm_zero_amplitude_trap() {
 // PSW flag tests
 // =============================================================================
 
-/// QPREPS clears norm_warn before each execution.
+/// norm_warn is sticky: a QPREPS whose amplitudes need no correction
+/// leaves it set, and a named preparation clears it.
 #[test]
-fn test_qpreps_clears_norm_warn_before_execution() {
+fn test_norm_warn_is_sticky_until_a_named_preparation() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = test_backend();
     prep_zero_3q(&mut ctx, &mut backend);
-
-    // Set norm_warn manually
-    ctx.psw.norm_warn = true;
-
-    // Execute with normalized amplitudes (should clear norm_warn)
-    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
-    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
-
     let instr = Instruction::QPreps { dst: 0, z_start: 0, count: 1 };
-    execute_qop(&mut ctx, &instr, &mut backend).unwrap();
 
-    assert!(!ctx.psw.norm_warn, "norm_warn should be cleared when amplitudes are normalized");
+    // Unnormalized amplitudes set it.
+    ctx.zregs.set(0, C64(1.0, 0.0)).unwrap();
+    ctx.zregs.set(1, C64(0.7, 0.0)).unwrap();
+    execute_qop(&mut ctx, &instr, &mut backend).unwrap();
+    assert!(ctx.psw.norm_warn);
+
+    // Normalized ones leave it set.
+    ctx.zregs.set(1, C64(0.0, 0.0)).unwrap();
+    execute_qop(&mut ctx, &instr, &mut backend).unwrap();
+    assert!(ctx.psw.norm_warn, "a later qpreps must not clear it");
+
+    // A named preparation clears it.
+    let prep = Instruction::QPrep { dst: 0, dist: DistId::Zero };
+    execute_qop(&mut ctx, &prep, &mut backend).unwrap();
+    assert!(!ctx.psw.norm_warn, "qprep clears it");
 }
 
 /// QPREPS sets ef=false always.

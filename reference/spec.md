@@ -104,7 +104,7 @@ inspection, and `qobserve`, `qload` and `qstore` clear them:
 | CF | 9 | Collapsed: set by `qobserve`, `qmeas` and `qmeasp`; cleared by `hreduce` and by later quantum operations |
 | IF | 12 | Interference intended by the last quantum operation |
 | AF | 13 | Atomic section: set on a thread during its turn between `hatms` and `hatme` |
-| NW | 14 | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction applied |
+| NW | 14 | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction applied; sticky until `qprep`, `qprepr` or `qprepn` |
 
 ### 3.3 Hybrid Flags
 

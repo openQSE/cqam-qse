@@ -862,6 +862,8 @@ fn prep_qreg<B: QuantumBackend + ?Sized>(
     ctx.psw.ef = ef;
     ctx.psw.inf = false;
     ctx.psw.clear_decoherence();
+    // nw is sticky until a named preparation, as df is.
+    ctx.psw.norm_warn = false;
     ctx.psw.cf = false;
     Ok(())
 }
@@ -899,7 +901,6 @@ fn prep_product<B: QuantumBackend + ?Sized>(
     count: usize,
     mut amplitudes: impl FnMut(&ExecutionContext, usize) -> Result<(C64, C64), CqamError>,
 ) -> Result<(), CqamError> {
-    ctx.psw.norm_warn = false;
     let mut any_beta_nonzero = false;
     let mut pairs: Vec<(C64, C64)> = Vec::with_capacity(count);
     for i in 0..count {

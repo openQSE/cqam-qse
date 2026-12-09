@@ -214,7 +214,7 @@ what it does (see [isa.md](isa.md) §4.3), not by inspecting the state.
 | 11 | MG   | Merged: set by `hmerge`, cleared by `hfork` |
 | 12 | IF   | Interference intended by the last quantum operation |
 | 13 | AF   | Atomic section active (set on a thread during its turn between `hatms` and `hatme`) |
-| 14 | NW   | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction was applied |
+| 14 | NW   | Normalization warning: set by `qpreps`/`qprepsm` when auto-correction was applied; sticky until `qprep`, `qprepr` or `qprepn` |
 
 ## 7. Reduction Function IDs (`hreduce` func field)
 

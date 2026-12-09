@@ -445,7 +445,7 @@ inspecting the state, and `qobserve`, `qload` and `qstore` clear them.
 | `MG` | 11 | `psw.merged` | `hmerge` | Merged: set by `hmerge`, cleared by `hfork` |
 | `IF` | 12 | `psw.inf` | quantum op intent | Interference: kernels `qfft`, `qift`, `diff`, `grov`, `phsh`, `diag` |
 | `AF` | 13 | `psw.af` | `hatms`/`hatme` | Atomic section: set on a thread during its turn between `hatms` and `hatme` |
-| `NW` | 14 | `psw.norm_warn` | `qpreps`/`qprepsm` | Normalization warning: set when auto-correction was applied; cleared at the start of each `qpreps`/`qprepsm` call |
+| `NW` | 14 | `psw.norm_warn` | `qpreps`/`qprepsm` | Normalization warning: set when auto-correction was applied; sticky (a later `qpreps` that needs none leaves it), cleared by `qprep`, `qprepr` and `qprepn` |
 
 ### 4.4 Trap IDs (`TrapId`, used by `setiv`)
 
