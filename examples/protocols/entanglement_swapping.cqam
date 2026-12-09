@@ -7,7 +7,7 @@
 # qubit 3 (X if qubit 2 read 1, Z if qubit 1 read 1), leave qubits 0 and
 # 3 in (|00> + |11>)/sqrt(2): it is teleportation of qubit 1's half of
 # the first pair. A quantum repeater chains this step to carry
-# entanglement further than one pair reaches.
+# entanglement further than one pair reaches: repeater_chain.cqam.
 #
 # The check, for each run: <Z0 Z3> = 1 and <X0 X3> = 1 (H on qubits 0 and
 # 3 first), which together hold only for that bell state. Each needs its

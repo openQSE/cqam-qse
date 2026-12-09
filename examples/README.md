@@ -75,6 +75,7 @@ point, as in the protocols.
 | `chsh.cqam` | the CHSH inequality: S = 2 sqrt(2) against the classical bound 2 |
 | `bb84.cqam` | quantum key distribution, and the error rate an eavesdropper causes |
 | `entanglement_swapping.cqam` | two qubits that never met left as a bell pair |
+| `repeater_chain.cqam` | k bell pairs joined by `qtensor`, k - 1 swaps side by side, and the ends' Pauli frame kept as two bits |
 
 ## algorithms/: the textbook algorithms
 
