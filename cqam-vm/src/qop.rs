@@ -8,6 +8,7 @@ use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
+use cqam_core::kernel_spec::table_range;
 use cqam_core::quantum_backend::{
     KernelParams, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
 };
@@ -108,13 +109,15 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             prep_qreg(ctx, backend, *dst, *dist, num_qubits)
         }
 
-        Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
+        Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 } => {
             let param0 = ctx.iregs.get(*ctx0)?;
             let param1 = ctx.iregs.get(*ctx1)?;
+            let param2 = ctx2.map(|r| ctx.iregs.get(r)).transpose()?;
             let handle = require_qreg(ctx, *src)?;
             // Pre-read CMEM data for kernels that need it
-            let cmem_data = pre_read_cmem_int(ctx, *kernel, param0, param1, handle, backend)?;
-            let params = KernelParams::Int { param0, param1, cmem_data };
+            let cmem_data =
+                pre_read_cmem_int(ctx, *kernel, [param0, param1], param2, handle, backend)?;
+            let params = KernelParams::Int { param0, param1, param2, cmem_data };
             apply_kernel(ctx, backend, (*dst, *src, handle), *kernel, &params)
         }
 
@@ -816,11 +819,20 @@ fn qubit_arg(raw: i64, n: u8, instruction: &str) -> Result<u8, CqamError> {
 fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
     ctx: &ExecutionContext,
     kernel: KernelId,
-    param0: i64,
-    param1: i64,
+    [param0, param1]: [i64; 2],
+    param2: Option<i64>,
     handle: QRegHandle,
     backend: &B,
 ) -> Result<Vec<i64>, CqamError> {
+    // A table kernel with a range: R[ctx0] = CMEM base, R[ctx1] = the
+    // table's size, R[ctx2] = the first qubit it acts on.
+    if let Some(first) = param2.filter(|_| kernel.takes_range()) {
+        let n = backend.num_qubits(handle)?;
+        let (_, count) = table_range(kernel, param1, first, n)?;
+        let entry_cells: usize = if kernel == KernelId::DiagonalUnitary { 2 } else { 1 };
+        let instruction = format!("QKERNEL/{}", kernel.name().to_uppercase());
+        return cmem_block(ctx, &instruction, param0, entry_cells << count);
+    }
     match kernel {
         KernelId::GroverIter => {
             const INSTR: &str = "QKERNEL/GROVER_ITER";

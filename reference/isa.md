@@ -190,7 +190,7 @@ The following aliases are resolved by the assembler at parse time. They produce 
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
 | `qprep` | dst, dist_id | Q[dst] = new quantum state with distribution dist_id | QP |
-| `qkernel` | kern_mnem, dst, src, ctx0, ctx1 | Q[dst] = kernel(Q[src], R[ctx0], R[ctx1]) | Q |
+| `qkernel` | kern_mnem, dst, src, ctx0, ctx1[, ctx2] | Q[dst] = kernel(Q[src], R[ctx0], R[ctx1]); `diag` and `perm` take a sixth operand, the first qubit R[ctx2] of the range their table acts on (§4.2) | Q |
 | `qobserve` | dst_h, src_q, mode, ctx0, ctx1 | H[dst_h] = observe(Q[src_q], mode, R[ctx0], R[ctx1]); Q[src_q] = None | QO_EXT |
 | `qload` | dst_q, addr8 | Teleport QMEM[addr8] into Q[dst_q]; QMEM[addr8] consumed; costs one Bell pair | QS |
 | `qstore` | src_q, addr8 | Teleport Q[src_q] into QMEM[addr8]; Q[src_q] consumed; costs one Bell pair | QS |
@@ -297,7 +297,7 @@ following formats.
 | **J** | opcode[8] | addr24[24] | `jmp`, `call`, `jgt`, `jle` |
 | **JR** | opcode[8] | pred[4] _[4] addr16[16] | `jif`, `jmpf`, `jmpfn`, `setiv` |
 | **QP** | opcode[8] | dst[3] dist[3] _[18] | `qprep` |
-| **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] _[5] | `qkernel`, `qkernelf`, `qkernelz` |
+| **Q** | opcode[8] | dst[3] src[3] kernel[5] ctx0[4] ctx1[4] range[1] ctx2[4] | `qkernel`, `qkernelf`, `qkernelz`; range and ctx2 only for `qkernel diag` and `qkernel perm` with a range, 0 otherwise |
 | **QO_EXT** | opcode[8] | dst_h[3] src_q[3] mode[2] ctx0[4] ctx1[4] _[8] | `qobserve` |
 | **QS** | opcode[8] | qreg[3] _[5] addr8[8] _[8] | `qload`, `qstore` |
 | **HR** | opcode[8] | src[4] dst[4] func[5] _[11] | `hreduce` (src is h0-h7) |
@@ -379,8 +379,17 @@ The text-format mnemonic is written as the first operand of `qkernel`, `qkernelf
 | `phase_shift` | 6 | `phsh` | exp(i*|z|*k) | Phase shift; amplitude from Z-file via `qkernelz` |
 | `fourier_inv` | 7 | `qift` | QFT† | Inverse Quantum Fourier Transform, on the qubits `qfft` would transform |
 | `controlled_u` | 8 | `ctlu` | C-U | Controlled-U: applies sub-kernel conditioned on a control qubit; C-U^{2^k} via CMEM parameter block |
-| `diagonal_unitary` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM as (re,im) f64 pairs; R[ctx1] = N must equal the register's dimension |
-| `permutation` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM as i64 values |
+| `diagonal_unitary` | 9 | `diag` | diag(d_0,...,d_{N-1}) | Arbitrary diagonal unitary: d_k from CMEM at R[ctx0] as (re,im) f64 pairs; R[ctx1] = N must equal the register's dimension. With a range (sixth operand): R[ctx1] = N = 2^k, k >= 1, and the diagonal acts on the k qubits from qubit R[ctx2], R[ctx2] the most significant; the other qubits are untouched |
+| `permutation` | 10 | `perm` | P_sigma | Basis-state permutation: sigma(k) from CMEM at R[ctx0] as i64 values, one per basis state (R[ctx1] is not read). With a range (sixth operand): R[ctx1] = N = 2^k, k >= 1, and the table permutes the basis states of the k qubits from qubit R[ctx2], R[ctx2] the most significant; the other qubits are untouched |
+
+A range lets a table act on part of a register, as `qfft` does: with R2 = 4
+and R3 = 5, `qkernel diag, q0, q0, r1, r2, r3` applies the 4-entry diagonal
+at CMEM[R1] to qubits 5 and 6 of q0. The table has 2^k entries for its k
+qubits, not one per basis state of the register, so its size does not grow
+with the register: a permutation on 16 qubits or a diagonal on 15 fits CMEM
+whatever the register's size. A size other than a power of 2 of at least 2,
+or a range past the register's last qubit, is a type error; a table that
+runs past the end of CMEM, an address error.
 
 ### 4.3 PSW Flag IDs (used by `jmpf`)
 

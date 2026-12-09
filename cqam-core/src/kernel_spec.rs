@@ -47,11 +47,16 @@ pub enum KernelSpec {
     Rotate { theta: f64 },
     /// `U[k][k] = exp(i * |amplitude| * k)`.
     PhaseShift { amplitude: C64 },
-    /// Arbitrary diagonal unitary; one entry per basis state, each of unit
-    /// modulus.
-    DiagonalUnitary { diagonal: Vec<C64> },
-    /// Basis permutation `|k> -> |table[k]>`; a bijection on the basis states.
-    Permutation { table: Vec<usize> },
+    /// Arbitrary diagonal unitary on the k qubits from `first`, qubit
+    /// `first` the most significant, 2^k the number of entries (k >= 1);
+    /// the other qubits are untouched. One entry per basis state of those
+    /// qubits, each of unit modulus.
+    DiagonalUnitary { first: u8, diagonal: Vec<C64> },
+    /// Basis permutation `|k> -> |table[k]>` on the k qubits from `first`,
+    /// qubit `first` the most significant, 2^k the table's size (k >= 1);
+    /// the other qubits are untouched. A bijection on the basis states of
+    /// those qubits.
+    Permutation { first: u8, table: Vec<usize> },
     /// A sub-kernel controlled by one qubit of the register.
     ControlledU(ControlledUSpec),
 }
@@ -117,6 +122,10 @@ impl KernelSpec {
     ///   - DiagonalUnitary: `param1` is the dimension, which must be the
     ///     register's; the data is `(re_bits, im_bits)` per entry.
     ///   - Permutation: the data is the table, one entry per basis state.
+    ///   - DiagonalUnitary and Permutation with a range (`param2`, the
+    ///     first qubit): `param1` is the table's size, 2^k for the k qubits
+    ///     from `param2` it acts on ([`table_range`]). Other kernels take no
+    ///     range.
     ///   - ControlledU: `param0` is the control qubit; the data is
     ///     `[sub_kernel, power, param_re_bits, param_im_bits, target_qubits]`,
     ///     followed by the sub-kernel's table or diagonal for those kernels.
@@ -141,6 +150,12 @@ impl KernelSpec {
         params: &KernelParams,
         num_qubits: u8,
     ) -> Result<KernelSpec, CqamError> {
+        if matches!(params, KernelParams::Int { param2: Some(_), .. }) && !kernel.takes_range() {
+            return Err(mismatch(
+                &format!("QKERNEL/{}", kernel.name().to_uppercase()),
+                "takes no range; only diag and perm do".to_string(),
+            ));
+        }
         if let Some(spec) = Self::parameterless(kernel) {
             return Ok(spec);
         }
@@ -154,8 +169,8 @@ impl KernelSpec {
             return Ok(fourier(kernel, first, count));
         }
         match params {
-            KernelParams::Int { param0, param1, cmem_data } => {
-                decode_int(kernel, *param0, *param1, cmem_data, num_qubits)
+            KernelParams::Int { param0, param1, param2, cmem_data } => {
+                decode_int(kernel, *param0, *param1, *param2, cmem_data, num_qubits)
             }
             KernelParams::Float { param0, param1 } => {
                 decode_float(kernel, *param0, *param1, num_qubits)
@@ -214,10 +229,41 @@ fn fourier_range(
     Ok((first as u8, resolved as u8))
 }
 
+/// The qubits a table kernel (`diag`, `perm`) with a range acts on in a
+/// register of `num_qubits` qubits, as `(first, count)`: a table of `size`
+/// = 2^`count` entries, `count` >= 1, on the `count` qubits from `first`.
+pub fn table_range(
+    kernel: KernelId,
+    size: i64,
+    first: i64,
+    num_qubits: u8,
+) -> Result<(u8, u8), CqamError> {
+    let instruction = format!("QKERNEL/{}", kernel.name().to_uppercase());
+    if size < 2 || size & (size - 1) != 0 {
+        return Err(mismatch(
+            &instruction,
+            format!("table size {} is not a power of 2 of at least 2", size),
+        ));
+    }
+    let count = i64::from(size.trailing_zeros());
+    let n = i64::from(num_qubits);
+    if !(0..n).contains(&first) || count > n - first {
+        return Err(mismatch(
+            &instruction,
+            format!(
+                "a table of {} entries acts on {} qubits; from qubit {} they leave the {}-qubit register",
+                size, count, first, n
+            ),
+        ));
+    }
+    Ok((first as u8, count as u8))
+}
+
 fn decode_int(
     kernel: KernelId,
     param0: i64,
     param1: i64,
+    param2: Option<i64>,
     cmem_data: &[i64],
     num_qubits: u8,
 ) -> Result<KernelSpec, CqamError> {
@@ -250,26 +296,36 @@ fn decode_int(
         }
         KernelId::DiagonalUnitary => {
             const INSTR: &str = "QKERNEL/DIAGONAL_UNITARY";
-            if param1 != dim as i64 {
-                return Err(mismatch(
-                    INSTR,
-                    format!("dim_reg={} but Q[src] dimension={}", param1, dim),
-                ));
-            }
-            Ok(KernelSpec::DiagonalUnitary { diagonal: diagonal(INSTR, cmem_data, dim)? })
+            let (first, count) = match param2 {
+                Some(first) => table_range(kernel, param1, first, num_qubits)?,
+                None if param1 != dim as i64 => {
+                    return Err(mismatch(
+                        INSTR,
+                        format!("dim_reg={} but Q[src] dimension={}", param1, dim),
+                    ));
+                }
+                None => (0, num_qubits),
+            };
+            let diagonal = diagonal(INSTR, cmem_data, dimension(count))?;
+            Ok(KernelSpec::DiagonalUnitary { first, diagonal })
         }
         KernelId::Permutation => {
             const INSTR: &str = "QKERNEL/PERMUTATION";
-            if dim > CMEM_CELLS {
+            let (first, count) = match param2 {
+                Some(first) => table_range(kernel, param1, first, num_qubits)?,
+                None => (0, num_qubits),
+            };
+            let size = dimension(count);
+            if size > CMEM_CELLS {
                 return Err(mismatch(
                     INSTR,
                     format!(
                         "permutation table needs {} entries but CMEM has only {} cells",
-                        dim, CMEM_CELLS
+                        size, CMEM_CELLS
                     ),
                 ));
             }
-            Ok(KernelSpec::Permutation { table: permutation(INSTR, cmem_data, dim)? })
+            Ok(KernelSpec::Permutation { first, table: permutation(INSTR, cmem_data, size)? })
         }
         KernelId::ControlledU => {
             const INSTR: &str = "QKERNEL/CONTROLLED_U";
@@ -410,11 +466,12 @@ fn decode_controlled_sub(
         }),
         KernelId::Rotate => Ok(KernelSpec::Rotate { theta: param.0 }),
         KernelId::PhaseShift => Ok(KernelSpec::PhaseShift { amplitude: param }),
-        KernelId::DiagonalUnitary => {
-            Ok(KernelSpec::DiagonalUnitary { diagonal: diagonal(instruction, data, dim)? })
-        }
+        KernelId::DiagonalUnitary => Ok(KernelSpec::DiagonalUnitary {
+            first: 0,
+            diagonal: diagonal(instruction, data, dim)?,
+        }),
         KernelId::Permutation => {
-            Ok(KernelSpec::Permutation { table: permutation(instruction, data, dim)? })
+            Ok(KernelSpec::Permutation { first: 0, table: permutation(instruction, data, dim)? })
         }
     }
 }
@@ -552,7 +609,7 @@ mod tests {
     use super::*;
 
     fn int(param0: i64, param1: i64, cmem_data: Vec<i64>) -> KernelParams {
-        KernelParams::Int { param0, param1, cmem_data }
+        KernelParams::Int { param0, param1, param2: None, cmem_data }
     }
 
     fn bits(x: f64) -> i64 {
@@ -656,7 +713,7 @@ mod tests {
         let data = vec![bits(1.0), bits(0.0), bits(i.0), bits(i.1)];
         assert_eq!(
             KernelSpec::decode(KernelId::DiagonalUnitary, &int(0, 2, data.clone()), 1).unwrap(),
-            KernelSpec::DiagonalUnitary { diagonal: vec![C64::ONE, i] }
+            KernelSpec::DiagonalUnitary { first: 0, diagonal: vec![C64::ONE, i] }
         );
         // The dimension must be the register's, the data complete, the
         // entries of unit modulus.
@@ -678,7 +735,7 @@ mod tests {
         let decode = |data| KernelSpec::decode(KernelId::Permutation, &int(0, 0, data), 2);
         assert_eq!(
             decode(vec![1, 2, 3, 0]).unwrap(),
-            KernelSpec::Permutation { table: vec![1, 2, 3, 0] }
+            KernelSpec::Permutation { first: 0, table: vec![1, 2, 3, 0] }
         );
         assert!(decode(vec![1, 2, 3]).is_err(), "short");
         assert!(decode(vec![1, 1, 2, 3]).is_err(), "duplicate");
@@ -770,7 +827,7 @@ mod tests {
         let KernelSpec::ControlledU(c) = cu(0, vec![perm, 0, 0, 0, 1, 1, 0], 3).unwrap() else {
             unreachable!()
         };
-        assert_eq!(*c.sub, KernelSpec::Permutation { table: vec![1, 0] });
+        assert_eq!(*c.sub, KernelSpec::Permutation { first: 0, table: vec![1, 0] });
         assert!(cu(0, vec![perm, 0, 0, 0, 1, 1], 3).is_err(), "table too short");
         assert!(cu(0, vec![perm, 0, 0, 0, 1, 1, 1], 3).is_err(), "not a bijection");
         let diag = KernelId::DiagonalUnitary as i64;

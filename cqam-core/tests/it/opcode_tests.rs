@@ -477,21 +477,40 @@ fn roundtrip_qprep_max_dist() {
 
 #[test]
 fn roundtrip_qkernel() {
-    let instr =
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
+    let instr = Instruction::QKernel {
+        dst: 1,
+        src: 0,
+        kernel: KernelId::Fourier,
+        ctx0: 3,
+        ctx1: 4,
+        ctx2: None,
+    };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernel_max_values() {
-    let instr =
-        Instruction::QKernel { dst: 7, src: 7, kernel: KernelId::Permutation, ctx0: 15, ctx1: 15 };
+    let instr = Instruction::QKernel {
+        dst: 7,
+        src: 7,
+        kernel: KernelId::Permutation,
+        ctx0: 15,
+        ctx1: 15,
+        ctx2: None,
+    };
     assert_eq!(roundtrip(&instr), instr);
 }
 
 #[test]
 fn roundtrip_qkernel_zero_values() {
-    let instr = Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Init, ctx0: 0, ctx1: 0 };
+    let instr = Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel: KernelId::Init,
+        ctx0: 0,
+        ctx1: 0,
+        ctx2: None,
+    };
     assert_eq!(roundtrip(&instr), instr);
 }
 
@@ -662,8 +681,14 @@ fn exact_encoding_jmp_256() {
 fn exact_encoding_qkernel() {
     // QKERNEL QFFT, Q1, Q0, R3, R4 -> 0x31204680
     let labels = HashMap::new();
-    let instr =
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
+    let instr = Instruction::QKernel {
+        dst: 1,
+        src: 0,
+        kernel: KernelId::Fourier,
+        ctx0: 3,
+        ctx1: 4,
+        ctx2: None,
+    };
     let word = encode(&instr, &labels).unwrap();
     assert_eq!(word, 0x31204680);
 }
@@ -1191,7 +1216,14 @@ fn roundtrip_all_variants_comprehensive() {
     let q_variants: Vec<Instruction> = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
         Instruction::QPrep { dst: 7, dist: DistId::Ghz },
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 },
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 3,
+            ctx1: 4,
+            ctx2: None,
+        },
         Instruction::QObserve { dst_h: 2, src_q: 5, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::QLoad { dst_q: 3, addr: 100 },
         Instruction::QStore { src_q: 0, addr: 0 },

@@ -44,7 +44,7 @@ fn in_place_matches_copying_application() {
 
 #[test]
 fn a_failing_op_keeps_the_ops_before_it() {
-    let bad = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let bad = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
     let mut backend = SimulationBackend::new();
     let (h, _) = backend.prep(DistId::Zero, 2, false).unwrap();
     let ops = [
@@ -91,7 +91,7 @@ fn purity_is_carried_through_unitaries_and_recomputed_after_noise() {
     use std::sync::Arc;
 
     let rotate = KernelParams::Float { param0: 0.7, param1: 0.0 };
-    let empty = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let empty = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
     let ops = [
         RegisterOp::SingleGate { qubit: 0, gate: H },
         RegisterOp::TwoQubitGate { qubit_a: 0, qubit_b: 1, gate: CNOT },

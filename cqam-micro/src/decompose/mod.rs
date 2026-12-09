@@ -212,13 +212,6 @@ impl Ancillas {
     }
 }
 
-/// Decompose a decoded kernel, offering the ancillas to the
-/// Grover/Diffuse/Permutation decomposers when they act on n >= 4 wires, for
-/// their multi-controlled gates.
-///
-/// `decompose_to_standard` offers one clean ancilla to every kernel of a
-/// program, and adds it to the program if any decomposition uses it, and
-/// one dirty one, a program wire the kernel does not touch.
 /// The `count` wires from `first`, the qubits a kernel with a range acts on.
 fn range(wires: &[QWire], kernel: KernelId, first: u8, count: u8) -> Result<&[QWire], MicroError> {
     let (first, count) = (usize::from(first), usize::from(count));
@@ -230,6 +223,31 @@ fn range(wires: &[QWire], kernel: KernelId, first: u8, count: u8) -> Result<&[QW
     })
 }
 
+/// The wires a table of `len` entries acts on from wire `first`: k wires
+/// for 2^k entries.
+fn table_range(
+    wires: &[QWire],
+    kernel: KernelId,
+    first: u8,
+    len: usize,
+) -> Result<&[QWire], MicroError> {
+    match u8::try_from(len.trailing_zeros()) {
+        Ok(count) if len.is_power_of_two() && count > 0 => range(wires, kernel, first, count),
+        _ => Err(MicroError::DecompositionFailed {
+            kernel,
+            detail: format!("a table of {} entries is not one of 2^k, k >= 1", len),
+        }),
+    }
+}
+
+/// Decompose a decoded kernel, offering the ancillas to the
+/// Grover/Diffuse/Permutation decomposers when they act on n >= 4 wires, for
+/// their multi-controlled gates.
+///
+/// `decompose_to_standard` offers one clean ancilla to every kernel of a
+/// program, and adds it to the program if any decomposition uses it, and
+/// one dirty one, a program wire the kernel does not touch. A permutation
+/// with a range may also borrow a wire of its register outside the range.
 pub(super) fn decompose_spec(
     wires: &[QWire],
     spec: &KernelSpec,
@@ -251,11 +269,18 @@ pub(super) fn decompose_spec(
         KernelSpec::PhaseShift { amplitude } => {
             Ok(rotation::decompose_phase_shift(wires, *amplitude))
         }
-        KernelSpec::DiagonalUnitary { diagonal } => {
-            diagonal::decompose_diagonal_unitary(wires, diagonal)
+        &KernelSpec::DiagonalUnitary { first, ref diagonal } => {
+            let on = table_range(wires, KernelId::DiagonalUnitary, first, diagonal.len())?;
+            diagonal::decompose_diagonal_unitary(on, diagonal)
         }
-        KernelSpec::Permutation { table } => {
-            permutation::decompose_permutation(wires, table, ancilla)
+        &KernelSpec::Permutation { first, ref table } => {
+            let on = table_range(wires, KernelId::Permutation, first, table.len())?;
+            // The register's wires outside the range are idle too.
+            let dirty =
+                shared_ancilla.dirty.or_else(|| wires.iter().find(|w| !on.contains(w)).copied());
+            let ancilla =
+                if on.len() >= 4 { Ancillas { dirty, ..shared_ancilla } } else { Ancillas::NONE };
+            permutation::decompose_permutation(on, table, ancilla)
         }
         // The sub-kernel acts on the targets only; it applies the n >= 4 rule
         // to its own width.
@@ -475,7 +500,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_init_1q() {
         let wires = make_wires(1);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Init, &params, Ancillas::NONE).unwrap();
         assert_eq!(ops.len(), 2);
 
@@ -494,7 +519,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_init_2q() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Init, &params, Ancillas::NONE).unwrap();
         assert_eq!(ops.len(), 4);
 
@@ -511,7 +536,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_init_3q() {
         let wires = make_wires(3);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Init, &params, Ancillas::NONE).unwrap();
         assert_eq!(ops.len(), 6);
 
@@ -540,7 +565,7 @@ pub(crate) mod tests {
         // would send |k> to a state with signs.
         let n = 3u8;
         let wires = make_wires(n as usize);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Init, &params, Ancillas::NONE).unwrap();
         let uniform = C64(1.0 / 8f64.sqrt(), 0.0);
         for k in 0..8 {
@@ -560,7 +585,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_entangle_2q() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Entangle, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -571,7 +596,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_entangle_3q() {
         let wires = make_wires(3);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Entangle, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
@@ -582,7 +607,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_entangle_1q_error() {
         let wires = make_wires(1);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         assert!(decompose_kernel(&wires, KernelId::Entangle, &params, Ancillas::NONE).is_err());
     }
 
@@ -593,7 +618,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_fourier_1q() {
         let wires = make_wires(1);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Fourier, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 1);
@@ -604,7 +629,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_fourier_2q() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Fourier, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -615,7 +640,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_fourier_3q() {
         let wires = make_wires(3);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Fourier, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
@@ -626,7 +651,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_fourier_4q() {
         let wires = make_wires(4);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Fourier, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 4);
@@ -641,7 +666,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_fourier_inv_2q() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::FourierInv, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -652,7 +677,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_fourier_inv_3q() {
         let wires = make_wires(3);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::FourierInv, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
@@ -667,7 +692,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_diffuse_2q() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Diffuse, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -678,7 +703,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_diffuse_3q() {
         let wires = make_wires(3);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::Diffuse, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
@@ -693,7 +718,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_grover_2q_target0() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::GroverIter, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -707,7 +732,7 @@ pub(crate) mod tests {
     #[test]
     fn test_decompose_grover_2q_target3() {
         let wires = make_wires(2);
-        let params = KernelParams::Int { param0: 3, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 3, param1: 0, param2: None, cmem_data: vec![] };
         let ops = decompose_kernel(&wires, KernelId::GroverIter, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -723,7 +748,8 @@ pub(crate) mod tests {
         let wires = make_wires(3);
         // The VM's layout: param1 is the list's CMEM address, cmem_data is
         // [count, t0, t1].
-        let params = KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![2, 2, 5] };
+        let params =
+            KernelParams::Int { param0: 0, param1: 100, param2: None, cmem_data: vec![2, 2, 5] };
         let ops = decompose_kernel(&wires, KernelId::GroverIter, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 3);
@@ -802,12 +828,12 @@ pub(crate) mod tests {
             cmem_data.push(d.0.to_bits() as i64);
             cmem_data.push(d.1.to_bits() as i64);
         }
-        let params = KernelParams::Int { param0: 0, param1: 4, cmem_data };
+        let params = KernelParams::Int { param0: 0, param1: 4, param2: None, cmem_data };
         let ops =
             decompose_kernel(&wires, KernelId::DiagonalUnitary, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
-        let ref_u = kernel_unitary(&DiagonalUnitary { diagonal: diag }, 2);
+        let ref_u = kernel_unitary(&DiagonalUnitary { first: 0, diagonal: diag }, 2);
         assert!(unitaries_equal(&decomp_u, &ref_u, 1e-10), "DiagonalUnitary 2q unitary mismatch");
     }
 
@@ -821,7 +847,7 @@ pub(crate) mod tests {
 
         let wires = make_wires(1);
         let table = vec![1i64, 0];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 1);
@@ -834,7 +860,7 @@ pub(crate) mod tests {
     fn test_decompose_permutation_identity() {
         let wires = make_wires(2);
         let table = vec![0i64, 1, 2, 3];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
         assert!(ops.is_empty(), "Identity permutation should produce no gates");
     }
@@ -846,7 +872,7 @@ pub(crate) mod tests {
         let wires = make_wires(2);
         // Swap states |01> and |10>: table = [0, 2, 1, 3]
         let table = vec![0i64, 2, 1, 3];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
 
         let decomp_u = gate_sequence_unitary(&ops, 2);
@@ -864,7 +890,7 @@ pub(crate) mod tests {
         let wires = make_wires(3);
         // Cyclic shift: |k> -> |(k+1) mod 8>
         let table = vec![1i64, 2, 3, 4, 5, 6, 7, 0];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let perm = Permutation::new(vec![1, 2, 3, 4, 5, 6, 7, 0]).unwrap();
@@ -881,7 +907,7 @@ pub(crate) mod tests {
         let wires = make_wires(3);
         // Swap (0,1) and (2,3), rest fixed: [1,0,3,2,4,5,6,7]
         let table = vec![1i64, 0, 3, 2, 4, 5, 6, 7];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
         let decomp_u = gate_sequence_unitary(&ops, 3);
         let perm = Permutation::new(vec![1, 0, 3, 2, 4, 5, 6, 7]).unwrap();
@@ -903,7 +929,8 @@ pub(crate) mod tests {
             7i64, 0, 1, 2, 3, 4, 5, 6, // coin=0: left shift
             9, 10, 11, 12, 13, 14, 15, 8, // coin=1: right shift
         ];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
+        let params =
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table.clone() };
         let ancilla = QWire(4);
         let ops =
             decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::clean(ancilla))
@@ -940,7 +967,8 @@ pub(crate) mod tests {
             15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 16,
         ];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
+        let params =
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table.clone() };
         let ancilla = QWire(5);
         let ops =
             decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::clean(ancilla))
@@ -973,7 +1001,7 @@ pub(crate) mod tests {
             15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
             17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 16,
         ];
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let ancilla = QWire(5);
         let ops =
             decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::clean(ancilla))
@@ -987,7 +1015,7 @@ pub(crate) mod tests {
         let wires = make_wires(11);
         let dim = 1usize << 11;
         let table: Vec<i64> = (0..dim as i64).collect();
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table };
         let result = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE);
         assert!(result.is_err());
     }
@@ -1040,7 +1068,8 @@ pub(crate) mod tests {
         let mut table: Vec<i64> = (0..16).collect();
         table[0] = 15;
         table[15] = 0;
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
+        let params =
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table.clone() };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
@@ -1063,7 +1092,8 @@ pub(crate) mod tests {
         table[1] = 2;
         table[2] = 3;
         table[3] = 0;
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
+        let params =
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table.clone() };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
         let decomp_u = gate_sequence_unitary(&ops, 4);
         let perm = Permutation::new(table.iter().map(|&v| v as usize).collect()).unwrap();
@@ -1079,7 +1109,8 @@ pub(crate) mod tests {
         let mut table: Vec<i64> = (0..16).collect();
         table[0] = 1;
         table[1] = 0;
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: table.clone() };
+        let params =
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table.clone() };
         let ops = decompose_kernel(&wires, KernelId::Permutation, &params, Ancillas::NONE).unwrap();
         println!("4q swap (0,1): {} gates", ops.len());
         let decomp_u = gate_sequence_unitary(&ops, 4);
@@ -1136,7 +1167,7 @@ pub(crate) mod tests {
             let ops = diagonal::decompose_diagonal_unitary(&make_wires(n as usize), &diag).unwrap();
             let cx = ops.iter().filter(|op| matches!(op, Op::Gate2q(_))).count();
             assert_eq!(cx, (1 << n) - 2, "n = {n}");
-            let reference = kernel_unitary(&DiagonalUnitary { diagonal: diag }, n);
+            let reference = kernel_unitary(&DiagonalUnitary { first: 0, diagonal: diag }, n);
             assert!(unitaries_equal(&gate_sequence_unitary(&ops, n), &reference, 1e-10), "n = {n}");
         }
         // A product of one-qubit phases, 0.3, 0.8 and 1.3 (summing below pi,
@@ -1150,7 +1181,7 @@ pub(crate) mod tests {
             .collect();
         let ops = diagonal::decompose_diagonal_unitary(&make_wires(3), &product).unwrap();
         assert!(!ops.iter().any(|op| matches!(op, Op::Gate2q(_))));
-        let reference = kernel_unitary(&DiagonalUnitary { diagonal: product }, 3);
+        let reference = kernel_unitary(&DiagonalUnitary { first: 0, diagonal: product }, 3);
         assert!(unitaries_equal(&gate_sequence_unitary(&ops, 3), &reference, 1e-10));
     }
 
@@ -1419,9 +1450,10 @@ pub(crate) mod tests {
             assert!(widest.is_none_or(|w| w < out.num_wires), "{:?}", out.ops);
             out.num_wires
         };
-        let identity = KernelParams::Int { param0: 0, param1: 0, cmem_data: (0..16).collect() };
+        let identity =
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: (0..16).collect() };
         assert_eq!(width(KernelId::Permutation, identity), 4);
-        let none = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let none = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         assert_eq!(width(KernelId::Diffuse, none), 5);
     }
 

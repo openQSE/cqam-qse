@@ -114,7 +114,7 @@ impl fmt::Display for Instruction {
 
             // Quantum
             Instruction::QPrep { dst, dist } => write!(f, "qprep q{}, {}", dst, dist),
-            Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
+            Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 } => {
                 write!(
                     f,
                     "qkernel {}, q{}, q{}, r{}, r{}",
@@ -123,7 +123,11 @@ impl fmt::Display for Instruction {
                     src,
                     ctx0,
                     ctx1
-                )
+                )?;
+                match ctx2 {
+                    Some(r) => write!(f, ", r{}", r),
+                    None => Ok(()),
+                }
             }
             Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
                 write!(

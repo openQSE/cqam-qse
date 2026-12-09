@@ -152,7 +152,14 @@ fn test_roundtrip_quantum_ops() {
     let cases: Vec<Instruction> = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
         Instruction::QPrep { dst: 7, dist: DistId::Ghz },
-        Instruction::QKernel { dst: 1, src: 2, kernel: KernelId::GroverIter, ctx0: 3, ctx1: 4 },
+        Instruction::QKernel {
+            dst: 1,
+            src: 2,
+            kernel: KernelId::GroverIter,
+            ctx0: 3,
+            ctx1: 4,
+            ctx2: None,
+        },
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         Instruction::QLoad { dst_q: 3, addr: 255 },
         Instruction::QStore { src_q: 7, addr: 0 },

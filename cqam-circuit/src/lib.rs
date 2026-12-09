@@ -1164,7 +1164,7 @@ mod tests {
     fn test_apply_kernel_pushes_op() {
         let mut cb = make_backend();
         let (h, _) = cb.prep(DistId::Zero, 2, false).unwrap();
-        let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+        let params = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
         let _ = cb.apply_kernel(h, KernelId::Fourier, &params).unwrap();
         let buf = cb.buffer.as_ref().unwrap();
         // ops: Prep, Kernel
@@ -1495,7 +1495,8 @@ mod tests {
         let steps: [(&str, Step); 4] = [
             ("gate", |cb, h| cb.apply_single_gate(h, 0, &h_gate()).unwrap().0),
             ("kernel", |cb, h| {
-                let params = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+                let params =
+                    KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
                 cb.apply_kernel(h, KernelId::Fourier, &params).unwrap().0
             }),
             ("measurement", |cb, h| cb.measure_qubit(h, 0).unwrap().0),

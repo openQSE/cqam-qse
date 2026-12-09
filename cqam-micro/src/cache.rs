@@ -140,10 +140,11 @@ fn hash_param<H: Hasher>(p: &Param, h: &mut H) {
 
 fn hash_kernel_params<H: Hasher>(p: &KernelParams, h: &mut H) {
     match p {
-        KernelParams::Int { param0, param1, cmem_data } => {
+        KernelParams::Int { param0, param1, param2, cmem_data } => {
             0u8.hash(h);
             param0.hash(h);
             param1.hash(h);
+            param2.hash(h);
             cmem_data.hash(h);
         }
         KernelParams::Float { param0, param1 } => {

@@ -349,7 +349,9 @@ fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruct
             let kernel = KernelId::try_from(raw_kernel)?;
             let ctx0 = extract_reg4(word, 9);
             let ctx1 = extract_reg4(word, 5);
-            Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1 })
+            // Bit 4 marks a range, its first qubit in R[bits 3..0].
+            let ctx2 = (word >> 4 & 1 == 1).then(|| extract_reg4(word, 0));
+            Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 })
         }
 
         // -- Q-format (quantum kernel with float context) ---------------------

@@ -126,8 +126,8 @@ Eleven quantum kernels are provided as ISA-level operations:
 | 6 | `phsh` | Phase shift: U[k][k] = exp(i * |z| * k), z from complex register |
 | 7 | `qift` | Inverse Quantum Fourier Transform, on a range as `qfft` |
 | 8 | `ctlu` | Controlled-U: applies any sub-kernel conditioned on a control qubit |
-| 9 | `diag` | Diagonal unitary: applies arbitrary diagonal phases from CMEM |
-| 10 | `perm` | Permutation: reorders basis states according to a permutation table in CMEM |
+| 9 | `diag` | Diagonal unitary: applies arbitrary diagonal phases from CMEM, to the register or a range of its qubits |
+| 10 | `perm` | Permutation: reorders basis states according to a permutation table in CMEM, of the register or a range of its qubits |
 
 ## Data Parallelism
 

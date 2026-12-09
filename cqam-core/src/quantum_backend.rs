@@ -95,6 +95,9 @@ pub enum KernelParams {
     Int {
         param0: i64,
         param1: i64,
+        /// `R[ctx2]`, for `qkernel diag` and `qkernel perm` with a range:
+        /// the first qubit their table acts on. `None` without one.
+        param2: Option<i64>,
         /// Pre-read CMEM data for kernels that need it.
         /// Empty for kernels that don't access CMEM.
         cmem_data: Vec<i64>,

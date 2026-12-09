@@ -7,6 +7,7 @@
 use crate::prim::Prim;
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
+use cqam_core::instruction::KernelId;
 use cqam_core::kernel_spec::{ControlledUSpec, KernelSpec};
 
 /// The primitives that apply `spec` to a register of `num_qubits` qubits.
@@ -51,16 +52,39 @@ pub fn lower(spec: &KernelSpec, num_qubits: u8) -> Result<Vec<Prim>, CqamError> 
         KernelSpec::GroverIter { targets: marked } => grover(&all, marked),
         KernelSpec::Rotate { theta } => vec![linear_phase(&all, *theta)],
         KernelSpec::PhaseShift { amplitude } => vec![linear_phase(&all, amplitude.norm())],
-        KernelSpec::DiagonalUnitary { diagonal } => {
-            vec![Prim::Diag { targets: all, controls: vec![], d: diagonal.clone() }]
+        KernelSpec::DiagonalUnitary { first, diagonal } => {
+            let targets = table_targets(spec.id(), *first, diagonal.len(), num_qubits)?;
+            vec![Prim::Diag { targets, controls: vec![], d: diagonal.clone() }]
         }
-        KernelSpec::Permutation { table } => vec![Prim::Perm {
-            targets: all,
+        KernelSpec::Permutation { first, table } => vec![Prim::Perm {
+            targets: table_targets(spec.id(), *first, table.len(), num_qubits)?,
             controls: vec![],
             table: table.iter().map(|&t| t as u64).collect(),
         }],
         KernelSpec::ControlledU(cu) => controlled(cu, num_qubits)?,
     })
+}
+
+/// The qubits a table of `size` entries acts on from qubit `first`: k
+/// qubits for 2^k entries, all within the register.
+fn table_targets(
+    kernel: KernelId,
+    first: u8,
+    size: usize,
+    num_qubits: u8,
+) -> Result<Vec<u8>, CqamError> {
+    let count = size.trailing_zeros();
+    let end = u32::from(first) + count;
+    if !size.is_power_of_two() || count == 0 || end > u32::from(num_qubits) {
+        return Err(mismatch(
+            &format!("QKERNEL/{}", kernel.name().to_uppercase()),
+            format!(
+                "a table of {} entries from qubit {} does not fit a {}-qubit register",
+                size, first, num_qubits
+            ),
+        ));
+    }
+    Ok((first..end as u8).collect())
 }
 
 /// diag(e^{i theta k}) over the `targets`' sub-index k.
@@ -145,7 +169,7 @@ fn power_of(sub: &KernelSpec, power: u32, t: u8) -> Result<Vec<Prim>, CqamError>
                 vec![]
             }
         }
-        KernelSpec::DiagonalUnitary { diagonal } => {
+        KernelSpec::DiagonalUnitary { first, diagonal } => {
             let mut d = diagonal.clone();
             for _ in 0..power {
                 d.iter_mut().for_each(|z| {
@@ -153,14 +177,14 @@ fn power_of(sub: &KernelSpec, power: u32, t: u8) -> Result<Vec<Prim>, CqamError>
                     *z = sq.scale(1.0 / sq.norm());
                 });
             }
-            lower(&KernelSpec::DiagonalUnitary { diagonal: d }, t)?
+            lower(&KernelSpec::DiagonalUnitary { first: *first, diagonal: d }, t)?
         }
-        KernelSpec::Permutation { table } => {
+        KernelSpec::Permutation { first, table } => {
             let mut table = table.clone();
             for _ in 0..power {
                 table = table.iter().map(|&k| table[k]).collect();
             }
-            lower(&KernelSpec::Permutation { table }, t)?
+            lower(&KernelSpec::Permutation { first: *first, table }, t)?
         }
         KernelSpec::GroverIter { targets } if power < usize::BITS && 1usize << power <= dim => {
             let once = grover(&all, targets);
@@ -293,7 +317,7 @@ mod tests {
             neg,
             vec![Prim::Perm { targets: vec![1, 2], controls: vec![0], table: vec![0, 3, 2, 1] }]
         );
-        let perm = KernelSpec::Permutation { table: vec![1, 2, 3, 0] };
+        let perm = KernelSpec::Permutation { first: 0, table: vec![1, 2, 3, 0] };
         let p2 = lower(&cu(perm, 0, 0, 1), 3).unwrap();
         assert_eq!(
             p2,

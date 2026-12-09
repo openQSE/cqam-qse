@@ -27,10 +27,18 @@ fn specs() -> Vec<KernelSpec> {
         KernelSpec::GroverIter { targets: vec![2, 9, 2, 14] },
         KernelSpec::Rotate { theta: 0.37 },
         KernelSpec::PhaseShift { amplitude: C64(0.3, -0.4) },
-        KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(16, 1) },
+        KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(16, 1) },
         KernelSpec::Permutation {
+            first: 0,
             table: vec![3, 0, 7, 1, 2, 15, 4, 5, 6, 8, 9, 10, 11, 14, 12, 13],
         },
+        // Tables on a range of the qubits.
+        KernelSpec::DiagonalUnitary { first: 1, diagonal: unit_diagonal(4, 3) },
+        KernelSpec::DiagonalUnitary { first: 3, diagonal: unit_diagonal(2, 4) },
+        KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(8, 5) },
+        KernelSpec::Permutation { first: 1, table: vec![2, 0, 3, 1] },
+        KernelSpec::Permutation { first: 2, table: vec![1, 3, 0, 2] },
+        KernelSpec::Permutation { first: 0, table: vec![1, 0] },
     ];
     // Controlled: three targets (all others) or two, various controls and powers.
     let subs3 = |power: u32| {
@@ -42,8 +50,8 @@ fn specs() -> Vec<KernelSpec> {
             KernelSpec::GroverIter { targets: vec![6] },
             KernelSpec::Rotate { theta: 0.9 },
             KernelSpec::PhaseShift { amplitude: C64(0.0, 0.7) },
-            KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(8, 2 + power as u64) },
-            KernelSpec::Permutation { table: vec![2, 5, 0, 7, 1, 3, 6, 4] },
+            KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(8, 2 + power as u64) },
+            KernelSpec::Permutation { first: 0, table: vec![2, 5, 0, 7, 1, 3, 6, 4] },
         ]
     };
     for power in [0, 1, 2, 3, 5] {
@@ -123,8 +131,10 @@ fn specs_for(n: u8) -> Vec<KernelSpec> {
         KernelSpec::GroverIter { targets: vec![1, dim / 2, dim - 1] },
         KernelSpec::Rotate { theta: -0.71 },
         KernelSpec::PhaseShift { amplitude: C64(0.2, 0.5) },
-        KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(dim, u64::from(n)) },
-        KernelSpec::Permutation { table: permutation(dim, u64::from(n)) },
+        KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(dim, u64::from(n)) },
+        KernelSpec::Permutation { first: 0, table: permutation(dim, u64::from(n)) },
+        KernelSpec::DiagonalUnitary { first: 1, diagonal: unit_diagonal(dim / 4, 11) },
+        KernelSpec::Permutation { first: n / 2, table: permutation(1 << (n - n / 2), 13) },
     ];
     // The reference ControlledU builds its sub-kernel's matrix column by
     // column: for Fourier that is O(dim^3), 14 s at 12 qubits.
@@ -133,8 +143,8 @@ fn specs_for(n: u8) -> Vec<KernelSpec> {
     }
     for (control, sub) in [
         (n - 1, KernelSpec::Diffuse),
-        (n / 2, KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(sub_dim, 7) }),
-        (1, KernelSpec::Permutation { table: permutation(sub_dim, 9) }),
+        (n / 2, KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(sub_dim, 7) }),
+        (1, KernelSpec::Permutation { first: 0, table: permutation(sub_dim, 9) }),
     ] {
         specs.push(cu(sub, control, 0, 1));
     }
@@ -204,4 +214,69 @@ fn lowered_kernels_agree_on_pure_and_mixed_states() {
 /// A spec's kind, without its tables.
 fn kind(spec: &KernelSpec) -> String {
     format!("{spec:?}").chars().take(40).collect()
+}
+
+/// The whole-register table a table on the `k` qubits from `first` of an
+/// `n`-qubit register stands for: entry `s` is the table's entry for those
+/// qubits' bits of `s`, qubit `first` the most significant.
+fn bits_of(s: usize, first: u8, k: u8, n: u8) -> usize {
+    s >> (n - first - k) & ((1 << k) - 1)
+}
+
+/// A diagonal or a permutation on a range is the whole-register one its
+/// table expands to, on the engine and on the reference kernels.
+#[test]
+fn a_ranged_table_is_the_whole_table_it_expands_to() {
+    let n = 5;
+    let dim = 1usize << n;
+    for (first, k) in [(0, 1), (0, 3), (1, 2), (2, 3), (4, 1), (1, 4)] {
+        let sub = 1usize << k;
+        let d = unit_diagonal(sub, u64::from(first) * 8 + u64::from(k));
+        let full_d: Vec<C64> = (0..dim).map(|s| d[bits_of(s, first, k, n)]).collect();
+        let t = permutation(sub, u64::from(first) * 8 + u64::from(k));
+        let shift = n - first - k;
+        let full_t: Vec<usize> = (0..dim)
+            .map(|s| s & !((sub - 1) << shift) | t[bits_of(s, first, k, n)] << shift)
+            .collect();
+        for (ranged, whole) in [
+            (
+                KernelSpec::DiagonalUnitary { first, diagonal: d.clone() },
+                KernelSpec::DiagonalUnitary { first: 0, diagonal: full_d },
+            ),
+            (
+                KernelSpec::Permutation { first, table: t.clone() },
+                KernelSpec::Permutation { first: 0, table: full_t },
+            ),
+        ] {
+            let what = format!("{} qubits from {}: {}", k, first, kind(&ranged));
+            let psi = state(dim, 700 + u64::from(first) * 8 + u64::from(k));
+            let sv = Statevector::from_amplitudes(psi.clone()).unwrap();
+            let want = from_spec(&whole).unwrap().apply_sv(&sv).unwrap();
+            let reference = from_spec(&ranged).unwrap().apply_sv(&sv).unwrap();
+            close(reference.amplitudes(), want.amplitudes(), &what);
+            let mut got = psi;
+            for prim in lower(&ranged, n).unwrap() {
+                cpu::apply_pure(&mut got, n, &prim).unwrap();
+            }
+            close(&got, want.amplitudes(), &what);
+        }
+    }
+}
+
+/// A table that does not fit the register from its first qubit is refused
+/// by the engine and the reference kernels alike.
+#[test]
+fn a_range_past_the_register_is_refused() {
+    let sv = Statevector::from_amplitudes(state(16, 1)).unwrap();
+    for spec in [
+        KernelSpec::DiagonalUnitary { first: 3, diagonal: unit_diagonal(4, 1) },
+        KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(32, 1) },
+        KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(3, 1) },
+        KernelSpec::Permutation { first: 4, table: vec![1, 0] },
+        KernelSpec::Permutation { first: 1, table: (0..16).collect() },
+    ] {
+        assert!(lower(&spec, 4).is_err(), "{}", kind(&spec));
+        let refused = from_spec(&spec).and_then(|kernel| kernel.apply_sv(&sv));
+        assert!(refused.is_err(), "{}", kind(&spec));
+    }
 }

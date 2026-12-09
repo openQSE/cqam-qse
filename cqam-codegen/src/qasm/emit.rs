@@ -270,14 +270,16 @@ impl QasmFormat for Instruction {
                 }
                 lines
             }
-            Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
+            Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 } => {
+                let range = ctx2.map(|r| format!(", R{}", r)).unwrap_or_default();
                 let header = format!(
-                    "// QKernel: q{} = {}(q{}, ctx=[R{}, R{}])",
+                    "// QKernel: q{} = {}(q{}, ctx=[R{}, R{}{}])",
                     dst,
                     kernel.name(),
                     src,
                     ctx0,
-                    ctx1
+                    ctx1,
+                    range
                 );
                 kernel_lines(header, self, *dst, config)
             }

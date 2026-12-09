@@ -166,6 +166,7 @@ fn make_controlled_u_params(
     KernelParams::Int {
         param0: control_qubit as i64,
         param1: 0, // CMEM base (not used by decomposer)
+        param2: None,
         cmem_data: vec![
             u8::from(sub_kernel_id) as i64,
             power as i64,
@@ -179,7 +180,7 @@ fn make_controlled_u_params(
 fn make_diagonal_sim(n: usize) -> DiagonalUnitary {
     let dim = 1usize << n;
     let diagonal: Vec<C64> = (0..dim).map(|k| C64::exp_i(PI * k as f64 / dim as f64)).collect();
-    DiagonalUnitary { diagonal }
+    DiagonalUnitary { first: 0, diagonal }
 }
 
 fn make_diagonal_params(n: usize) -> KernelParams {
@@ -191,7 +192,7 @@ fn make_diagonal_params(n: usize) -> KernelParams {
         cmem_data.push(c.1.to_bits() as i64);
     }
     // The VM passes the dimension in param1.
-    KernelParams::Int { param0: 0, param1: dim as i64, cmem_data }
+    KernelParams::Int { param0: 0, param1: dim as i64, param2: None, cmem_data }
 }
 
 fn make_permutation_sim(n: usize) -> Permutation {
@@ -203,7 +204,7 @@ fn make_permutation_sim(n: usize) -> Permutation {
 fn make_permutation_params(n: usize) -> KernelParams {
     let dim = 1usize << n;
     let cmem_data: Vec<i64> = (0..dim).map(|k| ((k + 1) % dim) as i64).collect();
-    KernelParams::Int { param0: 0, param1: 0, cmem_data }
+    KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data }
 }
 
 // =============================================================================
@@ -212,7 +213,7 @@ fn make_permutation_params(n: usize) -> KernelParams {
 
 macro_rules! default_int_params {
     () => {
-        KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] }
+        KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] }
     };
 }
 
@@ -383,14 +384,14 @@ validate_kernel!(
     grover_2q,
     KernelId::GroverIter,
     GroverIter::single(0),
-    KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+    KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
     2
 );
 validate_kernel!(
     grover_3q,
     KernelId::GroverIter,
     GroverIter::single(0),
-    KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+    KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
     3
 );
 
@@ -400,7 +401,7 @@ validate_kernel!(
     grover_multi_target_3q,
     KernelId::GroverIter,
     GroverIter::multi(vec![5, 6]),
-    KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![2, 5, 6] },
+    KernelParams::Int { param0: 0, param1: 100, param2: None, cmem_data: vec![2, 5, 6] },
     3
 );
 // Only the first `count` entries are targets.
@@ -408,7 +409,7 @@ validate_kernel!(
     grover_multi_target_count_limits_targets_3q,
     KernelId::GroverIter,
     GroverIter::multi(vec![7]),
-    KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![1, 7, 3] },
+    KernelParams::Int { param0: 0, param1: 100, param2: None, cmem_data: vec![1, 7, 3] },
     3
 );
 
@@ -418,7 +419,7 @@ validate_kernel!(
     grover_duplicate_targets_are_marked_once_3q,
     KernelId::GroverIter,
     GroverIter::multi(vec![5, 3, 5]),
-    KernelParams::Int { param0: 0, param1: 100, cmem_data: vec![3, 5, 3, 5] },
+    KernelParams::Int { param0: 0, param1: 100, param2: None, cmem_data: vec![3, 5, 3, 5] },
     3
 );
 
@@ -431,7 +432,7 @@ fn grover_4q() {
     let program = make_kernel_program(
         n,
         KernelId::GroverIter,
-        KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+        KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
     );
     let decomposed =
         decompose_to_standard(&program).expect("GroverIter decomposition failed for n=4");
@@ -668,7 +669,7 @@ fn cu_params(sub: KernelId, power: i64, re: f64, im: f64, extra: &[i64]) -> Kern
     let mut cmem_data =
         vec![u8::from(sub) as i64, power, re.to_bits() as i64, im.to_bits() as i64, 0];
     cmem_data.extend_from_slice(extra);
-    KernelParams::Int { param0: 0, param1: 0, cmem_data }
+    KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data }
 }
 
 fn cu_sim(
@@ -791,7 +792,7 @@ validate_kernel!(
     grover_5q,
     KernelId::GroverIter,
     GroverIter::single(0),
-    KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+    KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
     5
 );
 
@@ -825,7 +826,7 @@ fn controlled_grover_5q() {
 /// borrowed.
 #[test]
 fn kernels_borrow_an_idle_wire_as_a_dirty_ancilla() {
-    let none = || KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let none = || KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
     let cases: Vec<(usize, KernelId, KernelParams, Box<dyn SimKernel>)> = vec![
         (5, KernelId::Diffuse, none(), Box::new(Diffuse)),
         (5, KernelId::GroverIter, none(), Box::new(GroverIter::single(0))),
@@ -1100,7 +1101,7 @@ fn controlled_diagonal_with_power() {
                 power,
                 0.0,
                 0.0,
-                Some(Box::new(DiagonalUnitary { diagonal: diagonal.clone() })),
+                Some(Box::new(DiagonalUnitary { first: 0, diagonal: diagonal.clone() })),
             ),
         );
     }
@@ -1116,7 +1117,7 @@ fn invalid_params_are_refused_like_the_simulator() {
     let program = make_kernel_program(
         2,
         KernelId::DiagonalUnitary,
-        KernelParams::Int { param0: 0, param1: 4, cmem_data },
+        KernelParams::Int { param0: 0, param1: 4, param2: None, cmem_data },
     );
     assert!(decompose_to_standard(&program).is_err());
 
@@ -1127,7 +1128,74 @@ fn invalid_params_are_refused_like_the_simulator() {
     let program = make_kernel_program(
         3,
         KernelId::ControlledU,
-        KernelParams::Int { param0: 256, param1: 0, cmem_data },
+        KernelParams::Int { param0: 256, param1: 0, param2: None, cmem_data },
     );
     assert!(decompose_to_standard(&program).is_err());
+}
+
+// =============================================================================
+// diag and perm with a range
+// =============================================================================
+
+/// A diagonal or a permutation on the k wires from `first` of a 6-wire
+/// register decomposes to the gates of that range: the reference kernel on
+/// the range. A permutation on wires 1 to 5 borrows wire 0, idle, for its
+/// 4-control gates.
+#[test]
+fn ranged_tables_decompose_on_their_wires() {
+    let n = 6usize;
+    for (first, k) in [(1u8, 5u32), (2, 4), (0, 2), (2, 3), (5, 1)] {
+        let size = 1usize << k;
+        let table: Vec<usize> = (0..size).map(|j| (5 * j + 3) % size).collect();
+        let params = KernelParams::Int {
+            param0: 0,
+            param1: size as i64,
+            param2: Some(i64::from(first)),
+            cmem_data: table.iter().map(|&v| v as i64).collect(),
+        };
+        let program = make_kernel_program(n, KernelId::Permutation, params);
+        let decomposed = decompose_to_standard(&program)
+            .unwrap_or_else(|e| panic!("perm on {k} wires from {first}: {e:?}"));
+        if (first, k) == (1, 5) {
+            let touches_0 = decomposed.ops.iter().any(|op| match op {
+                Op::Gate1q(g) => g.wire == QWire(0),
+                Op::Gate2q(g) => g.wire_a == QWire(0) || g.wire_b == QWire(0),
+                _ => false,
+            });
+            assert!(touches_0, "the idle wire 0 is borrowed");
+        }
+        let reference = Permutation::on_range(first, table).unwrap();
+        assert!(
+            unitaries_equal_exact(
+                &decomposed_unitary(&decomposed, n),
+                &kernel_unitary(&reference, n as u8),
+                1e-10
+            ),
+            "perm on {k} wires from {first}"
+        );
+
+        let diagonal: Vec<C64> =
+            (0..size).map(|j| C64::exp_i(0.3 + 1.7 * (j * j) as f64 / size as f64)).collect();
+        let params = KernelParams::Int {
+            param0: 0,
+            param1: size as i64,
+            param2: Some(i64::from(first)),
+            cmem_data: diagonal
+                .iter()
+                .flat_map(|z| [z.0.to_bits() as i64, z.1.to_bits() as i64])
+                .collect(),
+        };
+        let program = make_kernel_program(n, KernelId::DiagonalUnitary, params);
+        let decomposed = decompose_to_standard(&program)
+            .unwrap_or_else(|e| panic!("diag on {k} wires from {first}: {e:?}"));
+        let reference = DiagonalUnitary::on_range(first, diagonal).unwrap();
+        assert!(
+            unitaries_equal_exact(
+                &decomposed_unitary(&decomposed, n),
+                &kernel_unitary(&reference, n as u8),
+                1e-10
+            ),
+            "diag on {k} wires from {first}"
+        );
+    }
 }

@@ -7,11 +7,14 @@
 //!
 //! Unlike Rotate and PhaseShift, which compute diagonal entries from a
 //! formula, this kernel reads entries from CMEM, allowing fully arbitrary
-//! diagonal unitaries.
+//! diagonal unitaries. With a range, the diagonal acts on some of the
+//! register's qubits, and the others are untouched.
+
+use std::borrow::Cow;
 
 use crate::complex::C64;
 use crate::density_matrix::DensityMatrix;
-use crate::kernel::Kernel;
+use crate::kernel::{Kernel, table_shift};
 use crate::par;
 use crate::statevector::Statevector;
 use cqam_core::error::CqamError;
@@ -28,11 +31,14 @@ use cqam_core::kernel_spec::check_unit_modulus;
 /// formula, this kernel reads entries from CMEM, allowing fully arbitrary
 /// diagonal unitaries.
 pub struct DiagonalUnitary {
-    /// The diagonal entries d_0, d_1, ..., d_{dim-1}.
+    /// The first qubit the diagonal acts on, the most significant of its
+    /// k qubits.
+    pub first: u8,
+    /// The diagonal entries d_0, d_1, ..., d_{2^k - 1}, for the k qubits
+    /// from `first`; 2^k entries, k >= 1, every qubit within the register.
     /// Each entry must have unit modulus (within
     /// [`UNIT_MODULUS_TOLERANCE`]) for the matrix to be unitary; the kernel
     /// refuses to apply otherwise.
-    /// Length must equal the dimension of the quantum register.
     pub diagonal: Vec<C64>,
 }
 
@@ -43,33 +49,41 @@ impl DiagonalUnitary {
     /// non-unitary diagonal would make the two paths disagree: the
     /// statevector result is renormalized, the density matrix is not.
     pub fn new(diagonal: Vec<C64>) -> Result<Self, CqamError> {
-        let kernel = Self { diagonal };
+        Self::on_range(0, diagonal)
+    }
+
+    /// The kernel for the qubits from `first`, as many as the diagonal has
+    /// entries for.
+    pub fn on_range(first: u8, diagonal: Vec<C64>) -> Result<Self, CqamError> {
+        let kernel = Self { first, diagonal };
         kernel.check_unit_modulus()?;
         Ok(kernel)
     }
 
+    /// The diagonal on the whole register of `num_qubits` qubits.
+    fn full(&self, num_qubits: u8) -> Result<Cow<'_, [C64]>, CqamError> {
+        let shift = table_shift(INSTR, self.first, self.diagonal.len(), num_qubits)?;
+        if shift == 0 && self.first == 0 {
+            return Ok(Cow::Borrowed(&self.diagonal));
+        }
+        let mask = self.diagonal.len() - 1;
+        Ok(Cow::Owned(par::map(1usize << num_qubits, |s| self.diagonal[s >> shift & mask])))
+    }
+
     /// The fields are public, so `apply` checks again.
     fn check_unit_modulus(&self) -> Result<(), CqamError> {
-        check_unit_modulus("QKERNEL/DIAGONAL_UNITARY", &self.diagonal)
+        check_unit_modulus(INSTR, &self.diagonal)
     }
 }
 
+const INSTR: &str = "QKERNEL/DIAGONAL_UNITARY";
+
 impl Kernel for DiagonalUnitary {
     fn apply(&self, input: &DensityMatrix) -> Result<DensityMatrix, CqamError> {
-        let dim = input.dimension();
-        if self.diagonal.len() != dim {
-            return Err(CqamError::TypeMismatch {
-                instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
-                detail: format!(
-                    "diagonal has {} entries but register dimension is {}",
-                    self.diagonal.len(),
-                    dim
-                ),
-            });
-        }
+        let diagonal = self.full(input.num_qubits())?;
         self.check_unit_modulus()?;
         let mut result = input.clone();
-        result.apply_diagonal_unitary(&self.diagonal);
+        result.apply_diagonal_unitary(&diagonal);
         Ok(result)
     }
 
@@ -78,20 +92,10 @@ impl Kernel for DiagonalUnitary {
     }
 
     fn apply_sv(&self, input: &Statevector) -> Result<Statevector, CqamError> {
-        let dim = input.dimension();
-        if self.diagonal.len() != dim {
-            return Err(CqamError::TypeMismatch {
-                instruction: "QKERNEL/DIAGONAL_UNITARY".to_string(),
-                detail: format!(
-                    "diagonal has {} entries but register dimension is {}",
-                    self.diagonal.len(),
-                    dim
-                ),
-            });
-        }
+        let diagonal = self.full(input.num_qubits())?;
         self.check_unit_modulus()?;
         let amps = input.amplitudes();
-        let result = par::map(dim, |k| self.diagonal[k] * amps[k]);
+        let result = par::map(input.dimension(), |k| diagonal[k] * amps[k]);
         Ok(Statevector::from_amplitudes(result).expect("the diagonal has unit-modulus entries"))
     }
 }
@@ -107,12 +111,12 @@ mod tests {
 
         // Built directly, the kernel still refuses on both paths (the
         // statevector path used to renormalize, the density matrix not).
-        let kernel = DiagonalUnitary { diagonal: scaled };
+        let kernel = DiagonalUnitary { first: 0, diagonal: scaled };
         let sv = Statevector::new_uniform(1);
         let dm = sv.to_density_matrix();
         assert!(kernel.apply_sv(&sv).is_err());
         assert!(kernel.apply(&dm).is_err());
-        let nan = DiagonalUnitary { diagonal: vec![C64::ONE, C64(f64::NAN, 0.0)] };
+        let nan = DiagonalUnitary { first: 0, diagonal: vec![C64::ONE, C64(f64::NAN, 0.0)] };
         assert!(nan.apply_sv(&sv).is_err());
 
         // Unit-modulus entries, to rounding, are accepted.

@@ -23,7 +23,7 @@ decode error at that word's address.
 | J | `[opcode:8][addr24:24]` | `jmp`, `call`, `jgt`, `jle` |
 | JR | `[opcode:8][pred:4][_:4][addr16:16]` | `jif`, `jmpf`, `jmpfn`, `setiv` |
 | QP | `[opcode:8][dst_q:3][dist:3][_:18]` | `qprep` |
-| Q | `[opcode:8][dst:3][src:3][kern:5][c0:4][c1:4][_:5]` | `qkernel`, `qkernelf`, `qkernelz` |
+| Q | `[opcode:8][dst:3][src:3][kern:5][c0:4][c1:4][r:1][c2:4]` | `qkernel`, `qkernelf`, `qkernelz`; r and c2 for `qkernel diag`/`perm` with a range, 0 otherwise |
 | QO_EXT | `[opcode:8][dst_h:3][src_q:3][mode:2][ctx0:4][ctx1:4][_:8]` | `qobserve` |
 | QS | `[opcode:8][qreg:3][_:5][addr:8][_:8]` | `qload`, `qstore` |
 | HR | `[opcode:8][src:4][dst:4][func:5][_:11]` | `hreduce` (src is h0-h7) |
@@ -97,7 +97,7 @@ decode error at that word's address.
 | 0x2E | `setiv`    | JR     | Register handler for trap_id at label |
 | 0x2F | `ecall`    | RR     | Host procedure call, proc (0-6) in the dst field; see [printing.md](printing.md) |
 | 0x30 | `qprep`    | QP     | Q[dst] = new_state(dist_id) |
-| 0x31 | `qkernel`  | Q      | Q[dst] = kernel(Q[src], R[c0], R[c1]) |
+| 0x31 | `qkernel`  | Q      | Q[dst] = kernel(Q[src], R[c0], R[c1]); `diag`/`perm` with a range: R[c2] = first qubit |
 | 0x32 | `qobserve` | QO_EXT | H[dst] = observe(Q[src], mode, ctx0, ctx1); destructive |
 | 0x33 | `qload`    | QS     | Teleport QMEM[addr] into Q[dst]; QMEM[addr] consumed; costs one Bell pair |
 | 0x34 | `qstore`   | QS     | Teleport Q[src] into QMEM[addr]; Q[src] consumed; costs one Bell pair |
@@ -181,8 +181,8 @@ the mnemonic to the 5-bit numeric ID in the `kern` field.
 | 6  | phase_shift      | `phsh` | Phase shift: U[k][k] = exp(i * |z| * k) |
 | 7  | fourier_inv      | `qift` | Inverse Quantum Fourier Transform, on a range as `qfft` |
 | 8  | controlled_u     | `ctlu` | Controlled-U: apply sub-kernel conditioned on control qubit |
-| 9  | diagonal_unitary | `diag` | Arbitrary diagonal unitary from CMEM complex pairs |
-| 10 | permutation      | `perm` | Basis-state permutation from CMEM table |
+| 9  | diagonal_unitary | `diag` | Arbitrary diagonal unitary from CMEM complex pairs; with a range, on the k qubits from R[c2], R[c1] = 2^k |
+| 10 | permutation      | `perm` | Basis-state permutation from CMEM table; with a range, on the k qubits from R[c2], R[c1] = 2^k |
 
 ## 6. PSW Flag IDs (`jmpf` flag field)
 

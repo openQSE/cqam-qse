@@ -69,7 +69,14 @@ fn test_scan_complex_regs() {
 fn test_scan_quantum_regs() {
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 },
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 2,
+            ctx1: 3,
+            ctx2: None,
+        },
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
     ];
     let used = scan_registers(&program);
@@ -133,8 +140,22 @@ fn test_scan_qmem_flag_from_qstore() {
 #[test]
 fn test_scan_kernel_ids() {
     let program = vec![
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
-        Instruction::QKernel { dst: 2, src: 3, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 1,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
+        Instruction::QKernel {
+            dst: 2,
+            src: 3,
+            kernel: KernelId::Fourier,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
     ];
     let used = scan_registers(&program);
     assert!(used.kernel_ids.contains(&KernelId::Entangle));
@@ -288,8 +309,14 @@ fn test_scan_jif_registers_pred() {
 
 #[test]
 fn test_scan_qkernel_registers_ctx() {
-    let program =
-        vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 7, ctx1: 8 }];
+    let program = vec![Instruction::QKernel {
+        dst: 0,
+        src: 1,
+        kernel: KernelId::Fourier,
+        ctx0: 7,
+        ctx1: 8,
+        ctx2: None,
+    }];
     let used = scan_registers(&program);
     assert!(used.int_regs.contains(&7));
     assert!(used.int_regs.contains(&8));
@@ -854,8 +881,14 @@ fn test_emit_qprep_entangled() {
 #[test]
 fn test_emit_qkernel_no_expand() {
     let config = EmitConfig { expand_kernels: false, ..EmitConfig::default() };
-    let instr =
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+    let instr = Instruction::QKernel {
+        dst: 0,
+        src: 1,
+        kernel: KernelId::Fourier,
+        ctx0: 2,
+        ctx1: 3,
+        ctx2: None,
+    };
     let lines = instr.to_qasm(&config);
     assert_eq!(lines.len(), 2);
     assert!(lines[0].contains("QKernel:"));
@@ -883,11 +916,23 @@ fn test_emit_qkernel_expanded() {
             "swap q1[0], q1[2];",
         ]
     );
-    let diffuse =
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Diffuse, ctx0: 0, ctx1: 0 };
+    let diffuse = Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel: KernelId::Diffuse,
+        ctx0: 0,
+        ctx1: 0,
+        ctx2: None,
+    };
     assert!(diffuse.to_qasm(&config).contains(&"ctrl(2) @ z q0[0], q0[1], q0[2];".to_string()));
-    let grover =
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::GroverIter, ctx0: 0, ctx1: 0 };
+    let grover = Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel: KernelId::GroverIter,
+        ctx0: 0,
+        ctx1: 0,
+        ctx2: None,
+    };
     assert_eq!(
         grover.to_qasm(&config)[1],
         "// no QASM circuit: grover_iter takes its targets at run time"
@@ -916,8 +961,14 @@ fn test_emit_angle_kernels() {
         phase_z.to_qasm(&called)[1],
         "phase_shift(q0, sqrt(Z1_re * Z1_re + Z1_im * Z1_im));"
     );
-    let rotate_r =
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Rotate, ctx0: 0, ctx1: 0 };
+    let rotate_r = Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel: KernelId::Rotate,
+        ctx0: 0,
+        ctx1: 0,
+        ctx2: None,
+    };
     assert!(rotate_r.to_qasm(&config)[1].starts_with("// no QASM circuit: rotate takes a float"));
 }
 
@@ -1099,9 +1150,23 @@ fn test_fragment_body_only() {
 #[test]
 fn test_kernel_stubs_emitted() {
     let program = vec![
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
         Instruction::QKernelF { dst: 0, src: 0, kernel: KernelId::Rotate, fctx0: 1, fctx1: 0 },
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Permutation, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 0,
+            kernel: KernelId::Permutation,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
     ];
     let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
@@ -1120,8 +1185,22 @@ fn test_kernel_stubs_emitted() {
 #[test]
 fn test_kernel_stubs_deduplicated() {
     let program = vec![
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
-        Instruction::QKernel { dst: 2, src: 3, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 1,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
+        Instruction::QKernel {
+            dst: 2,
+            src: 3,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
     ];
     let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let output = emit_qasm_program(&program, &config);
@@ -1135,8 +1214,14 @@ fn test_kernel_stubs_deduplicated() {
 #[test]
 fn test_emit_qkernel_fourier_on_a_range() {
     let two = EmitConfig { expand_kernels: true, qubits: Some(2), ..EmitConfig::fragment() };
-    let fourier =
-        Instruction::QKernel { dst: 1, src: 1, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+    let fourier = Instruction::QKernel {
+        dst: 1,
+        src: 1,
+        kernel: KernelId::Fourier,
+        ctx0: 2,
+        ctx1: 3,
+        ctx2: None,
+    };
     assert_eq!(
         fourier.to_qasm(&two)[1..],
         [
@@ -1148,8 +1233,14 @@ fn test_emit_qkernel_fourier_on_a_range() {
         ]
     );
     // The inverse runs the gates backwards, the phases negated.
-    let inverse =
-        Instruction::QKernel { dst: 1, src: 1, kernel: KernelId::FourierInv, ctx0: 2, ctx1: 3 };
+    let inverse = Instruction::QKernel {
+        dst: 1,
+        src: 1,
+        kernel: KernelId::FourierInv,
+        ctx0: 2,
+        ctx1: 3,
+        ctx2: None,
+    };
     let lines = inverse.to_qasm(&two);
     assert!(lines[2].ends_with("{ swap q1[0], q1[1]; }"), "{:?}", lines);
     assert!(lines[4].ends_with("{ cp(-pi / 2.0) q1[1], q1[0]; }"), "{:?}", lines);
@@ -1176,8 +1267,14 @@ fn test_emit_qkernel_fourier_on_a_range() {
 
 #[test]
 fn test_kernel_stubs_not_emitted_when_expanding() {
-    let program =
-        vec![Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 }];
+    let program = vec![Instruction::QKernel {
+        dst: 0,
+        src: 1,
+        kernel: KernelId::Fourier,
+        ctx0: 0,
+        ctx1: 0,
+        ctx2: None,
+    }];
     let config = EmitConfig::standalone(); // expand_kernels = true
     let output = emit_qasm_program(&program, &config);
     // No definitions when kernels are expanded

@@ -311,7 +311,7 @@ fn run_ghz<B: QuantumBackend>(b: &mut B) -> ObserveResult {
 /// Expected distribution: { 3: 1.0 }.
 fn run_grover<B: QuantumBackend>(b: &mut B) -> ObserveResult {
     let (h, _) = b.prep(DistId::Uniform, 2, false).unwrap();
-    let p = KernelParams::Int { param0: 3, param1: 0, cmem_data: vec![] };
+    let p = KernelParams::Int { param0: 3, param1: 0, param2: None, cmem_data: vec![] };
     let (h, _) = b.apply_kernel(h, KernelId::GroverIter, &p).unwrap();
     b.observe(h, ObserveMode::Dist, 0, 0).unwrap()
 }
@@ -325,7 +325,7 @@ fn run_grover<B: QuantumBackend>(b: &mut B) -> ObserveResult {
 /// Expected distribution: { 0: 0.25, 1: 0.25, 2: 0.25, 3: 0.25 }.
 fn run_qft_of_zero<B: QuantumBackend>(b: &mut B) -> ObserveResult {
     let (h, _) = b.prep(DistId::Zero, 2, false).unwrap();
-    let p = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let p = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
     let (h, _) = b.apply_kernel(h, KernelId::Fourier, &p).unwrap();
     b.observe(h, ObserveMode::Dist, 0, 0).unwrap()
 }
@@ -337,7 +337,7 @@ fn run_qft_of_zero<B: QuantumBackend>(b: &mut B) -> ObserveResult {
 /// Expected distribution: { 0: 1.0 } (deterministic).
 fn run_iqft_of_uniform<B: QuantumBackend>(b: &mut B) -> ObserveResult {
     let (h, _) = b.prep(DistId::Uniform, 2, false).unwrap();
-    let p = KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] };
+    let p = KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] };
     let (h, _) = b.apply_kernel(h, KernelId::FourierInv, &p).unwrap();
     b.observe(h, ObserveMode::Dist, 0, 0).unwrap()
 }

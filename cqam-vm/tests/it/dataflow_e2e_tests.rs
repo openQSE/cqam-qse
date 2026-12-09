@@ -64,7 +64,14 @@ fn test_e2e_grover_r_file_round_trip() {
         // Prepare uniform superposition
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
         // Apply Grover iteration (oracle + diffusion)
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::GroverIter, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 0,
+            kernel: KernelId::GroverIter,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
         // Observe with mode=DIST
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
         // Reduce: get mode (most probable state)

@@ -577,7 +577,14 @@ fn test_parse_qprep_bell() {
 fn test_parse_qkernel() {
     assert_eq!(
         parse_instruction("QKERNEL ENTG, Q1, Q0, R2, R3").unwrap(),
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 }
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 2,
+            ctx1: 3,
+            ctx2: None
+        }
     );
 }
 
@@ -913,7 +920,14 @@ HALT
     assert_eq!(program[0], Instruction::QPrep { dst: 0, dist: DistId::Zero });
     assert_eq!(
         program[1],
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None
+        }
     );
     assert_eq!(
         program[2],

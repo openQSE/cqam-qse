@@ -153,17 +153,17 @@ fn decompose_power_of_two(
             }
             let dim = 1usize << wires.len();
             let table = (0..dim).map(|x| (dim - x) % dim).collect();
-            decompose_spec(wires, &KernelSpec::Permutation { table }, ancilla)
+            decompose_spec(wires, &KernelSpec::Permutation { first: 0, table }, ancilla)
         }
         KernelSpec::Diffuse | KernelSpec::Entangle => Ok(vec![]),
-        KernelSpec::Permutation { table } => {
+        &KernelSpec::Permutation { first, ref table } => {
             let mut table = table.clone();
             for _ in 0..power {
                 table = table.iter().map(|&v| table[v]).collect();
             }
-            once(&KernelSpec::Permutation { table })
+            once(&KernelSpec::Permutation { first, table })
         }
-        KernelSpec::DiagonalUnitary { diagonal } => {
+        &KernelSpec::DiagonalUnitary { first, ref diagonal } => {
             let mut diagonal = diagonal.clone();
             for _ in 0..power {
                 for d in &mut diagonal {
@@ -173,7 +173,7 @@ fn decompose_power_of_two(
                     *d = sq.scale(1.0 / sq.norm());
                 }
             }
-            once(&KernelSpec::DiagonalUnitary { diagonal })
+            once(&KernelSpec::DiagonalUnitary { first, diagonal })
         }
         _ => {
             let ops = once(spec)?;

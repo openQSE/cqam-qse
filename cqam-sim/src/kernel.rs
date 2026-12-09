@@ -47,6 +47,29 @@ pub trait Kernel {
     }
 }
 
+/// Where a table of `len` entries for the k qubits from `first` (2^k =
+/// `len`, k >= 1) sits in a register of `num_qubits` qubits: the bit
+/// position of its least significant qubit, `num_qubits - first - k`.
+pub(crate) fn table_shift(
+    instruction: &str,
+    first: u8,
+    len: usize,
+    num_qubits: u8,
+) -> Result<u32, CqamError> {
+    let count = len.trailing_zeros();
+    let end = u32::from(first) + count;
+    if !len.is_power_of_two() || count == 0 || end > u32::from(num_qubits) {
+        return Err(CqamError::TypeMismatch {
+            instruction: instruction.to_string(),
+            detail: format!(
+                "a table of {} entries from qubit {} does not fit a {}-qubit register",
+                len, first, num_qubits
+            ),
+        });
+    }
+    Ok(u32::from(num_qubits) - end)
+}
+
 /// The simulator kernel for a decoded kernel invocation.
 ///
 /// # Errors
@@ -74,10 +97,12 @@ pub fn from_spec(spec: &KernelSpec) -> Result<Box<dyn Kernel>, CqamError> {
         },
         KernelSpec::Rotate { theta } => Box::new(Rotate { theta: *theta }),
         KernelSpec::PhaseShift { amplitude } => Box::new(PhaseShift { amplitude: *amplitude }),
-        KernelSpec::DiagonalUnitary { diagonal } => {
-            Box::new(DiagonalUnitary::new(diagonal.clone())?)
+        KernelSpec::DiagonalUnitary { first, diagonal } => {
+            Box::new(DiagonalUnitary::on_range(*first, diagonal.clone())?)
         }
-        KernelSpec::Permutation { table } => Box::new(Permutation::new(table.clone())?),
+        KernelSpec::Permutation { first, table } => {
+            Box::new(Permutation::on_range(*first, table.clone())?)
+        }
         KernelSpec::ControlledU(cu) => {
             // ControlledU takes scalar sub-kernel parameters (and folds the
             // power into Rotate and PhaseShift); kernels with more data than

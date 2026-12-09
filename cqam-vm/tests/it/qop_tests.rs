@@ -101,7 +101,14 @@ fn test_qkernel_entangle() {
 
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -124,7 +131,14 @@ fn test_qkernel_fourier() {
 
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -150,7 +164,14 @@ fn test_qkernel_diffuse() {
 
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Diffuse, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Diffuse,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -186,6 +207,7 @@ fn test_qkernel_grover_iter() {
             kernel: KernelId::GroverIter,
             ctx0: 0, // reads R0 = 3 as target
             ctx1: 1,
+            ctx2: None,
         },
         &mut backend,
     )
@@ -214,7 +236,14 @@ fn test_qkernel_updates_psw_with_real_metrics() {
 
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Init, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Init,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -340,7 +369,14 @@ fn test_qkernel_on_empty_register_returns_error() {
 
     let result = execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     );
     assert!(result.is_err());
@@ -1668,7 +1704,14 @@ fn test_qencode_observe_reduce_pipeline() {
     // Step 3: Apply Init kernel Q1 = kernel(Q0)
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Init, ctx0: 0, ctx1: 0 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Init,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -2982,7 +3025,14 @@ fn test_qkernel_preserves_pure_with_sv_fast_path() {
     ctx.iregs.set(1, 0).unwrap();
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -3307,6 +3357,7 @@ fn test_diagonal_unitary_rejects_a_dim_other_than_the_registers() {
             kernel: KernelId::DiagonalUnitary,
             ctx0: 0,
             ctx1: 1,
+            ctx2: None,
         };
         assert_eq!(
             mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)),
@@ -3338,6 +3389,7 @@ fn test_controlled_u_rejects_target_qubits_outside_the_register() {
                 kernel: KernelId::ControlledU,
                 ctx0: 0,
                 ctx1: 1,
+                ctx2: None,
             };
             assert_eq!(
                 mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)),
@@ -3359,8 +3411,14 @@ fn test_grover_rejects_a_target_count_out_of_range() {
             .unwrap();
         ctx.cmem.store(100, count);
         ctx.iregs.set(1, 100).unwrap(); // multi-target list
-        let instr =
-            Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::GroverIter, ctx0: 0, ctx1: 1 };
+        let instr = Instruction::QKernel {
+            dst: 0,
+            src: 0,
+            kernel: KernelId::GroverIter,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        };
         assert_eq!(
             mismatch_in(execute_qop(&mut ctx, &instr, &mut backend)),
             "QKERNEL/GROVER_ITER",
@@ -3385,7 +3443,7 @@ fn test_kernel_cmem_blocks_do_not_wrap_around() {
         }
         ctx.iregs.set(0, r0).unwrap();
         ctx.iregs.set(1, r1.unwrap_or(dim)).unwrap();
-        let instr = Instruction::QKernel { dst: 0, src: 0, kernel, ctx0: 0, ctx1: 1 };
+        let instr = Instruction::QKernel { dst: 0, src: 0, kernel, ctx0: 0, ctx1: 1, ctx2: None };
         execute_qop(&mut ctx, &instr, &mut backend).unwrap_err()
     }
     let perm = u8::from(KernelId::Permutation) as i64;
@@ -3532,7 +3590,14 @@ fn test_writing_back_to_the_source_updates_the_register_in_place() {
         Instruction::QHadM { dst: 0, src: 0, mask_reg: 0 },
         Instruction::QCnot { dst: 0, src: 0, ctrl_qubit_reg: 2, tgt_qubit_reg: 1 },
         // R5 = R6 = 0: the whole register.
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 5, ctx1: 6 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 5,
+            ctx1: 6,
+            ctx2: None,
+        },
     ] {
         execute_qop(&mut ctx, &instr, &mut backend).unwrap();
         assert_eq!(ctx.qregs[0], handle, "{:?}", instr);
@@ -3663,7 +3728,14 @@ fn bell_pairs_qubits_0_and_1_of_a_full_register() {
 #[test]
 fn an_operation_into_another_register_moves_the_state() {
     let ops = [
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
         Instruction::QFlip { dst: 1, src: 0, mask_reg: 5 },
         // An empty mask moves the state unchanged.
         Instruction::QHadM { dst: 1, src: 0, mask_reg: 6 },
@@ -3739,6 +3811,7 @@ fn qft_on_a_range_of_qubits() {
         kernel,
         ctx0: first,
         ctx1: count,
+        ctx2: None,
     };
     run(&mut ctx, &mut backend, qft(KernelId::Fourier, 2, 3)).unwrap();
     let probs = backend.diagonal_probabilities(ctx.qregs[0].unwrap()).unwrap();
@@ -3759,5 +3832,112 @@ fn qft_on_a_range_of_qubits() {
         let error = run(&mut ctx, &mut backend, qft(KernelId::Fourier, first, count)).unwrap_err();
         assert!(error.to_string().contains("out of range"), "{}", error);
         assert!(ctx.qregs[0].is_some());
+    }
+}
+
+// =============================================================================
+// diag and perm with a range
+// =============================================================================
+
+/// A 4-qubit state whose amplitudes all differ, put through `kernel` with
+/// the table at CMEM 100 (`R1`), `R2 = size` and, given a first qubit, the
+/// range `R3 = first`; its amplitudes after.
+fn after_table(kernel: KernelId, table: &[i64], size: i64, first: Option<i64>) -> Vec<C64> {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut backend = test_backend();
+    ctx.config.default_qubits = 4;
+    // A diagonal on the uniform state, then a Fourier transform.
+    for k in 0..16 {
+        let z = C64::exp_i(0.37 * (k * k + 1) as f64);
+        ctx.cmem.store(2 * k, z.0.to_bits() as i64);
+        ctx.cmem.store(2 * k + 1, z.1.to_bits() as i64);
+    }
+    for (i, &v) in table.iter().enumerate() {
+        ctx.cmem.store(100 + i as u16, v);
+    }
+    for (r, v) in [(1, 100), (2, size), (3, first.unwrap_or(0)), (4, 0), (5, 16), (6, 0)] {
+        ctx.iregs.set(r, v).unwrap();
+    }
+    let kernel_on = |kernel, ctx0, ctx1, ctx2| Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel,
+        ctx0,
+        ctx1,
+        ctx2,
+    };
+    for instr in [
+        Instruction::QPrep { dst: 0, dist: DistId::Uniform },
+        kernel_on(KernelId::DiagonalUnitary, 4, 5, None),
+        kernel_on(KernelId::Fourier, 6, 6, None),
+        kernel_on(kernel, 1, 2, first.map(|_| 3)),
+    ] {
+        execute_qop(&mut ctx, &instr, &mut backend).unwrap();
+    }
+    let handle = ctx.qregs[0].unwrap();
+    (0..16).map(|s| backend.amplitude(handle, s).unwrap()).collect()
+}
+
+/// `qkernel diag` and `qkernel perm` with a range act as the whole-register
+/// table theirs expands to: entry `s` is the table's entry for the range's
+/// bits of `s`, its first qubit the most significant.
+#[test]
+fn test_ranged_tables_act_as_their_expansion() {
+    for (first, k) in [(0u32, 1u32), (0, 2), (1, 2), (2, 2), (1, 3), (3, 1), (0, 4)] {
+        let size = 1usize << k;
+        let shift = 4 - first - k;
+        let bits = |s: usize| s >> shift & (size - 1);
+        let d: Vec<C64> = (0..size).map(|j| C64::exp_i(0.11 + 0.7 * (j * j) as f64)).collect();
+        let pairs = |d: &mut dyn Iterator<Item = C64>| -> Vec<i64> {
+            d.flat_map(|z| [z.0.to_bits() as i64, z.1.to_bits() as i64]).collect()
+        };
+        let ranged = pairs(&mut d.iter().copied());
+        let whole = pairs(&mut (0..16).map(|s| d[bits(s)]));
+        let what = format!("diag on {} qubits from {}", k, first);
+        let got = after_table(KernelId::DiagonalUnitary, &ranged, size as i64, Some(first.into()));
+        let want = after_table(KernelId::DiagonalUnitary, &whole, 16, None);
+        for (s, (a, b)) in got.iter().zip(&want).enumerate() {
+            assert!(a.approx_eq(*b, 1e-12), "{what}: amplitude {s}: {a:?} != {b:?}");
+        }
+
+        let t: Vec<usize> = (0..size).map(|j| (3 * j + 1) % size).collect();
+        let ranged: Vec<i64> = t.iter().map(|&v| v as i64).collect();
+        let whole: Vec<i64> =
+            (0..16).map(|s| (s & !((size - 1) << shift) | t[bits(s)] << shift) as i64).collect();
+        let what = format!("perm on {} qubits from {}", k, first);
+        let got = after_table(KernelId::Permutation, &ranged, size as i64, Some(first.into()));
+        let want = after_table(KernelId::Permutation, &whole, 0, None);
+        for (s, (a, b)) in got.iter().zip(&want).enumerate() {
+            assert!(a.approx_eq(*b, 1e-12), "{what}: amplitude {s}: {a:?} != {b:?}");
+        }
+    }
+}
+
+#[test]
+fn test_ranged_tables_reject_bad_ranges() {
+    let run = |kernel, base: i64, size: i64, first: i64| {
+        let mut ctx = ExecutionContext::new(vec![]);
+        let mut backend = test_backend();
+        ctx.config.default_qubits = 4;
+        execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
+            .unwrap();
+        for (r, v) in [(1, base), (2, size), (3, first)] {
+            ctx.iregs.set(r, v).unwrap();
+        }
+        let instr =
+            Instruction::QKernel { dst: 0, src: 0, kernel, ctx0: 1, ctx1: 2, ctx2: Some(3) };
+        execute_qop(&mut ctx, &instr, &mut backend)
+    };
+    for kernel in [KernelId::DiagonalUnitary, KernelId::Permutation] {
+        let name = format!("QKERNEL/{}", kernel.name().to_uppercase());
+        // Sizes other than 2^k, k >= 1, and ranges past the register.
+        for (size, first) in [(0, 0), (1, 0), (3, 0), (-2, 0), (32, 0), (4, 3), (2, 4), (2, -1)] {
+            assert_eq!(mismatch_in(run(kernel, 0, size, first)), name, "{size} from {first}");
+        }
+        // A table that runs past the end of CMEM.
+        assert!(matches!(
+            run(kernel, cqam_core::constants::CMEM_SIZE as i64 - 1, 4, 0),
+            Err(CqamError::AddressOutOfRange { .. })
+        ));
     }
 }

@@ -41,7 +41,14 @@ fn test_resource_int_arithmetic_sequence() {
 fn test_resource_quantum_pipeline() {
     let instrs = [
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
     ];
     let t = accumulate_resources(&instrs);
@@ -93,7 +100,14 @@ fn test_resource_mixed_program() {
         Instruction::ILdi { dst: 0, imm: 1 },                 // t=1, s=1
         Instruction::FAdd { dst: 0, lhs: 1, rhs: 2 },         // t=1, s=1
         Instruction::QPrep { dst: 0, dist: DistId::Uniform }, // t=2, s=2, sup=1.0
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }, // t=3, s=2, sup=0.5, ent=0.7
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        }, // t=3, s=2, sup=0.5, ent=0.7
         Instruction::QObserve { dst_h: 0, src_q: 1, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 }, // t=1, s=1, int=0.3
         Instruction::HFork,  // t=1, s=0
         Instruction::HMerge, // t=1, s=0

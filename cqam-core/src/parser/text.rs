@@ -576,13 +576,26 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             Ok(Instruction::QPrep { dst, dist })
         }
         "QKERNEL" => {
-            let o = Operands::exactly(&ops, 5, "QKERNEL", line_num)?;
+            // diag and perm take a sixth operand: the first qubit of the
+            // range their table acts on.
+            let ranged = ops.len() == 6;
+            let o = Operands::exactly(&ops, if ranged { 6 } else { 5 }, "QKERNEL", line_num)?;
             let kernel = parse_kernel_id(ops[0], "QKERNEL", line_num)?;
+            if ranged && !kernel.takes_range() {
+                return Err(CqamError::ParseError {
+                    line: line_num,
+                    message: format!(
+                        "QKERNEL: {} takes 5 operands; only diag and perm take a sixth, the first qubit of their range",
+                        kernel.mnemonic().to_lowercase()
+                    ),
+                });
+            }
             let dst = o.reg(1, RegFile::Q)?;
             let src = o.reg(2, RegFile::Q)?;
             let ctx0 = o.reg(3, RegFile::R)?;
             let ctx1 = o.reg(4, RegFile::R)?;
-            Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1 })
+            let ctx2 = if ranged { Some(o.reg(5, RegFile::R)?) } else { None };
+            Ok(Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 })
         }
         "QKERNELF" => {
             let o = Operands::exactly(&ops, 5, "QKERNELF", line_num)?;

@@ -101,7 +101,7 @@ fn kernel_circuits_match_the_simulator() {
             KernelId::PhaseShift => {
                 (KernelParams::Complex { param0: C64(0.3, -0.4), param1: ZERO }, 0.5)
             }
-            _ => (KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] }, 0.0),
+            _ => (KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] }, 0.0),
         };
         assert_eq!(takes_angle(kernel), angle != 0.0, "{}", kernel.name());
         for qubits in 1..=5u8 {
@@ -158,6 +158,7 @@ fn fourier_range_circuits_match_the_simulator() {
                     let params = KernelParams::Int {
                         param0: i64::from(first),
                         param1: i64::from(count),
+                        param2: None,
                         cmem_data: vec![],
                     };
                     let spec = KernelSpec::decode(kernel, &params, qubits).unwrap();

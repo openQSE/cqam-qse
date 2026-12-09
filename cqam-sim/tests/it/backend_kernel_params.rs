@@ -7,7 +7,7 @@ use cqam_core::quantum_backend::{KernelParams, QuantumBackend};
 use cqam_sim::backend::SimulationBackend;
 
 fn int_params(param0: i64, param1: i64, cmem_data: Vec<i64>) -> KernelParams {
-    KernelParams::Int { param0, param1, cmem_data }
+    KernelParams::Int { param0, param1, param2: None, cmem_data }
 }
 
 /// Apply `kernel` to a fresh `num_qubits` register.

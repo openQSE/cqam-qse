@@ -437,7 +437,7 @@ mod tests {
 
         // Above the density-matrix qubit limit the old fallback panicked.
         let qr = QuantumRegister::new_zero_state(17, false);
-        let wrong_size = DiagonalUnitary { diagonal: vec![C64::ONE; 2] };
+        let wrong_size = DiagonalUnitary { first: 16, diagonal: vec![C64::ONE; 4] };
         assert!(matches!(qr.apply_kernel(&wrong_size), Err(CqamError::TypeMismatch { .. })));
     }
 

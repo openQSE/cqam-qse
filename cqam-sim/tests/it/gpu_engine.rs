@@ -73,10 +73,13 @@ fn specs() -> Vec<KernelSpec> {
             KernelSpec::GroverIter { targets: vec![2, 9, 2, 14] },
             KernelSpec::Rotate { theta: 0.37 },
             KernelSpec::PhaseShift { amplitude: C64(0.3, -0.4) },
-            KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(16, 1) },
+            KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(16, 1) },
             KernelSpec::Permutation {
+                first: 0,
                 table: vec![3, 0, 7, 1, 2, 15, 4, 5, 6, 8, 9, 10, 11, 14, 12, 13],
             },
+            KernelSpec::DiagonalUnitary { first: 1, diagonal: unit_diagonal(4, 3) },
+            KernelSpec::Permutation { first: 2, table: vec![1, 3, 0, 2] },
         ]
     };
     let subs = || {
@@ -85,8 +88,8 @@ fn specs() -> Vec<KernelSpec> {
             KernelSpec::Diffuse,
             KernelSpec::GroverIter { targets: vec![6] },
             KernelSpec::Rotate { theta: 0.9 },
-            KernelSpec::DiagonalUnitary { diagonal: unit_diagonal(8, 2) },
-            KernelSpec::Permutation { table: vec![2, 5, 0, 7, 1, 3, 6, 4] },
+            KernelSpec::DiagonalUnitary { first: 0, diagonal: unit_diagonal(8, 2) },
+            KernelSpec::Permutation { first: 0, table: vec![2, 5, 0, 7, 1, 3, 6, 4] },
         ]
     };
     let mut specs = plain();
@@ -153,7 +156,7 @@ fn cx() -> [C64; 16] {
 }
 
 fn int(param0: i64) -> KernelParams {
-    KernelParams::Int { param0, param1: 0, cmem_data: vec![] }
+    KernelParams::Int { param0, param1: 0, param2: None, cmem_data: vec![] }
 }
 
 /// Everything a run reads, in order: probabilities, outcomes, purities.

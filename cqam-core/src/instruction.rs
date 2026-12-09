@@ -270,7 +270,11 @@ pub enum Instruction {
     /// `qreset`, `qptrace`) follows this rule.
     /// kernel: kernel ID (see [`KernelId`])
     /// ctx0, ctx1: integer register indices providing classical context
-    QKernel { dst: u8, src: u8, kernel: KernelId, ctx0: u8, ctx1: u8 },
+    /// ctx2: for `diag` and `perm` only, the register holding the first
+    /// qubit of the range the table acts on; `R[ctx1]` is then the table's
+    /// size, 2^k for k qubits. `None` (the sixth operand left out): the
+    /// table acts on the whole register.
+    QKernel { dst: u8, src: u8, kernel: KernelId, ctx0: u8, ctx1: u8, ctx2: Option<u8> },
 
     /// Destructively observe (measure) a quantum register.
     /// `H[dst_h] = measure(Q[src_q])`
@@ -752,8 +756,10 @@ impl Instruction {
                 let file = RegFile::from(*file_sel);
                 std::iter::once((Q, *dst)).chain(run(file, *src_base, *count as u16)).collect()
             }
-            Instruction::QKernel { dst, src, ctx0, ctx1, .. } => {
-                vec![(Q, *dst), (Q, *src), (R, *ctx0), (R, *ctx1)]
+            Instruction::QKernel { dst, src, ctx0, ctx1, ctx2, .. } => {
+                let mut regs = vec![(Q, *dst), (Q, *src), (R, *ctx0), (R, *ctx1)];
+                regs.extend(ctx2.map(|r| (R, r)));
+                regs
             }
             Instruction::QKernelF { dst, src, fctx0, fctx1, .. } => {
                 vec![(Q, *dst), (Q, *src), (F, *fctx0), (F, *fctx1)]
@@ -1129,6 +1135,13 @@ impl KernelId {
             KernelId::DiagonalUnitary => "diagonal_unitary",
             KernelId::Permutation => "permutation",
         }
+    }
+
+    /// Whether `qkernel` may give the kernel a range, a sixth operand: the
+    /// table kernels `diag` and `perm`, whose table may cover fewer qubits
+    /// than the register.
+    pub fn takes_range(self) -> bool {
+        matches!(self, KernelId::DiagonalUnitary | KernelId::Permutation)
     }
 
     /// Parse from mnemonic string (any case).

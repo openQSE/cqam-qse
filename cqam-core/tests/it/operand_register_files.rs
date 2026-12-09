@@ -65,7 +65,14 @@ fn accepts_mixed_file_quantum_operands() {
     assert_eq!(ok("qtensor q2, q0, q1"), Instruction::QTensor { dst: 2, src0: 0, src1: 1 });
     assert_eq!(
         ok("qkernel unit, q0, q1, r2, r3"),
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Init, ctx0: 2, ctx1: 3 }
+        Instruction::QKernel {
+            dst: 0,
+            src: 1,
+            kernel: KernelId::Init,
+            ctx0: 2,
+            ctx1: 3,
+            ctx2: None
+        }
     );
     assert_eq!(
         ok("qkernelf drot, q0, q0, f1, f2"),

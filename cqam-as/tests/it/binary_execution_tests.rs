@@ -55,7 +55,14 @@ HALT
     assert!(matches!(roundtripped[0], Instruction::QPrep { dst: 0, dist: DistId::Zero }));
     assert!(matches!(
         roundtripped[1],
-        Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Entangle, ctx0: 0, ctx1: 1 }
+        Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Entangle,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None
+        }
     ));
     assert!(matches!(
         roundtripped[2],

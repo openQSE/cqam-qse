@@ -191,8 +191,20 @@ pub fn encode(instr: &Instruction, label_map: &HashMap<String, u32>) -> Result<u
         Instruction::QPrep { dst, dist } => encode_qp(op::QPREP, *dst, u8::from(*dist)),
 
         // -- Q-format (quantum kernel) ----------------------------------------
-        Instruction::QKernel { dst, src, kernel, ctx0, ctx1 } => {
-            encode_q(op::QKERNEL, *dst, *src, u8::from(*kernel), *ctx0, *ctx1)
+        Instruction::QKernel { dst, src, kernel, ctx0, ctx1, ctx2 } => {
+            let word = encode_q(op::QKERNEL, *dst, *src, u8::from(*kernel), *ctx0, *ctx1)?;
+            match ctx2 {
+                None => Ok(word),
+                Some(_) if !kernel.takes_range() => Err(CqamError::TypeMismatch {
+                    instruction: "QKERNEL".to_string(),
+                    detail: format!("only diag and perm take a range, not {}", kernel.name()),
+                }),
+                // [range:1][ctx2:4] in the format's spare bits.
+                Some(ctx2) => {
+                    validate_reg4(*ctx2, "ctx2")?;
+                    Ok(word | 1 << 4 | u32::from(*ctx2))
+                }
+            }
         }
 
         Instruction::QKernelF { dst, src, kernel, fctx0, fctx1 } => {
@@ -454,7 +466,9 @@ fn encode_jr(opcode: u8, pred: u8, addr: u16) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | ((pred as u32) << 20) | (addr as u32))
 }
 
-/// Encode a Q-format word: `[opcode:8][dst_q:3][src_q:3][kernel:5][ctx0:4][ctx1:4][_:5]`
+/// Encode a Q-format word: `[opcode:8][dst_q:3][src_q:3][kernel:5][ctx0:4][ctx1:4][_:5]`.
+/// `qkernel diag` and `qkernel perm` with a range use the spare bits as
+/// `[range:1][ctx2:4]`.
 fn encode_q(
     opcode: u8,
     dst_q: u8,

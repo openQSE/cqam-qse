@@ -71,8 +71,14 @@ mod tests {
     #[test]
     fn test_roundtrip_qkernel() {
         let labels = HashMap::new();
-        let instr =
-            Instruction::QKernel { dst: 1, src: 0, kernel: KernelId::Fourier, ctx0: 3, ctx1: 4 };
+        let instr = Instruction::QKernel {
+            dst: 1,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 3,
+            ctx1: 4,
+            ctx2: None,
+        };
         let word = encode(&instr, &labels).unwrap();
         let decoded = decode(word).unwrap();
         assert_eq!(decoded, instr);

@@ -87,7 +87,14 @@ fn test_cf_cleared_by_update_from_qmeta() {
     ctx.iregs.set(1, 0).unwrap();
     execute_qop(
         &mut ctx,
-        &Instruction::QKernel { dst: 2, src: 1, kernel: KernelId::Init, ctx0: 0, ctx1: 1 },
+        &Instruction::QKernel {
+            dst: 2,
+            src: 1,
+            kernel: KernelId::Init,
+            ctx0: 0,
+            ctx1: 1,
+            ctx2: None,
+        },
         &mut backend,
     )
     .unwrap();
@@ -317,6 +324,7 @@ fn test_full_df_cf_lifecycle() {
             kernel: KernelId::Init,
             ctx0: 0,
             ctx1: 1,
+            ctx2: None,
         },
         &mut backend,
     )

@@ -535,7 +535,7 @@ mod tests {
         let ops = vec![Op::Kernel(ApplyKernel {
             wires: vec![QWire(1)],
             kernel: KernelId::Init,
-            params: KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+            params: KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
         })];
         assert!(add_control(ctrl, &ops).is_err());
     }

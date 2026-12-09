@@ -192,7 +192,7 @@ mod tests {
         let mp = kernel_program(
             3,
             KernelId::Init,
-            KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+            KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
         );
         let mut pipeline = CompilationPipeline::new(
             NativeGateSet::Superconducting,
@@ -245,7 +245,7 @@ mod tests {
             kernel_program(
                 2,
                 KernelId::GroverIter,
-                KernelParams::Int { param0: t, param1: 0, cmem_data: vec![] },
+                KernelParams::Int { param0: t, param1: 0, param2: None, cmem_data: vec![] },
             )
         };
         assert_second_matches_fresh(&grover(0), &grover(3));
@@ -254,7 +254,7 @@ mod tests {
             kernel_program(
                 2,
                 KernelId::Permutation,
-                KernelParams::Int { param0: 0, param1: 0, cmem_data: table },
+                KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: table },
             )
         };
         assert_second_matches_fresh(&perm(vec![1, 2, 3, 0]), &perm(vec![1, 0, 2, 3]));
@@ -285,7 +285,7 @@ mod tests {
         mp.push(Op::Kernel(ApplyKernel {
             wires: vec![QWire(0), QWire(1)],
             kernel: KernelId::Fourier,
-            params: KernelParams::Int { param0: 0, param1: 0, cmem_data: vec![] },
+            params: KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
         }));
 
         let conn = ConnectivityGraph::all_to_all(2);

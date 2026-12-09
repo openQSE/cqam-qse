@@ -233,7 +233,14 @@ fn test_qasm_complex_memory() {
 fn test_qasm_quantum_flow() {
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Uniform },
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 0, ctx1: 0 },
+        Instruction::QKernel {
+            dst: 0,
+            src: 0,
+            kernel: KernelId::Fourier,
+            ctx0: 0,
+            ctx1: 0,
+            ctx2: None,
+        },
         Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
     ];
     let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
@@ -438,8 +445,14 @@ fn test_qasm_kernel_expansion() {
         ["h q0[0];", "cp(pi / 2.0) q0[1], q0[0];", "h q0[1];", "swap q0[0], q0[1];"]
     );
     // qkernel's Fourier transform acts on the range R2, R3 give at run time.
-    let instr =
-        Instruction::QKernel { dst: 0, src: 0, kernel: KernelId::Fourier, ctx0: 2, ctx1: 3 };
+    let instr = Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel: KernelId::Fourier,
+        ctx0: 2,
+        ctx1: 3,
+        ctx2: None,
+    };
     let lines = instr.to_qasm(&EmitConfig::standalone());
     assert_eq!(lines[1], "if (R2 < 0 || R2 >= 2 || R3 < 0 || R3 > 2 - R2) { end; }");
     assert_eq!(lines[2], "if (R2 <= 0 && (R3 == 0 || 0 < R2 + R3)) { h q0[0]; }");
@@ -447,8 +460,14 @@ fn test_qasm_kernel_expansion() {
 
 #[test]
 fn test_qasm_kernel_no_expansion() {
-    let instr =
-        Instruction::QKernel { dst: 0, src: 1, kernel: KernelId::Entangle, ctx0: 2, ctx1: 3 };
+    let instr = Instruction::QKernel {
+        dst: 0,
+        src: 1,
+        kernel: KernelId::Entangle,
+        ctx0: 2,
+        ctx1: 3,
+        ctx2: None,
+    };
     let config = EmitConfig { expand_kernels: false, ..EmitConfig::standalone() };
     let lines = instr.to_qasm(&config);
     assert!(lines.iter().any(|l| l == "entangle(q0);"));

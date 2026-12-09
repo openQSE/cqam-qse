@@ -269,6 +269,24 @@ Four-letter kernel mnemonics: `unit` (init), `entg` (entangle), `qfft` (fourier)
     ildi r1, 0               # unused (dimension inferred from register size)
     qkernel perm, q1, q0, r0, r1
 
+### `diag` and `perm` on a range of qubits
+
+A sixth operand names the first qubit of the range the table acts on; `R[ctx1]` is
+then the table's size, 2^k for its k qubits, the first the most significant. The other
+qubits are untouched, and the table stays small whatever the register's size:
+
+    #! qubits 12
+    # cz: .c64 1.0J0.0, 1.0J0.0, 1.0J0.0, -1.0J0.0
+    ildi r0, @cz             # CMEM base of the diagonal
+    ildi r1, @cz.len         # 4 entries: 2 qubits
+    ildi r2, 5               # on qubits 5 and 6: a CZ between them
+    qkernel diag, q0, q0, r0, r1, r2
+    # swap: .i64 0, 2, 1, 3
+    ildi r0, @swap
+    ildi r1, 4
+    ildi r2, 10              # swap qubits 10 and 11
+    qkernel perm, q0, q0, r0, r1, r2
+
 ### `qfft` on a range of qubits
 
 `qfft` and `qift` transform `R[ctx1]` qubits from qubit `R[ctx0]`, the first the most

@@ -5,7 +5,7 @@
 //! a short CQAM program, runs it via the runner with the mock backend, and
 //! asserts quantum-mechanical correctness of the output distribution.
 
-use cqam_core::instruction::{DistId, Instruction, ObserveMode};
+use cqam_core::instruction::{DistId, Instruction, KernelId, ObserveMode};
 use cqam_core::register::HybridValue;
 use cqam_qpu::traits::ConvergenceCriterion;
 use cqam_run::runner::run_program_with_config;
@@ -511,4 +511,61 @@ fn test_zero_masks_mock_qpu() {
     };
     let p0: f64 = entries.iter().filter(|(bs, _)| *bs == 0).map(|(_, p)| *p).sum();
     assert!(p0 > 0.99, "zero masks change nothing: P(|00>) = {p0}");
+}
+
+/// `qkernel diag` and `qkernel perm` with a range run on a QPU, on their
+/// qubits only. On 3 qubits: H on qubit 2, Z on qubit 2 alone (a diagonal
+/// [1, -1] from qubit 2), H again gives |001>; the permutation [2, 3, 1, 0]
+/// on qubits 1 and 2 takes their bits 01 to 11: |011>, outcome 3. Without
+/// the diagonal it would be |000> to |010>, outcome 2.
+#[test]
+fn test_ranged_diag_and_perm_mock_qpu() {
+    let mut program = vec![
+        // The diagonal at CMEM 10: (1, 0), (-1, 0).
+        Instruction::FLdi { dst: 1, imm: 1 },
+        Instruction::FStr { src: 1, addr: 10 },
+        Instruction::FLdi { dst: 2, imm: 0 },
+        Instruction::FStr { src: 2, addr: 11 },
+        Instruction::FLdi { dst: 3, imm: -1 },
+        Instruction::FStr { src: 3, addr: 12 },
+        Instruction::FStr { src: 2, addr: 13 },
+    ];
+    // The permutation at CMEM 20.
+    for (i, v) in [2, 3, 1, 0].into_iter().enumerate() {
+        program.push(Instruction::ILdi { dst: 1, imm: v });
+        program.push(Instruction::IStr { src: 1, addr: 20 + i as u16 });
+    }
+    let ranged = |kernel, ctx0| Instruction::QKernel {
+        dst: 0,
+        src: 0,
+        kernel,
+        ctx0,
+        ctx1: 7,
+        ctx2: Some(8),
+    };
+    program.extend([
+        Instruction::QPrep { dst: 0, dist: DistId::Zero },
+        Instruction::ILdi { dst: 1, imm: 4 },
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 1 },
+        Instruction::ILdi { dst: 5, imm: 10 },
+        Instruction::ILdi { dst: 7, imm: 2 },
+        Instruction::ILdi { dst: 8, imm: 2 },
+        ranged(KernelId::DiagonalUnitary, 5),
+        Instruction::QHadM { dst: 0, src: 0, mask_reg: 1 },
+        Instruction::ILdi { dst: 6, imm: 20 },
+        Instruction::ILdi { dst: 7, imm: 4 },
+        Instruction::ILdi { dst: 8, imm: 1 },
+        ranged(KernelId::Permutation, 6),
+        Instruction::QObserve { dst_h: 0, src_q: 0, mode: ObserveMode::Dist, ctx0: 0, ctx1: 0 },
+        Instruction::Halt,
+    ]);
+
+    let mut config = mock_qpu_config();
+    config.default_qubits = Some(3);
+    let result = run_program_with_config(program, &config).unwrap();
+    let HybridValue::Dist(entries) = result.ctx().hregs.get(0).unwrap() else {
+        panic!("H0 should be a Dist after QPU observe");
+    };
+    let p3: f64 = entries.iter().filter(|(bs, _)| *bs == 3).map(|(_, p)| *p).sum();
+    assert!(p3 > 0.999, "outcome 3 every time; got {entries:?}");
 }
