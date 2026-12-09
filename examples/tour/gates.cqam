@@ -18,9 +18,10 @@
 # register of a given size), qtensor (two registers side by side), qxch
 # (swap two registers' names) and qprepr (the state named by a register).
 #
-# qubits: 3 (fixed); runs on: simulator (the qmeas row prints outcomes
-# while the circuit runs, which a QPU without mid-circuit feedback
-# cannot do: there the program stops at that print)
+# qubits: 3 (fixed); runs on: simulator, qpu (the qmeas row prints
+# outcomes while the circuit runs, which a QPU without mid-circuit
+# feedback cannot do: there they read 0, fixed by postselection, and the
+# rows after it estimate from shots)
 # expect: qflip 0b011 = perm k xor 6: echo 1.00000
 # expect: qflip 0b011 = perm k xor 3: echo 0.
 # expect: qcnot 0 -> 2 = perm: echo 1.00000
@@ -36,6 +37,7 @@
 # expect: qxch: q1 reads |2>
 # expect: qprepr ghzs: P(|111>) = 0.50000
 # expect: check: ok
+# also: --backend mock
 #! qubits 3
 
 .equ matrix, 3000               # qcustom's 8 x 8 matrix (128 cells), zero to start

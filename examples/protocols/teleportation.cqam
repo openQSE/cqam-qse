@@ -14,15 +14,19 @@
 # run, and so do Bob's corrections; the fidelity does not.
 #
 # A QPU cannot feed a measurement back into the circuit while it runs (a
-# mid-circuit qmeas gives 0 there); qpu/teleportation.cqam defers the
-# measurement instead, and runs there.
+# mid-circuit qmeas gives 0 there). The outcomes are then fixed at 0 by
+# postselection: the observation keeps only the shots where they read 0,
+# about a quarter, and Bob needs no correction on those.
+# qpu/teleportation.cqam defers the measurement instead, and keeps every
+# shot.
 #
-# qubits: 3 (fixed); runs on: simulator
+# qubits: 3 (fixed); runs on: simulator, qpu (by postselection)
 # expect: P(Bob's qubit is |psi>) = 1.0000
 # expect: P(Bob's qubit is |psi>) = 1.0000
 # expect: P(Bob's qubit is |psi>) = 1.0000
 # expect: P(Bob's qubit is |psi>) = 1.0000
 # expect: check: ok
+# also: --backend mock
 #! qubits 3
 
 .data

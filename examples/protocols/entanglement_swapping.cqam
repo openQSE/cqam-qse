@@ -13,10 +13,16 @@
 # 3 first), which together hold only for that bell state. Each needs its
 # own run, with its own measurement outcomes.
 #
-# qubits: 4 (fixed); runs on: simulator (a QPU cannot feed measurements back)
+# A QPU cannot feed the outcomes back while the circuit runs: there they
+# read 0, fixed by postselection (each run's observation keeps only the
+# shots where they did), so every run takes the path without corrections,
+# and the checks hold on the shots kept, about a quarter of them.
+#
+# qubits: 4 (fixed); runs on: simulator, qpu (by postselection)
 # expect: run 1: qubits 1, 2 read
 # expect: <Z0 Z3> = 1.0000, <X0 X3> = 1.0000
 # expect: check: ok
+# also: --backend mock
 #! qubits 4
 
 .equ runs, 6

@@ -32,8 +32,11 @@ The comment at the top of each program explains the idea, then gives:
 - `# qubits:` how many qubits it uses. Programs that read the count with
   `iqcfg` run at any width the range allows: try `--qubits N`.
 - `runs on:` the simulator only, or a QPU too (`--backend mock`, `ionq`,
-  `iqm`, `ibm`). A program that needs a measurement outcome in the middle
-  of a circuit, or loads arbitrary amplitudes, runs on the simulator only.
+  `iqm`, `ibm`). On a QPU an outcome used in the middle of a circuit reads
+  0, fixed by postselection (see the main README): a program whose result
+  holds on that path runs there, at the cost of the shots discarded. One
+  that gathers statistics over such outcomes, or loops until one reads 1,
+  or loads arbitrary amplitudes, runs on the simulator only.
 - `# expect:` lines the output contains, in order, with `--seed 1`.
 - `# args:` the arguments of the run the expectations describe, such as a
   noise model.
