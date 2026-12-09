@@ -16,7 +16,7 @@ use cqam_core::instruction::Instruction;
 pub struct ResourceDelta {
     /// Simulated clock cycles consumed (1 for most classical ops, 2-4 for complex/quantum).
     pub time: usize,
-    /// Register or memory slots written (0-2 depending on instruction).
+    /// Register or memory slots written (0-4 depending on instruction).
     pub space: usize,
     /// Incremental superposition cost (non-zero for QPREP and QKERNEL).
     pub superposition: f64,
@@ -63,7 +63,10 @@ impl ResourceTracker {
 /// Compute the resource cost for a given instruction.
 ///
 /// Moved from `executor.rs` to keep the executor focused on dispatch logic.
-/// This function assigns fixed costs per instruction type.
+/// This function assigns fixed costs per instruction type: they do not
+/// depend on operand values or on register sizes. A quantum instruction on
+/// n qubits costs the same at any n, though the simulator's work grows as
+/// 2^n (pure) or 4^n (mixed).
 pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
     match instr {
         // Integer arithmetic: 1 cycle, 1 register write
@@ -249,7 +252,9 @@ pub fn resource_cost(instr: &Instruction) -> ResourceDelta {
             interference: 0.5,
         },
 
-        // Tensor product: 4 cycles, space grows quadratically
+        // Tensor product: 4 cycles, 4 slots, whatever the sources' sizes,
+        // like every cost here. The state it builds has 2^(n0 + n1)
+        // amplitudes, the product of the sources' sizes.
         Instruction::QTensor { .. } => ResourceDelta {
             time: 4,
             space: 4,
