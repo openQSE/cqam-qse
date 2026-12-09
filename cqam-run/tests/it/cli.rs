@@ -300,6 +300,19 @@ fn the_gap_report_counts_uses_of_outcomes() {
     assert_ne!(status, Some(0), "the branch on the outcome stops it: {}", stdout);
     assert!(stderr.contains("cannot feed back"), "{}", stderr);
     let gate = "ildi r0, 1\nqprep q0, zero\nqhadm q0, q0, r0\nqobserve h0, q0\nhalt\n";
+    // With noise, the simulator compares the predicted monitor's alarms
+    // with the ideal one's.
+    let noisy = ["--resources", "--noise", "superconducting", "--seed", "1"];
+    let (status, stdout, stderr) = cli_on(gate, &noisy);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "monitor agreement (predicted vs ideal, below 0.95): 1 operation: 0 true alarms, \
+             0 false alarms, 0 missed, 1 quiet; first alarm: ideal never, predicted never"
+        ),
+        "{}",
+        stdout
+    );
     let (status, stdout, stderr) = cli_on(gate, &["--resources", "--backend", "mock"]);
     assert_eq!(status, Some(0), "{}", stderr);
     assert!(

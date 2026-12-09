@@ -4,8 +4,8 @@
 //! parameters from registers/CMEM, and updates PSW flags from operation results.
 
 use crate::context::ExecutionContext;
+use crate::decoherence;
 use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
-use cqam_core::config::DecoherenceMonitor;
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, FileSel, Instruction, KernelId, RotAxis};
@@ -69,24 +69,15 @@ fn take_required_qreg(ctx: &mut ExecutionContext, q: u8) -> Result<QRegHandle, C
 
 /// The flags an operation that leaves a state the decoherence monitors read
 /// as `readings` (on `backend`) sets: the decoherence flags from the
-/// selected monitor's reading, and its intent flags (SF, EF, IF). A
-/// monitor with no reading there (the ideal one on a QPU, which sees no
-/// purity) leaves df unknown and raises no trap.
+/// selected monitor's reading ([`decoherence::update`]), and its intent
+/// flags (SF, EF, IF).
 fn finish_qop<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
     backend: &B,
     readings: MonitorReadings,
     (sf, ef, inf): (bool, bool, bool),
 ) {
-    let reading = match ctx.config.monitor {
-        DecoherenceMonitor::Ideal if !backend.reports_purity() => None,
-        monitor => readings.reading(monitor),
-    };
-    ctx.monitor_stats.count(reading, ctx.config.min_purity);
-    match reading {
-        Some(reading) => ctx.psw.update_from_qmeta(reading, ctx.config.min_purity),
-        None => ctx.psw.mark_unmonitored(),
-    }
+    decoherence::update(ctx, backend.reports_purity(), readings);
     ctx.psw.sf = sf;
     ctx.psw.ef = ef;
     ctx.psw.inf = inf;

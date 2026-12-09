@@ -326,7 +326,12 @@ ESP when it is selected: each operation is compiled on its own and the
 estimated fidelity of its native circuit (gate and readout errors from the
 device's calibration) multiplies its register's ESP. `cqam-run --resources`
 reports, in the hardware-gap report, how many operations the monitor read,
-found below the threshold, or could not read.
+found below the threshold, or could not read. Where both monitors read the
+states (a simulator) and a threshold is set, it also compares them, which is
+the emulated monitor's gap metric: operations at which both alarmed (read
+below the threshold), only the predicted one did (false alarms), only the
+ideal one did (missed), or neither, and the cycle of each one's first
+alarm.
 
 The jump record is the trajectory noise method's monitor. A trajectory stays a
 pure state whatever errors it suffers, so its purity is always 1; instead, the

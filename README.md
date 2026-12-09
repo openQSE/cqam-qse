@@ -277,7 +277,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
-| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs) |
+| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
 | `--verbose` | Print configuration and execution summary |
 | `--version` | Show version |
 | `--help` | Show help message |

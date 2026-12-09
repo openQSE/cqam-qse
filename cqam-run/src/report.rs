@@ -207,7 +207,36 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
             plural(uses.addresses, "es"),
         ),
     };
-    vec![format!("  measurement feedback ({}): {}", tier, detail), monitor_line(ctx)]
+    let mut lines =
+        vec![format!("  measurement feedback ({}): {}", tier, detail), monitor_line(ctx)];
+    lines.extend(agreement_line(ctx));
+    lines
+}
+
+/// The gap report's line on how the predicted monitor's alarms matched the
+/// ideal one's, where both read the states (a simulator, with a threshold).
+fn agreement_line(ctx: &ExecutionContext) -> Option<String> {
+    let a = &ctx.monitor_stats.agreement;
+    if a.total() == 0 {
+        return None;
+    }
+    let first =
+        |cycle: Option<usize>| cycle.map_or("never".to_string(), |c| format!("cycle {}", c));
+    Some(format!(
+        "  monitor agreement (predicted vs ideal, below {}): {} operation{}: {} true alarm{}, \
+         {} false alarm{}, {} missed, {} quiet; first alarm: ideal {}, predicted {}",
+        ctx.config.min_purity,
+        a.total(),
+        plural(a.total(), "s"),
+        a.true_alarms,
+        plural(a.true_alarms, "s"),
+        a.false_alarms,
+        plural(a.false_alarms, "s"),
+        a.missed,
+        a.quiet,
+        first(a.first_ideal),
+        first(a.first_predicted)
+    ))
 }
 
 /// The gap report's line on the decoherence monitor: which one the

@@ -9,11 +9,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use crate::decoherence::MonitorStats;
 use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
-use crate::tags::{self, MonitorStats, OutcomeUses, UseKind};
+use crate::tags::{self, OutcomeUses, UseKind};
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;

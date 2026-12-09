@@ -16,6 +16,7 @@ use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
+use crate::decoherence;
 use crate::executor::execute_instruction;
 use crate::fork::ForkManager;
 use crate::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
@@ -87,7 +88,7 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
     }
     let pc = ctx.pc;
     let instr = &program[pc];
-    tags::check_df_read(ctx, instr)?;
+    decoherence::check_df_read(ctx, instr)?;
     // What the instruction writes takes the tag of what it reads (see
     // crate::tags); the tags are skipped until a qmeas has run.
     if ctx.tags_live {
