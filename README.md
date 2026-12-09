@@ -287,7 +287,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
-| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; on a QPU, the uses of outcomes made gates controlled by the measured qubits, and those fixed by postselection with the shots it kept; the Pauli frame's corrections and the reactions it could not avoid; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
+| `--resources` | Print the resource usage counters and the hardware-gap report (see Hardware gaps) |
 | `--verbose` | Print configuration and execution summary |
 | `--version` | Show version |
 | `--help` | Show help message |
@@ -354,6 +354,25 @@ The cycle limit counts each thread's instructions from the start of the
 program (a worker starts from thread 0's count at `hfork`), so a worker stuck in
 a loop is stopped too. `cqam-run` reports the thread and PC on stderr and exits
 with status 4; the program's state is left as it was, without the halt flag.
+
+#### Hardware gaps
+
+`--resources` ends with a hardware-gap report: how the run relied on
+features a device may lack, each line naming the tier the run used (ideal,
+emulated or native) and what it cost. It covers:
+
+- measurement feedback: the uses of mid-circuit outcomes while their
+  circuit runs (branches, quantum operands, outputs, addresses), and the
+  reactions to them with the feedforward latency they wait for;
+- on a QPU without feedback, the uses made gates controlled by the
+  measured qubits (deferred measurement), and those fixed by
+  postselection, with the shots it kept;
+- parity measurements, and the CNOTs a device without them spends;
+- partial traces the tracked structure certifies lossless, and on the
+  simulator how many others were lossless after all;
+- the Pauli frame's corrections, and the reactions it could not avoid;
+- the decoherence monitor, and on the simulator how the predicted
+  monitor's alarms matched the ideal one's.
 
 ### Shot Mode
 
