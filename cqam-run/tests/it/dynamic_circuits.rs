@@ -137,6 +137,16 @@ fn a_branch_is_still_postselected() {
     );
     assert_eq!(dist(&result), vec![(0, 1.0)]);
     assert_eq!(result.ctx.postselection.outcomes, 1);
+    // The note says why the device's feedback did not serve.
+    let note = result.notes.iter().find(|n| n.contains("postselection")).expect("a note");
+    assert!(note.contains("only a qflip, qphase or qhadm whose mask is outcomes"), "{note}");
+    assert!(!note.contains("no mid-circuit feedback"), "{note}");
+    // Without dynamic circuits, the device has none.
+    let source =
+        "ildi r0, 0\nqprep q0, bell\nqmeas r1, q0, r0\njif r1, out\nqobserve h0, q0\nout:\nhalt\n";
+    let plain = try_on_mock(source, 2, None).expect("run");
+    let note = plain.notes.iter().find(|n| n.contains("postselection")).expect("a note");
+    assert!(note.contains("no mid-circuit feedback"), "{note}");
 }
 
 /// The mock has one named device.

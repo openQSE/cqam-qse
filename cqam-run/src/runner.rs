@@ -596,9 +596,17 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
         } else {
             "their circuits did not run".to_string()
         };
+        // A device with dynamic circuits conditions gates on outcomes, but
+        // only masked gates become such gates; a branch picks one path.
+        let why = if backend.dynamic_circuits() {
+            "the device conditions gates on outcomes, but only a qflip, qphase or qhadm whose \
+             mask is outcomes becomes one; a branch, an operand or an output takes one path"
+        } else {
+            "no mid-circuit feedback"
+        };
         result.notes.push(format!(
-            "{} mid-circuit outcome(s) the program used were fixed at 0 by postselection (no \
-             mid-circuit feedback): its results are those of the path they pick; {shots}",
+            "{} mid-circuit outcome(s) the program used were fixed at 0 by postselection \
+             ({why}): its results are those of the path they pick; {shots}",
             post.outcomes
         ));
     }

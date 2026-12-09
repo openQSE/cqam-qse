@@ -359,6 +359,12 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         Ok(mask)
     }
 
+    /// Whether the device runs dynamic circuits
+    /// ([`QpuBackend::dynamic_circuits`]).
+    pub fn dynamic_circuits(&self) -> bool {
+        self.qpu.dynamic_circuits()
+    }
+
     /// Keep each register's estimated success probability from the
     /// device's calibration (the predicted decoherence monitor), or stop.
     /// Each operation is compiled on its own, as the register's circuit
