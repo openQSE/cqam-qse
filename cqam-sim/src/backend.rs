@@ -104,6 +104,10 @@ pub struct SimulationBackend<E: StateEngine = CpuEngine> {
     /// Largest density matrix (in bytes) this backend will create; `None`
     /// means no limit.
     density_matrix_limit: Option<u64>,
+    /// Seconds of device time spent: gates and mid-circuit readouts, one
+    /// after another, under a noise model (whose times they take), and
+    /// waits. See [`QuantumBackend::clock`].
+    clock: f64,
 }
 
 impl SimulationBackend {
@@ -130,6 +134,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             noise_method: None,
             idle_noise: false,
             density_matrix_limit: Some(DEFAULT_DENSITY_MATRIX_LIMIT),
+            clock: 0.0,
         }
     }
 
@@ -253,6 +258,7 @@ impl<E: StateEngine> SimulationBackend<E> {
     ) -> Result<NoiseRecord, CqamError> {
         let Some(noise) = self.noise_model.clone() else { return Ok(NoiseRecord::CLEAN) };
         let gate_time = noise.single_gate_time();
+        self.clock += gate_time;
         let gate = self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
         Ok(gate.then(self.inject_idle_noise(state, &[target_qubit], gate_time)?))
     }
@@ -267,6 +273,7 @@ impl<E: StateEngine> SimulationBackend<E> {
     ) -> Result<NoiseRecord, CqamError> {
         let Some(noise) = self.noise_model.clone() else { return Ok(NoiseRecord::CLEAN) };
         let gate_time = noise.two_gate_time();
+        self.clock += gate_time;
         let channels = noise.two_qubit_gate_channels(qubit_a, qubit_b, gate_time);
         let gate = self.apply_noise(state, &channels)?;
         Ok(gate.then(self.inject_idle_noise(state, &[qubit_a, qubit_b], gate_time)?))
@@ -523,8 +530,12 @@ impl<E: StateEngine> SimulationBackend<E> {
 
     /// The bit a measurement of `qubit` reports when it collapsed to
     /// `outcome`: the outcome itself, or with readout error a draw from the
-    /// model's confusion of it (one more uniform number).
+    /// model's confusion of it (one more uniform number). The readout takes
+    /// the model's `readout_time` on the clock.
     fn read_out(&mut self, outcome: u8, qubit: u8) -> u8 {
+        if let Some(noise) = &self.noise_model {
+            self.clock += noise.readout_time();
+        }
         let Some(noise) = self.readout_noise().cloned() else { return outcome };
         let mut probs = [f64::from(1 - outcome), f64::from(outcome)];
         noise.readout_noise(&mut probs, qubit);
@@ -626,6 +637,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             noise_method: self.noise_method,
             idle_noise: self.idle_noise,
             density_matrix_limit: self.density_matrix_limit,
+            clock: self.clock,
         }
     }
 }
@@ -1048,6 +1060,39 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
     fn purity(&self, handle: QRegHandle) -> Result<f64, CqamError> {
         let state = self.get_state(handle)?;
         Ok(self.known_purity(handle).unwrap_or_else(|| self.engine.purity(state)))
+    }
+
+    fn clock(&self) -> f64 {
+        self.clock
+    }
+
+    fn feedforward_latency(&self) -> f64 {
+        self.noise_model.as_ref().map_or(0.0, |noise| noise.feedforward_latency())
+    }
+
+    /// Every qubit of every live register (QMEM's included) decays with
+    /// the model's idle channel for `duration`, whether or not idle noise
+    /// is on: exactly on a density matrix, sampled on a trajectory (its
+    /// jumps go on record).
+    fn wait(&mut self, duration: f64) -> Result<f64, CqamError> {
+        self.clock += duration;
+        let Some(noise) = self.noise_model.clone() else { return Ok(1.0) };
+        // In handle order, so a seeded run draws the same numbers.
+        let mut ids: Vec<u64> = self.states.keys().copied().collect();
+        ids.sort_unstable();
+        let mut success = 1.0;
+        for id in ids {
+            let mut state = self.states.remove(&id).expect("a listed handle");
+            let all: Vec<u8> = (0..self.engine.num_qubits(&state)).collect();
+            let decayed = self.apply_noise(&mut state, &noise.idle_channels(&all, duration));
+            self.states.insert(id, state);
+            let record = decayed?;
+            self.purities.remove(&id);
+            success *= record.esp;
+            let handle = QRegHandle(id);
+            self.set_record(handle, self.record_of(handle).then(record));
+        }
+        Ok(success)
     }
 
     fn esp(&self, handle: QRegHandle) -> Option<f64> {

@@ -14,7 +14,15 @@
 //!   register's other qubits decay with [`NoiseModel::kraus_idle`] for each
 //!   gate's duration, which over-counts decay for gates hardware runs in
 //!   parallel. Kernels act on the whole register and leave no qubit idle.
-//!   The profiles' `readout_time` has no effect.
+//!   A readout's `readout_time` advances the device clock (see
+//!   `feedforward_latency`) but decays no idle qubit.
+//! - Feedforward stalls: each profile has a `feedforward_latency`, the time
+//!   from a readout to the controller acting on its outcome. A branch on
+//!   an outcome, or a gate that takes one as an operand, before that time
+//!   stalls, and every qubit of every live register decays with
+//!   [`NoiseModel::kraus_idle`] while it waits, with or without idle noise.
+//!   The default latencies are orders of magnitude, not a device's figures:
+//!   set the field in a profile file to model one.
 //! - Crosstalk, leakage and shuttling heating. Profiles accept these
 //!   parameters, but no channel uses them; [`profile::build_noise_model`]
 //!   prints a warning (once per process) when a profile sets one to a
@@ -161,6 +169,20 @@ pub trait NoiseModel: Send + Sync {
 
     /// Typical two-qubit gate time in seconds.
     fn two_gate_time(&self) -> f64;
+
+    /// Readout duration in seconds: the device clock advances by it at each
+    /// mid-circuit measurement. Default: 0.
+    fn readout_time(&self) -> f64 {
+        0.0
+    }
+
+    /// Feedforward latency in seconds: how long after a mid-circuit
+    /// measurement's readout ends the controller can act on its outcome
+    /// (a branch, or a gate it parameterizes). A reaction to a younger
+    /// outcome stalls, and every live register idles meanwhile. Default: 0.
+    fn feedforward_latency(&self) -> f64 {
+        0.0
+    }
 
     /// Return the Kraus operators for single-qubit post-gate noise.
     /// Each inner Vec is a channel to be applied in sequence.

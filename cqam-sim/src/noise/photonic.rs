@@ -24,6 +24,11 @@ pub struct PhotonicNoise {
     pub phase_error_std: f64,
     /// Fusion success probability (for FBQC).
     pub fusion_success_prob: f64,
+    /// Feedforward latency in seconds: from a detection to the switch
+    /// acting on it (see [`NoiseModel::feedforward_latency`]). Photons wait
+    /// in a delay line meanwhile; its loss is not modelled, so a stall
+    /// costs time only.
+    pub feedforward_latency: f64,
 }
 
 impl Default for PhotonicNoise {
@@ -37,6 +42,7 @@ impl Default for PhotonicNoise {
             hom_visibility: 0.98,
             phase_error_std: 5e-3,
             fusion_success_prob: 0.5,
+            feedforward_latency: 50e-9,
         }
     }
 }
@@ -78,6 +84,10 @@ impl NoiseModel for PhotonicNoise {
 
     fn two_gate_time(&self) -> f64 {
         0.0
+    }
+
+    fn feedforward_latency(&self) -> f64 {
+        self.feedforward_latency
     }
 
     fn kraus_single_gate(&self, _target_qubit: u8, _gate_time: f64) -> Vec<Vec<[C64; 4]>> {

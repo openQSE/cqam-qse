@@ -24,8 +24,13 @@ pub struct TrappedIonNoise {
     pub heating_rate: f64,
     /// Readout error probability (symmetric).
     pub readout_error: f64,
-    /// Readout duration in seconds. Not simulated (no idle noise).
+    /// Readout duration in seconds: the device clock advances by it; idle
+    /// qubits do not decay during it.
     pub readout_time: f64,
+    /// Feedforward latency in seconds: from a readout's end to the
+    /// controller acting on its outcome (see
+    /// [`NoiseModel::feedforward_latency`]).
+    pub feedforward_latency: f64,
     /// Shuttling error per operation (motional quanta added). Not simulated.
     pub shuttle_heating: f64,
     /// Crosstalk ratio. Not simulated.
@@ -44,6 +49,7 @@ impl Default for TrappedIonNoise {
             heating_rate: 10.0,
             readout_error: 3e-3,
             readout_time: 200e-6,
+            feedforward_latency: 50e-6,
             shuttle_heating: 0.5,
             crosstalk_ratio: 1e-3,
         }
@@ -74,6 +80,14 @@ impl NoiseModel for TrappedIonNoise {
     }
     fn two_gate_time(&self) -> f64 {
         self.ms_gate_time
+    }
+
+    fn readout_time(&self) -> f64 {
+        self.readout_time
+    }
+
+    fn feedforward_latency(&self) -> f64 {
+        self.feedforward_latency
     }
 
     fn kraus_single_gate(&self, _target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>> {

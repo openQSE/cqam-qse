@@ -13,6 +13,7 @@ mod common;
 mod density_matrix_tests;
 mod engine_lowering;
 mod entanglement_detection;
+mod feedforward_clock;
 mod gpu_engine;
 mod grover_correctness_tests;
 mod jump_record;

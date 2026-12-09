@@ -210,8 +210,59 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     let mut lines =
         vec![format!("  measurement feedback ({}): {}", tier, detail), monitor_line(ctx)];
     lines.extend(agreement_line(ctx));
+    lines.extend(feedforward_line(ctx));
     lines.extend(parity_line(ctx, feedback));
     lines
+}
+
+/// The gap report's line on feedforward latency, if the run reacted to
+/// mid-circuit outcomes (branched on them, or used them as quantum
+/// operands; on a QPU the first such use stops the run): the latency, how
+/// many reactions stalled and for how long, what the waits cost, and the
+/// reaction depth.
+fn feedforward_line(ctx: &ExecutionContext) -> Option<String> {
+    let f = &ctx.feedforward.stats;
+    if f.reactions == 0 {
+        return None;
+    }
+    let reactions = format!(
+        "{} reaction{} to mid-circuit outcomes, reaction depth {}",
+        f.reactions,
+        plural(f.reactions, "s"),
+        f.depth
+    );
+    if f.latency <= 0.0 {
+        return Some(format!(
+            "  feedforward latency (ideal, each outcome ready at once): {}",
+            reactions
+        ));
+    }
+    Some(format!(
+        "  feedforward latency (emulated, {} from the noise profile): {}; {} stalled, {} in all, \
+         with {:.6} probability of no quantum jump while waiting",
+        seconds(f.latency),
+        reactions,
+        f.stalls,
+        seconds(f.stalled),
+        f.stall_success
+    ))
+}
+
+/// `s` seconds in the unit that suits it: 500 ns, 1.25 us, 3 ms, 2 s.
+fn seconds(s: f64) -> String {
+    let x = s.abs();
+    let (value, unit) = if x == 0.0 || x >= 1.0 {
+        (s, "s")
+    } else if x < 1e-6 {
+        (s * 1e9, "ns")
+    } else if x < 1e-3 {
+        (s * 1e6, "us")
+    } else {
+        (s * 1e3, "ms")
+    };
+    let text = format!("{:.3}", value);
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    format!("{} {}", text, unit)
 }
 
 /// The gap report's line on parity measurements (`qmeasp`), if the run

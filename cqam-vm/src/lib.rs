@@ -59,6 +59,7 @@ pub mod context;
 pub mod decoherence;
 pub mod ecall;
 pub mod executor;
+pub mod feedforward;
 pub mod fork;
 pub mod gaps;
 pub mod histogram_fmt;

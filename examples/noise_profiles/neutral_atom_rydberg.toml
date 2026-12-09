@@ -28,3 +28,4 @@ position_disorder = 3e-3   # thermal motion at 10 uK -> gate fidelity fluctuatio
 # Readout
 readout_error = 0.02       # fluorescence imaging; atom loss during detection
 readout_time = 10e-3       # CCD exposure + atom recapture
+feedforward_latency = 500e-6 # image analysis and AOD reconfiguration

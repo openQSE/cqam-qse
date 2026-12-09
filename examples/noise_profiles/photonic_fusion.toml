@@ -25,3 +25,4 @@ phase_error_std = 0.01           # rms phase instability in on-chip MZIs
 
 # Fusion operations
 fusion_success_prob = 0.45       # type-II fusion with realistic loss and distinguishability
+feedforward_latency = 20e-9      # detector to electro-optic switch (photons wait in a delay line)

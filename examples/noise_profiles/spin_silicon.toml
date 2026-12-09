@@ -30,3 +30,4 @@ crosstalk_fraction = 0.02   # capacitive coupling to next-nearest dot
 # Readout (Pauli spin blockade + rf reflectometry)
 readout_error = 0.015       # rf-SET charge sensing; singlet-triplet discrimination
 readout_time = 5e-6         # fast rf reflectometry
+feedforward_latency = 500e-9 # cryo-CMOS controller decision

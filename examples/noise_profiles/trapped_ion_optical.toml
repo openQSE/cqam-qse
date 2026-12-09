@@ -29,3 +29,4 @@ crosstalk_ratio = 5e-3     # light scattering to neighboring ions
 # Readout
 readout_error = 5e-3       # electron shelving on S-D, shorter detection window
 readout_time = 100e-6      # photon counting integration time
+feedforward_latency = 20e-6 # classical decision and the next laser pulse

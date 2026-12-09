@@ -26,8 +26,13 @@ pub struct NeutralAtomNoise {
     pub position_disorder: f64,
     /// Readout error probability.
     pub readout_error: f64,
-    /// Readout duration in seconds. Not simulated (no idle noise).
+    /// Readout duration in seconds: the device clock advances by it; idle
+    /// qubits do not decay during it.
     pub readout_time: f64,
+    /// Feedforward latency in seconds: from a readout's end to the
+    /// controller acting on its outcome (see
+    /// [`NoiseModel::feedforward_latency`]).
+    pub feedforward_latency: f64,
 }
 
 impl Default for NeutralAtomNoise {
@@ -43,6 +48,7 @@ impl Default for NeutralAtomNoise {
             position_disorder: 1e-3,
             readout_error: 0.01,
             readout_time: 5e-3,
+            feedforward_latency: 1e-3,
         }
     }
 }
@@ -71,6 +77,14 @@ impl NoiseModel for NeutralAtomNoise {
     }
     fn two_gate_time(&self) -> f64 {
         self.rydberg_gate_time
+    }
+
+    fn readout_time(&self) -> f64 {
+        self.readout_time
+    }
+
+    fn feedforward_latency(&self) -> f64 {
+        self.feedforward_latency
     }
 
     fn kraus_single_gate(&self, _target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>> {

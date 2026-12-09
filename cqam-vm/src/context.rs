@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::decoherence::MonitorStats;
 use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
+use crate::feedforward::Feedforward;
 use crate::gaps::ParityStats;
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
@@ -144,6 +145,10 @@ pub struct ExecutionContext {
 
     /// The parity measurements this thread made.
     pub parity_stats: ParityStats,
+
+    /// When this thread's outcomes were read out, and its reactions to
+    /// them (see [`crate::feedforward`]).
+    pub feedforward: Feedforward,
 }
 
 impl ExecutionContext {
@@ -183,6 +188,7 @@ impl ExecutionContext {
             outcome_uses: OutcomeUses::default(),
             monitor_stats: MonitorStats::default(),
             parity_stats: ParityStats::default(),
+            feedforward: Feedforward::default(),
             program,
         };
         ctx.resolve_labels();

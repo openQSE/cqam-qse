@@ -289,6 +289,27 @@ it unavailable; computing with it is allowed, but its first use stops the
 program with `OutcomeUnavailable`, naming the instruction and the cycle of
 the measurement, instead of letting the program act on a placeholder.
 
+**Feedforward latency.** A branch on an outcome and a quantum operation
+that takes one are reactions: the controller carries them out while the
+circuit runs, and it has the outcome only some time after the readout
+(`QuantumBackend::feedforward_latency`). Under a noise model the
+simulator keeps a device clock (`QuantumBackend::clock`): each gate takes
+its profile's gate time and each mid-circuit readout its `readout_time`,
+one after another (kernels and preparations take none). A reaction before
+its outcome's readout end plus the latency stalls for the rest of it, and
+every qubit of every live register, QMEM's included, decays with the
+profile's idle channel meanwhile (`QuantumBackend::wait`), whether or not
+idle noise is on; gates run between the readout and the reaction overlap
+the latency. The decay counts in the monitors' readings at the next
+quantum operation. Each profile's `feedforward_latency` is an order of
+magnitude (500 ns superconducting, 50 µs trapped-ion, 1 ms neutral-atom,
+50 ns photonic, 1 µs spin), overridable in a profile file; without a
+noise model outcomes are ready at once. The reaction depth is the longest
+chain of reactions each waiting on an outcome measured after the one
+before (a measurement is taken to depend on every reaction before it).
+The hardware-gap report prints the reactions, the depth, the stalls, the
+time stalled, and the probability that no register jumped while waiting.
+
 ### 6.3 Fidelity Metrics
 
 Fidelity metrics are computed on `DensityMatrix` (Mixed registers). Pure

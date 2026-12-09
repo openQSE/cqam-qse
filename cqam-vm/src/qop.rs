@@ -5,6 +5,7 @@
 
 use crate::context::ExecutionContext;
 use crate::decoherence;
+use crate::feedforward;
 use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
@@ -367,6 +368,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             let (new_handle, meas) = backend.measure_qubit(handle, qubit)?;
             // Old handle consumed by measure_qubit
+            feedforward::measured(ctx, ctx.cycle_count, backend.clock());
 
             // The outcome, and zf from it, are tagged with this cycle.
             let inputs = ctx.iregs.write_tag();
@@ -398,6 +400,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
 
             let (new_handle, meas) = backend.measure_parity(handle, mask)?;
             ctx.parity_stats.count(qubits);
+            feedforward::measured(ctx, ctx.cycle_count, backend.clock());
 
             // As for QMEAS: the outcome, and zf from it, are tagged.
             let inputs = ctx.iregs.write_tag();

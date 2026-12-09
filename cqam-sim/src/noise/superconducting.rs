@@ -22,8 +22,13 @@ pub struct SuperconductingNoise {
     pub two_gate_time: f64,
     /// Readout error probabilities: (P(1|0), P(0|1)).
     pub readout_error: (f64, f64),
-    /// Readout duration in seconds. Not simulated (no idle noise).
+    /// Readout duration in seconds: the device clock advances by it; idle
+    /// qubits do not decay during it.
     pub readout_time: f64,
+    /// Feedforward latency in seconds: from a readout's end to the
+    /// controller acting on its outcome (see
+    /// [`NoiseModel::feedforward_latency`]).
+    pub feedforward_latency: f64,
     /// ZZ crosstalk strength in radians per second. Not simulated.
     pub crosstalk_zz: f64,
     /// Leakage probability per gate. Not simulated.
@@ -43,6 +48,7 @@ impl Default for SuperconductingNoise {
             two_gate_time: 400e-9,
             readout_error: (0.01, 0.02),
             readout_time: 700e-9,
+            feedforward_latency: 500e-9,
             crosstalk_zz: 2.0 * std::f64::consts::PI * 50e3,
             leakage_rate: 5e-4,
             thermal_population: 0.01,
@@ -85,6 +91,14 @@ impl NoiseModel for SuperconductingNoise {
     }
     fn two_gate_time(&self) -> f64 {
         self.two_gate_time
+    }
+
+    fn readout_time(&self) -> f64 {
+        self.readout_time
+    }
+
+    fn feedforward_latency(&self) -> f64 {
+        self.feedforward_latency
     }
 
     fn kraus_single_gate(&self, _target_qubit: u8, gate_time: f64) -> Vec<Vec<[C64; 4]>> {

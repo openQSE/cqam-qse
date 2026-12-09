@@ -386,6 +386,16 @@ another, as the VM executes them, and lets every other qubit of the register
 decay for each gate's duration. That over-counts decay for gates hardware runs
 in parallel, so treat it as a pessimistic bound.
 
+A branch on a mid-circuit outcome, or a gate that takes one as an operand,
+is a reaction the device's controller must make while the circuit runs, and
+it has the outcome only some time after the readout. Each profile has a
+`feedforward_latency` (an order of magnitude: 500 ns superconducting, 50 µs
+trapped-ion, 1 ms neutral-atom, 50 ns photonic, 1 µs spin; set it in a
+profile file to model a device). Gates and readouts take their profile's
+times on a device clock; a reaction that comes sooner than the latency
+stalls, and every live register decays for the rest of it, idle noise or
+not. `--resources` reports the reactions, their depth and the stalls.
+
 A quantum section (from the instruction that prepares a register to the
 `qobserve` that ends it) is resampled from its final distribution only when
 one run of it determines that distribution. A section that draws random
@@ -528,6 +538,7 @@ two_gate_error    = 2e-3 # two-qubit gate error
 two_gate_time     = 60e-9
 readout_error     = [0.005, 0.015]  # [P(1|0), P(0|1)]
 thermal_population = 0.005
+feedforward_latency = 300e-9  # from a readout to acting on its outcome
 ```
 
 ```bash

@@ -24,6 +24,7 @@ two_gate_time = 60e-9     # parametric gate, faster than fixed-frequency ECR
 # Readout
 readout_error = [0.005, 0.015]  # [P(1|0), P(0|1)]; asymmetric due to T1 decay during readout
 readout_time = 400e-9           # dispersive readout with Purcell filter
+feedforward_latency = 300e-9    # FPGA decision after the readout, to the next pulse
 
 # Crosstalk and leakage
 crosstalk_zz = 62831.85   # 2*pi*10 kHz residual ZZ (reduced by tunable coupler)

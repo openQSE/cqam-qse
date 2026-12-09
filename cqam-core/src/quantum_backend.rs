@@ -589,6 +589,28 @@ pub trait QuantumBackend: Send {
         true
     }
 
+    /// Seconds of device time this backend's operations have taken: gates
+    /// and mid-circuit readouts, one after another, and waits. Default: 0,
+    /// no clock.
+    fn clock(&self) -> f64 {
+        0.0
+    }
+
+    /// Seconds from a mid-circuit readout's end until the controller can
+    /// act on its outcome. Default: 0, at once.
+    fn feedforward_latency(&self) -> f64 {
+        0.0
+    }
+
+    /// Let every live register idle for `duration` seconds, as hardware
+    /// does while its controller stalls on an outcome, advancing the clock.
+    /// Returns the probability that no register suffered a quantum jump
+    /// meanwhile (the predicted monitor's factor for the wait). Default:
+    /// time costs nothing, 1.
+    fn wait(&mut self, _duration: f64) -> Result<f64, CqamError> {
+        Ok(1.0)
+    }
+
     /// Whether [`QOpResult::purity`] is the state's purity. A backend that
     /// sees no state (a QPU) reports 1 and says false: the ideal
     /// decoherence monitor has nothing to read there.

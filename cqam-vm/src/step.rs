@@ -18,9 +18,10 @@ use cqam_core::tag::MeasTag;
 use crate::context::ExecutionContext;
 use crate::decoherence;
 use crate::executor::execute_instruction;
+use crate::feedforward;
 use crate::fork::ForkManager;
 use crate::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
-use crate::tags;
+use crate::tags::{self, UseKind};
 
 /// What a step did.
 #[derive(Debug, Clone, PartialEq)]
@@ -98,6 +99,9 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
                 return Err(tags::unavailable(instr.to_string(), input));
             }
             ctx.outcome_uses.count(kind);
+            if matches!(kind, UseKind::Branch | UseKind::Quantum) {
+                feedforward::react(ctx, backend, input)?;
+            }
         }
         ctx.set_write_tag(input);
     }

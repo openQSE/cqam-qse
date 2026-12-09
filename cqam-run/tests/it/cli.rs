@@ -313,6 +313,31 @@ fn the_gap_report_counts_uses_of_outcomes() {
         "{}",
         stdout
     );
+    // A branch on a mid-circuit outcome is a reaction: at once without
+    // noise, after the profile's feedforward latency with it.
+    let react = "#! qubits 2\nildi r1, 0\nqprep q0, bell\nqmeas r0, q0, r1\njmpf zf, a\na:\n\
+                 qobserve h0, q0\nhalt\n";
+    let (status, stdout, stderr) = cli_on(react, &["--resources"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "feedforward latency (ideal, each outcome ready at once): 1 reaction to mid-circuit \
+             outcomes, reaction depth 1"
+        ),
+        "{}",
+        stdout
+    );
+    let (status, stdout, stderr) =
+        cli_on(react, &["--resources", "--noise", "superconducting", "--seed", "1"]);
+    assert_eq!(status, Some(0), "{}", stderr);
+    assert!(
+        stdout.contains(
+            "feedforward latency (emulated, 500 ns from the noise profile): 1 reaction to \
+             mid-circuit outcomes, reaction depth 1; 1 stalled, 500 ns in all, with 0.99"
+        ),
+        "{}",
+        stdout
+    );
     // A parity measurement: the projector on the simulator, a ladder on
     // the mock QPU.
     let parity =
