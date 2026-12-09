@@ -62,3 +62,4 @@ pub mod quantum_state;
 pub mod register;
 pub mod sampling;
 pub mod shot;
+pub mod tag;

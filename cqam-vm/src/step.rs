@@ -13,11 +13,13 @@ use std::sync::Arc;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::Instruction;
 use cqam_core::quantum_backend::QuantumBackend;
+use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
 use crate::executor::execute_instruction;
 use crate::fork::ForkManager;
 use crate::isr::{self, MaskableTrap, UnhandledAction, UnhandledTrap};
+use crate::tags;
 
 /// What a step did.
 #[derive(Debug, Clone, PartialEq)]
@@ -84,7 +86,21 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
         return Ok(outcome);
     }
     let pc = ctx.pc;
-    execute_instruction(ctx, &program[pc], fork_mgr, backend)?;
+    let instr = &program[pc];
+    // What the instruction writes takes the tag of what it reads (see
+    // crate::tags); the tags are skipped until a qmeas has run.
+    if ctx.tags_live {
+        let input = tags::input_tag(ctx, instr);
+        if let Some(kind) = tags::use_kind(ctx, instr, input) {
+            ctx.outcome_uses.count(kind);
+        }
+        ctx.set_write_tag(input);
+    }
+    let executed = execute_instruction(ctx, instr, fork_mgr, backend);
+    if ctx.tags_live {
+        ctx.set_write_tag(MeasTag::NONE);
+    }
+    executed?;
     let trap = isr::dispatch_pending_traps_with(ctx, pc, on_unhandled);
     Ok(if ctx.psw.trap_halt {
         StepOutcome::Halted { trap }

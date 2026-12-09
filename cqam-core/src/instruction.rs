@@ -815,6 +815,211 @@ impl Instruction {
         }
     }
 
+    /// Call `f` with each register the instruction reads, as (file, index):
+    /// the registers of [`registers`](Self::registers) that hold an input,
+    /// without those it only writes. Registers an `ecall` chooses at run
+    /// time (`print_str`'s arguments, `print_cmpx`'s Z register,
+    /// `print_hist`'s H register, `dump_regs`) are not visited. A register
+    /// can be visited twice.
+    pub fn for_each_source(&self, mut f: impl FnMut(RegFile, u8)) {
+        use RegFile::{F, H, Q, R, Z};
+        // `count` registers of `file` from `base`, stopping at index 255.
+        let mut run = |file: RegFile, base: u8, count: u16| {
+            (0..count).filter_map(|i| u8::try_from(base as u16 + i).ok()).for_each(|r| f(file, r))
+        };
+        match self {
+            Instruction::Nop
+            | Instruction::Label(_)
+            | Instruction::Jmp { .. }
+            | Instruction::Call { .. }
+            | Instruction::Ret
+            | Instruction::Halt
+            | Instruction::HFork
+            | Instruction::HMerge
+            | Instruction::HAtmS
+            | Instruction::HAtmE
+            | Instruction::JmpF { .. }
+            | Instruction::JmpFN { .. }
+            | Instruction::Jgt { .. }
+            | Instruction::Jle { .. }
+            | Instruction::Reti
+            | Instruction::SetIV { .. }
+            | Instruction::ILdi { .. }
+            | Instruction::ILdm { .. }
+            | Instruction::IQCfg { .. }
+            | Instruction::ICCfg { .. }
+            | Instruction::ITid { .. }
+            | Instruction::FLdi { .. }
+            | Instruction::FLdm { .. }
+            | Instruction::ZLdi { .. }
+            | Instruction::ZLdm { .. }
+            | Instruction::QPrep { .. }
+            | Instruction::QLoad { .. } => {}
+
+            Instruction::IAdd { lhs, rhs, .. }
+            | Instruction::ISub { lhs, rhs, .. }
+            | Instruction::IMul { lhs, rhs, .. }
+            | Instruction::IDiv { lhs, rhs, .. }
+            | Instruction::IMod { lhs, rhs, .. }
+            | Instruction::IAnd { lhs, rhs, .. }
+            | Instruction::IOr { lhs, rhs, .. }
+            | Instruction::IXor { lhs, rhs, .. }
+            | Instruction::IEq { lhs, rhs, .. }
+            | Instruction::ILt { lhs, rhs, .. }
+            | Instruction::IGt { lhs, rhs, .. }
+            | Instruction::ICmp { lhs, rhs } => {
+                run(R, *lhs, 1);
+                run(R, *rhs, 1);
+            }
+            Instruction::INot { src, .. }
+            | Instruction::IInc { src, .. }
+            | Instruction::IDec { src, .. }
+            | Instruction::IMov { src, .. }
+            | Instruction::IShl { src, .. }
+            | Instruction::IShr { src, .. }
+            | Instruction::IStr { src, .. }
+            | Instruction::ICmpI { src, .. }
+            | Instruction::Jif { pred: src, .. } => run(R, *src, 1),
+            Instruction::ILdx { addr_reg, .. }
+            | Instruction::FLdx { addr_reg, .. }
+            | Instruction::ZLdx { addr_reg, .. } => run(R, *addr_reg, 1),
+            Instruction::IStrx { src, addr_reg } => {
+                run(R, *src, 1);
+                run(R, *addr_reg, 1);
+            }
+            Instruction::FStrx { src, addr_reg } => {
+                run(F, *src, 1);
+                run(R, *addr_reg, 1);
+            }
+            Instruction::ZStrx { src, addr_reg } => {
+                run(Z, *src, 1);
+                run(R, *addr_reg, 1);
+            }
+
+            Instruction::FAdd { lhs, rhs, .. }
+            | Instruction::FSub { lhs, rhs, .. }
+            | Instruction::FMul { lhs, rhs, .. }
+            | Instruction::FDiv { lhs, rhs, .. }
+            | Instruction::FAtan2 { lhs, rhs, .. }
+            | Instruction::FEq { lhs, rhs, .. }
+            | Instruction::FLt { lhs, rhs, .. }
+            | Instruction::FGt { lhs, rhs, .. } => {
+                run(F, *lhs, 1);
+                run(F, *rhs, 1);
+            }
+            Instruction::FMov { src, .. }
+            | Instruction::FSin { src, .. }
+            | Instruction::FCos { src, .. }
+            | Instruction::FSqrt { src, .. }
+            | Instruction::FStr { src, .. }
+            | Instruction::CvtFI { src_f: src, .. }
+            | Instruction::CvtFZ { src_f: src, .. } => run(F, *src, 1),
+
+            Instruction::ZAdd { lhs, rhs, .. }
+            | Instruction::ZSub { lhs, rhs, .. }
+            | Instruction::ZMul { lhs, rhs, .. }
+            | Instruction::ZDiv { lhs, rhs, .. } => {
+                run(Z, *lhs, 1);
+                run(Z, *rhs, 1);
+            }
+            Instruction::ZMov { src, .. }
+            | Instruction::ZStr { src, .. }
+            | Instruction::CvtZF { src_z: src, .. } => run(Z, *src, 1),
+            Instruction::CvtIF { src_i, .. } => run(R, *src_i, 1),
+
+            Instruction::Ecall { proc_id } => match proc_id {
+                ProcId::PrintInt | ProcId::PrintChar | ProcId::PrintCmpx => run(R, 0, 1),
+                ProcId::PrintFloat => run(F, 0, 1),
+                ProcId::PrintStr => run(R, 0, 2),
+                ProcId::PrintHist => run(R, 0, 3),
+                ProcId::DumpRegs => {}
+            },
+
+            Instruction::QPreps { z_start, count, .. } => run(Z, *z_start, 2 * *count as u16),
+            Instruction::QPrepR { dist_reg: reg, .. }
+            | Instruction::QPrepN { qubit_count_reg: reg, .. } => run(R, *reg, 1),
+            Instruction::QPrepsm { r_base: a, r_count: b, .. }
+            | Instruction::QMixed { base_addr_reg: a, count_reg: b, .. } => {
+                run(R, *a, 1);
+                run(R, *b, 1);
+            }
+            Instruction::QEncode { src_base, count, file_sel, .. } => {
+                run(RegFile::from(*file_sel), *src_base, *count as u16)
+            }
+            Instruction::QKernel { src, ctx0, ctx1, ctx2, .. } => {
+                run(Q, *src, 1);
+                run(R, *ctx0, 1);
+                run(R, *ctx1, 1);
+                if let Some(r) = ctx2 {
+                    run(R, *r, 1);
+                }
+            }
+            Instruction::QKernelF { src, fctx0, fctx1, .. } => {
+                run(Q, *src, 1);
+                run(F, *fctx0, 1);
+                run(F, *fctx1, 1);
+            }
+            Instruction::QKernelZ { src, zctx0, zctx1, .. } => {
+                run(Q, *src, 1);
+                run(Z, *zctx0, 1);
+                run(Z, *zctx1, 1);
+            }
+            Instruction::QObserve { src_q, mode, ctx0, .. } => {
+                run(Q, *src_q, 1);
+                if *mode == ObserveMode::Prob {
+                    run(R, *ctx0, 1);
+                }
+            }
+            Instruction::QStore { src_q, .. } => run(Q, *src_q, 1),
+            Instruction::QHadM { src, mask_reg: reg, .. }
+            | Instruction::QFlip { src, mask_reg: reg, .. }
+            | Instruction::QPhase { src, mask_reg: reg, .. }
+            | Instruction::QPtrace { src, num_qubits_a_reg: reg, .. }
+            | Instruction::QReset { src, qubit_reg: reg, .. }
+            | Instruction::QMeas { src_q: src, qubit_reg: reg, .. } => {
+                run(Q, *src, 1);
+                run(R, *reg, 1);
+            }
+            Instruction::QCnot { src, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
+            | Instruction::QCz { src, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
+            | Instruction::QSwap { src, qubit_a_reg: a, qubit_b_reg: b, .. }
+            | Instruction::QCustom { src, base_addr_reg: a, dim_reg: b, .. } => {
+                run(Q, *src, 1);
+                run(R, *a, 1);
+                run(R, *b, 1);
+            }
+            Instruction::QRot { src, qubit_reg, angle_freg, .. } => {
+                run(Q, *src, 1);
+                run(R, *qubit_reg, 1);
+                run(F, *angle_freg, 1);
+            }
+            Instruction::QTensor { src0: a, src1: b, .. } | Instruction::QXch { qa: a, qb: b } => {
+                run(Q, *a, 1);
+                run(Q, *b, 1);
+            }
+
+            // EXPECT also reads its eigenvalues' CMEM base from R[dst].
+            Instruction::HReduce { src, dst, func } => {
+                run(H, *src, 1);
+                if *func == ReduceFn::Expect {
+                    run(R, *dst, 1);
+                }
+            }
+        }
+    }
+
+    /// Call `f` with each flag the instruction reads: the one `jmpf` or
+    /// `jmpfn` tests, and zf, nf and of for `jgt` and `jle`.
+    pub fn for_each_flag_read(&self, mut f: impl FnMut(FlagId)) {
+        match self {
+            Instruction::JmpF { flag, .. } | Instruction::JmpFN { flag, .. } => f(*flag),
+            Instruction::Jgt { .. } | Instruction::Jle { .. } => {
+                [FlagId::Zf, FlagId::Nf, FlagId::Of].into_iter().for_each(f)
+            }
+            _ => {}
+        }
+    }
+
     /// Mutable access to the target; see [`Instruction::target`].
     pub fn target_mut(&mut self) -> Option<&mut String> {
         match self {

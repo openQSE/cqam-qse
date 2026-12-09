@@ -5,6 +5,7 @@
 //! and for querying pending traps in priority order.
 
 use cqam_core::instruction::FlagId;
+use cqam_core::tag::MeasTag;
 
 /// Program Status Word: holds all condition, quantum, hybrid, and trap flags.
 ///
@@ -69,6 +70,15 @@ pub struct ProgramStateWord {
     /// amplitudes that were auto-corrected. Cleared at the start of each
     /// QPREPS/QPREPSM execution.
     pub norm_warn: bool,
+
+    // --- Measurement tags ---
+    /// What zf, nf, of and pf (in that order) owe to mid-circuit
+    /// measurements: the tag of the instruction that last wrote each, which
+    /// writes it through [`set_zf`](Self::set_zf) and the like.
+    pub arith_tags: [MeasTag; 4],
+    /// The tag the flags written now take: the executing instruction's
+    /// inputs ([`MeasTag::NONE`] between instructions).
+    pub write_tag: MeasTag,
 }
 
 impl ProgramStateWord {
@@ -81,6 +91,36 @@ impl ProgramStateWord {
         Self::default()
     }
 
+    /// Set zf; it takes the write tag.
+    pub fn set_zf(&mut self, value: bool) {
+        self.zf = value;
+        self.arith_tags[0] = self.write_tag;
+    }
+
+    /// Set nf; it takes the write tag.
+    pub fn set_nf(&mut self, value: bool) {
+        self.nf = value;
+        self.arith_tags[1] = self.write_tag;
+    }
+
+    /// Set of; it takes the write tag.
+    pub fn set_of(&mut self, value: bool) {
+        self.of = value;
+        self.arith_tags[2] = self.write_tag;
+    }
+
+    /// Set pf; it takes the write tag.
+    pub fn set_pf(&mut self, value: bool) {
+        self.pf = value;
+        self.arith_tags[3] = self.write_tag;
+    }
+
+    /// The tag of flag `flag`: an arithmetic flag's (zf, nf, of, pf), or
+    /// [`MeasTag::NONE`] for the others, which no measurement outcome sets.
+    pub fn flag_tag(&self, flag: FlagId) -> MeasTag {
+        self.arith_tags.get(u8::from(flag) as usize).copied().unwrap_or_default()
+    }
+
     /// Reset all flags to their default (false/cleared) state.
     pub fn clear(&mut self) {
         *self = Self::default();
@@ -88,35 +128,35 @@ impl ProgramStateWord {
 
     /// Update arithmetic flags from an integer result value.
     pub fn update_from_arithmetic(&mut self, value: i64) {
-        self.zf = value == 0;
-        self.nf = value < 0;
-        self.of = false;
+        self.set_zf(value == 0);
+        self.set_nf(value < 0);
+        self.set_of(false);
     }
 
     /// Update arithmetic flags from an integer result with overflow info.
     pub fn update_from_arithmetic_with_overflow(&mut self, value: i64, overflowed: bool) {
-        self.zf = value == 0;
-        self.nf = value < 0;
-        self.of = overflowed;
+        self.set_zf(value == 0);
+        self.set_nf(value < 0);
+        self.set_of(overflowed);
     }
 
     /// Update arithmetic flags from a float result value.
     pub fn update_from_float_arithmetic(&mut self, value: f64) {
-        self.zf = value == 0.0;
-        self.nf = value < 0.0;
-        self.of = value.is_infinite();
+        self.set_zf(value == 0.0);
+        self.set_nf(value < 0.0);
+        self.set_of(value.is_infinite());
     }
 
     /// Update arithmetic flags from a complex result value.
     pub fn update_from_complex_arithmetic(&mut self, re: f64, im: f64) {
-        self.zf = re == 0.0 && im == 0.0;
-        self.nf = false; // complex numbers have no total ordering
-        self.of = re.is_infinite() || im.is_infinite();
+        self.set_zf(re == 0.0 && im == 0.0);
+        self.set_nf(false); // complex numbers have no total ordering
+        self.set_of(re.is_infinite() || im.is_infinite());
     }
 
     /// Update the predicate flag from a boolean result.
     pub fn update_from_predicate(&mut self, result: bool) {
-        self.pf = result;
+        self.set_pf(result);
     }
 
     /// Update quantum state flags from purity metric.

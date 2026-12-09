@@ -539,8 +539,8 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 | ReduceFn::Mode
                 | ReduceFn::Argmax => {
                     if let Ok(val) = ctx.iregs.get(*dst) {
-                        ctx.psw.zf = val == 0;
-                        ctx.psw.nf = val < 0;
+                        ctx.psw.set_zf(val == 0);
+                        ctx.psw.set_nf(val < 0);
                     }
                 }
                 ReduceFn::Magnitude
@@ -551,13 +551,13 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 | ReduceFn::Variance
                 | ReduceFn::Expect => {
                     if let Ok(val) = ctx.fregs.get(*dst) {
-                        ctx.psw.zf = val == 0.0;
-                        ctx.psw.nf = val < 0.0;
+                        ctx.psw.set_zf(val == 0.0);
+                        ctx.psw.set_nf(val < 0.0);
                     }
                 }
                 ReduceFn::ConjZ | ReduceFn::NegateZ => {
                     if let Ok(C64(re, im)) = ctx.zregs.get(*dst) {
-                        ctx.psw.zf = re == 0.0 && im == 0.0;
+                        ctx.psw.set_zf(re == 0.0 && im == 0.0);
                     }
                 }
             }

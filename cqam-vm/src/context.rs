@@ -6,13 +6,14 @@
 //! tracker. Label resolution is performed once at construction and cached in
 //! a `HashMap` for O(1) lookups during execution.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
 use crate::isr::{IsrTable, UnhandledTrap};
 use crate::psw::ProgramStateWord;
 use crate::resource::ResourceTracker;
+use crate::tags::{OutcomeUses, UseKind};
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
@@ -23,6 +24,7 @@ use cqam_core::memory::{CMem, QMem};
 use cqam_core::parser::{DataSection, SharedSection};
 use cqam_core::quantum_backend::{QRegHandle, QuantumBackend};
 use cqam_core::register::{ComplexRegFile, FloatRegFile, HybridRegFile, IntRegFile};
+use cqam_core::tag::MeasTag;
 
 /// The complete execution state of the CQAM virtual machine.
 ///
@@ -118,6 +120,22 @@ pub struct ExecutionContext {
     /// Checked against `config.max_cycles` before each
     /// [`step`](crate::step::step).
     pub cycle_count: usize,
+
+    /// Whether a mid-circuit measurement has run on this thread: until
+    /// then no value is tagged, and a step skips the tags.
+    pub tags_live: bool,
+
+    /// The measurement tags of the CMEM cells that hold a tagged value; a
+    /// cell not listed is untagged. Tags do not cross threads: the shared
+    /// region's cells are not listed.
+    pub cmem_tags: BTreeMap<u32, MeasTag>,
+
+    /// The tag the CMEM cells written now take: the executing instruction's
+    /// inputs ([`MeasTag::NONE`] between instructions).
+    pub cmem_write_tag: MeasTag,
+
+    /// How this thread has used mid-circuit measurement outcomes.
+    pub outcome_uses: OutcomeUses,
 }
 
 impl ExecutionContext {
@@ -151,6 +169,10 @@ impl ExecutionContext {
             output_capture: None,
             unhandled_traps: Vec::new(),
             cycle_count: 0,
+            tags_live: false,
+            cmem_tags: BTreeMap::new(),
+            cmem_write_tag: MeasTag::NONE,
+            outcome_uses: OutcomeUses::default(),
             program,
         };
         ctx.resolve_labels();
@@ -320,6 +342,9 @@ impl ExecutionContext {
         if let Some(ref sm) = self.shared_memory
             && sm.contains(addr)
         {
+            if self.cmem_write_tag.is_measured() {
+                self.outcome_uses.count(UseKind::Output);
+            }
             if self.in_atomic_section {
                 sm.write(addr, val).ok_or(CqamError::SharedMemoryViolation {
                     address: addr,
@@ -334,7 +359,32 @@ impl ExecutionContext {
             return Ok(());
         }
         self.cmem.store(addr, val);
+        if self.cmem_write_tag.is_measured() {
+            self.cmem_tags.insert(addr, self.cmem_write_tag);
+        } else if !self.cmem_tags.is_empty() {
+            self.cmem_tags.remove(&addr);
+        }
         Ok(())
+    }
+
+    /// The join of the tags of the `cells` CMEM cells from `addr`.
+    pub fn cmem_tag(&self, addr: u32, cells: u32) -> MeasTag {
+        if self.cmem_tags.is_empty() {
+            return MeasTag::NONE;
+        }
+        let end = addr.saturating_add(cells);
+        self.cmem_tags.range(addr..end).map(|(_, tag)| *tag).collect()
+    }
+
+    /// Set the tag every value written from now on takes: registers, flags
+    /// and CMEM cells.
+    pub fn set_write_tag(&mut self, tag: MeasTag) {
+        self.iregs.set_write_tag(tag);
+        self.fregs.set_write_tag(tag);
+        self.zregs.set_write_tag(tag);
+        self.hregs.set_write_tag(tag);
+        self.psw.write_tag = tag;
+        self.cmem_write_tag = tag;
     }
 
     /// Load an f64 from classical memory (stored as bit-cast i64).

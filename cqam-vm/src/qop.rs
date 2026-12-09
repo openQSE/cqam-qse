@@ -13,6 +13,7 @@ use cqam_core::quantum_backend::{
     KernelParams, ObserveResult, QOpResult, QRegHandle, QuantumBackend, RegisterOp,
 };
 use cqam_core::register::{HybridValue, RegFile};
+use cqam_core::tag::MeasTag;
 use cqam_sim::complex::C64;
 
 // =============================================================================
@@ -149,7 +150,7 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
                 ObserveResult::DeviceDist(dist) => HybridValue::DeviceDist(dist),
                 ObserveResult::Prob(p) => HybridValue::Float(p),
                 ObserveResult::Sample(k) => {
-                    ctx.psw.zf = k == 0;
+                    ctx.psw.set_zf(k == 0);
                     HybridValue::Int(k)
                 }
             };
@@ -358,13 +359,18 @@ pub fn execute_qop<B: QuantumBackend + ?Sized>(
             let (new_handle, meas) = backend.measure_qubit(handle, qubit)?;
             // Old handle consumed by measure_qubit
 
+            // The outcome, and zf from it, are tagged with this cycle.
+            let inputs = ctx.iregs.write_tag();
+            ctx.tags_live = true;
+            ctx.set_write_tag(inputs.join(MeasTag::outcome(ctx.cycle_count, true)));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
             finish_qop(ctx, meas.purity, (false, false, false));
             ctx.psw.mark_decohered();
             ctx.psw.mark_collapsed();
-            ctx.psw.zf = meas.outcome == 0;
+            ctx.psw.set_zf(meas.outcome == 0);
+            ctx.set_write_tag(inputs);
             Ok(())
         }
 

@@ -245,6 +245,27 @@ physical basis and is not supported by the ISA.
 - **Deterministic measurement:** `measure_deterministic()` returns argmax of
   |alpha_k|^2 or rho_kk (for testing only; not exposed as an ISA instruction).
 
+**Measurement tags.** A `qmeas` outcome, and the zf it sets, carry a tag:
+the cycle of the measurement. Every R, F, Z and H register, the flags zf,
+nf, of and pf, and every CMEM cell carry a tag, and a value an instruction
+writes takes the join of the tags of what the instruction read: its source
+registers, the flags it tests, the CMEM cells it loads, and the registers
+an `ecall` prints. The join keeps the latest measurement cycle. A table an
+instruction reads at an address it computes (a kernel's, `qcustom`'s,
+`qmixed`'s, `qprepsm`'s, `hreduce expct`'s) counts as reading every tagged
+cell. Writes by the host, between instructions, are untagged, and tags do
+not cross threads. An outcome from `qobserve` is not tagged: the
+observation ends the register's circuit, so a branch on it needs no
+feedback within a circuit.
+
+An instruction that reads a tagged value and acts on it outside the
+classical registers is a use of an outcome, counted by kind: a branch
+(`jif`, `jgt`, `jle`, `jmpf`, `jmpfn`), a quantum operation (an operand or
+a table from an outcome: feedback into the state), an output (an `ecall`,
+or a store to shared memory), or a memory access at an address from an
+outcome. These are what a QPU must do in real time, while the circuit
+runs, to run the program as written.
+
 ### 6.3 Fidelity Metrics
 
 Fidelity metrics are computed on `DensityMatrix` (Mixed registers). Pure

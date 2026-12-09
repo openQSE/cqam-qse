@@ -12,6 +12,7 @@ mod flag_semantics;
 mod histogram_fmt;
 mod hybrid_tests;
 mod interrupt_tests;
+mod measurement_tags;
 mod psw_tests;
 mod qop_tests;
 mod qpreps_tests;

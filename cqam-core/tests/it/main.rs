@@ -15,3 +15,4 @@ mod qpreps_parser_tests;
 mod reference_tables;
 mod register_tests;
 mod symbols;
+mod tag_tests;

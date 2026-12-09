@@ -113,6 +113,24 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// Every register an instruction reads is one of its registers: the
+    /// measurement tags' inputs are among the operands.
+    #[test]
+    fn sources_are_operands((_word, instruction) in instruction_word()) {
+        let registers = instruction.registers();
+        let mut stray = Vec::new();
+        instruction.for_each_source(|file, index| {
+            if !registers.contains(&(file, index)) {
+                stray.push((file, index));
+            }
+        });
+        prop_assert!(stray.is_empty(), "{:?} reads {:?}", instruction, stray);
+    }
+}
+
 /// The instructions of decoded words, without labels (decoded labels are
 /// `_L<id>`, which may repeat), each `@N` target moved inside the program
 /// (its end included).

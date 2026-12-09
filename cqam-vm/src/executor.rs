@@ -170,14 +170,14 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::ILdi { dst, imm } => {
             let result = *imm as i64;
             ctx.iregs.set(*dst, result)?;
-            ctx.psw.zf = result == 0;
+            ctx.psw.set_zf(result == 0);
         }
 
         Instruction::ILdm { dst, addr } => {
             let addr = cmem_address(i64::from(*addr), 1, "ILDM")?;
             let result = ctx.cmem_load(addr);
             ctx.iregs.set(*dst, result)?;
-            ctx.psw.zf = result == 0;
+            ctx.psw.set_zf(result == 0);
         }
 
         Instruction::IStr { src, addr } => {
@@ -195,8 +195,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let result = if a == b { 1i64 } else { 0 };
             ctx.iregs.set(*dst, result)?;
             ctx.psw.update_from_predicate(result != 0);
-            ctx.psw.zf = a == b;
-            ctx.psw.nf = a < b;
+            ctx.psw.set_zf(a == b);
+            ctx.psw.set_nf(a < b);
         }
 
         Instruction::ILt { dst, lhs, rhs } => {
@@ -205,8 +205,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let result = if a < b { 1i64 } else { 0 };
             ctx.iregs.set(*dst, result)?;
             ctx.psw.update_from_predicate(result != 0);
-            ctx.psw.zf = a == b;
-            ctx.psw.nf = a < b;
+            ctx.psw.set_zf(a == b);
+            ctx.psw.set_nf(a < b);
         }
 
         Instruction::IGt { dst, lhs, rhs } => {
@@ -215,8 +215,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let result = if a > b { 1i64 } else { 0 };
             ctx.iregs.set(*dst, result)?;
             ctx.psw.update_from_predicate(result != 0);
-            ctx.psw.zf = a == b;
-            ctx.psw.nf = a < b;
+            ctx.psw.set_zf(a == b);
+            ctx.psw.set_nf(a < b);
         }
 
         Instruction::ICmp { lhs, rhs } => {
@@ -267,14 +267,14 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::FLdi { dst, imm } => {
             let result = *imm as f64;
             ctx.fregs.set(*dst, result)?;
-            ctx.psw.zf = result == 0.0;
+            ctx.psw.set_zf(result == 0.0);
         }
 
         Instruction::FLdm { dst, addr } => {
             let addr = cmem_address(i64::from(*addr), 1, "FLDM")?;
             let result = ctx.cmem_load_f64(addr);
             ctx.fregs.set(*dst, result)?;
-            ctx.psw.zf = result == 0.0;
+            ctx.psw.set_zf(result == 0.0);
         }
 
         Instruction::FStr { src, addr } => {
@@ -289,8 +289,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let result = if a == b { 1i64 } else { 0 };
             ctx.iregs.set(*dst, result)?;
             ctx.psw.update_from_predicate(result != 0);
-            ctx.psw.zf = a == b;
-            ctx.psw.nf = a < b;
+            ctx.psw.set_zf(a == b);
+            ctx.psw.set_nf(a < b);
         }
 
         Instruction::FLt { dst, lhs, rhs } => {
@@ -299,8 +299,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let result = if a < b { 1i64 } else { 0 };
             ctx.iregs.set(*dst, result)?;
             ctx.psw.update_from_predicate(result != 0);
-            ctx.psw.zf = a == b;
-            ctx.psw.nf = a < b;
+            ctx.psw.set_zf(a == b);
+            ctx.psw.set_nf(a < b);
         }
 
         Instruction::FGt { dst, lhs, rhs } => {
@@ -309,8 +309,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let result = if a > b { 1i64 } else { 0 };
             ctx.iregs.set(*dst, result)?;
             ctx.psw.update_from_predicate(result != 0);
-            ctx.psw.zf = a == b;
-            ctx.psw.nf = a < b;
+            ctx.psw.set_zf(a == b);
+            ctx.psw.set_nf(a < b);
         }
 
         // =====================================================================
@@ -356,14 +356,14 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::ZLdi { dst, imm_re, imm_im } => {
             let (re, im) = (*imm_re as f64, *imm_im as f64);
             ctx.zregs.set(*dst, C64(re, im))?;
-            ctx.psw.zf = re == 0.0 && im == 0.0;
+            ctx.psw.set_zf(re == 0.0 && im == 0.0);
         }
 
         Instruction::ZLdm { dst, addr } => {
             let addr = cmem_address(i64::from(*addr), 2, "ZLDM")?;
             let C64(re, im) = ctx.cmem_load_c64(addr);
             ctx.zregs.set(*dst, C64(re, im))?;
-            ctx.psw.zf = re == 0.0 && im == 0.0;
+            ctx.psw.set_zf(re == 0.0 && im == 0.0);
         }
 
         Instruction::ZStr { src, addr } => {
@@ -380,7 +380,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let addr = cmem_address(raw_addr, 1, "ILDX")?;
             let result = ctx.cmem_load(addr);
             ctx.iregs.set(*dst, result)?;
-            ctx.psw.zf = result == 0;
+            ctx.psw.set_zf(result == 0);
         }
 
         Instruction::IStrx { src, addr_reg } => {
@@ -395,7 +395,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let addr = cmem_address(raw_addr, 1, "FLDX")?;
             let result = ctx.cmem_load_f64(addr);
             ctx.fregs.set(*dst, result)?;
-            ctx.psw.zf = result == 0.0;
+            ctx.psw.set_zf(result == 0.0);
         }
 
         Instruction::FStrx { src, addr_reg } => {
@@ -410,7 +410,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let addr = cmem_address(raw_addr, 2, "ZLDX")?;
             let C64(re, im) = ctx.cmem_load_c64(addr);
             ctx.zregs.set(*dst, C64(re, im))?;
-            ctx.psw.zf = re == 0.0 && im == 0.0;
+            ctx.psw.set_zf(re == 0.0 && im == 0.0);
         }
 
         Instruction::ZStrx { src, addr_reg } => {
@@ -427,29 +427,29 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             let ival = ctx.iregs.get(*src_i)?;
             let result = ival as f64;
             ctx.fregs.set(*dst_f, result)?;
-            ctx.psw.zf = result == 0.0;
-            ctx.psw.of = (result as i64) != ival; // precision loss
+            ctx.psw.set_zf(result == 0.0);
+            ctx.psw.set_of((result as i64) != ival); // precision loss
         }
 
         Instruction::CvtFI { dst_i, src_f } => {
             let fval = ctx.fregs.get(*src_f)?;
             let result = fval as i64;
             ctx.iregs.set(*dst_i, result)?;
-            ctx.psw.zf = result == 0;
-            ctx.psw.of = (result as f64) != fval; // truncation
+            ctx.psw.set_zf(result == 0);
+            ctx.psw.set_of((result as f64) != fval); // truncation
         }
 
         Instruction::CvtFZ { dst_z, src_f } => {
             let result = ctx.fregs.get(*src_f)?;
             ctx.zregs.set(*dst_z, C64(result, 0.0))?;
-            ctx.psw.zf = result == 0.0;
+            ctx.psw.set_zf(result == 0.0);
         }
 
         Instruction::CvtZF { dst_f, src_z } => {
             let C64(re, im) = ctx.zregs.get(*src_z)?;
             ctx.fregs.set(*dst_f, re)?;
-            ctx.psw.zf = re == 0.0;
-            ctx.psw.of = im != 0.0; // imaginary part discarded
+            ctx.psw.set_zf(re == 0.0);
+            ctx.psw.set_of(im != 0.0); // imaginary part discarded
         }
 
         // =====================================================================
@@ -458,15 +458,15 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         Instruction::ICCfg { dst } => {
             let n = ctx.thread_count;
             ctx.iregs.set(*dst, n as i64)?;
-            ctx.psw.zf = n == 0;
-            ctx.psw.nf = false;
+            ctx.psw.set_zf(n == 0);
+            ctx.psw.set_nf(false);
         }
 
         Instruction::ITid { dst } => {
             let tid = ctx.thread_id;
             ctx.iregs.set(*dst, tid as i64)?;
-            ctx.psw.zf = tid == 0;
-            ctx.psw.nf = false;
+            ctx.psw.set_zf(tid == 0);
+            ctx.psw.set_nf(false);
         }
 
         Instruction::IQCfg { dst } => {
@@ -477,8 +477,8 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
                 ctx.iregs.set(*dst, 0)?;
             } else {
                 ctx.iregs.set(*dst, n as i64)?;
-                ctx.psw.zf = false;
-                ctx.psw.nf = false;
+                ctx.psw.set_zf(false);
+                ctx.psw.set_nf(false);
             }
         }
 

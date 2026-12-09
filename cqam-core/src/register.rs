@@ -10,6 +10,7 @@ use crate::constants::{COMPLEX_REG_COUNT, FLOAT_REG_COUNT, H_REG_COUNT, INT_REG_
 use crate::error::CqamError;
 use crate::instruction::FileSel;
 use crate::shot::ShotHistogram;
+use crate::tag::MeasTag;
 use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
@@ -101,14 +102,25 @@ impl RegisterValue for HybridValue {
 /// `N` registers holding `T`, all `T::default()` to start. Reads and writes
 /// check the index: one past the end is
 /// [`CqamError::RegisterOutOfBounds`], naming `T::FILE`.
+///
+/// Each register also carries a [`MeasTag`]: a write gives the register the
+/// file's write tag, which the VM sets to the tag of the executing
+/// instruction's inputs (and leaves [`MeasTag::NONE`] between
+/// instructions).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Registers<T, const N: usize> {
     regs: [T; N],
+    tags: [MeasTag; N],
+    write_tag: MeasTag,
 }
 
 impl<T: RegisterValue, const N: usize> Default for Registers<T, N> {
     fn default() -> Self {
-        Self { regs: std::array::from_fn(|_| T::default()) }
+        Self {
+            regs: std::array::from_fn(|_| T::default()),
+            tags: [MeasTag::NONE; N],
+            write_tag: MeasTag::NONE,
+        }
     }
 }
 
@@ -128,11 +140,27 @@ impl<T: RegisterValue, const N: usize> Registers<T, N> {
         self.regs.get(idx as usize).ok_or(Self::out_of_bounds(idx))
     }
 
-    /// Write register `idx`.
+    /// Write register `idx`; it takes the write tag.
     pub fn set(&mut self, idx: u8, val: T) -> Result<(), CqamError> {
         let reg = self.regs.get_mut(idx as usize).ok_or(Self::out_of_bounds(idx))?;
         *reg = val;
+        self.tags[idx as usize] = self.write_tag;
         Ok(())
+    }
+
+    /// Register `idx`'s tag ([`MeasTag::NONE`] past the end).
+    pub fn tag(&self, idx: u8) -> MeasTag {
+        self.tags.get(idx as usize).copied().unwrap_or_default()
+    }
+
+    /// The tag the registers written from now on take.
+    pub fn write_tag(&self) -> MeasTag {
+        self.write_tag
+    }
+
+    /// Set the tag the registers written from now on take.
+    pub fn set_write_tag(&mut self, tag: MeasTag) {
+        self.write_tag = tag;
     }
 
     /// The registers, in order.

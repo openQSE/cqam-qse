@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::ProcId;
+use cqam_core::register::RegFile;
 
 use crate::context::ExecutionContext;
 
@@ -117,6 +118,65 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
 ///
 /// The string must lie within CMEM: 0 <= R0 and R0 + R1 <= CMEM size.
 fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
+    let mut output = String::new();
+    for piece in pieces(&format_bytes(ctx)?) {
+        match piece {
+            Piece::Byte(b) => output.push(b as char),
+            Piece::Int(r) => {
+                if let Ok(v) = ctx.iregs.get(r) {
+                    output.push_str(&format!("{}", v));
+                }
+            }
+            Piece::Float(r, precision) => {
+                if let Ok(v) = ctx.fregs.get(r) {
+                    match precision {
+                        Some(_) => output.push_str(&format_float(v, precision)),
+                        None => output.push_str(&format!("{}", v)),
+                    }
+                }
+            }
+            Piece::Cmpx(r, precision) => {
+                if let Ok(C64(re, im)) = ctx.zregs.get(r) {
+                    output.push_str(&format_complex(re, im, precision));
+                }
+            }
+        }
+    }
+    Ok(output)
+}
+
+/// The registers an `ecall` reads that its instruction does not name: the
+/// ones `print_str`'s specifiers take, `print_cmpx`'s Z register,
+/// `print_hist`'s H register, and every R and F register for `dump_regs`.
+/// Nothing for a string or a register index the `ecall` would refuse.
+pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, u8)> {
+    let indexed = |file: RegFile| {
+        let index = ctx.iregs.get(0).ok().and_then(|v| u8::try_from(v).ok());
+        index.map(|i| vec![(file, i)]).unwrap_or_default()
+    };
+    match proc_id {
+        ProcId::PrintStr => format_bytes(ctx)
+            .map(|fmt| {
+                pieces(&fmt)
+                    .into_iter()
+                    .filter_map(|piece| match piece {
+                        Piece::Byte(_) => None,
+                        Piece::Int(r) => Some((RegFile::R, r)),
+                        Piece::Float(r, _) => Some((RegFile::F, r)),
+                        Piece::Cmpx(r, _) => Some((RegFile::Z, r)),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ProcId::PrintCmpx => indexed(RegFile::Z),
+        ProcId::PrintHist => indexed(RegFile::H),
+        ProcId::DumpRegs => (0..16).flat_map(|r| [(RegFile::R, r), (RegFile::F, r)]).collect(),
+        ProcId::PrintInt | ProcId::PrintFloat | ProcId::PrintChar => vec![],
+    }
+}
+
+/// `print_str`'s string: the R1 cells from CMEM address R0, one byte each.
+fn format_bytes(ctx: &ExecutionContext) -> Result<Vec<u8>, CqamError> {
     let base = ctx.iregs.get(0)?;
     let len = ctx.iregs.get(1)?;
     let cmem_size = CMEM_SIZE as i64;
@@ -129,62 +189,58 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
             ),
         });
     }
-    let fmt: Vec<u8> = (base..base + len).map(|addr| ctx.cmem.load(addr as u32) as u8).collect();
+    Ok((base..base + len).map(|addr| ctx.cmem.load(addr as u32) as u8).collect())
+}
 
+/// A piece of a `print_str` string: a byte to print as it is, or a
+/// specifier and the register it prints, with its precision.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Piece {
+    Byte(u8),
+    Int(u8),
+    Float(u8, Option<usize>),
+    Cmpx(u8, Option<usize>),
+}
+
+/// The pieces of `print_str` string `fmt`. `%d` takes R2, R3, ...; `%f`
+/// F1, F2, ...; `%c` Z0, Z1, ...; `%%` is a `%`, and `%` before any other
+/// byte is printed as it is, with the byte.
+fn pieces(fmt: &[u8]) -> Vec<Piece> {
     let mut int_cursor = 2u8;
     let mut float_cursor = 1u8;
     let mut cmpx_cursor = 0u8;
-    let mut output = String::new();
+    let next = |cursor: &mut u8| {
+        let r = *cursor;
+        *cursor = cursor.saturating_add(1);
+        r
+    };
+    let mut out = Vec::new();
     let mut i = 0;
     while i < fmt.len() {
         if fmt[i] == b'%' && i + 1 < fmt.len() {
             if let Some((precision, spec, used)) = precise_spec(&fmt[i + 1..]) {
-                if spec == b'f' {
-                    if let Ok(v) = ctx.fregs.get(float_cursor) {
-                        output.push_str(&format_float(v, Some(precision)));
-                    }
-                    float_cursor += 1;
+                out.push(if spec == b'f' {
+                    Piece::Float(next(&mut float_cursor), Some(precision))
                 } else {
-                    if let Ok(C64(re, im)) = ctx.zregs.get(cmpx_cursor) {
-                        output.push_str(&format_complex(re, im, Some(precision)));
-                    }
-                    cmpx_cursor += 1;
-                }
+                    Piece::Cmpx(next(&mut cmpx_cursor), Some(precision))
+                });
                 i += 1 + used;
                 continue;
             }
             match fmt[i + 1] {
-                b'd' => {
-                    if let Ok(v) = ctx.iregs.get(int_cursor) {
-                        output.push_str(&format!("{}", v));
-                    }
-                    int_cursor += 1;
-                }
-                b'f' => {
-                    if let Ok(v) = ctx.fregs.get(float_cursor) {
-                        output.push_str(&format!("{}", v));
-                    }
-                    float_cursor += 1;
-                }
-                b'c' => {
-                    if let Ok(C64(re, im)) = ctx.zregs.get(cmpx_cursor) {
-                        output.push_str(&format_complex(re, im, None));
-                    }
-                    cmpx_cursor += 1;
-                }
-                b'%' => output.push('%'),
-                other => {
-                    output.push('%');
-                    output.push(other as char);
-                }
+                b'd' => out.push(Piece::Int(next(&mut int_cursor))),
+                b'f' => out.push(Piece::Float(next(&mut float_cursor), None)),
+                b'c' => out.push(Piece::Cmpx(next(&mut cmpx_cursor), None)),
+                b'%' => out.push(Piece::Byte(b'%')),
+                other => out.extend([Piece::Byte(b'%'), Piece::Byte(other)]),
             }
             i += 2;
         } else {
-            output.push(fmt[i] as char);
+            out.push(Piece::Byte(fmt[i]));
             i += 1;
         }
     }
-    Ok(output)
+    out
 }
 
 /// A `.N` precision at the start of `rest`, then `f` or `c`: N, the

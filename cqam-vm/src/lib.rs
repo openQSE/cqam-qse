@@ -68,4 +68,5 @@ pub mod qop;
 pub mod resource;
 pub mod step;
 mod sync;
+pub mod tags;
 pub mod thread_pool;

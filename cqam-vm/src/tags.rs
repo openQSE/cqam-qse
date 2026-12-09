@@ -1,0 +1,156 @@
+//! Measurement tags at run time: the tag of what an instruction reads, and
+//! the uses a program makes of mid-circuit measurement outcomes.
+//!
+//! A `qmeas` outcome is tagged with the cycle it was measured at (see
+//! [`cqam_core::tag`]). Before each instruction, [`step`](crate::step::step)
+//! joins the tags of everything the instruction reads ([`input_tag`]) and
+//! makes it the tag of everything the instruction writes; between
+//! instructions the write tag is [`MeasTag::NONE`], so the host's own
+//! writes are untagged. An instruction that reads a tagged value and acts
+//! on it outside the classical registers is a *use* of an outcome
+//! ([`UseKind`]): a branch, a quantum operation (feedback into the state),
+//! an output, or a memory access at a tagged address. Uses are counted in
+//! [`OutcomeUses`]; they are what a QPU must support in real time to run
+//! the program as written.
+
+use cqam_core::instruction::{InstrClass, Instruction, ProcId, ReduceFn};
+use cqam_core::register::RegFile;
+use cqam_core::tag::MeasTag;
+
+use crate::context::ExecutionContext;
+use crate::ecall;
+
+/// What an instruction does with a mid-circuit measurement outcome it reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseKind {
+    /// A branch decided by an outcome: `jif`, `jgt`, `jle`, `jmpf`,
+    /// `jmpfn`.
+    Branch,
+    /// A quantum operation with an operand from an outcome (a mask, a
+    /// qubit, an angle, a count, a table): feedback into the state.
+    Quantum,
+    /// An outcome leaves the thread: an `ecall`, or a store to shared
+    /// memory.
+    Output,
+    /// A load or store at an address computed from an outcome.
+    Address,
+}
+
+/// How a thread has used mid-circuit measurement outcomes: the number of
+/// instructions of each [`UseKind`] that read a tagged value.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OutcomeUses {
+    /// Branches decided by an outcome.
+    pub branches: u64,
+    /// Quantum operations with an operand from an outcome.
+    pub quantum: u64,
+    /// Outputs of an outcome.
+    pub outputs: u64,
+    /// Memory accesses at an address from an outcome.
+    pub addresses: u64,
+}
+
+impl OutcomeUses {
+    /// Count one use of `kind`.
+    pub fn count(&mut self, kind: UseKind) {
+        match kind {
+            UseKind::Branch => self.branches += 1,
+            UseKind::Quantum => self.quantum += 1,
+            UseKind::Output => self.outputs += 1,
+            UseKind::Address => self.addresses += 1,
+        }
+    }
+
+    /// All the uses.
+    pub fn total(&self) -> u64 {
+        self.branches + self.quantum + self.outputs + self.addresses
+    }
+}
+
+/// The tag of register `index` of `file` (Q registers hold no classical
+/// value: [`MeasTag::NONE`]).
+pub fn register_tag(ctx: &ExecutionContext, file: RegFile, index: u8) -> MeasTag {
+    match file {
+        RegFile::R => ctx.iregs.tag(index),
+        RegFile::F => ctx.fregs.tag(index),
+        RegFile::Z => ctx.zregs.tag(index),
+        RegFile::H => ctx.hregs.tag(index),
+        RegFile::Q => MeasTag::NONE,
+    }
+}
+
+/// The join of the tags of everything `instr` reads in `ctx`: its source
+/// registers, the registers an `ecall` chooses, the flags it tests, and
+/// the CMEM cells it reads.
+pub fn input_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
+    let mut tag = MeasTag::NONE;
+    instr.for_each_source(|file, index| tag = tag.join(register_tag(ctx, file, index)));
+    instr.for_each_flag_read(|flag| tag = tag.join(ctx.psw.flag_tag(flag)));
+    if let Instruction::Ecall { proc_id } = instr {
+        for (file, index) in ecall::registers_read(ctx, *proc_id) {
+            tag = tag.join(register_tag(ctx, file, index));
+        }
+    }
+    tag.join(memory_tag(ctx, instr))
+}
+
+/// The join of the tags of the CMEM cells `instr` reads. A table an
+/// instruction reads at an address it computes (a kernel's, `qcustom`'s
+/// matrix, `qmixed`'s states, `qprepsm`'s angles, `hreduce expct`'s
+/// eigenvalues) is taken to be anywhere: the join of every tagged cell.
+fn memory_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
+    if ctx.cmem_tags.is_empty() {
+        return MeasTag::NONE;
+    }
+    let indexed = |addr_reg: u8, cells: u32| {
+        let addr = ctx.iregs.get(addr_reg).ok().and_then(|a| u32::try_from(a).ok());
+        addr.map_or(MeasTag::NONE, |addr| ctx.cmem_tag(addr, cells))
+    };
+    match instr {
+        Instruction::ILdm { addr, .. } | Instruction::FLdm { addr, .. } => ctx.cmem_tag(*addr, 1),
+        Instruction::ZLdm { addr, .. } => ctx.cmem_tag(*addr, 2),
+        Instruction::ILdx { addr_reg, .. } | Instruction::FLdx { addr_reg, .. } => {
+            indexed(*addr_reg, 1)
+        }
+        Instruction::ZLdx { addr_reg, .. } => indexed(*addr_reg, 2),
+        Instruction::Ecall { proc_id: ProcId::PrintStr } => {
+            let len = ctx.iregs.get(1).ok().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+            indexed(0, len)
+        }
+        Instruction::QKernel { .. }
+        | Instruction::QCustom { .. }
+        | Instruction::QMixed { .. }
+        | Instruction::QPrepsm { .. }
+        | Instruction::HReduce { func: ReduceFn::Expect, .. } => {
+            ctx.cmem_tags.values().copied().collect()
+        }
+        _ => MeasTag::NONE,
+    }
+}
+
+/// What `instr` does with an outcome when what it reads is tagged `input`:
+/// `None` for an instruction that only computes from it (its result takes
+/// the tag), or for an untagged `input`.
+pub fn use_kind(ctx: &ExecutionContext, instr: &Instruction, input: MeasTag) -> Option<UseKind> {
+    if !input.is_measured() {
+        return None;
+    }
+    match instr {
+        Instruction::Jif { .. }
+        | Instruction::Jgt { .. }
+        | Instruction::Jle { .. }
+        | Instruction::JmpF { .. }
+        | Instruction::JmpFN { .. } => Some(UseKind::Branch),
+        Instruction::Ecall { .. } => Some(UseKind::Output),
+        Instruction::ILdx { addr_reg, .. }
+        | Instruction::FLdx { addr_reg, .. }
+        | Instruction::ZLdx { addr_reg, .. }
+        | Instruction::IStrx { addr_reg, .. }
+        | Instruction::FStrx { addr_reg, .. }
+        | Instruction::ZStrx { addr_reg, .. } => {
+            ctx.iregs.tag(*addr_reg).is_measured().then_some(UseKind::Address)
+        }
+        _ if instr.class() == InstrClass::Quantum => Some(UseKind::Quantum),
+        _ => None,
+    }
+}
