@@ -16,6 +16,7 @@ use crate::resource::ResourceTracker;
 use crate::thread_pool::SharedMemory;
 use cqam_core::complex::C64;
 use cqam_core::config::VmConfig;
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
 use cqam_core::memory::{CMem, QMem};
@@ -49,7 +50,7 @@ pub struct ExecutionContext {
     /// that QPREP, QKERNEL, and QOBSERVE operate on.
     pub qregs: [Option<QRegHandle>; 8],
 
-    /// Classical memory: 65536 cells of i64.
+    /// Classical memory: 2^20 cells of i64.
     pub cmem: CMem,
 
     /// Quantum memory: 256 slots of QRegHandle.
@@ -93,7 +94,7 @@ pub struct ExecutionContext {
     pub in_atomic_section: bool,
 
     /// Shared memory region bounds (base, size). None if no .shared section.
-    pub shared_region: Option<(u16, u16)>,
+    pub shared_region: Option<(u32, u32)>,
 
     /// Reference to shared memory (set during HFORK, None otherwise).
     /// All threads in a parallel region share the same SharedMemory instance.
@@ -172,11 +173,18 @@ impl ExecutionContext {
             self.cmem.load_data(&ds.cells)?;
         }
         if !shared.cells.is_empty() {
+            let end = shared.base as usize + shared.cells.len();
+            if end > CMEM_SIZE {
+                return Err(CqamError::AddressOutOfRange {
+                    instruction: ".shared preload".to_string(),
+                    address: end as i64 - 1,
+                });
+            }
             for (i, &val) in shared.cells.iter().enumerate() {
-                self.cmem.store(shared.base.wrapping_add(i as u16), val);
+                self.cmem.store(shared.base + i as u32, val);
             }
             // VM convention: (base, size).
-            self.shared_region = Some((shared.base, shared.cells.len() as u16));
+            self.shared_region = Some((shared.base, shared.cells.len() as u32));
         }
         Ok(())
     }
@@ -286,7 +294,11 @@ impl ExecutionContext {
     /// If `shared_memory` is set and the address falls within the shared region,
     /// the value is read from shared memory (snapshot outside atomic sections,
     /// live data inside). Otherwise falls back to local CMEM.
-    pub fn cmem_load(&self, addr: u16) -> i64 {
+    ///
+    /// # Panics
+    ///
+    /// If `addr` is not a CMEM address; the executor checks it first.
+    pub fn cmem_load(&self, addr: u32) -> i64 {
         if let Some(ref sm) = self.shared_memory
             && let Some(val) = sm.read(addr, self.in_atomic_section)
         {
@@ -300,7 +312,11 @@ impl ExecutionContext {
     /// If `shared_memory` is set and the address falls within the shared region,
     /// writes are only permitted inside an atomic section (HATMS/HATME).
     /// Returns `Err(CqamError::SharedMemoryViolation)` on illegal writes.
-    pub fn cmem_store(&mut self, addr: u16, val: i64) -> Result<(), CqamError> {
+    ///
+    /// # Panics
+    ///
+    /// If `addr` is not a CMEM address; the executor checks it first.
+    pub fn cmem_store(&mut self, addr: u32, val: i64) -> Result<(), CqamError> {
         if let Some(ref sm) = self.shared_memory
             && sm.contains(addr)
         {
@@ -322,28 +338,28 @@ impl ExecutionContext {
     }
 
     /// Load an f64 from classical memory (stored as bit-cast i64).
-    pub fn cmem_load_f64(&self, addr: u16) -> f64 {
+    pub fn cmem_load_f64(&self, addr: u32) -> f64 {
         f64::from_bits(self.cmem_load(addr) as u64)
     }
 
     /// Store an f64 to classical memory (stored as bit-cast i64).
-    pub fn cmem_store_f64(&mut self, addr: u16, val: f64) -> Result<(), CqamError> {
+    pub fn cmem_store_f64(&mut self, addr: u32, val: f64) -> Result<(), CqamError> {
         self.cmem_store(addr, val.to_bits() as i64)
     }
 
     /// Load a complex number from two consecutive classical memory cells
     /// (real part first).
-    pub fn cmem_load_c64(&self, addr: u16) -> C64 {
+    pub fn cmem_load_c64(&self, addr: u32) -> C64 {
         let re = self.cmem_load_f64(addr);
-        let im = self.cmem_load_f64(addr.wrapping_add(1));
+        let im = self.cmem_load_f64(addr + 1);
         C64(re, im)
     }
 
     /// Store a complex number to two consecutive classical memory cells
     /// (real part first).
-    pub fn cmem_store_c64(&mut self, addr: u16, val: C64) -> Result<(), CqamError> {
+    pub fn cmem_store_c64(&mut self, addr: u32, val: C64) -> Result<(), CqamError> {
         self.cmem_store_f64(addr, val.0)?;
-        self.cmem_store_f64(addr.wrapping_add(1), val.1)
+        self.cmem_store_f64(addr + 1, val.1)
     }
 
     /// Scan the program for Label instructions and populate the label cache.

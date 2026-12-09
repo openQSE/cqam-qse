@@ -11,6 +11,7 @@
 //! value is an error, never a valid value reached by wrapping.
 
 use crate::complex::C64;
+use crate::constants::CMEM_SIZE;
 use crate::error::CqamError;
 use crate::instruction::KernelId;
 use crate::quantum_backend::KernelParams;
@@ -21,9 +22,6 @@ pub const UNIT_MODULUS_TOLERANCE: f64 = 1e-9;
 /// Largest `power` of a controlled kernel: it applies U^(2^power), and
 /// 2^power must fit in a `u64`.
 pub const MAX_CONTROLLED_POWER: u32 = 63;
-
-/// Number of CMEM cells, which bounds a permutation table read from CMEM.
-const CMEM_CELLS: usize = 65536;
 
 /// A kernel invocation with its parameters decoded and validated.
 #[derive(Debug, Clone, PartialEq)]
@@ -316,12 +314,12 @@ fn decode_int(
                 None => (0, num_qubits),
             };
             let size = dimension(count);
-            if size > CMEM_CELLS {
+            if size > CMEM_SIZE {
                 return Err(mismatch(
                     INSTR,
                     format!(
                         "permutation table needs {} entries but CMEM has only {} cells",
-                        size, CMEM_CELLS
+                        size, CMEM_SIZE
                     ),
                 ));
             }

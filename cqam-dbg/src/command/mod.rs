@@ -99,8 +99,8 @@ pub enum UnwatchTarget {
 #[derive(Debug, Clone)]
 pub enum PrintTarget {
     Register(String),
-    CmemAddr(u16),
-    CmemRange(u16, u16),
+    CmemAddr(u32),
+    CmemRange(u32, u32),
 }
 
 /// Subcommand for `info`.

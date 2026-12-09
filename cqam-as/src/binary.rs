@@ -1,16 +1,17 @@
 //! Binary file I/O for the `.cqb` (CQAM Binary) format.
 //!
-//! File layout (v2):
+//! File layout (v3):
 //!   Header   (12 bytes, little-endian)
 //!   Code     (code_length * 4 bytes, little-endian u32 words)
 //!   CQDT     (optional, data cells)
-//!   CQMD     (always present in v2, program metadata)
-//!   CQSH     (optional, shared section cells)
-//!   CQPV     (optional, per-thread private size)
+//!   CQMD     (always present from v2 on, program metadata)
+//!   CQSH     (optional, shared section: u32 base, u32 count, cells)
+//!   CQPV     (optional, per-thread private size, u32)
 //!   CQDB     (optional, debug symbols — must be last)
 //!
 //! Each section appears at most once, in this order; a version 1 file has
-//! only the code and CQDB.
+//! only the code and CQDB. Version 2 has the same sections as version 3,
+//! with a u16 CQSH base and CQPV size.
 
 use std::collections::HashMap;
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -44,8 +45,10 @@ const SHARED_MAGIC: [u8; 4] = *b"CQSH";
 /// Magic bytes for the private section.
 const PRIVATE_MAGIC: [u8; 4] = *b"CQPV";
 
-/// Current binary format version.
-const CQB_VERSION: u16 = 2;
+/// Current binary format version. Version 3 widened the CQSH base and the
+/// CQPV size to u32, for CMEM's 20-bit addresses; versions 1 and 2 still
+/// read, with their u16 fields.
+const CQB_VERSION: u16 = 3;
 
 /// Header size in bytes.
 const HEADER_SIZE: usize = 12;
@@ -60,12 +63,12 @@ const HEADER_SIZE: usize = 12;
 
 /// Write a .cqb binary to a generic writer.
 ///
-/// # Layout (v2)
+/// # Layout (v3)
 ///
 /// ```text
 /// Offset  Size  Field
 /// 0       4     magic = b"CQAM"
-/// 4       2     version = 2 (u16 LE)
+/// 4       2     version = 3 (u16 LE)
 /// 6       2     entry_point (u16 LE)
 /// 8       4     code_length (u32 LE, number of instruction words)
 /// 12      N*4   code words (u32 LE each)
@@ -123,7 +126,7 @@ pub fn write_cqb<W: Write>(
         }
     }
 
-    // -- Metadata section (always written in v2) -----------------------------
+    // -- Metadata section (always written from v2 on) -----------------------
     writer.write_all(&METADATA_MAGIC)?;
     writer.write_all(&[result.metadata.qubits.unwrap_or(0)])?;
     writer.write_all(&result.metadata.threads.unwrap_or(0).to_le_bytes())?;
@@ -217,8 +220,9 @@ pub fn write_cqb_file(path: &Path, result: &Program, include_debug: bool) -> Res
 
 /// Read a .cqb binary from a generic reader.
 ///
-/// Accepts version 1 (legacy, code + optional CQDB) and version 2 (code +
-/// optional CQDT/CQMD/CQSH/CQPV + optional CQDB).  Sections are identified
+/// Accepts version 1 (legacy, code + optional CQDB) and versions 2 and 3
+/// (code + optional CQDT/CQMD/CQSH/CQPV + optional CQDB; version 2 with a
+/// u16 CQSH base and CQPV size).  Sections are identified
 /// by their 4-byte magic tags; the reader loops until EOF.
 ///
 /// Counts in the file are not trusted: memory grows with the bytes actually
@@ -227,10 +231,10 @@ pub fn write_cqb_file(path: &Path, result: &Program, include_debug: bool) -> Res
 /// # Errors
 ///
 /// - `CqamError::InvalidBinary` if the magic bytes are wrong, the version
-///   is not 1 or 2, the file is truncated (1-3 bytes after the last
+///   is not 1 to 3, the file is truncated (1-3 bytes after the last
 ///   section count as a truncated section magic), a section repeats or is
 ///   out of order (CQDT, CQMD, CQSH, CQPV, CQDB; only CQDB in version 1),
-///   or a CQDT/CQSH section does not fit in CMEM.
+///   or a CQDT/CQSH section or the CQPV size does not fit in CMEM.
 /// - `CqamError::IoError` on read failure.
 pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
     // -- Read header (12 bytes) ----------------------------------------------
@@ -250,10 +254,10 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
 
     // Parse header fields
     let version = u16::from_le_bytes([header[4], header[5]]);
-    if !(1..=2).contains(&version) {
+    if !(1..=CQB_VERSION).contains(&version) {
         return Err(CqamError::InvalidBinary(format!(
-            "Unsupported version: {} (supported: 1 and 2)",
-            version
+            "Unsupported version: {} (supported: 1 to {})",
+            version, CQB_VERSION
         )));
     }
 
@@ -273,8 +277,8 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
     let mut data_cells: Vec<i64> = Vec::new();
     let mut metadata = ProgramMetadata::default();
     let mut shared_cells: Vec<i64> = Vec::new();
-    let mut shared_base: u16 = 0;
-    let mut private_size: u16 = 0;
+    let mut shared_base: u32 = 0;
+    let mut private_size: u32 = 0;
     let mut debug_symbols: Vec<(u16, String)> = Vec::new();
 
     // Sections come at most once each, in the order the writer puts them;
@@ -313,11 +317,7 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
             metadata.qubits = if q == 0 { None } else { Some(q) };
             metadata.threads = if t == 0 { None } else { Some(t) };
         } else if magic_buf == SHARED_MAGIC {
-            let mut base_buf = [0u8; 2];
-            reader
-                .read_exact(&mut base_buf)
-                .map_err(|_| CqamError::InvalidBinary("CQSH section truncated at base".into()))?;
-            shared_base = u16::from_le_bytes(base_buf);
+            shared_base = read_address(reader, version, "CQSH section truncated at base")?;
             let mut count_buf = [0u8; 4];
             reader
                 .read_exact(&mut count_buf)
@@ -333,11 +333,13 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
             shared_cells =
                 read_le(reader, num, i64::from_le_bytes, "CQSH section truncated in cells")?;
         } else if magic_buf == PRIVATE_MAGIC {
-            let mut size_buf = [0u8; 2];
-            reader
-                .read_exact(&mut size_buf)
-                .map_err(|_| CqamError::InvalidBinary("CQPV section truncated at size".into()))?;
-            private_size = u16::from_le_bytes(size_buf);
+            private_size = read_address(reader, version, "CQPV section truncated at size")?;
+            if private_size as usize > CMEM_SIZE {
+                return Err(CqamError::InvalidBinary(format!(
+                    "CQPV private size {} is larger than CMEM ({} cells)",
+                    private_size, CMEM_SIZE
+                )));
+            }
         } else if magic_buf == DEBUG_MAGIC {
             // Magic already consumed; read the body directly.
             debug_symbols = read_debug_section_body(reader)?;
@@ -360,6 +362,16 @@ pub fn read_cqb<R: Read>(reader: &mut R) -> Result<Program, CqamError> {
         shared_base,
         private_size,
     })
+}
+
+/// A CMEM address or size: a u32 from version 3 on, a u16 before.
+fn read_address<R: Read>(reader: &mut R, version: u16, truncated: &str) -> Result<u32, CqamError> {
+    let mut buf = [0u8; 4];
+    let width = if version >= 3 { 4 } else { 2 };
+    reader
+        .read_exact(&mut buf[..width])
+        .map_err(|_| CqamError::InvalidBinary(truncated.to_string()))?;
+    Ok(u32::from_le_bytes(buf))
 }
 
 /// The sections after the code, in the order a file must hold them.

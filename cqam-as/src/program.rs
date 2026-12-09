@@ -64,10 +64,10 @@ pub struct Program {
     pub shared_cells: Vec<i64>,
 
     /// Base address of the shared section in CMEM.
-    pub shared_base: u16,
+    pub shared_base: u32,
 
     /// Per-thread private memory size in cells (0 if no `.private` section).
-    pub private_size: u16,
+    pub private_size: u32,
 }
 
 impl Program {

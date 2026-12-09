@@ -139,7 +139,7 @@ pub fn print_report(result: &RunResult, print_state: bool, print_psw: bool, prin
         // -- Classical memory (non-zero cells) --
         println!("\n=== Classical Memory (non-zero) ===");
         for (addr, val) in ctx.cmem.non_zero_entries() {
-            println!("  CMEM[{:5}] = {}", addr, val);
+            println!("  CMEM[{:7}] = {}", addr, val);
         }
 
         // -- Quantum memory (occupied slots) --

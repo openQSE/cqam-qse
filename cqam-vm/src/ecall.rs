@@ -129,7 +129,7 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
             ),
         });
     }
-    let fmt: Vec<u8> = (base..base + len).map(|addr| ctx.cmem.load(addr as u16) as u8).collect();
+    let fmt: Vec<u8> = (base..base + len).map(|addr| ctx.cmem.load(addr as u32) as u8).collect();
 
     let mut int_cursor = 2u8;
     let mut float_cursor = 1u8;
@@ -238,7 +238,7 @@ mod tests {
     fn print_str_expands_format_specifiers() {
         let mut c = ctx();
         for (i, b) in b"n=%d x=%f 100%%".iter().enumerate() {
-            c.cmem.store(10 + i as u16, *b as i64);
+            c.cmem.store(10 + i as u32, *b as i64);
         }
         c.iregs.set(0, 10).unwrap();
         c.iregs.set(1, 15).unwrap();
@@ -252,7 +252,7 @@ mod tests {
         let mut c = ctx();
         let fmt = b"p=%.3f q=%.0f z=%.2c r=%f %.f %.4x";
         for (i, b) in fmt.iter().enumerate() {
-            c.cmem.store(10 + i as u16, *b as i64);
+            c.cmem.store(10 + i as u32, *b as i64);
         }
         c.iregs.set(0, 10).unwrap();
         c.iregs.set(1, fmt.len() as i64).unwrap();

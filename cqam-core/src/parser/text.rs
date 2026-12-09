@@ -250,14 +250,14 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             "ILDI",
             line_num,
         ),
-        "ILDM" => parse_reg_u16(
+        "ILDM" => parse_reg_addr(
             &ops,
             RegFile::R,
             |dst, addr| Instruction::ILdm { dst, addr },
             "ILDM",
             line_num,
         ),
-        "ISTR" => parse_reg_u16(
+        "ISTR" => parse_reg_addr(
             &ops,
             RegFile::R,
             |src, addr| Instruction::IStr { src, addr },
@@ -336,14 +336,14 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             "FLDI",
             line_num,
         ),
-        "FLDM" => parse_reg_u16(
+        "FLDM" => parse_reg_addr(
             &ops,
             RegFile::F,
             |dst, addr| Instruction::FLdm { dst, addr },
             "FLDM",
             line_num,
         ),
-        "FSTR" => parse_reg_u16(
+        "FSTR" => parse_reg_addr(
             &ops,
             RegFile::F,
             |src, addr| Instruction::FStr { src, addr },
@@ -408,14 +408,14 @@ fn parse_code_at(line: &str, line_num: usize, warnings: &mut Vec<ParseWarning>) 
             let imm_im = o.value(2, "imaginary immediate", parse_i8)?;
             Ok(Instruction::ZLdi { dst, imm_re, imm_im })
         }
-        "ZLDM" => parse_reg_u16(
+        "ZLDM" => parse_reg_addr(
             &ops,
             RegFile::Z,
             |dst, addr| Instruction::ZLdm { dst, addr },
             "ZLDM",
             line_num,
         ),
-        "ZSTR" => parse_reg_u16(
+        "ZSTR" => parse_reg_addr(
             &ops,
             RegFile::Z,
             |src, addr| Instruction::ZStr { src, addr },

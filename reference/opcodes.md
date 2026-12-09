@@ -19,7 +19,7 @@ decode error at that word's address.
 | RRS | `[opcode:8][dst:4][src:4][amt:6][_:10]` | `ishl`, `ishr` |
 | RI | `[opcode:8][dst:4][_:4][imm16:16]` | `ildi`, `fldi`, `icmpi` (the register compared in dst) |
 | ZI | `[opcode:8][dst:4][_:4][re:8][im:8]` | `zldi` |
-| RA | `[opcode:8][reg:4][_:4][addr16:16]` | Memory load/store |
+| RA | `[opcode:8][reg:4][addr20:20]` | Memory load/store |
 | J | `[opcode:8][addr24:24]` | `jmp`, `call`, `jgt`, `jle` |
 | JR | `[opcode:8][pred:4][_:4][addr16:16]` | `jif`, `jmpf`, `jmpfn`, `setiv` |
 | QP | `[opcode:8][dst_q:3][dist:3][_:18]` | `qprep` |

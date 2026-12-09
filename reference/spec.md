@@ -44,7 +44,7 @@ Design philosophy:
 
 | Bank | Address Type | Size | Element Type | Description |
 |------|-------------|------|--------------|-------------|
-| CMEM | u16 | 65536 cells | i64 | Classical memory, heap-allocated |
+| CMEM | 20 bits | 2^20 cells | i64 | Classical memory, in 4096-cell pages allocated on first write |
 | QMEM | u8 | 256 slots | Option\<QRegHandle\> | Quantum memory (teleportation semantics) |
 
 CMEM is accessed by `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` and their
@@ -337,7 +337,7 @@ are silently ignored.
 | `qptrace` | Partial trace: Q[dst] = Tr_B(Q[src]); num_qubits_a=R[reg]; Q[src] is consumed unless dst = src; always Mixed. |
 | `qreset` | Reset one qubit to |0>: measure the qubit; if outcome=1, apply X to flip. Q[dst] receives the result; Q[src] is consumed unless dst = src. |
 | `qtensor` | Tensor product: Q[dst] = Q[src0] tensor Q[src1]; both sources are consumed. |
-| `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 7 qubits); otherwise an error. |
+| `qcustom` | Custom unitary: Q[dst] = U * Q[src] * U†; U read from CMEM[R[base_addr_reg]], dim from R[dim_reg]. dim must equal Q[src]'s dimension, and U's 2 * dim * dim cells must fit in CMEM (at most 9 qubits); otherwise an error. |
 
 ## 7. Float Math Instructions
 
@@ -536,7 +536,7 @@ where:
 - `Z : [0..15] -> C` -- complex register file (pairs of f64)
 - `Q : [0..7] -> QuantumRegister | NULL` -- quantum register file
 - `H : [0..7] -> HybridValue | EMPTY` -- hybrid register file
-- `CMEM : [0..65535] -> Z` -- classical memory (64-bit cells)
+- `CMEM : [0..2^20 - 1] -> Z` -- classical memory (64-bit cells)
 - `QMEM : [0..255] -> QuantumRegister | NULL` -- quantum memory (consume-on-use)
 - `PSW : PSW_State` -- program status word (all flags)
 - `CS : List<N>` -- call stack (return addresses)

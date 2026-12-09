@@ -120,7 +120,7 @@ fn parse_data_cells(
 
         // Data directives
         let cells_before = ds.cells.len();
-        let mut logical_count: Option<u16> = None;
+        let mut logical_count: Option<u32> = None;
 
         if let Some(rest) = strip_prefix_ignore_case(line, ".org") {
             // .org N — advance allocation pointer to address N
@@ -159,7 +159,7 @@ fn parse_data_cells(
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".c64") {
             let combined = continued_list(rest, lines, &mut i, subst, &ds)?;
             let n = parse_c64_directive(&combined, line_num, &mut ds.cells)?;
-            logical_count = Some(n as u16);
+            logical_count = Some(n as u32);
         } else if let Some(rest) = strip_prefix_ignore_case(line, ".qstate") {
             // .qstate re_alpha, im_alpha, re_beta, im_beta
             // Produces exactly 4 CMEM cells. Validates normalization at assembly time.
@@ -226,14 +226,16 @@ fn parse_data_cells(
         // Register the pending label at this base address
         if let Some((name, _)) = pending_label.take() {
             let len = ds.cells.len() - cells_before;
-            let (Ok(base_addr), Ok(count)) = (
-                u16::try_from(cells_before),
-                u16::try_from(logical_count.map_or(len, usize::from)),
+            // A label names a cell: one past the last (an empty directive
+            // at the end of CMEM) is refused.
+            let (Some(base_addr), Ok(count)) = (
+                u32::try_from(cells_before).ok().filter(|&base| (base as usize) < CMEM_SIZE),
+                u32::try_from(logical_count.map_or(len, |n| n as usize)),
             ) else {
                 return Err(CqamError::ParseError {
                     line: line_num,
                     message: format!(
-                        "label '{}' at address {} with {} cells does not fit 16-bit CMEM addresses",
+                        "label '{}' at address {} with {} cells does not fit CMEM addresses",
                         name, cells_before, len
                     ),
                 });
@@ -400,7 +402,7 @@ pub(crate) fn parse_shared_section(
     let (mut ds, first_data_addr, declared) = parse_data_cells(lines, subst)?;
     // No data at all (only `.org`): an empty region at the final position.
     let base = first_data_addr.unwrap_or(ds.cells.len());
-    let base = u16::try_from(base).map_err(|_| CqamError::ParseError {
+    let base = u32::try_from(base).map_err(|_| CqamError::ParseError {
         line: lines[0].0,
         message: format!(".shared base address {} exceeds CMEM", base),
     })?;
@@ -445,11 +447,11 @@ pub(crate) fn parse_private_section(lines: &[(usize, &str)]) -> Result<PrivateSe
 
         if let Some(rest) = strip_prefix_ignore_case(line, ".size") {
             let rest = rest.trim();
-            let n: u16 = rest.parse().map_err(|_| CqamError::ParseError {
+            let n = rest.parse().ok().filter(|&n: &u32| n as usize <= CMEM_SIZE);
+            ps.size = n.ok_or_else(|| CqamError::ParseError {
                 line: line_num,
-                message: format!(".size: invalid value '{}'", rest),
+                message: format!(".size: invalid value '{}' (0..={} cells)", rest, CMEM_SIZE),
             })?;
-            ps.size = n;
         } else {
             return Err(CqamError::ParseError {
                 line: line_num,

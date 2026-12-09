@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use cqam_as::assembler::{assemble, assemble_source};
 use cqam_as::binary::{read_cqb, write_cqb};
 use cqam_as::disassembler::{disassemble_image, disassemble_one};
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, address_target};
 use cqam_core::opcode::{OPCODES, decode};
@@ -135,8 +136,8 @@ proptest! {
         words in prop::collection::vec(instruction_word(), 0..64),
         data in prop::collection::vec(any::<i64>(), 0..32),
         shared in prop::collection::vec(any::<i64>(), 1..32),
-        shared_base in 0u16..=65504,
-        private_size in any::<u16>(),
+        shared_base in 0..=(CMEM_SIZE - 32) as u32,
+        private_size in 0..=CMEM_SIZE as u32,
         qubits in prop::option::of(1u8..),
         threads in prop::option::of(1u16..),
         debug in any::<bool>(),
@@ -173,8 +174,8 @@ proptest! {
         words in prop::collection::vec(instruction_word(), 0..32),
         data in prop::collection::vec(cell(), 0..40),
         shared in prop::collection::vec(cell(), 1..40),
-        shared_gap in 0u16..=65000,
-        private_size in any::<u16>(),
+        shared_gap in 0..=(CMEM_SIZE - 80) as u32,
+        private_size in 0..=CMEM_SIZE as u32,
         qubits in prop::option::of(1u8..=16),
         threads in prop::option::of(1u16..=256),
     ) {
@@ -188,7 +189,7 @@ proptest! {
             })
             .collect();
         let mut result = assemble(&instructions).unwrap();
-        let shared_base = data.len() as u16 + shared_gap;
+        let shared_base = data.len() as u32 + shared_gap;
         result.data_cells = data;
         result.shared_cells = shared;
         result.shared_base = shared_base;

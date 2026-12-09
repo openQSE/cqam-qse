@@ -94,7 +94,7 @@ pub(crate) struct Symbols<'a> {
 
 impl Symbols<'_> {
     /// A data or shared label: (base, length, cells from the base on).
-    fn label(&self, name: &str) -> Option<(u16, u16, &[i64])> {
+    fn label(&self, name: &str) -> Option<(u32, u32, &[i64])> {
         for ds in [self.data, self.partial].into_iter().flatten() {
             if let Some(&(base, len)) = ds.labels.get(name) {
                 return Some((base, len, ds.cells.get(base as usize..).unwrap_or(&[])));

@@ -2,6 +2,7 @@
 //! QLOAD, and QSTORE using the `DensityMatrix` simulation backend.
 
 use cqam_core::complex::C64;
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::*;
 use cqam_core::quantum_backend::QuantumBackend;
@@ -3054,7 +3055,7 @@ fn test_qmixed_produces_mixed_variant() {
     // Set up a simple mixture in CMEM: 2 states, each 1 qubit (dim=2)
     // State 1: weight=0.5, |0> = (1,0)
     // State 2: weight=0.5, |1> = (0,0, 1,0)
-    let mut addr = 0u16;
+    let mut addr = 0u32;
     // State 1
     ctx.cmem.store(addr, f64::to_bits(0.5) as i64);
     addr += 1; // weight
@@ -3288,7 +3289,7 @@ fn test_qmixed_rejects_counts_out_of_range() {
 #[test]
 fn test_qmixed_rejects_dims_out_of_range() {
     // A dim below 1, or one whose amplitudes run past the end of CMEM.
-    for dim in [-1, 0, 32768, i64::MAX] {
+    for dim in [-1, 0, CMEM_SIZE as i64 / 2, i64::MAX] {
         let mut ctx = ExecutionContext::new(vec![]);
         let mut backend = test_backend();
         ctx.cmem.store(0, f64::to_bits(1.0) as i64);
@@ -3324,19 +3325,19 @@ fn test_qcustom_rejects_a_dim_other_than_the_registers() {
 
 #[test]
 fn test_qcustom_rejects_a_unitary_larger_than_cmem() {
-    // 8 qubits: 2 * 256 * 256 cells, twice the size of CMEM. It used to be
-    // read anyway, wrapping around CMEM (at 16 qubits: a 64 GiB buffer).
+    // 10 qubits: 2 * 1024 * 1024 cells, twice the size of CMEM. It used to
+    // be read anyway, wrapping around CMEM (at 16 qubits: a 64 GiB buffer).
     let mut ctx = ExecutionContext::new(vec![]);
     let mut backend = test_backend();
-    ctx.config.default_qubits = 8;
+    ctx.config.default_qubits = 10;
     execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
         .unwrap();
-    ctx.iregs.set(1, 256).unwrap();
+    ctx.iregs.set(1, 1024).unwrap();
     let instr = Instruction::QCustom { dst: 0, src: 0, base_addr_reg: 0, dim_reg: 1 };
     match execute_qop(&mut ctx, &instr, &mut backend) {
         Err(CqamError::TypeMismatch { instruction, detail }) => {
             assert_eq!(instruction, "QCUSTOM");
-            assert!(detail.contains("131072 CMEM cells"), "{}", detail);
+            assert!(detail.contains("2097152 CMEM cells"), "{}", detail);
         }
         other => panic!("expected a type mismatch, got {:?}", other),
     }
@@ -3379,7 +3380,7 @@ fn test_controlled_u_rejects_target_qubits_outside_the_register() {
                 .unwrap();
             // [sub_kernel_id, power, sub-kernel data address, 0, target_qubits]
             for (i, v) in [u8::from(sub) as i64, 1, 600, 0, target_qubits].into_iter().enumerate() {
-                ctx.cmem.store(500 + i as u16, v);
+                ctx.cmem.store(500 + i as u32, v);
             }
             ctx.iregs.set(0, 0).unwrap(); // control qubit
             ctx.iregs.set(1, 500).unwrap(); // parameter block
@@ -3404,7 +3405,7 @@ fn test_controlled_u_rejects_target_qubits_outside_the_register() {
 
 #[test]
 fn test_grover_rejects_a_target_count_out_of_range() {
-    for count in [-1, 65536, i64::MAX] {
+    for count in [-1, CMEM_SIZE as i64, i64::MAX] {
         let mut ctx = ExecutionContext::new(vec![]);
         let mut backend = test_backend();
         execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Uniform }, &mut backend)
@@ -3432,7 +3433,8 @@ fn test_grover_rejects_a_target_count_out_of_range() {
 fn test_kernel_cmem_blocks_do_not_wrap_around() {
     // The kernel parameter reads cast addresses to u16 and added with
     // wrapping_add: a block at -1 or running past 65535 read from address 0.
-    fn run(kernel: KernelId, r0: i64, r1: Option<i64>, cmem: &[(u16, i64)]) -> CqamError {
+    let last = CMEM_SIZE as i64 - 1;
+    fn run(kernel: KernelId, r0: i64, r1: Option<i64>, cmem: &[(u32, i64)]) -> CqamError {
         let mut ctx = ExecutionContext::new(vec![]);
         let mut backend = test_backend();
         execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
@@ -3449,16 +3451,16 @@ fn test_kernel_cmem_blocks_do_not_wrap_around() {
     let perm = u8::from(KernelId::Permutation) as i64;
     let cases = [
         ("grover list at -1", run(KernelId::GroverIter, 0, Some(-1), &[])),
-        ("grover list past the end", run(KernelId::GroverIter, 0, Some(65535), &[(65535, 1)])),
+        ("grover list past the end", run(KernelId::GroverIter, 0, Some(last), &[(last as u32, 1)])),
         ("controlled-U block at -2", run(KernelId::ControlledU, 0, Some(-2), &[])),
-        ("controlled-U block past the end", run(KernelId::ControlledU, 0, Some(65533), &[])),
+        ("controlled-U block past the end", run(KernelId::ControlledU, 0, Some(last - 2), &[])),
         (
             "controlled permutation table past the end",
-            run(KernelId::ControlledU, 0, Some(100), &[(100, perm), (102, 65535)]),
+            run(KernelId::ControlledU, 0, Some(100), &[(100, perm), (102, last)]),
         ),
         ("permutation table at -1", run(KernelId::Permutation, -1, None, &[])),
-        ("permutation table past the end", run(KernelId::Permutation, 65535, None, &[])),
-        ("diagonal past the end", run(KernelId::DiagonalUnitary, 65535, None, &[])),
+        ("permutation table past the end", run(KernelId::Permutation, last, None, &[])),
+        ("diagonal past the end", run(KernelId::DiagonalUnitary, last, None, &[])),
     ];
     for (case, err) in cases {
         assert!(matches!(err, CqamError::AddressOutOfRange { .. }), "{}: {:?}", case, err);
@@ -3501,16 +3503,16 @@ fn test_qubit_operands_are_not_narrowed() {
 #[test]
 fn test_qcustom_qmixed_qprepsm_blocks_do_not_wrap_around() {
     // Their CMEM base was cast to u16: R = 65536 read the valid data placed
-    // at address 0.
+    // at address 0. Now R = CMEM_SIZE, one past the end.
     fn run(instr: Instruction, cmem: &[f64], count: i64) -> Result<(), CqamError> {
         let mut ctx = ExecutionContext::new(vec![]);
         let mut backend = test_backend();
         execute_qop(&mut ctx, &Instruction::QPrep { dst: 0, dist: DistId::Zero }, &mut backend)
             .unwrap();
         for (addr, v) in cmem.iter().enumerate() {
-            ctx.cmem.store(addr as u16, v.to_bits() as i64);
+            ctx.cmem.store(addr as u32, v.to_bits() as i64);
         }
-        ctx.iregs.set(0, 65536).unwrap();
+        ctx.iregs.set(0, CMEM_SIZE as i64).unwrap();
         ctx.iregs.set(1, count).unwrap();
         execute_qop(&mut ctx, &instr, &mut backend)
     }
@@ -3554,7 +3556,7 @@ fn test_masked_gate_with_an_empty_mask_reports_the_registers_purity() {
             [0.5f64.to_bits() as i64, 4, one, 0, one, 0, one, 0, zero, 0],
         ];
         for (i, v) in cells.iter().flatten().enumerate() {
-            ctx.cmem.store(100 + i as u16, *v);
+            ctx.cmem.store(100 + i as u32, *v);
         }
         ctx.iregs.set(0, 100).unwrap();
         ctx.iregs.set(1, 2).unwrap();
@@ -3649,7 +3651,7 @@ fn test_qmixed_updates_psw_from_the_new_register() {
     for (addr, cell) in
         [w, 2, one, zero, zero, zero, w, 2, zero, zero, one, zero].into_iter().enumerate()
     {
-        ctx.cmem.store(addr as u16, cell);
+        ctx.cmem.store(addr as u32, cell);
     }
     ctx.iregs.set(0, 0).unwrap();
     ctx.iregs.set(1, 2).unwrap();
@@ -3853,7 +3855,7 @@ fn after_table(kernel: KernelId, table: &[i64], size: i64, first: Option<i64>) -
         ctx.cmem.store(2 * k + 1, z.1.to_bits() as i64);
     }
     for (i, &v) in table.iter().enumerate() {
-        ctx.cmem.store(100 + i as u16, v);
+        ctx.cmem.store(100 + i as u32, v);
     }
     for (r, v) in [(1, 100), (2, size), (3, first.unwrap_or(0)), (4, 0), (5, 16), (6, 0)] {
         ctx.iregs.set(r, v).unwrap();
@@ -3936,7 +3938,7 @@ fn test_ranged_tables_reject_bad_ranges() {
         }
         // A table that runs past the end of CMEM.
         assert!(matches!(
-            run(kernel, cqam_core::constants::CMEM_SIZE as i64 - 1, 4, 0),
+            run(kernel, CMEM_SIZE as i64 - 1, 4, 0),
             Err(CqamError::AddressOutOfRange { .. })
         ));
     }

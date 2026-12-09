@@ -227,7 +227,7 @@ HALT
 
     // Verify header bytes directly
     assert_eq!(&buf[0..4], b"CQAM");
-    assert_eq!(u16::from_le_bytes([buf[4], buf[5]]), 2); // version
+    assert_eq!(u16::from_le_bytes([buf[4], buf[5]]), 3); // version
     assert_eq!(u16::from_le_bytes([buf[6], buf[7]]), 1); // entry_point
     assert_eq!(
         u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),

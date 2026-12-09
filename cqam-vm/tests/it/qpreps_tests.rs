@@ -220,7 +220,7 @@ fn test_qpreps_uninitialized_register() {
 /// Helper: write a (alpha, beta) pair as 4 CMEM cells starting at addr.
 fn write_qstate_to_cmem(
     ctx: &mut ExecutionContext,
-    base: u16,
+    base: u32,
     re_a: f64,
     im_a: f64,
     re_b: f64,

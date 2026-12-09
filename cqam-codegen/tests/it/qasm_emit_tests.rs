@@ -380,7 +380,7 @@ fn test_decl_cmem() {
     let used = UsedRegisters { uses_cmem: true, ..Default::default() };
     let decls = emit_declarations(&used, 5);
     assert!(
-        decls.contains("// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent")
+        decls.contains("// @cqam.cmem: classical memory (1048576 x int[64]) -- no QASM equivalent")
     );
 }
 

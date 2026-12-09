@@ -47,7 +47,7 @@ Note that integer arguments begin at `r2` (`r0` and `r1` are reserved for the ad
 length), float arguments begin at `f1` (`f0` is not consumed), and complex arguments begin
 at `z0`.
 
-The string must lie within CMEM: `r0` ≥ 0 and `r0 + r1` ≤ 65536. A negative length, or a
+The string must lie within CMEM: `r0` ≥ 0 and `r0 + r1` ≤ 2^20 (1048576). A negative length, or a
 string that would run past the end of CMEM, returns `CqamError::TypeMismatch` and
 terminates execution.
 
@@ -218,8 +218,8 @@ silently omits the substitution for any specifier whose cursor has overflowed th
 register file.  The format string continues to be scanned; subsequent specifiers that
 do not overflow will still be substituted.
 
-**String outside CMEM.** A negative `r0` or `r1`, or a string running past cell
-65535, returns `CqamError::TypeMismatch` and terminates execution; addresses are not
+**String outside CMEM.** A negative `r0` or `r1`, or a string running past the
+last cell (2^20 - 1), returns `CqamError::TypeMismatch` and terminates execution; addresses are not
 wrapped.  Loading `r0` and `r1` from `@label` and `@label.strlen` keeps the string
 in range.
 

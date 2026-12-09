@@ -982,7 +982,7 @@ cargo run --bin cqam-run -- examples/parallel/parallel_shots.cqam --threads 8
 | `z0-z15` | 16 | C64 | Complex general-purpose registers |
 | `h0-h7` | 8 | HybridValue | Hybrid bridge: holds what `qobserve` (or shot mode) leaves: a distribution, a probability, an outcome or a histogram |
 | `q0-q7` | 8 | QRegHandle | Quantum register handles (live quantum states) |
-| CMEM | 64K | i64 | Classical random-access memory |
+| CMEM | 2^20 (1M) | i64 | Classical random-access memory |
 | QMEM | 256 | QRegHandle | Quantum memory (stored quantum states) |
 | PSW | 1 | flags | Program Status Word: condition codes, traps, quantum flags |
 | CS | - | usize stack | Call stack for subroutine linkage |

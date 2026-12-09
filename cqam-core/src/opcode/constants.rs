@@ -239,5 +239,8 @@ pub(super) const MAX_FILE_SEL: u8 = 2;
 /// Maximum value for a 16-bit address.
 pub(super) const MAX_ADDR16: u32 = 0xFFFF;
 
+/// Maximum value for a 20-bit address: the last CMEM cell.
+pub(super) const MAX_ADDR20: u32 = 0x000F_FFFF;
+
 /// Maximum value for a 24-bit address.
 pub(super) const MAX_ADDR24: u32 = 0x00FF_FFFF;

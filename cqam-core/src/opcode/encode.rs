@@ -11,8 +11,8 @@ use crate::instruction::*;
 
 use super::constants::op;
 use super::constants::{
-    MAX_ADDR16, MAX_ADDR24, MAX_DIST, MAX_FILE_SEL, MAX_FUNC, MAX_KERNEL, MAX_MODE, MAX_REG3,
-    MAX_REG4, MAX_SHIFT, QPREPS_Z_REGS,
+    MAX_ADDR16, MAX_ADDR20, MAX_ADDR24, MAX_DIST, MAX_FILE_SEL, MAX_FUNC, MAX_KERNEL, MAX_MODE,
+    MAX_REG3, MAX_REG4, MAX_SHIFT, QPREPS_Z_REGS,
 };
 
 /// Encode an [`Instruction`] into a 32-bit instruction word.
@@ -441,10 +441,18 @@ fn encode_ri(opcode: u8, dst: u8, imm: i16) -> Result<u32, CqamError> {
     Ok(((opcode as u32) << 24) | ((dst as u32) << 20) | ((imm as u16) as u32))
 }
 
-/// Encode an RA-format word: `[opcode:8][reg:4][_:4][addr16:16]`
-fn encode_ra(opcode: u8, reg: u8, addr: u16) -> Result<u32, CqamError> {
+/// Encode an RA-format word: `[opcode:8][reg:4][addr20:20]`, a CMEM
+/// address.
+fn encode_ra(opcode: u8, reg: u8, addr: u32) -> Result<u32, CqamError> {
     validate_reg4(reg, "reg")?;
-    Ok(((opcode as u32) << 24) | ((reg as u32) << 20) | (addr as u32))
+    if addr > MAX_ADDR20 {
+        return Err(CqamError::OperandOverflow {
+            field: "addr".to_string(),
+            value: addr,
+            max: MAX_ADDR20,
+        });
+    }
+    Ok(((opcode as u32) << 24) | ((reg as u32) << 20) | addr)
 }
 
 /// Encode a J-format word: `[opcode:8][addr24:24]`. `label` is the target

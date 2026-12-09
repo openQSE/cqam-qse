@@ -4,6 +4,7 @@
 //! operand helpers (RRR, RR, etc.) used by the instruction and section parsers.
 
 use super::types::ParseResult;
+use crate::constants::CMEM_SIZE;
 use crate::error::CqamError;
 use crate::instruction::{Instruction, ReduceOutput};
 use crate::register::RegFile;
@@ -266,14 +267,16 @@ pub(crate) fn parse_i16(token: &str) -> Option<i16> {
     }
 }
 
-/// Parse a bare integer token as u16, supporting decimal and hex (0x prefix).
-pub(crate) fn parse_u16(token: &str) -> Option<u16> {
+/// Parse a CMEM address: a bare integer token, decimal or hex (0x prefix),
+/// below [`CMEM_SIZE`].
+pub(crate) fn parse_cmem_addr(token: &str) -> Option<u32> {
     let token = token.trim();
-    if let Some(hex) = token.strip_prefix("0x").or_else(|| token.strip_prefix("0X")) {
-        u16::from_str_radix(hex, 16).ok()
+    let addr = if let Some(hex) = token.strip_prefix("0x").or_else(|| token.strip_prefix("0X")) {
+        u32::from_str_radix(hex, 16).ok()
     } else {
         token.parse().ok()
-    }
+    };
+    addr.filter(|&a| (a as usize) < CMEM_SIZE)
 }
 
 /// Helper: parse a 3-register instruction (RRR-type) whose operands belong
@@ -405,8 +408,9 @@ pub(crate) fn parse_qobserve(ops: &[&str], name: &str, line_num: usize) -> Parse
     Ok(Instruction::QObserve { dst_h, src_q, mode, ctx0, ctx1 })
 }
 
-/// Helper: parse reg, u16 instruction (e.g. ILDM, ISTR), the register in `file`.
-pub(crate) fn parse_reg_u16<F>(
+/// Helper: parse reg, CMEM address instruction (e.g. ILDM, ISTR), the
+/// register in `file`.
+pub(crate) fn parse_reg_addr<F>(
     ops: &[&str],
     file: RegFile,
     build: F,
@@ -414,10 +418,10 @@ pub(crate) fn parse_reg_u16<F>(
     line_num: usize,
 ) -> ParseResult
 where
-    F: FnOnce(u8, u16) -> Instruction,
+    F: FnOnce(u8, u32) -> Instruction,
 {
     let o = Operands::exactly(ops, 2, name, line_num)?;
     let idx = o.reg(0, file)?;
-    let addr = o.value(1, "address", parse_u16)?;
+    let addr = o.value(1, "CMEM address", parse_cmem_addr)?;
     Ok(build(idx, addr))
 }

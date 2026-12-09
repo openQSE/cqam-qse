@@ -38,25 +38,25 @@ pub struct DataSection {
     pub cells: Vec<i64>,
 
     /// label → (base_address, length_in_cells).
-    pub labels: HashMap<String, (u16, u16)>,
+    pub labels: HashMap<String, (u32, u32)>,
 }
 
 /// Pre-loaded data from a `.shared` section.
 #[derive(Debug, Clone, Default)]
 pub struct SharedSection {
     /// Base address in CMEM (from `.org`).
-    pub base: u16,
+    pub base: u32,
     /// Flat vector of i64 values for shared memory initialization.
     pub cells: Vec<i64>,
     /// label -> (base_address, length_in_cells).
-    pub labels: HashMap<String, (u16, u16)>,
+    pub labels: HashMap<String, (u32, u32)>,
 }
 
 /// Configuration from a `.private` section.
 #[derive(Debug, Clone, Default)]
 pub struct PrivateSection {
     /// Per-thread private memory size in cells. 0 means no private section.
-    pub size: u16,
+    pub size: u32,
 }
 
 /// A line that parses but is probably not what was meant, such as

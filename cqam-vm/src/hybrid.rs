@@ -513,7 +513,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                         cmem_addr("HREDUCE/EXPECT", base, lo)?;
                         cmem_addr("HREDUCE/EXPECT", base, hi)?;
                     }
-                    let eigenvalue_addr = |k: u64| (base as usize + k as usize) as u16;
+                    let eigenvalue_addr = |k: u64| (base as usize + k as usize) as u32;
 
                     let cmem = &ctx.cmem;
                     let expectation = par::ordered_sum(entries_ref.len(), 0.0, |i| {

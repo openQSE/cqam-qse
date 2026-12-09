@@ -299,17 +299,14 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
         if let Some(dot_pos) = inner.find("..") {
             let lo_str = &inner[..dot_pos];
             let hi_str = &inner[dot_pos + 2..];
-            let lo = parse_address(lo_str)
-                .ok_or_else(|| format!("Invalid CMEM start address: '{}'", lo_str))?
-                as u16;
-            let hi = parse_address(hi_str)
-                .ok_or_else(|| format!("Invalid CMEM end address: '{}'", hi_str))?
-                as u16;
+            let lo = cmem_address(lo_str)
+                .ok_or_else(|| format!("Invalid CMEM start address: '{}'", lo_str))?;
+            let hi = cmem_address(hi_str)
+                .ok_or_else(|| format!("Invalid CMEM end address: '{}'", hi_str))?;
             return Ok(Command::Print(PrintTarget::CmemRange(lo, hi)));
         } else {
-            let addr = parse_address(inner)
-                .ok_or_else(|| format!("Invalid CMEM address: '{}'", inner))?
-                as u16;
+            let addr =
+                cmem_address(inner).ok_or_else(|| format!("Invalid CMEM address: '{}'", inner))?;
             return Ok(Command::Print(PrintTarget::CmemAddr(addr)));
         }
     }
@@ -579,6 +576,12 @@ fn parse_load(args: &[&str]) -> Result<Command, String> {
 // ---------------------------------------------------------------------------
 
 /// Parse a numeric address (decimal or 0xHEX). Returns None if not a number.
+/// A CMEM address, below the size of CMEM; a larger one used to wrap
+/// around to its low 16 bits.
+fn cmem_address(s: &str) -> Option<u32> {
+    parse_address(s).filter(|&a| a < cqam_core::constants::CMEM_SIZE).map(|a| a as u32)
+}
+
 fn parse_address(s: &str) -> Option<usize> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {

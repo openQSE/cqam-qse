@@ -1,11 +1,15 @@
 //! Tests for `execute_instruction` and `step::run` across all instruction groups.
 
 use cqam_core::complex::C64;
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::instruction::Instruction;
 use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
 use cqam_vm::executor::execute_instruction;
 use cqam_vm::fork::ForkManager;
+
+/// The last CMEM address.
+const LAST: u32 = CMEM_SIZE as u32 - 1;
 
 // ===========================================================================
 // Integer arithmetic
@@ -1176,7 +1180,7 @@ fn test_ildx_address_too_large_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.iregs.set(1, 70000).unwrap();
+    ctx.iregs.set(1, CMEM_SIZE as i64 + 4464).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::ILdx { dst: 0, addr_reg: 1 },
@@ -1194,7 +1198,7 @@ fn test_istrx_address_too_large_returns_error() {
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     ctx.iregs.set(0, 42).unwrap();
-    ctx.iregs.set(1, 0x10000).unwrap();
+    ctx.iregs.set(1, CMEM_SIZE as i64).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::IStrx { src: 0, addr_reg: 1 },
@@ -1210,7 +1214,7 @@ fn test_fstrx_address_too_large_returns_error() {
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     ctx.fregs.set(0, 1.0).unwrap();
-    ctx.iregs.set(1, 70000).unwrap();
+    ctx.iregs.set(1, CMEM_SIZE as i64 + 4464).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::FStrx { src: 0, addr_reg: 1 },
@@ -1220,14 +1224,14 @@ fn test_fstrx_address_too_large_returns_error() {
     assert!(result.is_err());
 }
 
-// -- Error cases: ZLDX/ZSTRX boundary (needs two cells, max_addr = 0xFFFE) --
+// -- Error cases: ZLDX/ZSTRX boundary (two cells: the last cell has no second) --
 
 #[test]
-fn test_zldx_address_65535_returns_error() {
+fn test_zldx_at_the_last_cell_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.iregs.set(1, 65535).unwrap();
+    ctx.iregs.set(1, LAST.into()).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::ZLdx { dst: 0, addr_reg: 1 },
@@ -1240,12 +1244,12 @@ fn test_zldx_address_65535_returns_error() {
 }
 
 #[test]
-fn test_zstrx_address_65535_returns_error() {
+fn test_zstrx_at_the_last_cell_returns_error() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     ctx.zregs.set(0, C64(1.0, 2.0)).unwrap();
-    ctx.iregs.set(1, 65535).unwrap();
+    ctx.iregs.set(1, LAST.into()).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::ZStrx { src: 0, addr_reg: 1 },
@@ -1258,12 +1262,12 @@ fn test_zstrx_address_65535_returns_error() {
 // -- Boundary cases: max valid addresses --
 
 #[test]
-fn test_ildx_address_65535_succeeds() {
+fn test_ildx_at_the_last_cell_succeeds() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
-    ctx.cmem.store(65535, 77);
-    ctx.iregs.set(1, 65535).unwrap();
+    ctx.cmem.store(LAST, 77);
+    ctx.iregs.set(1, LAST.into()).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::ILdx { dst: 0, addr_reg: 1 },
@@ -1275,12 +1279,12 @@ fn test_ildx_address_65535_succeeds() {
 }
 
 #[test]
-fn test_istrx_address_65535_succeeds() {
+fn test_istrx_at_the_last_cell_succeeds() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     ctx.iregs.set(0, 88).unwrap();
-    ctx.iregs.set(1, 65535).unwrap();
+    ctx.iregs.set(1, LAST.into()).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::IStrx { src: 0, addr_reg: 1 },
@@ -1288,17 +1292,17 @@ fn test_istrx_address_65535_succeeds() {
         &mut backend,
     )
     .unwrap();
-    assert_eq!(ctx.cmem.load(65535), 88);
+    assert_eq!(ctx.cmem.load(LAST), 88);
 }
 
 #[test]
-fn test_fldx_address_65535_succeeds() {
+fn test_fldx_at_the_last_cell_succeeds() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     let val: f64 = 2.719;
-    ctx.cmem.store(65535, val.to_bits() as i64);
-    ctx.iregs.set(1, 65535).unwrap();
+    ctx.cmem.store(LAST, val.to_bits() as i64);
+    ctx.iregs.set(1, LAST.into()).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::FLdx { dst: 0, addr_reg: 1 },
@@ -1310,15 +1314,15 @@ fn test_fldx_address_65535_succeeds() {
 }
 
 #[test]
-fn test_zldx_address_65534_succeeds() {
+fn test_zldx_next_to_the_last_cell_succeeds() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     let re: f64 = 5.0;
     let im: f64 = 6.0;
-    ctx.cmem.store(65534, re.to_bits() as i64);
-    ctx.cmem.store(65535, im.to_bits() as i64);
-    ctx.iregs.set(1, 65534).unwrap();
+    ctx.cmem.store(LAST - 1, re.to_bits() as i64);
+    ctx.cmem.store(LAST, im.to_bits() as i64);
+    ctx.iregs.set(1, (LAST - 1).into()).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::ZLdx { dst: 0, addr_reg: 1 },
@@ -1332,12 +1336,12 @@ fn test_zldx_address_65534_succeeds() {
 }
 
 #[test]
-fn test_zstrx_address_65534_succeeds() {
+fn test_zstrx_next_to_the_last_cell_succeeds() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
     ctx.zregs.set(0, C64(7.0, 8.0)).unwrap();
-    ctx.iregs.set(1, 65534).unwrap();
+    ctx.iregs.set(1, (LAST - 1).into()).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::ZStrx { src: 0, addr_reg: 1 },
@@ -1345,8 +1349,8 @@ fn test_zstrx_address_65534_succeeds() {
         &mut backend,
     )
     .unwrap();
-    let re = f64::from_bits(ctx.cmem.load(65534) as u64);
-    let im = f64::from_bits(ctx.cmem.load(65535) as u64);
+    let re = f64::from_bits(ctx.cmem.load(LAST - 1) as u64);
+    let im = f64::from_bits(ctx.cmem.load(LAST) as u64);
     assert!((re - 7.0).abs() < 1e-10);
     assert!((im - 8.0).abs() < 1e-10);
 }
@@ -1833,39 +1837,29 @@ fn test_shared_memory_store_to_non_shared_addr_succeeds_outside_atomic() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_ildm_at_u16_max_boundary() {
+fn test_ildm_at_the_last_cell() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
 
-    // ILDM uses a u16 addr directly, so u16::MAX = 65535 should work
-    ctx.cmem.store(65535, 12345);
-    execute_instruction(
-        &mut ctx,
-        &Instruction::ILdm { dst: 0, addr: 65535 },
-        &mut fm,
-        &mut backend,
-    )
-    .unwrap();
+    // ILDM's 20-bit address reaches the last cell directly
+    ctx.cmem.store(LAST, 12345);
+    execute_instruction(&mut ctx, &Instruction::ILdm { dst: 0, addr: LAST }, &mut fm, &mut backend)
+        .unwrap();
     assert_eq!(ctx.iregs.get(0).unwrap(), 12345);
 }
 
 #[test]
-fn test_istr_at_u16_max_boundary() {
+fn test_istr_at_the_last_cell() {
     let mut ctx = ExecutionContext::new(vec![]);
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
 
     ctx.iregs.set(0, 7777).unwrap();
-    execute_instruction(
-        &mut ctx,
-        &Instruction::IStr { src: 0, addr: 65535 },
-        &mut fm,
-        &mut backend,
-    )
-    .unwrap();
+    execute_instruction(&mut ctx, &Instruction::IStr { src: 0, addr: LAST }, &mut fm, &mut backend)
+        .unwrap();
     // Verify the value was written
-    assert_eq!(ctx.cmem.load(65535), 7777);
+    assert_eq!(ctx.cmem.load(LAST), 7777);
 }
 
 #[test]
@@ -1888,9 +1882,9 @@ fn test_indirect_ildx_just_within_boundary() {
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
 
-    // For ILDX, max valid address is 0xFFFF = 65535
-    ctx.cmem.store(65535, 55555);
-    ctx.iregs.set(1, 65535).unwrap();
+    // For ILDX, the last valid address is CMEM_SIZE - 1
+    ctx.cmem.store(LAST, 55555);
+    ctx.iregs.set(1, LAST.into()).unwrap();
     execute_instruction(
         &mut ctx,
         &Instruction::ILdx { dst: 0, addr_reg: 1 },
@@ -1907,15 +1901,15 @@ fn test_indirect_ildx_just_beyond_boundary() {
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
 
-    // 65536 is one past the max valid address
-    ctx.iregs.set(1, 65536).unwrap();
+    // CMEM_SIZE is one past the last valid address
+    ctx.iregs.set(1, CMEM_SIZE as i64).unwrap();
     let result = execute_instruction(
         &mut ctx,
         &Instruction::ILdx { dst: 0, addr_reg: 1 },
         &mut fm,
         &mut backend,
     );
-    assert!(result.is_err(), "Address 65536 should be out of range for ILDX");
+    assert!(result.is_err(), "one past the last cell is out of range for ILDX");
 }
 
 // ---------------------------------------------------------------------------
@@ -1948,7 +1942,7 @@ fn test_ecall_printstr_no_format_args() {
     // Store "Hello" in CMEM at address 0
     let msg = b"Hello";
     for (i, &ch) in msg.iter().enumerate() {
-        ctx.cmem.store(i as u16, ch as i64);
+        ctx.cmem.store(i as u32, ch as i64);
     }
     ctx.iregs.set(0, 0).unwrap(); // base address
     ctx.iregs.set(1, 5).unwrap(); // length
@@ -1972,7 +1966,7 @@ fn test_ecall_printstr_with_missing_int_arg() {
     // We only set R2; R3 and R4 default to 0 (which is still valid).
     let msg = b"%d %d %d";
     for (i, &ch) in msg.iter().enumerate() {
-        ctx.cmem.store(i as u16, ch as i64);
+        ctx.cmem.store(i as u32, ch as i64);
     }
     ctx.iregs.set(0, 0).unwrap(); // base
     ctx.iregs.set(1, 8).unwrap(); // length
@@ -1999,7 +1993,7 @@ fn test_ecall_printstr_with_extra_args_ignored() {
     // Format string has only one specifier but we set many registers
     let msg = b"%d";
     for (i, &ch) in msg.iter().enumerate() {
-        ctx.cmem.store(i as u16, ch as i64);
+        ctx.cmem.store(i as u32, ch as i64);
     }
     ctx.iregs.set(0, 0).unwrap(); // base
     ctx.iregs.set(1, 2).unwrap(); // length
@@ -2025,7 +2019,7 @@ fn test_ecall_printstr_percent_percent_escape() {
     // Format string "%%d" should output "%d" (literal percent + d)
     let msg = b"%%d";
     for (i, &ch) in msg.iter().enumerate() {
-        ctx.cmem.store(i as u16, ch as i64);
+        ctx.cmem.store(i as u32, ch as i64);
     }
     ctx.iregs.set(0, 0).unwrap();
     ctx.iregs.set(1, 3).unwrap();
@@ -2066,7 +2060,7 @@ fn test_ecall_printstr_unknown_format_specifier() {
     // "%x" is not a known specifier; should be passed through literally
     let msg = b"%x";
     for (i, &ch) in msg.iter().enumerate() {
-        ctx.cmem.store(i as u16, ch as i64);
+        ctx.cmem.store(i as u32, ch as i64);
     }
     ctx.iregs.set(0, 0).unwrap();
     ctx.iregs.set(1, 2).unwrap();
@@ -2089,7 +2083,7 @@ fn test_ecall_printstr_trailing_percent() {
     // Format string ending with "%" (incomplete specifier)
     let msg = b"val%";
     for (i, &ch) in msg.iter().enumerate() {
-        ctx.cmem.store(i as u16, ch as i64);
+        ctx.cmem.store(i as u32, ch as i64);
     }
     ctx.iregs.set(0, 0).unwrap();
     ctx.iregs.set(1, 4).unwrap();
@@ -2522,12 +2516,54 @@ fn test_ecall_arguments_out_of_range_are_errors() {
     // PRINT_STR: the string must lie within CMEM.
     assert!(run(ProcId::PrintStr, 0, -1).is_err(), "negative length");
     assert!(run(ProcId::PrintStr, -1, 1).is_err(), "negative base");
-    assert!(run(ProcId::PrintStr, 65530, 7).is_err(), "runs past the end of CMEM");
-    assert!(run(ProcId::PrintStr, 65530, 6).is_ok(), "ends exactly at the end of CMEM");
+    assert!(run(ProcId::PrintStr, CMEM_SIZE as i64 - 6, 7).is_err(), "runs past the end of CMEM");
+    assert!(
+        run(ProcId::PrintStr, CMEM_SIZE as i64 - 6, 6).is_ok(),
+        "ends exactly at the end of CMEM"
+    );
     assert!(run(ProcId::PrintStr, 0, 0).is_ok(), "empty string");
     // PRINT_HIST and PRINT_CMPX: 256 must not wrap to register 0.
     assert!(run(ProcId::PrintHist, 256, 0).is_err());
     assert!(run(ProcId::PrintHist, -1, 0).is_err());
     assert!(run(ProcId::PrintCmpx, 256, 0).is_err());
     assert!(run(ProcId::PrintCmpx, -1, 0).is_err());
+}
+
+/// Direct addresses are 20 bits: they reach past the first 64K cells, and
+/// a complex access at the last cell is an error instead of wrapping to
+/// cell 0, as a 16-bit address did.
+#[test]
+fn test_direct_addresses_past_64k_and_at_the_end() {
+    let mut ctx = ExecutionContext::new(vec![]);
+    let mut fm = ForkManager::new();
+    let mut backend = SimulationBackend::new();
+    let mut run = |ctx: &mut ExecutionContext, instr: Instruction| {
+        execute_instruction(ctx, &instr, &mut fm, &mut backend)
+    };
+    ctx.iregs.set(0, 31).unwrap();
+    run(&mut ctx, Instruction::IStr { src: 0, addr: 700_000 }).unwrap();
+    assert_eq!(ctx.cmem.load(700_000), 31);
+    assert_eq!(ctx.cmem.load(700_000 % 65536), 0, "no wrap to 16 bits");
+    run(&mut ctx, Instruction::ILdm { dst: 1, addr: 700_000 }).unwrap();
+    assert_eq!(ctx.iregs.get(1).unwrap(), 31);
+
+    ctx.zregs.set(0, C64(1.5, -2.5)).unwrap();
+    run(&mut ctx, Instruction::ZStr { src: 0, addr: LAST - 1 }).unwrap();
+    run(&mut ctx, Instruction::ZLdm { dst: 1, addr: LAST - 1 }).unwrap();
+    assert_eq!(ctx.zregs.get(1).unwrap(), C64(1.5, -2.5));
+    for instr in
+        [Instruction::ZStr { src: 0, addr: LAST }, Instruction::ZLdm { dst: 1, addr: LAST }]
+    {
+        let err = run(&mut ctx, instr.clone()).unwrap_err();
+        assert!(err.to_string().contains("Address out of range"), "{instr:?}: {err}");
+    }
+    assert_eq!(ctx.cmem.load(0), 0, "nothing written at cell 0");
+
+    // An instruction built with an address past CMEM is refused, not a panic.
+    for instr in [
+        Instruction::ILdm { dst: 0, addr: CMEM_SIZE as u32 },
+        Instruction::FStr { src: 0, addr: u32::MAX },
+    ] {
+        assert!(run(&mut ctx, instr).is_err());
+    }
 }

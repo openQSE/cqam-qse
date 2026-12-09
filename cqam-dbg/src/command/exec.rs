@@ -490,11 +490,11 @@ fn exec_print(app: &mut AppState, target: &PrintTarget) -> Result<(), String> {
         PrintTarget::Register(name) => format_register_value(view_ctx(app)?, name)?,
         PrintTarget::CmemAddr(addr) => {
             let val = view_ctx(app)?.cmem.load(*addr);
-            format!("CMEM[0x{:04X}] = {} (0x{:016X})", addr, val, val as u64)
+            format!("CMEM[0x{:05X}] = {} (0x{:016X})", addr, val, val as u64)
         }
         PrintTarget::CmemRange(lo, hi) => {
             if lo > hi {
-                return Err(format!("Invalid range: 0x{:04X}..0x{:04X}", lo, hi));
+                return Err(format!("Invalid range: 0x{:05X}..0x{:05X}", lo, hi));
             }
             let mut lines = Vec::new();
             let end = (*hi).min(lo + 64);
@@ -502,11 +502,11 @@ fn exec_print(app: &mut AppState, target: &PrintTarget) -> Result<(), String> {
             for addr in *lo..=end {
                 let val = ctx.cmem.load(addr);
                 if val != 0 {
-                    lines.push(format!("  [{:04X}] = {}", addr, val));
+                    lines.push(format!("  [{:05X}] = {}", addr, val));
                 }
             }
             if lines.is_empty() {
-                format!("CMEM[0x{:04X}..0x{:04X}]: all zero", lo, hi)
+                format!("CMEM[0x{:05X}..0x{:05X}]: all zero", lo, hi)
             } else {
                 format!("CMEM[0x{:04X}..0x{:04X}]:\n{}", lo, hi, lines.join("\n"))
             }
@@ -1112,7 +1112,7 @@ mod tests {
         assert_eq!(app.engine.ctx().config.default_qubits, 6, "qubits pragma applied");
         assert!(!expected.data_section.cells.is_empty());
         for (addr, &val) in expected.data_section.cells.iter().enumerate() {
-            assert_eq!(app.engine.ctx().cmem.load(addr as u16), val, ".data at {}", addr);
+            assert_eq!(app.engine.ctx().cmem.load(addr as u32), val, ".data at {}", addr);
         }
     }
 

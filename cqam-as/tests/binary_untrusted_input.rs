@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cqam_as::assembler::assemble_source;
 use cqam_as::binary::{read_cqb, write_cqb};
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 
 struct RecordLargest;
@@ -38,14 +39,19 @@ unsafe impl GlobalAlloc for RecordLargest {
 static ALLOCATOR: RecordLargest = RecordLargest;
 
 /// No allocation in this test binary needs anywhere near this much (the
-/// largest input here is CMEM's 512 KiB of cells); reserving from a count
+/// largest input here is CMEM's 8 MiB of cells); reserving from a count
 /// of u32::MAX asks for 16 GiB or more.
 const SMALL: usize = 64 << 20;
 
 /// A v2 header claiming `code_length` words.
 fn header(code_length: u32) -> Vec<u8> {
+    header_v(2, code_length)
+}
+
+/// A header of format `version` claiming `code_length` words.
+fn header_v(version: u16, code_length: u32) -> Vec<u8> {
     let mut buf = b"CQAM".to_vec();
-    buf.extend_from_slice(&2u16.to_le_bytes());
+    buf.extend_from_slice(&version.to_le_bytes());
     buf.extend_from_slice(&0u16.to_le_bytes());
     buf.extend_from_slice(&code_length.to_le_bytes());
     buf
@@ -125,16 +131,30 @@ fn data_count_within_cmem_but_past_the_input_is_truncated() {
 
 #[test]
 fn data_and_shared_must_fit_in_cmem() {
+    let size = CMEM_SIZE as u32;
     let mut buf = header(0);
     buf.extend_from_slice(b"CQDT");
-    buf.extend_from_slice(&65537u32.to_le_bytes());
+    buf.extend_from_slice(&(size + 1).to_le_bytes());
     assert!(invalid(&buf).contains("CMEM"));
 
+    // Version 2: a u16 base.
     let mut buf = header(0);
     buf.extend_from_slice(b"CQSH");
     buf.extend_from_slice(&65530u16.to_le_bytes());
+    buf.extend_from_slice(&(size - 65529).to_le_bytes());
+    assert!(invalid(&buf).contains("CMEM"));
+
+    // Version 3: a u32 base.
+    let mut buf = header_v(3, 0);
+    buf.extend_from_slice(b"CQSH");
+    buf.extend_from_slice(&(size - 6).to_le_bytes());
     buf.extend_from_slice(&7u32.to_le_bytes());
     buf.extend(std::iter::repeat_n(0u8, 7 * 8));
+    assert!(invalid(&buf).contains("CMEM"));
+
+    let mut buf = header_v(3, 0);
+    buf.extend_from_slice(b"CQPV");
+    buf.extend_from_slice(&(size + 1).to_le_bytes());
     assert!(invalid(&buf).contains("CMEM"));
 }
 
@@ -142,13 +162,13 @@ fn data_and_shared_must_fit_in_cmem() {
 fn data_filling_cmem_exactly_is_read() {
     let mut buf = header(0);
     buf.extend_from_slice(b"CQDT");
-    buf.extend_from_slice(&65536u32.to_le_bytes());
-    for i in 0..65536i64 {
+    buf.extend_from_slice(&(CMEM_SIZE as u32).to_le_bytes());
+    for i in 0..CMEM_SIZE as i64 {
         buf.extend_from_slice(&i.to_le_bytes());
     }
     let image = read_cqb(&mut &buf[..]).unwrap();
-    assert_eq!(image.data_cells.len(), 65536);
-    assert_eq!(image.data_cells[65535], 65535);
+    assert_eq!(image.data_cells.len(), CMEM_SIZE);
+    assert_eq!(image.data_cells[CMEM_SIZE - 1], CMEM_SIZE as i64 - 1);
 }
 
 #[test]
@@ -182,4 +202,43 @@ fn valid_images_still_read() {
     // Header only: no sections.
     let image = read_cqb(&mut &header(0)[..]).unwrap();
     assert!(image.code.is_empty());
+}
+
+/// Version 3 writes the CQSH base and the CQPV size as u32, so a shared
+/// section can sit past the first 64K cells; version 2 files, with u16
+/// fields, still read.
+#[test]
+fn shared_base_and_private_size_are_u32_from_version_3() {
+    let source = "\
+.data
+    .org 70000
+    .i64 1
+.shared
+    .org 70001
+    .i64 7, 8
+.private
+    .size 100000
+.code
+    halt
+";
+    let result = assemble_source(source).unwrap();
+    assert_eq!((result.shared_base, result.private_size), (70001, 100000));
+    let mut buf = Vec::new();
+    write_cqb(&mut buf, &result, false).unwrap();
+    assert_eq!(u16::from_le_bytes([buf[4], buf[5]]), 3);
+    let image = read_cqb(&mut &buf[..]).unwrap();
+    assert_eq!((image.shared_base, image.private_size), (70001, 100000));
+    assert_eq!(image.shared_cells, vec![7, 8]);
+
+    let mut v2 = header(0);
+    v2.extend_from_slice(b"CQSH");
+    v2.extend_from_slice(&500u16.to_le_bytes());
+    v2.extend_from_slice(&1u32.to_le_bytes());
+    v2.extend_from_slice(&9i64.to_le_bytes());
+    v2.extend_from_slice(b"CQPV");
+    v2.extend_from_slice(&40u16.to_le_bytes());
+    let image = read_cqb(&mut &v2[..]).unwrap();
+    assert_eq!((image.shared_base, image.private_size, image.shared_cells), (500, 40, vec![9]));
+    // A version after 3 is refused.
+    assert!(invalid(&header_v(4, 0)).starts_with("Unsupported version: 4"));
 }

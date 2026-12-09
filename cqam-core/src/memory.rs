@@ -1,59 +1,86 @@
 //! Classical and quantum memory abstractions for the CQAM virtual machine.
 //!
-//! Provides `CMem` (64K cells of i64, addressed by u16) and `QMem<Q>` (256
+//! Provides `CMem` (2^20 cells of i64, addressed by u32) and `QMem<Q>` (256
 //! slots, addressed by u8). `QMem` is generic over what a slot holds (the VM
 //! keeps backend handles there), so that `cqam-core` has no compile-time
 //! dependency on a backend.
 
+use std::sync::Arc;
+
 use crate::constants::{CMEM_SIZE, QMEM_SLOTS};
 use crate::error::CqamError;
 
-/// Classical memory: 65536 cells of i64, addressed by u16.
+/// Cells per CMEM page. A page is allocated on its first nonzero write;
+/// copies of a memory share their pages until one of them writes to one.
+const PAGE_CELLS: usize = 4096;
+
+/// Classical memory: [`CMEM_SIZE`] (2^20) cells of i64, addressed by `u32`.
 ///
-/// Each cell is initialized to zero. The memory is heap-allocated via Vec
-/// to avoid a 512KB stack allocation.
+/// Every cell starts at zero. The cells live in pages of 4096 cells,
+/// allocated on their first nonzero write and shared, copy-on-write, by the
+/// copies of the memory: a fresh memory holds no page, and a copy (the
+/// runner snapshots the context at each quantum section) costs one pointer
+/// per page, not 8 MiB.
 ///
-/// Accessed by ILdm, IStr, FLdm, FStr, ZLdm, ZStr instructions.
-#[derive(Debug, Clone)]
+/// Accessed by `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` and their
+/// register-indirect forms.
+#[derive(Clone)]
 pub struct CMem {
-    cells: Vec<i64>,
+    pages: Vec<Option<Arc<[i64; PAGE_CELLS]>>>,
 }
 
 impl Default for CMem {
     fn default() -> Self {
-        Self { cells: vec![0i64; CMEM_SIZE] }
+        Self { pages: vec![None; CMEM_SIZE / PAGE_CELLS] }
+    }
+}
+
+impl std::fmt::Debug for CMem {
+    /// The nonzero cells, by address.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_map().entries(self.non_zero_entries()).finish()
     }
 }
 
 impl CMem {
-    /// Create a new zero-initialized classical memory (64K cells).
+    /// Create a new zero-initialized classical memory.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Load the value at `CMEM[addr]`.
     ///
-    /// Always succeeds because addr is u16 and the memory has 65536 cells.
-    pub fn load(&self, addr: u16) -> i64 {
-        self.cells[addr as usize]
+    /// # Panics
+    ///
+    /// If `addr` is not below [`CMEM_SIZE`]; the VM checks addresses first.
+    pub fn load(&self, addr: u32) -> i64 {
+        let addr = addr as usize;
+        self.pages[addr / PAGE_CELLS].as_ref().map_or(0, |page| page[addr % PAGE_CELLS])
     }
 
     /// Store a value at `CMEM[addr]`.
     ///
-    /// Always succeeds because addr is u16 and the memory has 65536 cells.
-    pub fn store(&mut self, addr: u16, val: i64) {
-        self.cells[addr as usize] = val;
+    /// # Panics
+    ///
+    /// If `addr` is not below [`CMEM_SIZE`]; the VM checks addresses first.
+    pub fn store(&mut self, addr: u32, val: i64) {
+        let addr = addr as usize;
+        let slot = &mut self.pages[addr / PAGE_CELLS];
+        if slot.is_none() && val == 0 {
+            return;
+        }
+        let page = slot.get_or_insert_with(|| Arc::new([0; PAGE_CELLS]));
+        Arc::make_mut(page)[addr % PAGE_CELLS] = val;
     }
 
-    /// Return the number of cells (always 65536).
+    /// Return the number of cells, [`CMEM_SIZE`].
     pub fn len(&self) -> usize {
-        self.cells.len()
+        CMEM_SIZE
     }
 
     /// Whether every cell is zero; a cell written with 0 counts as unwritten.
-    /// O(n): it scans all 65536 cells.
     pub fn is_empty(&self) -> bool {
-        self.cells.iter().all(|&c| c == 0)
+        self.non_zero_entries().next().is_none()
     }
 
     /// Pre-load a slice of values into CMEM starting at address 0.
@@ -65,19 +92,30 @@ impl CMem {
     /// [`CqamError::AddressOutOfRange`] if `data` has more cells than CMEM;
     /// CMEM is left unchanged.
     pub fn load_data(&mut self, data: &[i64]) -> Result<(), CqamError> {
-        let cells =
-            self.cells.get_mut(..data.len()).ok_or_else(|| CqamError::AddressOutOfRange {
+        if data.len() > CMEM_SIZE {
+            return Err(CqamError::AddressOutOfRange {
                 instruction: ".data preload".to_string(),
                 address: data.len() as i64 - 1,
-            })?;
-        cells.copy_from_slice(data);
+            });
+        }
+        for (addr, &val) in data.iter().enumerate() {
+            self.store(addr as u32, val);
+        }
         Ok(())
     }
 
-    /// Iterate over all non-zero (addr, value) pairs.
-    /// Useful for printing memory dumps without iterating all 64K cells.
-    pub fn non_zero_entries(&self) -> impl Iterator<Item = (u16, i64)> + '_ {
-        self.cells.iter().enumerate().filter(|(_, v)| **v != 0).map(|(i, v)| (i as u16, *v))
+    /// Iterate over all non-zero (addr, value) pairs, by address. Only the
+    /// pages written to are visited.
+    pub fn non_zero_entries(&self) -> impl Iterator<Item = (u32, i64)> + '_ {
+        self.pages.iter().enumerate().flat_map(|(p, page)| {
+            page.iter().flat_map(move |cells| {
+                cells
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| **v != 0)
+                    .map(move |(i, v)| ((p * PAGE_CELLS + i) as u32, *v))
+            })
+        })
     }
 }
 

@@ -63,9 +63,10 @@ pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
 
     // CMEM (no QASM 3.0 equivalent — emit as pragma comment)
     if used.uses_cmem {
-        lines.push(
-            "// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent".to_string(),
-        );
+        lines.push(format!(
+            "// @cqam.cmem: classical memory ({} x int[64]) -- no QASM equivalent",
+            cqam_core::constants::CMEM_SIZE
+        ));
     }
 
     lines.join("\n")

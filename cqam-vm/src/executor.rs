@@ -6,6 +6,7 @@
 //! exclusive responsibility of this module.
 
 use cqam_core::complex::C64;
+use cqam_core::constants::CMEM_SIZE;
 
 use crate::context::ExecutionContext;
 use crate::fork::ForkManager;
@@ -173,14 +174,16 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         }
 
         Instruction::ILdm { dst, addr } => {
-            let result = ctx.cmem_load(*addr);
+            let addr = cmem_address(i64::from(*addr), 1, "ILDM")?;
+            let result = ctx.cmem_load(addr);
             ctx.iregs.set(*dst, result)?;
             ctx.psw.zf = result == 0;
         }
 
         Instruction::IStr { src, addr } => {
+            let addr = cmem_address(i64::from(*addr), 1, "ISTR")?;
             let val = ctx.iregs.get(*src)?;
-            ctx.cmem_store(*addr, val)?;
+            ctx.cmem_store(addr, val)?;
         }
 
         // =====================================================================
@@ -268,14 +271,16 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         }
 
         Instruction::FLdm { dst, addr } => {
-            let result = ctx.cmem_load_f64(*addr);
+            let addr = cmem_address(i64::from(*addr), 1, "FLDM")?;
+            let result = ctx.cmem_load_f64(addr);
             ctx.fregs.set(*dst, result)?;
             ctx.psw.zf = result == 0.0;
         }
 
         Instruction::FStr { src, addr } => {
+            let addr = cmem_address(i64::from(*addr), 1, "FSTR")?;
             let val = ctx.fregs.get(*src)?;
-            ctx.cmem_store_f64(*addr, val)?;
+            ctx.cmem_store_f64(addr, val)?;
         }
 
         Instruction::FEq { dst, lhs, rhs } => {
@@ -355,14 +360,16 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         }
 
         Instruction::ZLdm { dst, addr } => {
-            let C64(re, im) = ctx.cmem_load_c64(*addr);
+            let addr = cmem_address(i64::from(*addr), 2, "ZLDM")?;
+            let C64(re, im) = ctx.cmem_load_c64(addr);
             ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.zf = re == 0.0 && im == 0.0;
         }
 
         Instruction::ZStr { src, addr } => {
+            let addr = cmem_address(i64::from(*addr), 2, "ZSTR")?;
             let val = ctx.zregs.get(*src)?;
-            ctx.cmem_store_c64(*addr, val)?;
+            ctx.cmem_store_c64(addr, val)?;
         }
 
         // =====================================================================
@@ -370,7 +377,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         Instruction::ILdx { dst, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
-            let addr = validate_indirect_addr(raw_addr, 0xFFFF, "ILDX")?;
+            let addr = cmem_address(raw_addr, 1, "ILDX")?;
             let result = ctx.cmem_load(addr);
             ctx.iregs.set(*dst, result)?;
             ctx.psw.zf = result == 0;
@@ -378,14 +385,14 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
 
         Instruction::IStrx { src, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
-            let addr = validate_indirect_addr(raw_addr, 0xFFFF, "ISTRX")?;
+            let addr = cmem_address(raw_addr, 1, "ISTRX")?;
             let val = ctx.iregs.get(*src)?;
             ctx.cmem_store(addr, val)?;
         }
 
         Instruction::FLdx { dst, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
-            let addr = validate_indirect_addr(raw_addr, 0xFFFF, "FLDX")?;
+            let addr = cmem_address(raw_addr, 1, "FLDX")?;
             let result = ctx.cmem_load_f64(addr);
             ctx.fregs.set(*dst, result)?;
             ctx.psw.zf = result == 0.0;
@@ -393,14 +400,14 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
 
         Instruction::FStrx { src, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
-            let addr = validate_indirect_addr(raw_addr, 0xFFFF, "FSTRX")?;
+            let addr = cmem_address(raw_addr, 1, "FSTRX")?;
             let val = ctx.fregs.get(*src)?;
             ctx.cmem_store_f64(addr, val)?;
         }
 
         Instruction::ZLdx { dst, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
-            let addr = validate_indirect_addr(raw_addr, 0xFFFE, "ZLDX")?;
+            let addr = cmem_address(raw_addr, 2, "ZLDX")?;
             let C64(re, im) = ctx.cmem_load_c64(addr);
             ctx.zregs.set(*dst, C64(re, im))?;
             ctx.psw.zf = re == 0.0 && im == 0.0;
@@ -408,7 +415,7 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
 
         Instruction::ZStrx { src, addr_reg } => {
             let raw_addr = ctx.iregs.get(*addr_reg)?;
-            let addr = validate_indirect_addr(raw_addr, 0xFFFE, "ZSTRX")?;
+            let addr = cmem_address(raw_addr, 2, "ZSTRX")?;
             let val = ctx.zregs.get(*src)?;
             ctx.cmem_store_c64(addr, val)?;
         }
@@ -659,22 +666,21 @@ fn trap_id_to_maskable(trap_id: cqam_core::instruction::TrapId) -> MaskableTrap 
     }
 }
 
-/// Validate that an i64 register value is a legal CMEM address.
-///
-/// Returns the validated address as u16 on success.
-/// Returns CqamError::AddressOutOfRange if value is negative or > max_addr.
 /// spec.md 8.3: an hatms/hatme atomic section is for shared memory; a
 /// quantum instruction there is an error.
 fn quantum_in_atomic_section(instr: &Instruction) -> CqamError {
     CqamError::QuantumInAtomicSection { instruction: format!("{:?}", instr) }
 }
 
-fn validate_indirect_addr(val: i64, max_addr: u16, instruction: &str) -> Result<u16, CqamError> {
-    if val < 0 || val > max_addr as i64 {
-        return Err(CqamError::AddressOutOfRange {
-            instruction: instruction.to_string(),
-            address: val,
-        });
+/// `val`, an instruction's address or a register's value, as the CMEM
+/// address of an access to `cells` cells (2 for a complex number), all of
+/// them in CMEM; `AddressOutOfRange` otherwise. An access never wraps
+/// around the end of CMEM.
+fn cmem_address(val: i64, cells: usize, instruction: &str) -> Result<u32, CqamError> {
+    match u32::try_from(val) {
+        Ok(addr) if addr as usize + cells <= CMEM_SIZE => Ok(addr),
+        _ => {
+            Err(CqamError::AddressOutOfRange { instruction: instruction.to_string(), address: val })
+        }
     }
-    Ok(val as u16)
 }

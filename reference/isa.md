@@ -63,8 +63,8 @@ error.
 | Mnemonic | Operands | Operation | Encoding |
 |----------|----------|-----------|----------|
 | `ildi` | dst, imm16 | R[dst] = sign_extend(imm16) | RI |
-| `ildm` | dst, addr16 | R[dst] = CMEM[addr16] | RA |
-| `istr` | src, addr16 | CMEM[addr16] = R[src] | RA |
+| `ildm` | dst, addr20 | R[dst] = CMEM[addr20] | RA |
+| `istr` | src, addr20 | CMEM[addr20] = R[src] | RA |
 | `ildx` | dst, addr_reg | R[dst] = CMEM[R[addr_reg]] | RR |
 | `istrx` | src, addr_reg | CMEM[R[addr_reg]] = R[src] | RR |
 | `ieq` | dst, lhs, rhs | R[dst] = (R[lhs] == R[rhs]) ? 1 : 0 | RRR |
@@ -92,8 +92,8 @@ branch right after the comparison.
 | `fmul` | dst, lhs, rhs | F[dst] = F[lhs] * F[rhs] | RRR |
 | `fdiv` | dst, lhs, rhs | F[dst] = F[lhs] / F[rhs]; fails with a `DivisionByZero` error if F[rhs] == 0 | RRR |
 | `fldi` | dst, imm16 | F[dst] = imm16 as f64 | RI |
-| `fldm` | dst, addr16 | F[dst] = f64::from_bits(CMEM[addr16] as u64) | RA |
-| `fstr` | src, addr16 | CMEM[addr16] = F[src].to_bits() as i64 | RA |
+| `fldm` | dst, addr20 | F[dst] = f64::from_bits(CMEM[addr20] as u64) | RA |
+| `fstr` | src, addr20 | CMEM[addr20] = F[src].to_bits() as i64 | RA |
 | `fldx` | dst, addr_reg | F[dst] = f64::from_bits(CMEM[R[addr_reg]]) | RR |
 | `fstrx` | src, addr_reg | CMEM[R[addr_reg]] = F[src].to_bits() | RR |
 | `feq` | dst, lhs, rhs | **R**[dst] = (F[lhs] == F[rhs]) ? 1 : 0 | RRR |
@@ -119,8 +119,8 @@ consecutive CMEM cells (addr and addr+1 for re and im respectively).
 | `zmul` | dst, lhs, rhs | Z[dst] = Z[lhs] * Z[rhs] | RRR |
 | `zdiv` | dst, lhs, rhs | Z[dst] = Z[lhs] / Z[rhs]; fails with a `DivisionByZero` error if Z[rhs] == 0 | RRR |
 | `zldi` | dst, re8, im8 | Z[dst] = (re8 as f64, im8 as f64) | ZI |
-| `zldm` | dst, addr16 | Z[dst] = (f64::from_bits(CMEM[addr]), f64::from_bits(CMEM[addr+1])) | RA |
-| `zstr` | src, addr16 | CMEM[addr] = Z[src].re.to_bits(); CMEM[addr+1] = Z[src].im.to_bits() | RA |
+| `zldm` | dst, addr20 | Z[dst] = (f64::from_bits(CMEM[addr]), f64::from_bits(CMEM[addr+1])) | RA |
+| `zstr` | src, addr20 | CMEM[addr] = Z[src].re.to_bits(); CMEM[addr+1] = Z[src].im.to_bits() | RA |
 | `zldx` | dst, addr_reg | Z[dst] from CMEM[R[addr_reg]] and CMEM[R[addr_reg]+1] | RR |
 | `zstrx` | src, addr_reg | CMEM[R[addr_reg]] = Z[src].re; CMEM[R[addr_reg]+1] = Z[src].im | RR |
 | `zmov` | dst, src | Z[dst] = Z[src]; no PSW update | RR |
@@ -293,7 +293,7 @@ following formats.
 | **RRS** | opcode[8] | dst[4] src[4] amt[6] _[10] | `ishl`, `ishr` |
 | **RI** | opcode[8] | dst[4] _[4] imm16[16] | `ildi`, `fldi`, `icmpi` |
 | **ZI** | opcode[8] | dst[4] _[4] re8[8] im8[8] | `zldi` |
-| **RA** | opcode[8] | reg[4] _[4] addr16[16] | `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` |
+| **RA** | opcode[8] | reg[4] addr20[20] | `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` |
 | **J** | opcode[8] | addr24[24] | `jmp`, `call`, `jgt`, `jle` |
 | **JR** | opcode[8] | pred[4] _[4] addr16[16] | `jif`, `jmpf`, `jmpfn`, `setiv` |
 | **QP** | opcode[8] | dst[3] dist[3] _[18] | `qprep` |
@@ -386,7 +386,7 @@ A range lets a table act on part of a register, as `qfft` does: with R2 = 4
 and R3 = 5, `qkernel diag, q0, q0, r1, r2, r3` applies the 4-entry diagonal
 at CMEM[R1] to qubits 5 and 6 of q0. The table has 2^k entries for its k
 qubits, not one per basis state of the register, so its size does not grow
-with the register: a permutation on 16 qubits or a diagonal on 15 fits CMEM
+with the register: a permutation on 20 qubits or a diagonal on 19 fits CMEM
 whatever the register's size. A size other than a power of 2 of at least 2,
 or a range past the register's last qubit, is a type error; a table that
 runs past the end of CMEM, an address error.
@@ -501,11 +501,23 @@ The source text gives the selector as its number.
 
 | Property | Value |
 |----------|-------|
-| Size | 65536 cells |
+| Size | 2^20 = 1048576 cells (8 MiB) |
 | Cell type | `i64` (64-bit signed integer) |
-| Address type | `u16` (0x0000 to 0xFFFF) |
+| Address type | 20 bits (0x00000 to 0xFFFFF) |
 | Initial state | All zero |
 | Access instructions | `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr`, `ildx`, `istrx`, `fldx`, `fstrx`, `zldx`, `zstrx` |
+
+The direct forms (`ildm` ... `zstr`) hold the address in the instruction;
+the indirect ones take it from an R register. An address past the last
+cell, or a complex access at the last cell (its second cell would lie past
+it), is an address error: nothing wraps around. `ildi` loads a 16-bit
+signed immediate, so `ildi r, @label` reaches data labels below 32768; a
+program builds a larger address with `ishl` and `iadd`, or keeps its tables
+in the first 32K cells.
+
+CMEM is stored in pages of 4096 cells, allocated on the first nonzero
+write: a program pays for the cells it uses, and copying an execution
+context (as shot replay does) shares the pages it does not change.
 
 Float values are stored bit-for-bit: `f64::to_bits() as i64` on write,
 `f64::from_bits(cell as u64)` on read. Complex values occupy two consecutive
@@ -581,13 +593,13 @@ across threads and does not participate in snapshot-commit consistency.
 
 ## 6. Binary File Format (`.cqb`)
 
-All integers are little-endian. `cqam-as --assemble` writes version 2.
+All integers are little-endian. `cqam-as --assemble` writes version 3.
 
 ```
 Offset  Size   Field
 ------  ----   -----
 0       4      Magic: b"CQAM"
-4       2      Version: u16 (2; readers also accept 1)
+4       2      Version: u16 (3; readers also accept 1 and 2)
 6       2      Entry point: u16, word offset of the first non-label instruction
                (0 in a stripped binary)
 8       4      Code length: u32, number of instruction words N
@@ -606,14 +618,16 @@ Section  Body after the magic                         Present when
 -------  -------------------                         ------------
 CQDT     count: u32, then count i64 cells             .data has cells
          (loaded into CMEM from address 0)
-CQMD     qubits: u8, threads: u16 (0 = not set)       always (version 2)
-CQSH     base: u16, count: u32, then count i64 cells  .shared has cells
+CQMD     qubits: u8, threads: u16 (0 = not set)       always (version 2 on)
+CQSH     base: u32, count: u32, then count i64 cells  .shared has cells
          (loaded into CMEM from base)
-CQPV     size: u16, per-thread private cells          .private sets a size
+CQPV     size: u32, per-thread private cells          .private sets a size
 CQDB     entry count: u16, then entries               --debug
          [id: u16][name_len: u16][name: UTF-8 bytes]
 ```
 
-CQDT and CQSH must fit in CMEM. A reader refuses a file that is shorter
+The CQSH base and the CQPV size are u16 in versions 1 and 2, which
+addressed 64K cells. CQDT and CQSH must fit in CMEM, and the CQPV size
+may not exceed it. A reader refuses a file that is shorter
 than its counts say, has bytes after the last section, or has a section
 twice, out of order or unknown.

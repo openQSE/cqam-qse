@@ -1008,8 +1008,10 @@ fn test_hreduce_expect_type_error() {
 #[test]
 fn test_hreduce_expect_eigenvalues_outside_cmem_are_errors() {
     // The base was cast to u16 and the basis index added with wrapping_add:
-    // R = 65536 read the eigenvalues at address 0.
-    for base in [65536, -1, 65535] {
+    // R = 65536 read the eigenvalues at address 0. Now: one past CMEM, and
+    // the last cell, whose second eigenvalue would lie past it.
+    let size = cqam_core::constants::CMEM_SIZE as i64;
+    for base in [size, -1, size - 1] {
         let mut ctx = ExecutionContext::new(vec![]);
         let mut fm = ForkManager::new();
         let mut backend = SimulationBackend::new();

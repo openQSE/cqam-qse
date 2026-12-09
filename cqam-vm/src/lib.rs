@@ -22,7 +22,7 @@
 //! # Execution model
 //!
 //! The VM is a register machine with five register files (R, F, Z, Q, H),
-//! classical memory (CMEM: 64K x i64), quantum memory (QMEM: 256 x `QRegHandle`),
+//! classical memory (CMEM: 2^20 x i64), quantum memory (QMEM: 256 x `QRegHandle`),
 //! a call stack, a PSW, and an ISR table. The quantum register file (Q0-Q7)
 //! holds `Option<QRegHandle>` handles into the [`QuantumBackend`](cqam_core::quantum_backend::QuantumBackend),
 //! operated on by QPREP, QKERNEL, and QOBSERVE.

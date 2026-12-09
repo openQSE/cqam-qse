@@ -247,35 +247,35 @@ fn decode_fields(word: u32, debug_map: &HashMap<u16, String>) -> Result<Instruct
             Ok(Instruction::ZLdi { dst, imm_re, imm_im })
         }
 
-        // -- RA-format (register + 16-bit address) ----------------------------
+        // -- RA-format (register + 20-bit CMEM address) -----------------------
         op::ILDM => {
             let dst = extract_reg4(word, 20);
-            let addr = extract_u16(word);
+            let addr = extract_u20(word);
             Ok(Instruction::ILdm { dst, addr })
         }
         op::ISTR => {
             let src = extract_reg4(word, 20);
-            let addr = extract_u16(word);
+            let addr = extract_u20(word);
             Ok(Instruction::IStr { src, addr })
         }
         op::FLDM => {
             let dst = extract_reg4(word, 20);
-            let addr = extract_u16(word);
+            let addr = extract_u20(word);
             Ok(Instruction::FLdm { dst, addr })
         }
         op::FSTR => {
             let src = extract_reg4(word, 20);
-            let addr = extract_u16(word);
+            let addr = extract_u20(word);
             Ok(Instruction::FStr { src, addr })
         }
         op::ZLDM => {
             let dst = extract_reg4(word, 20);
-            let addr = extract_u16(word);
+            let addr = extract_u20(word);
             Ok(Instruction::ZLdm { dst, addr })
         }
         op::ZSTR => {
             let src = extract_reg4(word, 20);
-            let addr = extract_u16(word);
+            let addr = extract_u20(word);
             Ok(Instruction::ZStr { src, addr })
         }
 
@@ -631,6 +631,11 @@ fn extract_u6(word: u32, shift: u32) -> u8 {
 /// Extract an 8-bit field at the given bit position.
 fn extract_u8(word: u32, shift: u32) -> u8 {
     ((word >> shift) & 0xFF) as u8
+}
+
+/// Extract a 20-bit unsigned field from the low 20 bits.
+fn extract_u20(word: u32) -> u32 {
+    word & 0x000F_FFFF
 }
 
 /// Extract a 16-bit unsigned field from the low 16 bits.

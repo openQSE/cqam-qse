@@ -15,8 +15,8 @@ pub const COMPLEX_REG_COUNT: usize = 16;
 /// Number of hybrid registers (H0-H7).
 pub const H_REG_COUNT: usize = 8;
 
-/// Number of classical memory cells (addressed by u16).
-pub const CMEM_SIZE: usize = 65536;
+/// Number of classical memory cells: 2^20, addressed by 20 bits.
+pub const CMEM_SIZE: usize = 1 << 20;
 
 /// Number of quantum memory slots (addressed by u8).
 pub const QMEM_SLOTS: usize = 256;

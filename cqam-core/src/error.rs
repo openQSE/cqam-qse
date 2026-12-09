@@ -98,7 +98,7 @@ pub enum CqamError {
     ForkError(String),
 
     /// Write to .shared memory outside HATMS/HATME atomic section.
-    SharedMemoryViolation { address: u16, thread_id: u16 },
+    SharedMemoryViolation { address: u32, thread_id: u16 },
 
     /// Quantum operation attempted inside HATMS/HATME atomic section.
     QuantumInAtomicSection { instruction: String },
@@ -185,8 +185,10 @@ impl fmt::Display for CqamError {
             CqamError::AddressOutOfRange { instruction, address } => {
                 write!(
                     f,
-                    "Address out of range in {}: {} is not a valid CMEM address (0..65535)",
-                    instruction, address
+                    "Address out of range in {}: {} is not a valid CMEM address (0..{})",
+                    instruction,
+                    address,
+                    crate::constants::CMEM_SIZE - 1
                 )
             }
             CqamError::QuantumIndexOutOfRange { instruction, index, limit } => {

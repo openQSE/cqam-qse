@@ -19,9 +19,9 @@ use crate::sync;
 #[derive(Debug, Clone)]
 pub struct SharedRegionConfig {
     /// Base address in CMEM.
-    pub base: u16,
+    pub base: u32,
     /// Size in cells.
-    pub size: u16,
+    pub size: u32,
 }
 
 /// Shared memory region with snapshot-commit consistency.
@@ -45,12 +45,12 @@ impl SharedMemory {
     }
 
     /// Check if an address falls within the shared region.
-    pub fn contains(&self, addr: u16) -> bool {
-        addr >= self.config.base && addr < self.config.base + self.config.size
+    pub fn contains(&self, addr: u32) -> bool {
+        self.addr_to_offset(addr).is_some()
     }
 
     /// Read a cell. Uses snapshot outside atomic sections, live data inside.
-    pub fn read(&self, addr: u16, in_atomic: bool) -> Option<i64> {
+    pub fn read(&self, addr: u32, in_atomic: bool) -> Option<i64> {
         let offset = self.addr_to_offset(addr)?;
         if in_atomic {
             Some(sync::read(&self.data)[offset])
@@ -61,7 +61,7 @@ impl SharedMemory {
 
     /// Write a cell. Only valid inside atomic sections.
     /// Returns `None` if the address is outside the shared region.
-    pub fn write(&self, addr: u16, value: i64) -> Option<()> {
+    pub fn write(&self, addr: u32, value: i64) -> Option<()> {
         let offset = self.addr_to_offset(addr)?;
         sync::write(&self.data)[offset] = value;
         Some(())
@@ -77,8 +77,7 @@ impl SharedMemory {
     pub fn write_back(&self, cmem: &mut cqam_core::memory::CMem) {
         let data = sync::read(&self.data);
         for (i, &val) in data.iter().enumerate() {
-            let addr = self.config.base.wrapping_add(i as u16);
-            cmem.store(addr, val);
+            cmem.store(self.config.base + i as u32, val);
         }
     }
 
@@ -87,12 +86,9 @@ impl SharedMemory {
         &self.config
     }
 
-    fn addr_to_offset(&self, addr: u16) -> Option<usize> {
-        if addr >= self.config.base && addr < self.config.base + self.config.size {
-            Some((addr - self.config.base) as usize)
-        } else {
-            None
-        }
+    fn addr_to_offset(&self, addr: u32) -> Option<usize> {
+        let offset = addr.checked_sub(self.config.base)?;
+        (offset < self.config.size).then_some(offset as usize)
     }
 }
 

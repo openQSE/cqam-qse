@@ -925,8 +925,45 @@ fn edge_max_shift_amount() {
 
 #[test]
 fn edge_max_address_ra() {
-    let instr = Instruction::ILdm { dst: 0, addr: 0xFFFF };
+    let instr = Instruction::ILdm { dst: 0, addr: 0xFFFFF };
     assert_eq!(roundtrip(&instr), instr);
+}
+
+/// RA words hold a 20-bit address in their low bits: every CMEM cell, and
+/// nothing past CMEM.
+#[test]
+fn ra_addresses_are_20_bits() {
+    let labels = HashMap::new();
+    let last = cqam_core::constants::CMEM_SIZE as u32 - 1;
+    let cases = [
+        Instruction::ILdm { dst: 3, addr: last },
+        Instruction::IStr { src: 15, addr: 0x12345 },
+        Instruction::FLdm { dst: 1, addr: 65536 },
+        Instruction::FStr { src: 2, addr: last },
+        Instruction::ZLdm { dst: 7, addr: 0xABCDE },
+        Instruction::ZStr { src: 9, addr: last - 1 },
+    ];
+    for instr in cases {
+        let word = encode(&instr, &labels).unwrap();
+        let addr = match instr {
+            Instruction::ILdm { addr, .. }
+            | Instruction::IStr { addr, .. }
+            | Instruction::FLdm { addr, .. }
+            | Instruction::FStr { addr, .. }
+            | Instruction::ZLdm { addr, .. }
+            | Instruction::ZStr { addr, .. } => addr,
+            _ => unreachable!(),
+        };
+        assert_eq!(word & 0xFFFFF, addr, "{instr:?}");
+        assert_eq!(decode(word).unwrap(), instr);
+    }
+    for addr in [last + 1, u32::MAX] {
+        let err = encode(&Instruction::ZStr { src: 0, addr }, &labels).unwrap_err();
+        assert!(
+            matches!(err, CqamError::OperandOverflow { value, max: 0xFFFFF, .. } if value == addr),
+            "{err}"
+        );
+    }
 }
 
 #[test]

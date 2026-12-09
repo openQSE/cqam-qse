@@ -910,9 +910,10 @@ fn pre_read_cmem_int<B: QuantumBackend + ?Sized>(
 
 /// The CMEM address `base + offset`; an address outside CMEM is
 /// `AddressOutOfRange` rather than wrapping around.
-pub(crate) fn cmem_addr(instruction: &str, base: i64, offset: usize) -> Result<u16, CqamError> {
+pub(crate) fn cmem_addr(instruction: &str, base: i64, offset: usize) -> Result<u32, CqamError> {
     let address = i64::try_from(offset).ok().and_then(|offset| base.checked_add(offset));
-    address.and_then(|a| u16::try_from(a).ok()).ok_or_else(|| CqamError::AddressOutOfRange {
+    let inside = |a: i64| u32::try_from(a).ok().filter(|&a| (a as usize) < CMEM_SIZE);
+    address.and_then(inside).ok_or_else(|| CqamError::AddressOutOfRange {
         instruction: instruction.to_string(),
         address: address.unwrap_or(i64::MAX),
     })
@@ -933,7 +934,7 @@ pub(crate) fn cmem_block(
             instruction: instruction.to_string(),
             address: base,
         })?;
-    Ok((start..start + len).map(|addr| ctx.cmem.load(addr as u16)).collect())
+    Ok((start..start + len).map(|addr| ctx.cmem.load(addr as u32)).collect())
 }
 
 #[cfg(test)]

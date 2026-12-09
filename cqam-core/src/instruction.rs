@@ -13,7 +13,8 @@
 /// - Quantum registers: Q0-Q7 (index 0-7)
 /// - Hybrid registers: H0-H7 (index 0-7)
 ///
-/// Memory addresses are `u16` (CMEM: 64K cells) or `u8` (QMEM: 256 slots).
+/// Memory addresses are `u32` (CMEM: 2^20 cells, 20-bit addresses) or `u8`
+/// (QMEM: 256 slots).
 /// Kernel, distribution, flag, and reduction function selectors are `u8` IDs.
 /// Jump targets are label names (`String`) resolved to numeric addresses during
 /// binary encoding by `cqam_core::opcode::encode`.
@@ -87,10 +88,10 @@ pub enum Instruction {
     ILdi { dst: u8, imm: i16 },
 
     /// Load from classical memory: `R[dst] = CMEM[addr]`
-    ILdm { dst: u8, addr: u16 },
+    ILdm { dst: u8, addr: u32 },
 
     /// Store to classical memory: `CMEM[addr] = R[src]`
-    IStr { src: u8, addr: u16 },
+    IStr { src: u8, addr: u32 },
 
     // -- Integer comparison ---------------------------------------------------
     /// Integer equality: `R[dst] = (R[lhs] == R[rhs]) ? 1 : 0`
@@ -127,11 +128,11 @@ pub enum Instruction {
 
     /// Load from CMEM, reinterpret i64 bits as f64.
     /// `F[dst] = f64::from_bits(CMEM[addr] as u64)`
-    FLdm { dst: u8, addr: u16 },
+    FLdm { dst: u8, addr: u32 },
 
     /// Store f64 bits to CMEM.
     /// `CMEM[addr] = F[src].to_bits() as i64`
-    FStr { src: u8, addr: u16 },
+    FStr { src: u8, addr: u32 },
 
     /// Float register copy: `F[dst] = F[src]`
     /// Does NOT update PSW (no arithmetic).
@@ -174,24 +175,24 @@ pub enum Instruction {
 
     /// Load complex from two consecutive CMEM cells.
     /// `Z[dst] = (f64::from_bits(CMEM[addr] as u64), f64::from_bits(CMEM[addr+1] as u64))`
-    ZLdm { dst: u8, addr: u16 },
+    ZLdm { dst: u8, addr: u32 },
 
     /// Store complex to two consecutive CMEM cells.
     /// `CMEM[addr]   = Z[src].0.to_bits() as i64`
     /// `CMEM[addr+1] = Z[src].1.to_bits() as i64`
-    ZStr { src: u8, addr: u16 },
+    ZStr { src: u8, addr: u32 },
 
     // -- Register-indirect memory ---------------------------------------------
-    /// Indirect integer load: `R[dst] = CMEM[R[addr_reg] as u16]`
+    /// Indirect integer load: `R[dst] = CMEM[R[addr_reg]]`
     ILdx { dst: u8, addr_reg: u8 },
 
-    /// Indirect integer store: `CMEM[R[addr_reg] as u16] = R[src]`
+    /// Indirect integer store: `CMEM[R[addr_reg]] = R[src]`
     IStrx { src: u8, addr_reg: u8 },
 
-    /// Indirect float load: `F[dst] = f64::from_bits(CMEM[R[addr_reg] as u16])`
+    /// Indirect float load: `F[dst] = f64::from_bits(CMEM[R[addr_reg]])`
     FLdx { dst: u8, addr_reg: u8 },
 
-    /// Indirect float store: `CMEM[R[addr_reg] as u16] = F[src].to_bits()`
+    /// Indirect float store: `CMEM[R[addr_reg]] = F[src].to_bits()`
     FStrx { src: u8, addr_reg: u8 },
 
     /// Indirect complex load: `Z[dst]` = the complex number in `CMEM[R[addr_reg]]` and `CMEM[R[addr_reg] + 1]`

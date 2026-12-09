@@ -33,7 +33,7 @@ In standalone mode, the emitter declares only registers that appear in the progr
 | z{n} | `float[64] Z{n}_re;` and `float[64] Z{n}_im;` |
 | q{n} | `qubit[N] q{n};`, N the `#! qubits` pragma, 2 without one (the VM's default) |
 | h{n} | `bit[N] H{n};` |
-| CMEM (if used) | `// @cqam.cmem: classical memory (65536 x int[64]) -- no QASM equivalent` |
+| CMEM (if used) | `// @cqam.cmem: classical memory (1048576 x int[64]) -- no QASM equivalent` |
 
 Complex registers are lowered to paired floats (real and imaginary parts).
 A program with `zmul` or `zdiv` also declares their temporaries once:

@@ -533,7 +533,7 @@ fn test_ranged_diag_and_perm_mock_qpu() {
     // The permutation at CMEM 20.
     for (i, v) in [2, 3, 1, 0].into_iter().enumerate() {
         program.push(Instruction::ILdi { dst: 1, imm: v });
-        program.push(Instruction::IStr { src: 1, addr: 20 + i as u16 });
+        program.push(Instruction::IStr { src: 1, addr: 20 + i as u32 });
     }
     let ranged = |kernel, ctx0| Instruction::QKernel {
         dst: 0,
