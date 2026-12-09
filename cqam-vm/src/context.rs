@@ -161,6 +161,9 @@ pub struct ExecutionContext {
 
     /// The uses of outcomes this thread turned into controlled gates.
     pub deferral: Deferral,
+    /// The Bell pairs this thread's teleportations (`qstore`, `qload`)
+    /// spent.
+    pub bell_pairs: BellPairs,
 }
 
 impl ExecutionContext {
@@ -204,6 +207,7 @@ impl ExecutionContext {
             structures: Structures::default(),
             postselection: Postselection::default(),
             deferral: Deferral::default(),
+            bell_pairs: BellPairs::default(),
             program,
         };
         ctx.resolve_labels();
@@ -460,5 +464,23 @@ impl ExecutionContext {
             _ => None,
         });
         self.labels = Arc::new(labels.collect());
+    }
+}
+
+/// The Bell pairs teleportations spent, for the hardware-gap report.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BellPairs {
+    /// Teleportations: `qstore` and `qload`.
+    pub transfers: u64,
+    /// The pairs they spent: one per attempt to share one, failed
+    /// (heralded) attempts included.
+    pub pairs: u64,
+}
+
+impl BellPairs {
+    /// Add another thread's counts.
+    pub fn add(&mut self, other: &BellPairs) {
+        self.transfers += other.transfers;
+        self.pairs += other.pairs;
     }
 }

@@ -3,6 +3,7 @@
 //! file and, on macOS, a check of each new executable on its first run.
 //! A new test file goes here, as a module.
 
+mod bell_pair_report;
 mod cli;
 mod deferred_measurement;
 mod dynamic_circuits;

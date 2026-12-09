@@ -886,6 +886,8 @@ fn spend_bell_pairs<B: QuantumBackend + ?Sized>(
         }
         ctx.bell_pair_budget -= attempts;
     }
+    ctx.bell_pairs.transfers += 1;
+    ctx.bell_pairs.pairs += u64::from(attempts);
     Ok(())
 }
 

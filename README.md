@@ -373,7 +373,9 @@ emulated or native) and what it cost. It covers:
   simulator how many others were lossless after all;
 - the Pauli frame's corrections, and the reactions it could not avoid;
 - the decoherence monitor, and on the simulator how the predicted
-  monitor's alarms matched the ideal one's.
+  monitor's alarms matched the ideal one's;
+- the Bell pairs `qstore` and `qload` spent, failed heralded attempts
+  (photonic fusion) included.
 
 ### Shot Mode
 

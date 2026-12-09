@@ -217,7 +217,34 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     lines.extend(parity_line(ctx, feedback));
     lines.extend(structure_line(ctx, feedback));
     lines.extend(frame_line(ctx));
+    lines.extend(bell_pair_line(ctx));
     lines
+}
+
+/// The gap report's line on Bell pairs, if the run teleported: the pairs
+/// its `qstore` and `qload` spent between the processor and QMEM (its one
+/// link), of the budget if there is one, and those failed attempts to
+/// share one (heralded, as photonic fusion is) spent.
+fn bell_pair_line(ctx: &ExecutionContext) -> Option<String> {
+    let b = &ctx.bell_pairs;
+    (b.transfers > 0).then(|| {
+        let budget = match ctx.config.bell_pair_budget {
+            0 => String::new(),
+            total => format!(" of a budget of {total}"),
+        };
+        let failed = match b.pairs - b.transfers {
+            0 => String::new(),
+            n => format!("; {n} on failed attempts (heralded)"),
+        };
+        format!(
+            "  Bell pairs (processor to QMEM): {} spent{} on {} teleportation{} (qstore, qload){}",
+            b.pairs,
+            budget,
+            b.transfers,
+            plural(b.transfers, "s"),
+            failed
+        )
+    })
 }
 
 /// The gap report's line on dynamic circuits, if the run used them: the

@@ -44,6 +44,8 @@ fn failed_fusions_cost_pairs_too() {
     let spent = 100_000 - ctx.bell_pair_budget;
     // 200 transfers at two attempts each, on average.
     assert!((340..=460).contains(&spent), "{spent}");
+    // The gap report's counts agree.
+    assert_eq!((ctx.bell_pairs.transfers, ctx.bell_pairs.pairs), (200, u64::from(spent)));
     // Certain pairs: one each.
     let (ctx, result) = run(&round_trips(200), 1.0, 100_000);
     result.unwrap();
