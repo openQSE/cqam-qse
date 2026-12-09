@@ -217,6 +217,12 @@ fn hash_op<H: Hasher>(op: &Op, h: &mut H) {
         Op::MeasQubit { wire } => wire.hash(h),
         Op::Reset(r) => r.wire.hash(h),
         Op::GlobalPhase(phi) => phi.to_bits().hash(h),
+        Op::Conditioned(c) => {
+            c.control.hash(h);
+            c.nth.hash(h);
+            c.target.hash(h);
+            hash_gate1q(&c.gate, h);
+        }
         Op::PrepProduct(pp) => {
             pp.wires.hash(h);
             pp.amplitudes.len().hash(h);

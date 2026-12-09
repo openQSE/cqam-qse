@@ -319,6 +319,20 @@ frame on the targets of a controlled-H is flushed first; the structure
 forgets the targets' values but joins no blocks, the controls being in
 basis states. `--resources` counts the uses and the controlled gates.
 
+**Dynamic circuits.** On a device that runs them
+(`QpuBackend::dynamic_circuits`; the mock's `dynamic` device), such a
+masked gate is instead conditioned on the outcomes inside the circuit
+(`QuantumBackend::can_condition`, `RegisterOp::Conditioned`): the gate on
+the qubit each outcome's bit selects, on the shots where it read 1. This
+is the native tier: a reaction in real time (counted, and waiting for the
+feedforward latency where the backend has one), needing neither the
+measured qubit's state (it may have been reset, or be the target: an
+active reset) nor postselection. A circuit with conditioned gates goes to
+the device decomposed to standard gates (`QpuBackend::submit_dynamic`),
+since native mapping has none. A branch on an outcome is still
+postselected: the VM runs one path of the program. `--resources` counts
+the uses and the conditioned gates.
+
 **Feedforward latency.** A branch on an outcome and a quantum operation
 that takes one are reactions: the controller carries them out while the
 circuit runs, and it has the outcome only some time after the readout

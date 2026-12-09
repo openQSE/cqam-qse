@@ -133,7 +133,7 @@ fn run_program_with_config_metadata_and_data(
         BackendChoice::Qpu { ref provider, ref device, shot_budget, ref convergence } => {
             match provider.as_str() {
                 "mock" => {
-                    let qpu = build_mock_qpu(device.as_deref());
+                    let qpu = build_mock_qpu(device.as_deref())?;
                     let mut backend = CircuitBackend::new(qpu, convergence.clone(), shot_budget);
                     backend.set_rng_seed(config.seed_or_random());
                     run_on_qpu(program, config, metadata, data, shared, backend)
@@ -334,14 +334,27 @@ pub fn configure_sim_backend<E: StateEngine>(
 ///
 /// `device` is currently unused (Phase 4 has one mock topology). Future
 /// phases can dispatch on the device name to select different topologies.
-fn build_mock_qpu(_device: Option<&str>) -> MockQpuBackend {
-    MockQpuBackend::with_config(
+/// The mock QPU: without a device, one without dynamic circuits, as most
+/// devices are; `dynamic`, one that runs them.
+fn build_mock_qpu(device: Option<&str>) -> Result<MockQpuBackend, CqamError> {
+    let mut qpu = MockQpuBackend::with_config(
         ConnectivityGraph::all_to_all(27),
         NativeGateSet::Superconducting,
         27,
         MockCalibrationData::default(),
         None,
-    )
+    );
+    match device {
+        None => {}
+        Some("dynamic") => qpu.set_dynamic_circuits(true),
+        Some(other) => {
+            return Err(CqamError::ConfigError(format!(
+                "unknown mock device '{other}': the mock has one device, 'dynamic' (it runs \
+                 dynamic circuits), besides the default"
+            )));
+        }
+    }
+    Ok(qpu)
 }
 
 /// Resolve the IBM Quantum API token.

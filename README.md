@@ -364,9 +364,10 @@ emulated or native) and what it cost. It covers:
 - measurement feedback: the uses of mid-circuit outcomes while their
   circuit runs (branches, quantum operands, outputs, addresses), and the
   reactions to them with the feedforward latency they wait for;
-- on a QPU without feedback, the uses made gates controlled by the
-  measured qubits (deferred measurement), and those fixed by
-  postselection, with the shots it kept;
+- on a QPU, the uses made gates conditioned on the outcomes inside the
+  circuit (dynamic circuits), or controlled by the measured qubits
+  (deferred measurement), and those fixed by postselection, with the
+  shots it kept;
 - parity measurements, and the CNOTs a device without them spends;
 - partial traces the tracked structure certifies lossless, and on the
   simulator how many others were lossless after all;
@@ -638,7 +639,7 @@ note: 1 of 1 QPU observation(s) spent the whole shot budget (200) before the est
 | Option | Description |
 |--------|-------------|
 | `--backend <b>` | `simulation` (default), `mock`, `ibm`, `ionq` or `iqm` |
-| `--qpu-device <name>` | IBM: a device name (default `ibm_torino`). IonQ: `simulator` (default), `qpu.forte-1`, ... IQM: the computer's alias, needed when the server has several. The mock ignores it |
+| `--qpu-device <name>` | IBM: a device name (default `ibm_torino`). IonQ: `simulator` (default), `qpu.forte-1`, ... IQM: the computer's alias, needed when the server has several. The mock: `dynamic` (see below) |
 | `--qpu-shots <n>` | Shot budget of each observation (default 4096; mock 8192) |
 | `--qpu-confidence <p>` | Probability that all estimates are within the error at once (default 0.95) |
 | `--qpu-error <e>` | Largest error allowed in each estimated probability (default 0.02) |
@@ -676,10 +677,14 @@ everything the simulator does:
   exactly outcomes (one, copied, shifted by `ishl`, or several at
   different bits joined by `ior`) instead becomes CX, CZ or controlled-H
   from the measured qubits (deferred measurement), which keeps every
-  shot, while only gates diagonal on a measured qubit have touched it. A
-  use after its circuit has run unfixed, or past the run's 64th
-  mid-circuit measurement, stops the program with an error instead of
-  handing it a made-up value;
+  shot, while only gates diagonal on a measured qubit have touched it. On
+  a device that runs dynamic circuits (the mock with `--qpu-device
+  dynamic`) such a gate is conditioned on the outcome inside the circuit
+  instead, which also serves a measured qubit reset since, or the
+  measured qubit itself (an active reset); a branch is still postselected,
+  since the program runs one path. A use after its circuit has run
+  unfixed, or past the run's 64th mid-circuit measurement, stops the
+  program with an error instead of handing it a made-up value;
 - `qmeasp` runs as a device without native parity measurement does: CNOTs
   gather the parity onto the highest selected qubit, it is read out, and
   the CNOTs are undone (2(k - 1) CNOTs for k qubits, each with its error;

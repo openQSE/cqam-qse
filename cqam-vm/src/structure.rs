@@ -585,15 +585,16 @@ pub fn before<B: QuantumBackend + ?Sized>(
             };
             on(src, dst, change)
         }
-        // Gates controlled by measured qubits (crate::deferred): H or X on
-        // a target, or not, by an outcome the program does not know. The
-        // controls hold basis states, so no block joins; the frame on the
-        // targets of H was flushed first.
+        // Gates conditioned on outcomes or controlled by measured qubits
+        // (crate::deferred): H or X on a target, or not, by an outcome the
+        // program does not know. The controls are classical bits or basis
+        // states, so no block joins; the frame on the targets of H was
+        // flushed first.
         Instruction::QHadM { dst, src, .. } | Instruction::QFlip { dst, src, .. }
-            if deferred::pairs(ctx, instr, backend).is_some() =>
+            if deferred::plan(ctx, instr, backend).is_some() =>
         {
-            let pairs = deferred::pairs(ctx, instr, backend)?;
-            on(src, dst, Change::Local(deferred::targets(&pairs)))
+            let targets = deferred::plan(ctx, instr, backend)?.targets();
+            on(src, dst, Change::Local(targets))
         }
         Instruction::QHadM { dst, src, mask_reg } => {
             on(src, dst, Change::Hadamard(r(mask_reg)? as u64))

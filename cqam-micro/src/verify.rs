@@ -53,7 +53,11 @@ pub(crate) fn program_steps(program: &MicroProgram) -> Option<Vec<Step>> {
             }
             Op::Reset(r) => steps.push(Step::Reset(r.wire.0)),
             Op::Measure(_) | Op::MeasQubit { .. } | Op::Barrier(_) | Op::GlobalPhase(_) => {}
-            Op::Prep(_) | Op::Kernel(_) | Op::CustomUnitary { .. } | Op::PrepProduct(_) => {
+            Op::Prep(_)
+            | Op::Kernel(_)
+            | Op::CustomUnitary { .. }
+            | Op::PrepProduct(_)
+            | Op::Conditioned(_) => {
                 return None;
             }
         }

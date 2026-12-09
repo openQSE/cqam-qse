@@ -298,6 +298,17 @@ pub struct Barrier {
     pub wires: Vec<QWire>,
 }
 
+/// `gate` on `target`, on the shots where the `nth` mid-circuit
+/// measurement (`Op::MeasQubit`, counted from 0) of `control` before it
+/// read 1. `control` is only read: the measurement's classical bit decides.
+#[derive(Debug, Clone)]
+pub struct Conditioned {
+    pub control: QWire,
+    pub nth: u32,
+    pub target: QWire,
+    pub gate: Gate1q,
+}
+
 /// Conditional qubit reset.
 #[derive(Debug, Clone)]
 pub struct Reset {
@@ -342,6 +353,11 @@ pub enum Op {
     /// sequences equal the kernel's unitary exactly: once the sequence is
     /// controlled by another qubit, a global phase becomes a relative phase.
     GlobalPhase(f64),
+    /// A gate applied only on the shots where an earlier mid-circuit
+    /// measurement read 1: a dynamic circuit's classically controlled gate.
+    /// Only a device that runs dynamic circuits takes it; native mapping
+    /// refuses it.
+    Conditioned(Conditioned),
 }
 
 // =============================================================================

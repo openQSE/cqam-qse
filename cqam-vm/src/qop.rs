@@ -5,7 +5,7 @@
 
 use crate::context::ExecutionContext;
 use crate::decoherence;
-use crate::deferred;
+use crate::deferred::{self, Plan};
 use crate::feedforward;
 use crate::frame;
 use crate::structure::{self, Frame};
@@ -950,11 +950,23 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
     let n = backend.num_qubits(handle)?;
 
     // A mask that is exactly outcomes the backend has not fed back: the
-    // gate controlled by the qubits that hold them (crate::deferred).
-    let deferred = deferred::masked_pairs(ctx, &*backend, src, mask_reg)
-        .and_then(|pairs| Some((pairs, deferred::controlled(&gate)?)));
-    let ops: Vec<RegisterOp<'_>> = match deferred {
-        Some((pairs, gate2)) => {
+    // gate conditioned on them inside the circuit, or controlled by the
+    // qubits that hold them (crate::deferred).
+    let ops: Vec<RegisterOp<'_>> = match deferred::masked_plan(ctx, &*backend, src, mask_reg) {
+        Some(Plan::Conditioned(conditions)) => {
+            ctx.deferral.conditioned_uses += 1;
+            ctx.deferral.conditioned_gates += conditions.len() as u64;
+            conditions
+                .into_iter()
+                .map(|(slot, qubit)| RegisterOp::Conditioned { slot, qubit, gate: gate.clone() })
+                .collect()
+        }
+        Some(Plan::Controlled(pairs)) => {
+            let gate2 =
+                deferred::controlled(&gate).ok_or_else(|| CqamError::QpuUnsupportedOperation {
+                    operation: "controlled gate".to_string(),
+                    detail: format!("{gate:?} has no matrix"),
+                })?;
             ctx.deferral.uses += 1;
             ctx.deferral.gates += pairs.len() as u64;
             pairs

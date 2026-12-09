@@ -54,7 +54,11 @@ pub fn add_control(ctrl: QWire, ops: &[Op]) -> Result<Vec<Op>, MicroError> {
                 }
                 result.push(Op::Barrier(Barrier { wires }));
             }
-            Op::Prep(_) | Op::Measure(_) | Op::Reset(_) | Op::MeasQubit { .. } => {
+            Op::Prep(_)
+            | Op::Measure(_)
+            | Op::Reset(_)
+            | Op::MeasQubit { .. }
+            | Op::Conditioned(_) => {
                 return Err(MicroError::DecompositionFailed {
                     kernel: KernelId::ControlledU,
                     detail: format!(

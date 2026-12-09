@@ -188,7 +188,7 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     let tier = if feedback {
         "ideal, each outcome known at once"
     } else {
-        "emulated, by gates controlled by the measured qubits, else by postselection at 0"
+        "emulated or native, per use as the lines below say"
     };
     let detail = match uses.total() {
         0 => "no mid-circuit outcome used while its circuit runs".to_string(),
@@ -208,6 +208,7 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
         ),
     };
     let mut lines = vec![format!("  measurement feedback ({}): {}", tier, detail)];
+    lines.extend(conditioned_line(ctx));
     lines.extend(deferral_line(ctx));
     lines.extend(postselection_line(ctx));
     lines.push(monitor_line(ctx));
@@ -217,6 +218,23 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     lines.extend(structure_line(ctx, feedback));
     lines.extend(frame_line(ctx));
     lines
+}
+
+/// The gap report's line on dynamic circuits, if the run used them: the
+/// uses of outcomes it turned into gates conditioned on them inside the
+/// circuit, and those gates.
+fn conditioned_line(ctx: &ExecutionContext) -> Option<String> {
+    let d = &ctx.deferral;
+    (d.conditioned_uses > 0).then(|| {
+        format!(
+            "  dynamic circuit (native feedback): {} use{} of outcomes made {} gate{} \
+             conditioned on them inside the circuit",
+            d.conditioned_uses,
+            plural(d.conditioned_uses, "s"),
+            d.conditioned_gates,
+            plural(d.conditioned_gates, "s")
+        )
+    })
 }
 
 /// The gap report's line on deferred measurement, if the run used it:

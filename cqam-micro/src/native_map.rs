@@ -133,6 +133,13 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
                         .to_string(),
                 });
             }
+            circuit_ir::Op::Conditioned(_) => {
+                return Err(MicroError::UnsupportedGate {
+                    gate: "a gate conditioned on a mid-circuit outcome (a dynamic circuit's; \
+                           native mapping has none)"
+                        .to_string(),
+                });
+            }
         }
         for w in acted_on {
             if let Some(t) = touched.get_mut(w as usize) {

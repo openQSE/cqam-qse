@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::fmt;
 
 use cqam_core::error::CqamError;
-use cqam_core::native_ir;
 use cqam_core::quantum_backend::QuantumBackend;
+use cqam_core::{circuit_ir, native_ir};
 
 // =============================================================================
 // QpuError
@@ -430,6 +430,30 @@ pub trait QpuBackend: Send {
     /// same seed then gives the same results. Hardware has none to seed,
     /// so by default this does nothing.
     fn set_seed(&mut self, _seed: u64) {}
+
+    /// Whether the device runs dynamic circuits: gates conditioned, inside
+    /// the circuit, on the outcomes of its mid-circuit measurements
+    /// ([`circuit_ir::Op::Conditioned`]). Default false.
+    fn dynamic_circuits(&self) -> bool {
+        false
+    }
+
+    /// Run `program`, a dynamic circuit decomposed to standard gates
+    /// (native mapping has no conditioned gate), as [`Self::submit`] runs a
+    /// native circuit: classical bits are numbered in program order
+    /// (`cqam_micro::native_map::clbits_read`), a `Measure` of k wires
+    /// putting its first wire in its last bit. Default: unsupported.
+    fn submit_dynamic(
+        &mut self,
+        _program: &circuit_ir::MicroProgram,
+        _convergence: &ConvergenceCriterion,
+        _shot_budget: u32,
+    ) -> Result<RawResults, CqamError> {
+        Err(CqamError::QpuUnsupportedOperation {
+            operation: "submit_dynamic".to_string(),
+            detail: "this device runs no dynamic circuits".to_string(),
+        })
+    }
 }
 
 // =============================================================================

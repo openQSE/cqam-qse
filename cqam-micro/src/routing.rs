@@ -323,6 +323,7 @@ fn op_wires(op: &Op) -> Vec<u32> {
         Op::Kernel(k) => k.wires.iter().map(|w| w.0).collect(),
         Op::CustomUnitary { wires, .. } => wires.iter().map(|w| w.0).collect(),
         Op::GlobalPhase(_) => vec![],
+        Op::Conditioned(c) => vec![c.control.0, c.target.0],
     }
 }
 
@@ -354,6 +355,12 @@ fn map_op(op: &Op, v2p: &[u32]) -> Op {
             amplitudes: p.amplitudes.clone(),
         }),
         Op::GlobalPhase(phi) => Op::GlobalPhase(*phi),
+        Op::Conditioned(c) => Op::Conditioned(circuit_ir::Conditioned {
+            control: at(&c.control),
+            nth: c.nth,
+            target: at(&c.target),
+            gate: c.gate.clone(),
+        }),
         Op::Kernel(_) | Op::CustomUnitary { .. } => {
             unreachable!("Dag::of_program refuses kernels and custom unitaries")
         }

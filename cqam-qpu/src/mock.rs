@@ -11,9 +11,11 @@ use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::BTreeMap;
 
+use cqam_core::circuit_ir::{self, MicroProgram, QWire};
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
+use cqam_core::instruction::DistId;
 use cqam_core::native_ir::{self, NativeGateSet, Op};
 use cqam_core::sampling::Cdf;
 
@@ -106,6 +108,8 @@ pub struct MockQpuBackend {
     max_qubits: u32,
     calibration: MockCalibrationData,
     rng: ChaCha8Rng,
+    /// It runs dynamic circuits ([`QpuBackend::submit_dynamic`]).
+    dynamic: bool,
 }
 
 impl MockQpuBackend {
@@ -132,7 +136,14 @@ impl MockQpuBackend {
             Some(s) => ChaCha8Rng::seed_from_u64(s),
             None => ChaCha8Rng::from_entropy(),
         };
-        Self { connectivity, gate_set, max_qubits, calibration, rng }
+        Self { connectivity, gate_set, max_qubits, calibration, rng, dynamic: false }
+    }
+
+    /// Let the mock run dynamic circuits (gates conditioned on mid-circuit
+    /// outcomes), as a device with real-time classical control does. Off by
+    /// default: a device without it is the common case.
+    pub fn set_dynamic_circuits(&mut self, on: bool) {
+        self.dynamic = on;
     }
 }
 
@@ -150,6 +161,7 @@ impl Clone for MockQpuBackend {
             max_qubits: self.max_qubits,
             calibration: self.calibration.clone(),
             rng: self.rng.clone(),
+            dynamic: self.dynamic,
         }
     }
 }
@@ -251,6 +263,55 @@ impl QpuBackend for MockQpuBackend {
 
     fn set_seed(&mut self, seed: u64) {
         self.rng = ChaCha8Rng::seed_from_u64(seed);
+    }
+
+    fn dynamic_circuits(&self) -> bool {
+        self.dynamic
+    }
+
+    fn submit_dynamic(
+        &mut self,
+        program: &MicroProgram,
+        convergence: &ConvergenceCriterion,
+        shot_budget: u32,
+    ) -> Result<RawResults, CqamError> {
+        if !self.dynamic {
+            return Err(CqamError::QpuUnsupportedOperation {
+                operation: "submit_dynamic".to_string(),
+                detail: "this mock runs no dynamic circuits (the dynamic one does)".to_string(),
+            });
+        }
+        if program.num_wires > self.max_qubits {
+            return Err(CqamError::QpuQubitAllocationFailed {
+                required: program.num_wires,
+                available: self.max_qubits,
+            });
+        }
+        let outcomes = dynamic_outcome_distribution(program)?;
+        let cdf = Cdf::new(outcomes.iter().map(|&(_, p)| p));
+        let rng = &mut self.rng;
+        let run = adaptive::run(convergence, shot_budget, |shots| {
+            let drawn = sample_bitstrings(&cdf, shots, rng);
+            let counts = drawn.into_iter().map(|(k, c)| (outcomes[k as usize].0, c)).collect();
+            Ok(Batch { counts, shots })
+        })?;
+        Ok(RawResults {
+            counts: run.counts,
+            total_shots: run.shots,
+            metrics: QpuMetrics {
+                circuit_depth: 0,
+                swap_count: 0,
+                shots_used: run.shots,
+                batches: run.batches,
+                converged: run.converged,
+                wall_time_secs: 0.0,
+                estimated_cost: None,
+                physical_qubits_used: program.num_wires,
+                estimated_fidelity: 1.0,
+                cache_hits: 0,
+                compilations: 0,
+            },
+        })
     }
 }
 
@@ -410,6 +471,174 @@ fn outcome_distribution(circuit: &native_ir::Circuit) -> Result<Vec<f64>, CqamEr
         }
     }
     Ok(probs)
+}
+
+/// The classical outcomes of `program`, a dynamic circuit at the
+/// standard-gate level, run from |0...0>, with their exact probabilities
+/// (those above zero, in increasing order).
+///
+/// Classical bits are numbered in program order: a `MeasQubit` takes the
+/// next one; a `Measure` of k wires the next k, its wire i bit k-1-i (as
+/// native mapping numbers them). A `Conditioned` gate applies on the
+/// branches where its measurement's bit is 1. A measurement nothing acts
+/// on afterwards is read from the final state; any other, and every reset,
+/// splits each branch by its outcome.
+///
+/// # Errors
+///
+/// `QpuUnsupportedOperation` for an op not decomposed to standard gates, a
+/// gate with a symbolic parameter, a condition on no earlier measurement,
+/// more than 64 classical bits, or too many branches.
+fn dynamic_outcome_distribution(program: &MicroProgram) -> Result<Vec<(u64, f64)>, CqamError> {
+    use circuit_ir::Op as L;
+    let unsupported = |detail: String| CqamError::QpuUnsupportedOperation {
+        operation: "submit_dynamic".to_string(),
+        detail,
+    };
+    let n = program.num_wires;
+    let dim = 1usize << n;
+    let ops = &program.ops;
+    let touches = |op: &L, w: QWire| match op {
+        L::Gate1q(g) => g.wire == w,
+        L::Gate2q(g) => g.wire_a == w || g.wire_b == w,
+        L::MeasQubit { wire } => *wire == w,
+        L::Reset(r) => r.wire == w,
+        L::Prep(p) => p.wires.contains(&w),
+        L::Measure(o) => o.wires.contains(&w),
+        L::Conditioned(c) => c.target == w,
+        _ => false,
+    };
+
+    // Each op's first classical bit, and each (wire, nth) measurement's.
+    let mut base = Vec::with_capacity(ops.len());
+    let mut measured: std::collections::HashMap<(QWire, u32), u32> =
+        std::collections::HashMap::new();
+    let mut nth: std::collections::HashMap<QWire, u32> = std::collections::HashMap::new();
+    let mut next = 0u32;
+    for op in ops {
+        base.push(next);
+        match op {
+            L::MeasQubit { wire } => {
+                let k = nth.entry(*wire).or_default();
+                measured.insert((*wire, *k), next);
+                *k += 1;
+                next += 1;
+            }
+            L::Measure(o) => next += o.wires.len() as u32,
+            _ => {}
+        }
+    }
+    if next > 64 {
+        return Err(unsupported(format!("{next} classical bits (at most 64)")));
+    }
+    let terminal: Vec<bool> = ops
+        .iter()
+        .enumerate()
+        .map(|(i, op)| match op {
+            L::Measure(o) => {
+                !ops[i + 1..].iter().any(|later| o.wires.iter().any(|&w| touches(later, w)))
+            }
+            _ => false,
+        })
+        .collect();
+    let bit = |c: u32| 1u64 << c;
+
+    let mut initial = vec![C64::ZERO; dim];
+    initial[0] = C64::ONE;
+    let mut branches = vec![Branch { weight: 1.0, sv: initial, bits: 0 }];
+    let matrix1 = |gate: &circuit_ir::Gate1q| {
+        gate.matrix().ok_or_else(|| unsupported(format!("{gate:?} has a symbolic parameter")))
+    };
+    for (i, op) in ops.iter().enumerate() {
+        match op {
+            L::Gate1q(g) => {
+                let m = matrix1(&g.gate)?;
+                for b in &mut branches {
+                    apply_1q(&mut b.sv, qubit_mask(n as usize, g.wire.0 as usize), &m);
+                }
+            }
+            L::Gate2q(g) => {
+                let m = g.gate.matrix();
+                let (a, c) = (g.wire_a.0 as usize, g.wire_b.0 as usize);
+                for b in &mut branches {
+                    apply_2q(&mut b.sv, qubit_mask(n as usize, a), qubit_mask(n as usize, c), &m);
+                }
+            }
+            L::Conditioned(c) => {
+                let clbit = *measured
+                    .get(&(c.control, c.nth))
+                    .filter(|&&clbit| clbit < base[i])
+                    .ok_or_else(|| unsupported("a condition on no earlier measurement".into()))?;
+                let m = matrix1(&c.gate)?;
+                for b in branches.iter_mut().filter(|b| b.bits & bit(clbit) != 0) {
+                    apply_1q(&mut b.sv, qubit_mask(n as usize, c.target.0 as usize), &m);
+                }
+            }
+            L::MeasQubit { wire } => {
+                branches = split_branches(branches, n, wire.0, Some(bit(base[i])), false);
+            }
+            L::Reset(r) => branches = split_branches(branches, n, r.wire.0, None, true),
+            L::Prep(p) if p.dist == DistId::Zero => {
+                for w in &p.wires {
+                    branches = split_branches(branches, n, w.0, None, true);
+                }
+            }
+            L::Measure(_) if terminal[i] => {}
+            L::Measure(o) => {
+                let k = o.wires.len() as u32;
+                for (j, w) in o.wires.iter().enumerate() {
+                    let clbit = base[i] + k - 1 - j as u32;
+                    branches = split_branches(branches, n, w.0, Some(bit(clbit)), false);
+                }
+            }
+            L::Barrier(_) | L::GlobalPhase(_) => {}
+            L::Prep(_) | L::Kernel(_) | L::CustomUnitary { .. } | L::PrepProduct(_) => {
+                return Err(unsupported(format!("{op:?} is not decomposed to standard gates")));
+            }
+        }
+        if branches.len().saturating_mul(dim) > MAX_BRANCH_AMPLITUDES {
+            return Err(unsupported(format!(
+                "mid-circuit measurements and resets split the mock's state into {} branches \
+                 of {} amplitudes (limit {} amplitudes)",
+                branches.len(),
+                dim,
+                MAX_BRANCH_AMPLITUDES
+            )));
+        }
+    }
+
+    // Terminal measurements read from the final state: (wire, clbit).
+    let reads: Vec<(u32, u32)> = ops
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| terminal[i])
+        .flat_map(|(i, op)| match op {
+            L::Measure(o) => {
+                let k = o.wires.len() as u32;
+                o.wires.iter().enumerate().map(|(j, w)| (w.0, base[i] + k - 1 - j as u32)).collect()
+            }
+            _ => Vec::new(),
+        })
+        .collect();
+    let mut probs: BTreeMap<u64, f64> = BTreeMap::new();
+    for b in &branches {
+        for (state_idx, a) in b.sv.iter().enumerate() {
+            let p = b.weight * a.norm_sq();
+            if p == 0.0 {
+                continue;
+            }
+            let mut classical = b.bits;
+            for &(wire, clbit) in &reads {
+                if (state_idx >> (n - 1 - wire)) & 1 != 0 {
+                    classical |= bit(clbit);
+                } else {
+                    classical &= !bit(clbit);
+                }
+            }
+            *probs.entry(classical).or_default() += p;
+        }
+    }
+    Ok(probs.into_iter().collect())
 }
 
 /// Split every branch by the outcome of measuring `qubit`.

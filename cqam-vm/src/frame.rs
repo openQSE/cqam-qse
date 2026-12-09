@@ -127,10 +127,10 @@ fn barrier<B: QuantumBackend + ?Sized>(
             }
         },
         Instruction::QCustom { src, .. } => all(src),
-        // Controlled-H from measured qubits (crate::deferred): the frame on
-        // its targets cannot pass it.
+        // H conditioned on outcomes or controlled by measured qubits
+        // (crate::deferred): the frame on its targets cannot pass it.
         Instruction::QHadM { src, .. } => {
-            let targets = deferred::targets(&deferred::pairs(ctx, instr, backend)?);
+            let targets = deferred::plan(ctx, instr, backend)?.targets();
             Some((src, targets, targets))
         }
         Instruction::QPreps { dst, count, .. } => Some((dst, range(0, count), range(0, count))),

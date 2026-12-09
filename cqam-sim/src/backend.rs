@@ -379,6 +379,14 @@ impl<E: StateEngine> SimulationBackend<E> {
                 Self::check_custom_unitary(1 << n, unitary, *dim)?;
                 self.engine.apply(state, &[mat((0..n).collect(), unitary.to_vec())])?;
             }
+            // The simulator feeds outcomes back: the VM never conditions a
+            // gate inside the circuit here.
+            RegisterOp::Conditioned { .. } => {
+                return Err(CqamError::QpuUnsupportedOperation {
+                    operation: "conditioned gate".to_string(),
+                    detail: "the simulator feeds outcomes back instead".to_string(),
+                });
+            }
         }
         Ok((after, record))
     }

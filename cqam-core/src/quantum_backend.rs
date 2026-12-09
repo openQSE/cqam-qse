@@ -212,6 +212,12 @@ pub enum RegisterOp<'a> {
     /// A `dim` x `dim` unitary on the whole register
     /// ([`QuantumBackend::apply_custom_unitary`]).
     CustomUnitary { unitary: &'a [C64], dim: usize },
+    /// `gate` on `qubit`, on the shots where the outcome of the mid-circuit
+    /// measurement in postselection slot `slot` read 1, inside the circuit
+    /// (a dynamic circuit). Only a backend that
+    /// [`can_condition`](QuantumBackend::can_condition) on the slot takes
+    /// it.
+    Conditioned { slot: u8, qubit: u8, gate: Gate1q },
 }
 
 // =============================================================================
@@ -340,6 +346,10 @@ pub trait QuantumBackend: Send {
             RegisterOp::CustomUnitary { unitary, dim } => {
                 self.apply_custom_unitary(handle, unitary, *dim)
             }
+            RegisterOp::Conditioned { .. } => Err(CqamError::QpuUnsupportedOperation {
+                operation: "conditioned gate".to_string(),
+                detail: "this backend runs no dynamic circuits".to_string(),
+            }),
         }
     }
 
@@ -619,6 +629,15 @@ pub trait QuantumBackend: Send {
     /// `None` if there is none (the default).
     fn outcome_qubit(&self, _handle: QRegHandle, _slot: u8) -> Option<u8> {
         None
+    }
+
+    /// Whether a gate on `handle` can be conditioned, inside its circuit, on
+    /// the outcome of the mid-circuit measurement in `slot`
+    /// ([`RegisterOp::Conditioned`]): the device runs dynamic circuits, the
+    /// measured qubit is one of the register's, and its circuit has not run.
+    /// Default false.
+    fn can_condition(&self, _handle: QRegHandle, _slot: u8) -> bool {
+        false
     }
 
     /// The shots postselection has kept since the last call, and the shots

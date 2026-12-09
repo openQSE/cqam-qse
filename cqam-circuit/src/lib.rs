@@ -14,8 +14,12 @@
 //!   observation of its circuit keeps only the shots where it read 0. The
 //!   program's results are then those of the path 0 picks, at the cost of
 //!   the discarded shots. Past 64, or once its circuit has run, a use
-//!   stops the program with `CqamError::OutcomeUnavailable`. Dynamic
-//!   circuits are deferred to Phase 5.
+//!   stops the program with `CqamError::OutcomeUnavailable`. A device that
+//!   runs dynamic circuits ([`QpuBackend::dynamic_circuits`]) takes gates
+//!   conditioned on an outcome (`Op::Conditioned`, from
+//!   [`RegisterOp::Conditioned`]): a circuit with one goes to it decomposed
+//!   to standard gates ([`QpuBackend::submit_dynamic`]), since native
+//!   mapping has no conditioned gate.
 //! - `ObserveMode::Prob` is approximated from shot counts.
 //! - A partial trace (`qptrace`) leaves the dropped qubits in the circuit,
 //!   unmeasured: their ops stay part of the kept register's history.
@@ -29,8 +33,8 @@ use rand::{Rng as _, RngCore};
 use rand_chacha::ChaCha8Rng;
 
 use cqam_core::circuit_ir::{
-    ApplyGate1q, ApplyGate2q, ApplyKernel, Barrier, Gate1q, Gate2q, MicroProgram, Observe, Op,
-    PrepProduct, Prepare, QWire, Reset,
+    ApplyGate1q, ApplyGate2q, ApplyKernel, Barrier, Conditioned, Gate1q, Gate2q, MicroProgram,
+    Observe, Op, PrepProduct, Prepare, QWire, Reset,
 };
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
@@ -40,6 +44,7 @@ use cqam_core::quantum_backend::{
     QRegHandle, QuantumBackend, RegisterOp,
 };
 
+use cqam_micro::decompose::decompose_to_standard;
 use cqam_micro::native_map::clbits_read;
 pub use cqam_micro::pass::OptLevel;
 use cqam_micro::pipeline::CompilationPipeline;
@@ -526,6 +531,45 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
     }
 
+    /// Buffer `gate` on qubit `qubit` of `handle`, conditioned on the
+    /// outcome in postselection slot `slot` (a dynamic circuit's gate).
+    ///
+    /// # Errors
+    ///
+    /// `QpuUnsupportedOperation` unless the backend
+    /// [`can_condition`](QuantumBackend::can_condition) on the slot.
+    fn push_conditioned(
+        &mut self,
+        handle: QRegHandle,
+        slot: u8,
+        qubit: u8,
+        gate: Gate1q,
+    ) -> Result<(QRegHandle, QOpResult), CqamError> {
+        if !self.can_condition(handle, slot) {
+            return Err(CqamError::QpuUnsupportedOperation {
+                operation: "conditioned gate".to_string(),
+                detail: format!(
+                    "the outcome in slot {slot} is not one this register's pending circuit can \
+                     condition on (or the device runs no dynamic circuits)"
+                ),
+            });
+        }
+        let s = self.slots[usize::from(slot)];
+        let target = self.validate_qubit(handle, qubit)?;
+        let num_qubits = self.handle_num_qubits[&handle.0];
+        // The device's classical control adds no gate: the estimate is the
+        // gate's own.
+        let success =
+            self.predict(&Op::Gate1q(ApplyGate1q { wire: target, gate: gate.clone() }))?;
+        let op = Op::Conditioned(Conditioned { control: s.wire, nth: s.nth, target, gate });
+        self.ensure_buffer().push(op);
+        let new_id = self.next_handle;
+        self.next_handle += 1;
+        self.derive_handle(handle, new_id);
+        let esp = self.scale_esp(new_id, success);
+        Ok((QRegHandle(new_id), QOpResult { purity: 1.0, num_qubits, jumps: None, esp }))
+    }
+
     /// Buffer `gate` on qubits `qubit_a` and `qubit_b` of `handle`.
     fn push_gate2q(
         &mut self,
@@ -740,6 +784,9 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             RegisterOp::CustomUnitary { unitary, dim } => {
                 self.apply_custom_unitary(handle, unitary, *dim)
             }
+            RegisterOp::Conditioned { slot, qubit, gate } => {
+                self.push_conditioned(handle, *slot, *qubit, gate.clone())
+            }
         }
     }
 
@@ -798,14 +845,19 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         self.ensure_buffer().push(Op::Measure(Observe { wires, mode, ctx0, ctx1 }));
         let buffer = self.take_register_circuit(&history);
 
-        // Obtain calibration (best-effort)
-        let calib_box = self.qpu.calibration().ok();
-
-        let native_circuit =
-            self.pipeline.synthesize(&buffer, calib_box.as_deref()).map_err(|e| {
-                let ce: CqamError = e.into();
-                ce
-            })?;
+        // A circuit with gates conditioned on its outcomes is a dynamic
+        // circuit: native mapping has no such gate, so it goes to the
+        // device decomposed to standard gates.
+        let dynamic = buffer.ops.iter().any(|op| matches!(op, Op::Conditioned(_)));
+        let native_circuit = if dynamic {
+            None
+        } else {
+            // Obtain calibration (best-effort)
+            let calib_box = self.qpu.calibration().ok();
+            let native =
+                self.pipeline.synthesize(&buffer, calib_box.as_deref()).map_err(CqamError::from)?;
+            Some(native)
+        };
 
         // A sample is one shot of the circuit, a draw from its outcomes'
         // distribution: all the mode asks for. The other modes estimate
@@ -820,7 +872,13 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             TargetOutcome { shift, mask, value: ctx0 as u64 }
         });
         let convergence = ConvergenceCriterion { target, ..self.convergence.clone() };
-        let mut raw = self.qpu.submit(&native_circuit, &convergence, budget)?;
+        let mut raw = match &native_circuit {
+            Some(native) => self.qpu.submit(native, &convergence, budget)?,
+            None => {
+                let standard = decompose_to_standard(&buffer).map_err(CqamError::from)?;
+                self.qpu.submit_dynamic(&standard, &convergence, budget)?
+            }
+        };
         if postselect != 0 {
             // The shots where every fixed measurement read 0, the path the
             // program followed.
@@ -1159,6 +1217,15 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         })
     }
 
+    fn can_condition(&self, handle: QRegHandle, slot: u8) -> bool {
+        self.qpu.dynamic_circuits()
+            && self.slots.get(usize::from(slot)).is_some_and(|s| {
+                !s.done
+                    && s.epoch == self.epoch
+                    && self.handle_wires.get(&handle.0).is_some_and(|ws| ws.contains(&s.wire))
+            })
+    }
+
     fn outcome_qubit(&self, handle: QRegHandle, slot: u8) -> Option<u8> {
         let s = self.slots.get(usize::from(slot))?;
         if s.done || s.epoch != self.epoch {
@@ -1360,6 +1427,8 @@ fn keeps_basis(op: &Op, wire: QWire) -> bool {
             (0..16).all(|i| side(i / 4) == side(i % 4) || zero(m[i]))
         }
         Op::MeasQubit { .. } | Op::Barrier(_) | Op::GlobalPhase(_) => true,
+        // Its control is only read: the measurement's classical bit.
+        Op::Conditioned(c) if c.target != wire => true,
         other => {
             let mut touches = false;
             visit_wires(&mut other.clone(), |w| touches |= *w == wire);
@@ -1382,6 +1451,10 @@ fn visit_wires(op: &mut Op, mut f: impl FnMut(&mut QWire)) {
         Op::Gate2q(ApplyGate2q { wire_a, wire_b, .. }) => {
             f(wire_a);
             f(wire_b);
+        }
+        Op::Conditioned(Conditioned { control, target, .. }) => {
+            f(control);
+            f(target);
         }
         Op::GlobalPhase(_) => {}
     }

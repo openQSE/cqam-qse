@@ -5,6 +5,7 @@
 
 mod cli;
 mod deferred_measurement;
+mod dynamic_circuits;
 mod engine_choice;
 mod error_cases;
 mod examples_run;

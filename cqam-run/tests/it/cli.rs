@@ -301,8 +301,7 @@ fn the_gap_report_counts_uses_of_outcomes() {
     assert_eq!(status, Some(0), "{}", stderr);
     assert!(
         stdout.contains(
-            "measurement feedback (emulated, by gates controlled by the measured qubits, else \
-             by postselection at 0): 2 uses"
+            "measurement feedback (emulated or native, per use as the lines below say): 2 uses"
         ),
         "{}",
         stdout

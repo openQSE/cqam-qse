@@ -96,15 +96,24 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
     if ctx.tags_live {
         let input = tags::input_tag(ctx, instr);
         if let Some(kind) = tags::use_kind(ctx, instr, input) {
-            // A masked gate deferral covers becomes gates controlled by the
-            // measured qubits: no outcome is needed now (crate::deferred).
-            let deferred =
-                kind == UseKind::Quantum && deferred::pairs(ctx, instr, &*backend).is_some();
-            if !deferred {
+            // A masked gate on outcomes becomes gates conditioned on them
+            // inside the circuit, or controlled by the measured qubits: no
+            // outcome is needed now (crate::deferred).
+            let plan = match kind {
+                UseKind::Quantum => deferred::plan(ctx, instr, &*backend),
+                _ => None,
+            };
+            if plan.is_none() {
                 tags::resolve(ctx, backend, || instr.to_string(), input)?;
             }
             ctx.outcome_uses.count(kind);
-            if !deferred && matches!(kind, UseKind::Branch | UseKind::Quantum) {
+            // A conditioned gate is a reaction the device makes in real
+            // time; a controlled one is not.
+            let reacts = match &plan {
+                Some(plan) => plan.is_conditioned(),
+                None => matches!(kind, UseKind::Branch | UseKind::Quantum),
+            };
+            if reacts {
                 feedforward::react(ctx, backend, input)?;
             }
         }
