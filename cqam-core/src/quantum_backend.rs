@@ -556,6 +556,20 @@ pub trait QuantumBackend: Send {
         Ok(())
     }
 
+    /// `qstore` put the state under `handle` in quantum memory (QMEM): it
+    /// decays from now as the memory does, not as the processor's idle
+    /// qubits ([`wait`](Self::wait) passes it by). Default: nothing.
+    fn store_in_memory(&mut self, _handle: QRegHandle) -> Result<(), CqamError> {
+        Ok(())
+    }
+
+    /// `qload` takes the state under `handle` out of quantum memory: it
+    /// decays for its whole stay there, as the memory does. Default:
+    /// nothing, an ideal memory.
+    fn load_from_memory(&mut self, _handle: QRegHandle) -> Result<(), CqamError> {
+        Ok(())
+    }
+
     /// Clone a handle's quantum state, producing an independent copy.
     ///
     /// Maps to: QLOAD (clone QMEM slot into Q register),

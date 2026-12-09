@@ -33,6 +33,10 @@ pub struct SpinQubitNoise {
     /// controller acting on its outcome (see
     /// [`NoiseModel::feedforward_latency`]).
     pub feedforward_latency: f64,
+    /// Coherence time of the quantum memory (QMEM), in seconds (a nuclear spin memory: seconds).
+    /// A stored state relaxes and dephases with T1 = T2 = `t_mem` for its
+    /// time there ([`NoiseModel::kraus_memory`]).
+    pub t_mem: f64,
     /// Nearest-neighbor capacitive crosstalk fraction. Not simulated.
     pub crosstalk_fraction: f64,
 }
@@ -51,6 +55,7 @@ impl Default for SpinQubitNoise {
             readout_error: 0.01,
             readout_time: 10e-6,
             feedforward_latency: 1e-6,
+            t_mem: 1.0,
             crosstalk_fraction: 0.03,
         }
     }
@@ -118,6 +123,10 @@ impl NoiseModel for SpinQubitNoise {
             result.push(channels::depolarizing_single(self.charge_noise.min(1.0)));
         }
         result
+    }
+
+    fn kraus_memory(&self, duration: f64) -> Vec<[C64; 4]> {
+        channels::thermal_relaxation(self.t_mem, self.t_mem, duration, 0.0)
     }
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {

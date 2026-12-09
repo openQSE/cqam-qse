@@ -341,20 +341,30 @@ simulator keeps a device clock (`QuantumBackend::clock`): each gate takes
 its profile's gate time and each mid-circuit readout its `readout_time`,
 one after another (kernels and preparations take none). A reaction before
 its outcome's readout end plus the latency stalls for the rest of it, and
-every qubit of every live register, QMEM's included, decays with the
-profile's idle channel meanwhile (`QuantumBackend::wait`), whether or not
-idle noise is on; gates run between the readout and the reaction overlap
-the latency. The decay counts in the monitors' readings at the next
+every qubit of every live register decays with the profile's idle channel
+meanwhile (`QuantumBackend::wait`), whether or not idle noise is on (a
+state in QMEM decays as the memory does instead: below); gates run
+between the readout and the reaction overlap the latency. The decay counts in the monitors' readings at the next
 quantum operation. Each profile's `feedforward_latency` is an order of
 magnitude (500 ns superconducting, 50 µs trapped-ion, 1 ms neutral-atom,
 50 ns photonic, 1 µs spin), overridable in a profile file; without a
 noise model outcomes are ready at once. The photonic idle channel is the
 loss of the fiber delay line photons wait in
-(`delay_line_loss_db_per_km`, 0.2 by default, at a group index of 1.468). The reaction depth is the longest
-chain of reactions each waiting on an outcome measured after the one
-before (a measurement is taken to depend on every reaction before it).
-The hardware-gap report prints the reactions, the depth, the stalls, the
-time stalled, and the probability that no register jumped while waiting.
+(`delay_line_loss_db_per_km`, 0.2 by default, at a group index of 1.468).
+The reaction depth is the longest chain of reactions each waiting on an
+outcome measured after the one before (a measurement is taken to depend
+on every reaction before it). The hardware-gap report prints the
+reactions, the depth, the stalls, the time stalled, and the probability
+that no register jumped while waiting.
+
+**Quantum memory decay.** `qstore` marks the state's entry in QMEM on the
+device clock (`QuantumBackend::store_in_memory`) and `qload` its exit
+(`load_from_memory`): the state then decays for its whole stay with the
+profile's memory channel (`NoiseModel::kraus_memory`) on every qubit,
+before the teleportation noise of the load. Each profile's memory relaxes
+and dephases with T1 = T2 = `t_mem` (1 ms superconducting, 1 s
+trapped-ion, neutral-atom and spin); the photonic memory is the delay
+line. Without a noise model the memory is ideal.
 
 ### 6.3 Fidelity Metrics
 

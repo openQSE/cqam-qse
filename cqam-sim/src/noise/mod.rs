@@ -158,6 +158,14 @@ pub trait NoiseModel: Send + Sync {
         1.0
     }
 
+    /// The channel each qubit of a state in quantum memory (QMEM)
+    /// undergoes over `duration` seconds there, applied when the state is
+    /// loaded, for its whole stay. A stored state does not idle with the
+    /// processor's qubits. Default: none, an ideal memory.
+    fn kraus_memory(&self, _duration: f64) -> Vec<[C64; 4]> {
+        vec![[C64::ONE, C64::ZERO, C64::ZERO, C64::ONE]]
+    }
+
     /// Return the name of this noise model.
     fn name(&self) -> &str;
 

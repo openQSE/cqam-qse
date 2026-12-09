@@ -139,6 +139,11 @@ impl NoiseModel for PhotonicNoise {
         result
     }
 
+    fn kraus_memory(&self, duration: f64) -> Vec<[C64; 4]> {
+        // A photonic quantum memory is a delay line.
+        self.kraus_idle(duration)
+    }
+
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {
         // A waiting photon is in a delay line: loss for the fiber it covers.
         let eta = self.delay_line_transmission(duration);

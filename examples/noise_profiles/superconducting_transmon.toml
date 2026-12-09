@@ -30,3 +30,6 @@ feedforward_latency = 300e-9    # FPGA decision after the readout, to the next p
 crosstalk_zz = 62831.85   # 2*pi*10 kHz residual ZZ (reduced by tunable coupler)
 leakage_rate = 2e-4       # DRAG pulse suppresses |1>->|2> transitions
 thermal_population = 0.005 # active reset brings residual excitation below 1%
+
+# Quantum memory (QMEM)
+t_mem = 2e-3               # 3D cavity memory

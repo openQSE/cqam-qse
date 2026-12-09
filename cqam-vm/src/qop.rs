@@ -267,7 +267,8 @@ fn execute<B: QuantumBackend + ?Sized>(
             // MOVE handle from QMEM[addr] to Q[dst] (teleportation -- consumes QMEM slot)
             ctx.qregs[*dst_q as usize] = Some(handle);
 
-            // Apply teleportation noise if noise model is active
+            // The state decayed in memory for its stay, then is teleported.
+            backend.load_from_memory(handle)?;
             backend.apply_teleportation_noise(handle)?;
 
             // PSW: quantum register now active
@@ -301,8 +302,10 @@ fn execute<B: QuantumBackend + ?Sized>(
             ctx.qregs[*src_q as usize] = None;
             ctx.qmem.store(*addr, handle);
 
-            // Apply teleportation noise if noise model is active
+            // Apply teleportation noise if noise model is active; from now
+            // the state decays as the memory does.
             backend.apply_teleportation_noise(handle)?;
+            backend.store_in_memory(handle)?;
 
             // PSW: quantum memory active, no measurement occurred
             ctx.psw.sf = false;

@@ -109,3 +109,42 @@ fn the_reaction_depth_follows_dependent_reactions() {
     let (ctx, _) = run(together, false);
     assert_eq!((ctx.feedforward.stats.reactions, ctx.feedforward.stats.depth), (2, 1));
 }
+
+/// `qstore` and `qload` keep the memory's time: a state stored while the
+/// other register runs gates decays as the memory does for that time.
+#[test]
+fn a_state_in_qmem_decays_for_its_stay() {
+    let p1 = |gates: usize| {
+        let source = format!(
+            "ildi r1, 1\nqprep q0, zero\nqflip q0, q0, r1\nqstore q0, 0\n\
+             qprep q1, zero\n{}qload q0, 0\nqobserve h0, q0\nhalt\n",
+            "qhadm q1, q1, r1\n".repeat(gates)
+        );
+        let parsed = parse_program(&source).expect("parse");
+        let mut ctx = ExecutionContext::new(parsed.instructions);
+        ctx.config.min_purity = 0.0;
+        // One qubit: |1> is outcome 1 (the runner, not the VM, reads the
+        // pragma).
+        ctx.config.default_qubits = 1;
+        let mut backend = SimulationBackend::new();
+        // A one-microsecond memory, so ten gates of 0.1 µs cost e^-1; no
+        // readout or teleportation error (the Bell pairs' is two_gate_error).
+        let noise = SuperconductingNoise {
+            t_mem: 1e-6,
+            readout_error: (0.0, 0.0),
+            two_gate_error: 0.0,
+            ..noise()
+        };
+        backend.set_noise_model(Some(Arc::new(noise)), NoiseMethod::DensityMatrix);
+        cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend).expect("run");
+        match ctx.hregs.get(0).unwrap() {
+            cqam_core::register::HybridValue::Dist(d) => {
+                d.iter().find(|&&(k, _)| k == 1).map_or(0.0, |&(_, p)| p)
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    let (kept, decayed) = (p1(0), p1(10));
+    assert!(kept > 0.95, "{kept}");
+    assert!((decayed / kept - (-1.0f64).exp()).abs() < 1e-9, "{decayed} / {kept}");
+}

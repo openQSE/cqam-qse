@@ -29,6 +29,10 @@ pub struct SuperconductingNoise {
     /// controller acting on its outcome (see
     /// [`NoiseModel::feedforward_latency`]).
     pub feedforward_latency: f64,
+    /// Coherence time of the quantum memory (QMEM), in seconds (a 3D cavity memory: milliseconds).
+    /// A stored state relaxes and dephases with T1 = T2 = `t_mem` for its
+    /// time there ([`NoiseModel::kraus_memory`]).
+    pub t_mem: f64,
     /// ZZ crosstalk strength in radians per second. Not simulated.
     pub crosstalk_zz: f64,
     /// Leakage probability per gate. Not simulated.
@@ -49,6 +53,7 @@ impl Default for SuperconductingNoise {
             readout_error: (0.01, 0.02),
             readout_time: 700e-9,
             feedforward_latency: 500e-9,
+            t_mem: 1e-3,
             crosstalk_zz: 2.0 * std::f64::consts::PI * 50e3,
             leakage_rate: 5e-4,
             thermal_population: 0.01,
@@ -129,6 +134,10 @@ impl NoiseModel for SuperconductingNoise {
 
     fn kraus_two_qubit_per_qubit(&self, gate_time: f64) -> Vec<Vec<[C64; 4]>> {
         vec![channels::thermal_relaxation(self.t1, self.t2, gate_time, self.thermal_population)]
+    }
+
+    fn kraus_memory(&self, duration: f64) -> Vec<[C64; 4]> {
+        channels::thermal_relaxation(self.t_mem, self.t_mem, duration, 0.0)
     }
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {

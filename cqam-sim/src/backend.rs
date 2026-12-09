@@ -108,6 +108,9 @@ pub struct SimulationBackend<E: StateEngine = CpuEngine> {
     /// after another, under a noise model (whose times they take), and
     /// waits. See [`QuantumBackend::clock`].
     clock: f64,
+    /// The states in quantum memory, with the clock when each was stored
+    /// ([`QuantumBackend::store_in_memory`]).
+    stored: HashMap<u64, f64>,
 }
 
 impl SimulationBackend {
@@ -135,6 +138,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             idle_noise: false,
             density_matrix_limit: Some(DEFAULT_DENSITY_MATRIX_LIMIT),
             clock: 0.0,
+            stored: HashMap::new(),
         }
     }
 
@@ -646,6 +650,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             idle_noise: self.idle_noise,
             density_matrix_limit: self.density_matrix_limit,
             clock: self.clock,
+            stored: HashMap::new(),
         }
     }
 }
@@ -662,6 +667,7 @@ impl<E: StateEngine> Clone for SimulationBackend<E> {
             .collect();
         copy.purities = self.purities.clone();
         copy.records = self.records.clone();
+        copy.stored = self.stored.clone();
         copy
     }
 }
@@ -992,6 +998,34 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         outcome.map(|_| ())
     }
 
+    fn store_in_memory(&mut self, handle: QRegHandle) -> Result<(), CqamError> {
+        self.get_state(handle)?;
+        self.stored.insert(handle.0, self.clock);
+        Ok(())
+    }
+
+    /// The state decays with the model's memory channel
+    /// ([`NoiseModel::kraus_memory`]) on every qubit for the device time
+    /// since it was stored: exactly on a density matrix, sampled on a
+    /// trajectory.
+    fn load_from_memory(&mut self, handle: QRegHandle) -> Result<(), CqamError> {
+        let Some(since) = self.stored.remove(&handle.0) else { return Ok(()) };
+        let Some(noise) = self.noise_model.clone() else { return Ok(()) };
+        let duration = self.clock - since;
+        if duration <= 0.0 {
+            return Ok(());
+        }
+        let record = self.record_of(handle);
+        let mut state = self.take_state(handle)?;
+        let kraus = noise.kraus_memory(duration);
+        let n = self.engine.num_qubits(&state);
+        let channels: Vec<Prim> = (0..n).map(|q| channel(&[q], kraus.clone())).collect();
+        let outcome = self.apply_noise(&mut state, &channels);
+        self.states.insert(handle.0, state);
+        self.set_record(handle, record.then(*outcome.as_ref().unwrap_or(&NoiseRecord::CLEAN)));
+        outcome.map(|_| ())
+    }
+
     fn clone_state(&mut self, handle: QRegHandle) -> Result<QRegHandle, CqamError> {
         let state = self.engine.duplicate(self.get_state(handle)?)?;
         let copy = self.alloc(state);
@@ -1017,6 +1051,7 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
 
     fn release(&mut self, handle: QRegHandle) {
         let _ = self.take_state(handle);
+        self.stored.remove(&handle.0);
     }
 
     fn num_qubits(&self, handle: QRegHandle) -> Result<u8, CqamError> {
@@ -1089,15 +1124,17 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         self.noise_model.as_ref().map_or(0.0, |noise| noise.feedforward_latency())
     }
 
-    /// Every qubit of every live register (QMEM's included) decays with
-    /// the model's idle channel for `duration`, whether or not idle noise
-    /// is on: exactly on a density matrix, sampled on a trajectory (its
-    /// jumps go on record).
+    /// Every qubit of every live register decays with the model's idle
+    /// channel for `duration`, whether or not idle noise is on: exactly on
+    /// a density matrix, sampled on a trajectory (its jumps go on record).
+    /// A state in quantum memory decays as the memory does instead, when
+    /// it is loaded ([`QuantumBackend::load_from_memory`]).
     fn wait(&mut self, duration: f64) -> Result<f64, CqamError> {
         self.clock += duration;
         let Some(noise) = self.noise_model.clone() else { return Ok(1.0) };
         // In handle order, so a seeded run draws the same numbers.
-        let mut ids: Vec<u64> = self.states.keys().copied().collect();
+        let mut ids: Vec<u64> =
+            self.states.keys().copied().filter(|id| !self.stored.contains_key(id)).collect();
         ids.sort_unstable();
         let mut success = 1.0;
         for id in ids {

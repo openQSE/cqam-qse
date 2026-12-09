@@ -31,3 +31,6 @@ crosstalk_fraction = 0.02   # capacitive coupling to next-nearest dot
 readout_error = 0.015       # rf-SET charge sensing; singlet-triplet discrimination
 readout_time = 5e-6         # fast rf reflectometry
 feedforward_latency = 500e-9 # cryo-CMOS controller decision
+
+# Quantum memory (QMEM)
+t_mem = 1.0                # nuclear spin memory

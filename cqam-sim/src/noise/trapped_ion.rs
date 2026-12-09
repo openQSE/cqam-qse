@@ -31,6 +31,10 @@ pub struct TrappedIonNoise {
     /// controller acting on its outcome (see
     /// [`NoiseModel::feedforward_latency`]).
     pub feedforward_latency: f64,
+    /// Coherence time of the quantum memory (QMEM), in seconds (hyperfine memory ions under dynamical decoupling: seconds).
+    /// A stored state relaxes and dephases with T1 = T2 = `t_mem` for its
+    /// time there ([`NoiseModel::kraus_memory`]).
+    pub t_mem: f64,
     /// Shuttling error per operation (motional quanta added). Not simulated.
     pub shuttle_heating: f64,
     /// Crosstalk ratio. Not simulated.
@@ -50,6 +54,7 @@ impl Default for TrappedIonNoise {
             readout_error: 3e-3,
             readout_time: 200e-6,
             feedforward_latency: 50e-6,
+            t_mem: 1.0,
             shuttle_heating: 0.5,
             crosstalk_ratio: 1e-3,
         }
@@ -118,6 +123,10 @@ impl NoiseModel for TrappedIonNoise {
             result.push(channels::phase_damping(heating_dephasing));
         }
         result
+    }
+
+    fn kraus_memory(&self, duration: f64) -> Vec<[C64; 4]> {
+        channels::thermal_relaxation(self.t_mem, self.t_mem, duration, 0.0)
     }
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {

@@ -33,6 +33,10 @@ pub struct NeutralAtomNoise {
     /// controller acting on its outcome (see
     /// [`NoiseModel::feedforward_latency`]).
     pub feedforward_latency: f64,
+    /// Coherence time of the quantum memory (QMEM), in seconds (hyperfine ground states under dynamical decoupling: seconds).
+    /// A stored state relaxes and dephases with T1 = T2 = `t_mem` for its
+    /// time there ([`NoiseModel::kraus_memory`]).
+    pub t_mem: f64,
 }
 
 impl Default for NeutralAtomNoise {
@@ -49,6 +53,7 @@ impl Default for NeutralAtomNoise {
             readout_error: 0.01,
             readout_time: 5e-3,
             feedforward_latency: 1e-3,
+            t_mem: 1.0,
         }
     }
 }
@@ -118,6 +123,10 @@ impl NoiseModel for NeutralAtomNoise {
             result.push(channels::amplitude_damping(self.atom_loss_rate));
         }
         result
+    }
+
+    fn kraus_memory(&self, duration: f64) -> Vec<[C64; 4]> {
+        channels::thermal_relaxation(self.t_mem, self.t_mem, duration, 0.0)
     }
 
     fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {

@@ -426,6 +426,13 @@ not. Photons wait in a fiber delay line, which loses
 per microsecond). `--resources` reports the reactions, their depth and the
 stalls.
 
+A state in quantum memory (`qstore` to `qload`) decays as the memory does,
+not as the processor's idle qubits: when it is loaded, it relaxes and
+dephases for its whole stay on the device clock, with T1 = T2 = `t_mem`.
+Each profile has a `t_mem` (1 ms superconducting, a 3D cavity memory; 1 s
+trapped-ion, neutral-atom and spin); the photonic memory is the delay
+line.
+
 A quantum section (from the instruction that prepares a register to the
 `qobserve` that ends it) is resampled from its final distribution only when
 one run of it determines that distribution. A section that draws random
@@ -1120,7 +1127,9 @@ The trait groups methods into seven categories:
 
 The `apply_teleportation_noise` method is called by `qstore` and `qload` when a
 noise model is active. Its default implementation is a no-op (perfect Bell
-pairs). Each noise modality provides a `bell_pair_fidelity()` value that
+pairs). `store_in_memory` and `load_from_memory` mark a state's stay in
+QMEM, so the simulator decays it as the memory does; their defaults do
+nothing. Each noise modality provides a `bell_pair_fidelity()` value that
 controls the strength of the depolarizing channel applied during teleportation.
 `clone_state` is used by `qstore` and `qload`, and by a masked gate with an
 empty mask whose destination differs from its source.
