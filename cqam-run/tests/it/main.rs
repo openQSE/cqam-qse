@@ -4,6 +4,7 @@
 //! A new test file goes here, as a module.
 
 mod bell_pair_report;
+mod calibration_drift;
 mod cli;
 mod deferred_measurement;
 mod dynamic_circuits;

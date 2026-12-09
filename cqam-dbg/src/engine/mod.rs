@@ -456,6 +456,8 @@ impl DebuggerEngine {
             .map(|spec| build_noise_model(spec).map_err(|e| e.to_string()))
             .transpose()?;
         let noise_method = sim_config.requested_noise_method()?;
+        // Checked here; init_backend builds it again.
+        cqam_run::runner::sim_calibration(&sim_config).map_err(|e| e.to_string())?;
         let seed = sim_config.seed_or_random();
 
         let output = OutputCollector::new();
@@ -499,6 +501,8 @@ impl DebuggerEngine {
         let mut backend = SimulationBackend::new();
         let noise = self.noise_model.clone().map(|model| (model, self.effective_noise_method()));
         configure_sim_backend(&mut backend, &self.sim_config, noise, self.seed);
+        // Checked when the engine was made.
+        backend.set_calibration(cqam_run::runner::sim_calibration(&self.sim_config).ok().flatten());
         backend
     }
 

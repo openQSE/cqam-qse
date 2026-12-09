@@ -91,6 +91,15 @@ impl NoiseRecord {
     }
 }
 
+/// The erasure channels `model` puts on `qubits` after a gate, if it has
+/// erasures ([`NoiseModel::erasure`]).
+fn erasure_channels(model: &dyn NoiseModel, qubits: &[u8]) -> Vec<Prim> {
+    model.erasure().map_or_else(Vec::new, |erasure| {
+        let kraus = channels::erasure(erasure.rate);
+        qubits.iter().map(|&q| channel(&[q], kraus.clone())).collect()
+    })
+}
+
 /// The single-qubit Paulis I, X, Y and Z: an erased qubit's trajectory
 /// takes one at random.
 const PAULIS: [[C64; 4]; 4] = [
@@ -139,6 +148,9 @@ pub struct SimulationBackend<E: StateEngine = CpuEngine> {
     /// The states in quantum memory, with the clock when each was stored
     /// ([`QuantumBackend::store_in_memory`]).
     stored: HashMap<u64, f64>,
+    /// The model the predicted monitor's estimates come from, when it is
+    /// not the noise model: a calibration that has drifted from the device.
+    calibration: Option<Arc<dyn NoiseModel>>,
 }
 
 impl SimulationBackend {
@@ -167,12 +179,35 @@ impl<E: StateEngine> SimulationBackend<E> {
             density_matrix_limit: Some(DEFAULT_DENSITY_MATRIX_LIMIT),
             clock: 0.0,
             stored: HashMap::new(),
+            calibration: None,
         }
     }
 
     /// The engine holding the states.
     pub fn engine(&self) -> &E {
         &self.engine
+    }
+
+    /// Take the predicted monitor's estimates from `model` instead of the
+    /// noise model: the noise still comes from the noise model, so a model
+    /// that differs is a calibration that has drifted from the device
+    /// (`--calibration`). `None`: the noise model's own.
+    pub fn set_calibration(&mut self, model: Option<Arc<dyn NoiseModel>>) {
+        self.calibration = model;
+    }
+
+    /// The chance of no error the predicted monitor estimates for the
+    /// noise a model's `channels_of` gives: from the calibration model if
+    /// one is set, else `actual`, the noise model's own.
+    fn predicted_esp(
+        &self,
+        actual: f64,
+        channels_of: impl Fn(&dyn NoiseModel) -> Vec<Prim>,
+    ) -> f64 {
+        match &self.calibration {
+            Some(model) => NoiseRecord::expected(&channels_of(model.as_ref())).esp,
+            None => actual,
+        }
     }
 
     /// Apply idle decoherence: while a gate acts, every other qubit of its
@@ -291,7 +326,11 @@ impl<E: StateEngine> SimulationBackend<E> {
         let Some(noise) = self.noise_model.clone() else { return Ok(NoiseRecord::CLEAN) };
         let gate_time = noise.single_gate_time();
         self.clock += gate_time;
-        let gate = self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
+        let mut gate =
+            self.apply_noise(state, &noise.single_gate_channels(target_qubit, gate_time))?;
+        gate.esp = self.predicted_esp(gate.esp, |m| {
+            m.single_gate_channels(target_qubit, m.single_gate_time())
+        });
         let gate = gate.then(self.inject_erasures(state, &[target_qubit])?);
         Ok(gate.then(self.inject_idle_noise(state, &[target_qubit], gate_time)?))
     }
@@ -308,7 +347,10 @@ impl<E: StateEngine> SimulationBackend<E> {
         let gate_time = noise.two_gate_time();
         self.clock += gate_time;
         let channels = noise.two_qubit_gate_channels(qubit_a, qubit_b, gate_time);
-        let gate = self.apply_noise(state, &channels)?;
+        let mut gate = self.apply_noise(state, &channels)?;
+        gate.esp = self.predicted_esp(gate.esp, |m| {
+            m.two_qubit_gate_channels(qubit_a, qubit_b, m.two_gate_time())
+        });
         let gate = gate.then(self.inject_erasures(state, &[qubit_a, qubit_b])?);
         Ok(gate.then(self.inject_idle_noise(state, &[qubit_a, qubit_b], gate_time)?))
     }
@@ -324,15 +366,19 @@ impl<E: StateEngine> SimulationBackend<E> {
         state: &mut E::State,
         qubits: &[u8],
     ) -> Result<NoiseRecord, CqamError> {
+        let predicted =
+            |b: &Self, actual: f64| b.predicted_esp(actual, |m| erasure_channels(m, qubits));
         let Some(erasure) = self.noise_model.as_ref().and_then(|noise| noise.erasure()) else {
-            return Ok(NoiseRecord::CLEAN);
+            return Ok(NoiseRecord { esp: predicted(self, 1.0), ..NoiseRecord::CLEAN });
         };
-        let kraus = channels::erasure(erasure.rate);
-        let channels: Vec<Prim> = qubits.iter().map(|&q| channel(&[q], kraus.clone())).collect();
+        let channels = erasure_channels(self.noise_model.as_deref().expect("a model"), qubits);
         if self.noise_method != Some(NoiseMethod::Trajectory) || self.engine.is_mixed(state) {
-            return self.apply_noise(state, &channels);
+            let mut record = self.apply_noise(state, &channels)?;
+            record.esp = predicted(self, record.esp);
+            return Ok(record);
         }
         let mut record = NoiseRecord::expected(&channels);
+        record.esp = predicted(self, record.esp);
         for &q in qubits {
             if self.rng.r#gen::<f64>() >= erasure.rate {
                 continue;
@@ -367,15 +413,19 @@ impl<E: StateEngine> SimulationBackend<E> {
         let n = self.engine.num_qubits(state);
         let idle: Vec<u8> = (0..n).filter(|q| !busy.contains(q)).collect();
         let channels = noise.idle_channels(&idle, duration);
-        match (self.noise_method, self.engine.is_mixed(state)) {
+        let mut record = match (self.noise_method, self.engine.is_mixed(state)) {
             (Some(_), true) => {
                 self.engine.apply(state, &channels)?;
-                Ok(NoiseRecord::expected(&channels))
+                NoiseRecord::expected(&channels)
             }
-            (Some(NoiseMethod::Trajectory), false) => self.apply_noise(state, &channels),
+            (Some(NoiseMethod::Trajectory), false) => self.apply_noise(state, &channels)?,
             // Density-matrix method: the gate noise already promoted it.
-            (Some(NoiseMethod::DensityMatrix), false) | (None, _) => Ok(NoiseRecord::CLEAN),
-        }
+            (Some(NoiseMethod::DensityMatrix), false) | (None, _) => {
+                return Ok(NoiseRecord::CLEAN);
+            }
+        };
+        record.esp = self.predicted_esp(record.esp, |m| m.idle_channels(&idle, duration));
+        Ok(record)
     }
 
     /// Allocate a new handle and store the given state.
@@ -624,7 +674,9 @@ impl<E: StateEngine> SimulationBackend<E> {
     /// The chance that a readout of `qubit` reports the value it collapsed
     /// to, averaged over the two: 1 - (P(1|0) + P(0|1)) / 2.
     fn readout_success(&self, qubit: u8) -> f64 {
-        let Some(noise) = self.readout_noise() else { return 1.0 };
+        let Some(actual) = self.readout_noise() else { return 1.0 };
+        // The predicted monitor's estimate: the calibration's, if set.
+        let noise = self.calibration.as_ref().unwrap_or(actual);
         let (mut from0, mut from1) = ([1.0, 0.0], [0.0, 1.0]);
         noise.readout_noise(&mut from0, qubit);
         noise.readout_noise(&mut from1, qubit);
@@ -718,6 +770,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             density_matrix_limit: self.density_matrix_limit,
             clock: self.clock,
             stored: HashMap::new(),
+            calibration: self.calibration.clone(),
         }
     }
 }
@@ -754,8 +807,10 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         // trajectory of them on a statevector.
         let mut record = NoiseRecord::CLEAN;
         if let Some(noise) = self.noise_model.clone() {
-            let channels = noise.prep_channels(self.engine.num_qubits(&state));
+            let n = self.engine.num_qubits(&state);
+            let channels = noise.prep_channels(n);
             record = self.apply_noise(&mut state, &channels)?;
+            record.esp = self.predicted_esp(record.esp, |m| m.prep_channels(n));
         }
         Ok(self.alloc_result(state, None, record))
     }
@@ -1065,7 +1120,13 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let mut state = self.take_state(handle)?;
         let n = self.engine.num_qubits(&state);
         let channels: Vec<Prim> = (0..n).map(|q| channel(&[q], kraus.clone())).collect();
-        let outcome = self.apply_noise(&mut state, &channels);
+        let outcome = self.apply_noise(&mut state, &channels).map(|mut r| {
+            r.esp = self.predicted_esp(r.esp, |m| {
+                let kraus = channels::depolarizing_single((1.0 - m.bell_pair_fidelity()).max(0.0));
+                (0..n).map(|q| channel(&[q], kraus.clone())).collect()
+            });
+            r
+        });
         self.states.insert(handle.0, state);
         self.set_record(handle, record.then(*outcome.as_ref().unwrap_or(&NoiseRecord::CLEAN)));
         outcome.map(|_| ())
@@ -1132,7 +1193,13 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         let kraus = noise.kraus_memory(duration);
         let n = self.engine.num_qubits(&state);
         let channels: Vec<Prim> = (0..n).map(|q| channel(&[q], kraus.clone())).collect();
-        let outcome = self.apply_noise(&mut state, &channels);
+        let outcome = self.apply_noise(&mut state, &channels).map(|mut r| {
+            r.esp = self.predicted_esp(r.esp, |m| {
+                let kraus = m.kraus_memory(duration);
+                (0..n).map(|q| channel(&[q], kraus.clone())).collect()
+            });
+            r
+        });
         self.states.insert(handle.0, state);
         self.set_record(handle, record.then(*outcome.as_ref().unwrap_or(&NoiseRecord::CLEAN)));
         outcome.map(|_| ())
@@ -1254,7 +1321,8 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
             let all: Vec<u8> = (0..self.engine.num_qubits(&state)).collect();
             let decayed = self.apply_noise(&mut state, &noise.idle_channels(&all, duration));
             self.states.insert(id, state);
-            let record = decayed?;
+            let mut record = decayed?;
+            record.esp = self.predicted_esp(record.esp, |m| m.idle_channels(&all, duration));
             self.purities.remove(&id);
             success *= record.esp;
             let handle = QRegHandle(id);

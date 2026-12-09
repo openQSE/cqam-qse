@@ -282,6 +282,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--noise-method <m>` | Noise simulation method: `density-matrix` or `trajectory` (auto-selected if omitted) |
 | `--idle-noise` | While a gate runs, the register's other qubits decay for its duration (see Noise Models) |
 | `--monitor <m>` | Decoherence monitor the fidelity threshold applies to: `ideal` (default: purity, or a trajectory's jumps) or `predicted` (estimated success probability from calibration); see Traps and the fidelity check |
+| `--calibration <p>` | Profile the predicted monitor estimates from (default: the noise profile); see Traps and the fidelity check |
 | `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU; needs a build with `--features gpu`) |
 | `--precision <p>` | Arithmetic of the `wgpu` engine: `f32` (default), `df64` (emulated double) or `f64` (native, where the GPU has it) |
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
@@ -310,6 +311,7 @@ noise_model         = "superconducting"  # built-in noise modality
 noise_method        = "density-matrix"  # noise simulation method
 idle_noise          = false  # idle qubits decay during each gate (gates run one at a time)
 monitor             = "ideal"  # decoherence monitor: "ideal" or "predicted"
+# calibration       = "trapped-ion"  # the predicted monitor's profile (default: the noise profile)
 engine              = "cpu"  # simulation engine: "cpu" or "wgpu" (GPU)
 # precision         = "f32"  # wgpu arithmetic: "f32" (default), "df64" or "f64"; not with "cpu"
 bell_pair_budget    = 256    # Bell pairs available for QSTORE/QLOAD teleportation; 0 = unlimited
@@ -557,7 +559,10 @@ to what hardware can offer instead: the estimated success probability (ESP)
 from calibration, the product over the register's noise since its preparation
 (each gate's, idling's and mid-circuit readout's) of its chance of no error.
 It costs nothing and is the same under both noise methods, but it is blind to
-the state: a bit flip on |+> changes nothing, yet counts against it. A
+the state: a bit flip on |+> changes nothing, yet counts against it. It is
+also only as good as the calibration: `--calibration <profile>` takes the
+estimate from another profile than the noise the run simulates, as a device
+whose calibration has drifted does (the noise still comes from `--noise`). A
 preparation itself is not checked; the first operation after it is. Arithmetic
 traps (e.g. division by zero) and `SyncFailure` follow the same rule. Worker
 threads in an `hfork` region obey it too: an unhandled trap halts the worker,

@@ -417,7 +417,11 @@ monitor, the one `VmConfig::monitor` selects (`--monitor`):
   for a mid-circuit readout, 1 - (P(1|0) + P(0|1))/2. `qtensor` multiplies its
   sources' ESPs and `qptrace` keeps its source's. It is what calibration
   gives hardware for free; it does not depend on the state or the noise
-  method, and sees no drift.
+  method, and sees no drift. A calibration that drifted is modelled by
+  taking the estimate from another model than the noise
+  (`SimulationBackend::set_calibration`, `--calibration`): each event's
+  chance of no error is that model's channels' for the same event, while
+  the state takes the noise model's.
 
 If the reading falls below `SimConfig::fidelity_threshold`, the VM sets
 `int_quantum_err`; below 1, it sets DF. `qobserve` leaves no state and is not

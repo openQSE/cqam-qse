@@ -67,6 +67,7 @@ fn mock_qpu_config() -> SimConfig {
         shots: None,
         noise_model: None,
         noise_method: None,
+        calibration: None,
         idle_noise: false,
         engine: None,
         precision: None,

@@ -106,3 +106,31 @@ fn a_mid_circuit_readout_counts_its_chance_of_being_right() {
     let (_, m) = b.measure_qubit(h, 0).unwrap();
     assert!(close(m.esp.unwrap(), before * (1.0 - (p01 + p10) / 2.0)));
 }
+
+/// A drifted calibration: the noise comes from the noise model, the
+/// estimate from the calibration.
+#[test]
+fn a_calibration_sets_the_estimate_not_the_noise() {
+    let drifted = SuperconductingNoise { single_gate_error: 0.001, ..noise() };
+    let product = |model: &SuperconductingNoise| {
+        model
+            .single_gate_channels(0, model.single_gate_time())
+            .iter()
+            .map(|c| match c {
+                Prim::Channel { kraus, .. } => no_jump_probability(kraus),
+                _ => 1.0,
+            })
+            .product::<f64>()
+    };
+    let mut b = backend(NoiseMethod::DensityMatrix);
+    b.set_calibration(Some(Arc::new(SuperconductingNoise { ..drifted }) as Arc<dyn NoiseModel>));
+    let (h, esp) = after_gates(&mut b, 10);
+    assert!(close(esp, product(&drifted).powi(10)), "{} vs {}", esp, product(&drifted).powi(10));
+    // The state took the noise model's noise: its purity is that of the
+    // run without a calibration.
+    let mut plain = backend(NoiseMethod::DensityMatrix);
+    let (p, plain_esp) = after_gates(&mut plain, 10);
+    assert!(close(plain_esp, gate_success().powi(10)));
+    assert!(close(b.purity(h).unwrap(), plain.purity(p).unwrap()));
+    assert!(esp > plain_esp, "the drifted calibration is optimistic");
+}

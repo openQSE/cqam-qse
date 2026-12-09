@@ -11,6 +11,7 @@
 //! ```toml
 //! fidelity_threshold = 0.95
 //! monitor            = "ideal"     # or "predicted"
+//! calibration        = "trapped-ion" # the predicted monitor's profile
 //! max_cycles         = 1000000
 //! enable_interrupts  = true
 //! default_qubits     = 2
@@ -219,6 +220,12 @@ pub struct SimConfig {
     #[serde(default)]
     pub noise_method: Option<String>,
 
+    /// The noise profile the predicted monitor estimates from, when it is
+    /// not `noise_model`: a calibration that has drifted from the device.
+    /// Default: None (the noise profile's own).
+    #[serde(default)]
+    pub calibration: Option<String>,
+
     /// Let the qubits a gate does not act on decay for its duration
     /// (gates run one after another). Default: false.
     #[serde(default)]
@@ -297,6 +304,7 @@ impl Default for SimConfig {
             shots: None,
             noise_model: None,
             noise_method: None,
+            calibration: None,
             idle_noise: false,
             engine: None,
             precision: None,

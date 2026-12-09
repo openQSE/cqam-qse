@@ -215,6 +215,7 @@ where
     let noise = sim_noise(config, metadata)?;
     let trajectory_noise = noise.as_ref().is_some_and(|(_, m)| *m == NoiseMethod::Trajectory);
     configure_sim_backend(&mut backend, config, noise, seed);
+    backend.set_calibration(sim_calibration(config)?);
     let run = SimRun { seed, trajectory_noise };
     run_sim_with_backend(program, config, metadata, data, shared, backend, run)
 }
@@ -308,6 +309,28 @@ fn sim_noise(
         return Ok(None);
     };
     Ok(Some((crate::simconfig::build_noise_model(name)?, method)))
+}
+
+/// The model the predicted monitor estimates from, if `calibration` names
+/// one: a calibration that drifted from the noise profile the run
+/// simulates.
+///
+/// # Errors
+///
+/// A calibration without a noise profile (there is no device to drift
+/// from), or a profile that cannot be built.
+pub fn sim_calibration(config: &SimConfig) -> Result<Option<Arc<dyn NoiseModel>>, CqamError> {
+    let Some(name) = config.calibration.as_deref().filter(|name| *name != "none") else {
+        return Ok(None);
+    };
+    if config.noise_profile().is_none() {
+        return Err(CqamError::ConfigError(
+            "--calibration sets the predicted monitor's profile against the noise the run \
+             simulates: it needs --noise"
+                .to_string(),
+        ));
+    }
+    Ok(Some(crate::simconfig::build_noise_model(name)?))
 }
 
 /// Apply a run's simulator settings to `backend`: the representation

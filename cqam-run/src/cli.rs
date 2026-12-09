@@ -40,6 +40,11 @@ pub struct SimArgs {
     #[arg(long, value_name = "METHOD", value_parser = |s: &str| parse_noise_method(s).map(|_| s.to_string()))]
     pub noise_method: Option<String>,
 
+    /// Profile the predicted monitor estimates from, if not the noise
+    /// profile: a drifted calibration [default: the noise profile]
+    #[arg(long, value_name = "MODEL|PATH")]
+    pub calibration: Option<String>,
+
     /// Decoherence monitor the fidelity threshold applies to: ideal (purity,
     /// or a trajectory's jumps) or predicted (estimated success probability
     /// from calibration) [default: ideal]
@@ -92,6 +97,9 @@ impl SimArgs {
         }
         if let Some(monitor) = self.monitor {
             config.monitor = Some(monitor);
+        }
+        if let Some(calibration) = &self.calibration {
+            config.calibration = Some(calibration.clone());
         }
         if let Some(seed) = self.seed {
             config.rng_seed = Some(seed);
