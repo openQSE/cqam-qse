@@ -708,11 +708,14 @@ impl<E: StateEngine> QuantumBackend for SimulationBackend<E> {
         // Both handles are consumed, but only once the product exists: on
         // error the operands stay. (The same handle twice is rho (x) rho.)
         let result = self.engine.tensor(a, b)?;
+        // Tr((a (x) b)^2) = Tr(a^2) Tr(b^2): each factor's purity is known,
+        // or found on its 4^n entries instead of the product's 4^(n_a + n_b).
+        let purity = self.purity(handle_a)? * self.purity(handle_b)?;
         self.take_state(handle_a)?;
         if handle_b != handle_a {
             self.take_state(handle_b)?;
         }
-        Ok(self.alloc_result(result, None))
+        Ok(self.alloc_result(result, Some(purity)))
     }
 
     fn partial_trace(
