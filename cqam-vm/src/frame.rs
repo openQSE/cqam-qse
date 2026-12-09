@@ -39,6 +39,7 @@ use cqam_core::quantum_backend::{QRegHandle, QuantumBackend, RegisterOp};
 use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
+use crate::deferred;
 use crate::feedforward;
 use crate::structure::{self, range};
 use crate::tags::{self, UseKind};
@@ -126,6 +127,12 @@ fn barrier<B: QuantumBackend + ?Sized>(
             }
         },
         Instruction::QCustom { src, .. } => all(src),
+        // Controlled-H from measured qubits (crate::deferred): the frame on
+        // its targets cannot pass it.
+        Instruction::QHadM { src, .. } => {
+            let targets = deferred::targets(&deferred::pairs(ctx, instr, backend)?);
+            Some((src, targets, targets))
+        }
         Instruction::QPreps { dst, count, .. } => Some((dst, range(0, count), range(0, count))),
         Instruction::QPrepsm { dst, r_count, .. } => {
             let count = u8::try_from(ctx.iregs.get(r_count).ok()?).ok()?;

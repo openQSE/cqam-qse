@@ -4,6 +4,7 @@
 //! A new test file goes here, as a module.
 
 mod cli;
+mod deferred_measurement;
 mod engine_choice;
 mod error_cases;
 mod examples_run;

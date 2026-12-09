@@ -188,7 +188,7 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     let tier = if feedback {
         "ideal, each outcome known at once"
     } else {
-        "emulated, an outcome used is fixed at 0 by postselection"
+        "emulated, by gates controlled by the measured qubits, else by postselection at 0"
     };
     let detail = match uses.total() {
         0 => "no mid-circuit outcome used while its circuit runs".to_string(),
@@ -208,6 +208,7 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
         ),
     };
     let mut lines = vec![format!("  measurement feedback ({}): {}", tier, detail)];
+    lines.extend(deferral_line(ctx));
     lines.extend(postselection_line(ctx));
     lines.push(monitor_line(ctx));
     lines.extend(agreement_line(ctx));
@@ -216,6 +217,23 @@ pub fn gap_lines(ctx: &ExecutionContext, feedback: bool) -> Vec<String> {
     lines.extend(structure_line(ctx, feedback));
     lines.extend(frame_line(ctx));
     lines
+}
+
+/// The gap report's line on deferred measurement, if the run used it:
+/// the uses of outcomes it turned into gates controlled by the measured
+/// qubits, and those gates (its cost; no shot is discarded).
+fn deferral_line(ctx: &ExecutionContext) -> Option<String> {
+    let d = &ctx.deferral;
+    (d.uses > 0).then(|| {
+        format!(
+            "  deferred measurement (emulated feedback): {} use{} of outcomes made {} \
+             controlled gate{} from the measured qubits; no shot discarded",
+            d.uses,
+            plural(d.uses, "s"),
+            d.gates,
+            plural(d.gates, "s")
+        )
+    })
 }
 
 /// The gap report's line on postselection, if the run fixed outcomes by

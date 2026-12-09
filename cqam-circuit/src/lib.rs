@@ -1159,6 +1159,23 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         })
     }
 
+    fn outcome_qubit(&self, handle: QRegHandle, slot: u8) -> Option<u8> {
+        let s = self.slots.get(usize::from(slot))?;
+        if s.done || s.epoch != self.epoch {
+            return None;
+        }
+        let qubit = self.handle_wires.get(&handle.0)?.iter().position(|&w| w == s.wire)?;
+        let ops = &self.buffer.as_ref()?.ops;
+        let mut seen = 0;
+        let at = ops.iter().position(|op| {
+            let hit = matches!(op, Op::MeasQubit { wire } if *wire == s.wire);
+            seen += u32::from(hit);
+            hit && seen == s.nth + 1
+        })?;
+        let kept = ops[at + 1..].iter().all(|op| keeps_basis(op, s.wire));
+        kept.then(|| u8::try_from(qubit).ok()).flatten()
+    }
+
     fn take_postselected_shots(&mut self) -> (u64, u64) {
         std::mem::take(&mut self.postselected_shots)
     }
@@ -1327,6 +1344,30 @@ impl<Q: QpuBackend> CircuitQuantumBackend for CircuitBackend<Q> {
 // =============================================================================
 
 /// Call `f` on each wire `op` acts on.
+/// Whether `op` leaves `wire` in the computational basis state it holds:
+/// it does not act on it, or acts on it diagonally (a diagonal gate, the
+/// control of a CX, either qubit of a CZ, a measurement in that basis).
+fn keeps_basis(op: &Op, wire: QWire) -> bool {
+    let zero = |c: C64| c64_close(c, C64::ZERO);
+    match op {
+        Op::Gate1q(g) if g.wire == wire => {
+            g.gate.matrix().is_some_and(|m| zero(m[1]) && zero(m[2]))
+        }
+        Op::Gate2q(g) if g.wire_a == wire || g.wire_b == wire => {
+            // Row and column index ab, a the more significant bit.
+            let side = |i: usize| if g.wire_a == wire { i >> 1 } else { i & 1 };
+            let m = g.gate.matrix();
+            (0..16).all(|i| side(i / 4) == side(i % 4) || zero(m[i]))
+        }
+        Op::MeasQubit { .. } | Op::Barrier(_) | Op::GlobalPhase(_) => true,
+        other => {
+            let mut touches = false;
+            visit_wires(&mut other.clone(), |w| touches |= *w == wire);
+            !touches
+        }
+    }
+}
+
 fn visit_wires(op: &mut Op, mut f: impl FnMut(&mut QWire)) {
     match op {
         Op::Prep(Prepare { wires, .. })

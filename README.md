@@ -287,7 +287,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--psw` | Print the Program State Word |
-| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; the outcomes fixed by postselection on a QPU, and the shots it kept; the Pauli frame's corrections and the reactions it could not avoid; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
+| `--resources` | Print cumulative resource usage counters, and the hardware gaps: how the run relied on features hardware may lack (uses of mid-circuit outcomes while their circuit runs; reactions to outcomes and the feedforward latency they wait for; parity measurements and the CNOTs a device without them spends; partial traces the tracked structure certifies lossless, and on the simulator how many others were lossless after all; on a QPU, the uses of outcomes made gates controlled by the measured qubits, and those fixed by postselection with the shots it kept; the Pauli frame's corrections and the reactions it could not avoid; the decoherence monitor, and on the simulator how the predicted monitor's alarms matched the ideal one's) |
 | `--verbose` | Print configuration and execution summary |
 | `--version` | Show version |
 | `--help` | Show help message |
@@ -653,9 +653,14 @@ everything the simulator does:
   is fixed there by postselection: the observation of its circuit keeps
   only the shots where it read 0, so the results are those of the path 0
   picks, at the cost of the shots discarded (a note and `--resources` say
-  how many were kept). A use after its circuit has run, or past 64 pending
-  outcomes, stops the program with an error instead of handing it a
-  made-up value;
+  how many were kept). A `qflip`, `qphase` or `qhadm` whose mask is
+  exactly outcomes (one, copied, shifted by `ishl`, or several at
+  different bits joined by `ior`) instead becomes CX, CZ or controlled-H
+  from the measured qubits (deferred measurement), which keeps every
+  shot, while only gates diagonal on a measured qubit have touched it. A
+  use after its circuit has run unfixed, or past the run's 64th
+  mid-circuit measurement, stops the program with an error instead of
+  handing it a made-up value;
 - `qmeasp` runs as a device without native parity measurement does: CNOTs
   gather the parity onto the highest selected qubit, it is read out, and
   the CNOTs are undone (2(k - 1) CNOTs for k qubits, each with its error;

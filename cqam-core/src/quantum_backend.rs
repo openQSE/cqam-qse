@@ -611,6 +611,16 @@ pub trait QuantumBackend: Send {
         Ok(false)
     }
 
+    /// The qubit of `handle` that still holds, in the computational basis,
+    /// the outcome of the mid-circuit measurement in `slot`: measured, its
+    /// circuit not run, and touched since only by gates diagonal on it. A
+    /// gate controlled by that qubit acts on every shot as the gate
+    /// classically controlled by the outcome would (deferred measurement).
+    /// `None` if there is none (the default).
+    fn outcome_qubit(&self, _handle: QRegHandle, _slot: u8) -> Option<u8> {
+        None
+    }
+
     /// The shots postselection has kept since the last call, and the shots
     /// the circuits it filtered ran: (kept, run). The VM takes them after
     /// each observation.

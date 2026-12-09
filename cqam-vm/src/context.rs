@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::decoherence::MonitorStats;
+use crate::deferred::Deferral;
 use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
 use crate::feedforward::Feedforward;
 use crate::gaps::ParityStats;
@@ -157,6 +158,9 @@ pub struct ExecutionContext {
 
     /// The unavailable outcomes this thread's uses fixed by postselection.
     pub postselection: Postselection,
+
+    /// The uses of outcomes this thread turned into controlled gates.
+    pub deferral: Deferral,
 }
 
 impl ExecutionContext {
@@ -199,6 +203,7 @@ impl ExecutionContext {
             feedforward: Feedforward::default(),
             structures: Structures::default(),
             postselection: Postselection::default(),
+            deferral: Deferral::default(),
             program,
         };
         ctx.resolve_labels();

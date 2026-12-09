@@ -57,6 +57,7 @@
 
 pub mod context;
 pub mod decoherence;
+pub mod deferred;
 pub mod ecall;
 pub mod executor;
 pub mod feedforward;

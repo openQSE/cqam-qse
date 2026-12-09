@@ -51,3 +51,29 @@ fn a_pending_outcome_is_unavailable_and_postselectable_by_its_slot() {
     // Past slot 63 it has none.
     assert_eq!(MeasTag::pending(1, 64), MeasTag::outcome(1, false));
 }
+
+#[test]
+fn a_pending_outcome_is_exactly_itself_until_computed_with() {
+    let a = MeasTag::pending(3, 5);
+    assert_eq!(a.exact_bits(), &[(5, 0)]);
+    // A shift keeps it while the bit stays in the value.
+    assert_eq!(a.shifted(2).exact_bits(), &[(5, 2)]);
+    assert!(a.shifted(64).exact_bits().is_empty());
+    assert_eq!(a.shifted(64).postselectable(), Some(1 << 5), "still unavailable");
+    // A carry-free sum of two at different bits is exact; at the same bit
+    // it is not.
+    let b = MeasTag::pending(4, 6).shifted(1);
+    assert_eq!(a.combined(b).exact_bits(), &[(5, 0), (6, 1)]);
+    assert!(a.combined(MeasTag::pending(4, 6)).exact_bits().is_empty());
+    // Any other computation forgets it.
+    assert!(a.join(MeasTag::NONE).exact_bits().is_empty());
+    assert_eq!(a.join(MeasTag::NONE).postselectable(), Some(1 << 5));
+    assert!(MeasTag::outcome(1, true).exact_bits().is_empty());
+    // At most four outcomes.
+    let four = (0..4u8).fold(MeasTag::NONE, |t, s| {
+        let term = MeasTag::pending(1, s).shifted(u32::from(s));
+        if t == MeasTag::NONE { term } else { t.combined(term) }
+    });
+    assert_eq!(four.exact_bits().len(), 4);
+    assert!(four.combined(MeasTag::pending(1, 9).shifted(9)).exact_bits().is_empty());
+}

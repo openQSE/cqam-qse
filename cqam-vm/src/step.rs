@@ -17,6 +17,7 @@ use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
 use crate::decoherence;
+use crate::deferred;
 use crate::executor::execute_instruction;
 use crate::feedforward;
 use crate::fork::ForkManager;
@@ -95,9 +96,15 @@ pub fn step_with<B: QuantumBackend + Clone + Send + 'static>(
     if ctx.tags_live {
         let input = tags::input_tag(ctx, instr);
         if let Some(kind) = tags::use_kind(ctx, instr, input) {
-            tags::resolve(ctx, backend, || instr.to_string(), input)?;
+            // A masked gate deferral covers becomes gates controlled by the
+            // measured qubits: no outcome is needed now (crate::deferred).
+            let deferred =
+                kind == UseKind::Quantum && deferred::pairs(ctx, instr, &*backend).is_some();
+            if !deferred {
+                tags::resolve(ctx, backend, || instr.to_string(), input)?;
+            }
             ctx.outcome_uses.count(kind);
-            if matches!(kind, UseKind::Branch | UseKind::Quantum) {
+            if !deferred && matches!(kind, UseKind::Branch | UseKind::Quantum) {
                 feedforward::react(ctx, backend, input)?;
             }
         }

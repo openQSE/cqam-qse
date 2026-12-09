@@ -108,6 +108,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 worker_ctx.feedforward = ctx.feedforward.for_worker();
                 worker_ctx.structures = Default::default();
                 worker_ctx.postselection = Default::default();
+                worker_ctx.deferral = Default::default();
 
                 let sm = Arc::clone(&shared_mem);
                 let b = Arc::clone(&barrier);
@@ -229,6 +230,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     ctx.feedforward.join(&worker.feedforward);
                     ctx.structures.add_stats(&worker.structures);
                     ctx.postselection.add(&worker.postselection);
+                    ctx.deferral.add(&worker.deferral);
                 }
                 joined?;
 

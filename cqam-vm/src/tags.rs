@@ -168,6 +168,9 @@ pub fn register_tag(ctx: &ExecutionContext, file: RegFile, index: u8) -> MeasTag
 /// registers, the registers an `ecall` chooses, the flags it tests, and
 /// the CMEM cells it reads.
 pub fn input_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
+    if let Some(tag) = exact_tag(ctx, instr) {
+        return tag;
+    }
     let mut tag = MeasTag::NONE;
     instr.for_each_source(|file, index| tag = tag.join(register_tag(ctx, file, index)));
     instr.for_each_flag_read(|flag| tag = tag.join(ctx.psw.flag_tag(flag)));
@@ -177,6 +180,29 @@ pub fn input_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
         }
     }
     tag.join(memory_tag(ctx, instr))
+}
+
+/// The tag of what `instr` writes when it keeps an input's exact form
+/// ([`MeasTag::exact_bits`], for [`crate::deferred`]): a copy (`imov`), a
+/// shift by a constant (`ishl`), or a sum whose bits do not overlap (`ior`,
+/// `ixor`, `iadd`), one side possibly an untagged 0. `None` otherwise.
+fn exact_tag(ctx: &ExecutionContext, instr: &Instruction) -> Option<MeasTag> {
+    let tag = |r: u8| ctx.iregs.tag(r);
+    let exact = |r: u8| !ctx.iregs.tag(r).exact_bits().is_empty();
+    let zero = |r: u8| tag(r) == MeasTag::NONE && ctx.iregs.get(r).ok() == Some(0);
+    match *instr {
+        Instruction::IMov { src, .. } if exact(src) => Some(tag(src)),
+        Instruction::IShl { src, amt, .. } if exact(src) => Some(tag(src).shifted(u32::from(amt))),
+        Instruction::IOr { lhs, rhs, .. }
+        | Instruction::IXor { lhs, rhs, .. }
+        | Instruction::IAdd { lhs, rhs, .. } => match (exact(lhs), exact(rhs)) {
+            (true, true) => Some(tag(lhs).combined(tag(rhs))),
+            (true, false) if zero(rhs) => Some(tag(lhs)),
+            (false, true) if zero(lhs) => Some(tag(rhs)),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The join of the tags of the CMEM cells `instr` reads. A table an

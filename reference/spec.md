@@ -297,8 +297,27 @@ of them for a path of probability P, which `--resources` reports with the
 count of outcomes fixed (both join thread 0's at `hmerge`). A use the
 backend cannot postselect (the outcome has no slot, or its circuit has
 run), and a store of such a value to shared memory, stops the program with
-`OutcomeUnavailable`, naming the instruction and the cycle of the
-measurement, instead of letting the program act on a placeholder.
+`OutcomeUnavailable`, naming the instruction, the cycle of the
+measurement and why postselection could not help, instead of letting the
+program act on a placeholder.
+
+**Deferred measurement.** A tag also records when a value is exactly some
+unavailable outcomes, each at a bit position (`MeasTag::exact_bits`): a
+`qmeas` outcome no frame bit flips is, and `imov`, `ishl` by a constant,
+and `ior`, `ixor` or `iadd` of such values at different bits (or with an
+untagged 0) keep it; any other computation forgets it. `qflip`, `qphase`
+or `qhadm` whose mask is exactly outcomes, on a backend without
+mid-circuit feedback, applies CX, CZ or controlled-H from each measured
+qubit onto the qubit its outcome's bit selects, instead of postselecting:
+a measured qubit that only gates diagonal on it have touched since
+(`QuantumBackend::outcome_qubit`) still holds its outcome, so the gate it
+controls acts on every shot as the classically controlled one would. It
+is not a reaction (no feedforward latency) and discards no shot. A mask
+bit that selects a measured qubit itself, or an outcome whose qubit has
+been disturbed or has left the register, falls back to postselection. The
+frame on the targets of a controlled-H is flushed first; the structure
+forgets the targets' values but joins no blocks, the controls being in
+basis states. `--resources` counts the uses and the controlled gates.
 
 **Feedforward latency.** A branch on an outcome and a quantum operation
 that takes one are reactions: the controller carries them out while the

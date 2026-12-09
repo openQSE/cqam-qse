@@ -5,9 +5,10 @@
 
 use crate::context::ExecutionContext;
 use crate::decoherence;
+use crate::deferred;
 use crate::feedforward;
 use crate::frame;
-use crate::structure;
+use crate::structure::{self, Frame};
 use cqam_core::circuit_ir::{Gate1q, Gate2q, Param};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
@@ -99,6 +100,21 @@ fn outcome_tag<B: QuantumBackend + ?Sized>(ctx: &ExecutionContext, backend: &B) 
     match backend.measurement_slot() {
         Some(slot) => MeasTag::pending(ctx.cycle_count, slot),
         None => MeasTag::outcome(ctx.cycle_count, false),
+    }
+}
+
+/// The tag of the value a measurement of the qubits `mask` writes: the
+/// outcome's (`outcome`), joined with the instruction's `inputs` and the
+/// frame's outcomes on those qubits. It stays exactly the outcome (for
+/// [`crate::deferred`]) only when nothing else enters it: no tagged input,
+/// and no frame bit flipping it.
+fn measured_tag(inputs: MeasTag, outcome: MeasTag, pauli: &Frame, mask: u64) -> MeasTag {
+    let frame = pauli.tag_of_x(mask);
+    let flipped = (pauli.x & mask).count_ones() % 2 == 1;
+    if inputs == MeasTag::NONE && frame == MeasTag::NONE && !flipped {
+        outcome
+    } else {
+        inputs.join(outcome).join(frame)
     }
 }
 
@@ -432,8 +448,8 @@ fn execute<B: QuantumBackend + ?Sized>(
             // owe the frame's outcomes).
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
-            let outcome_tag = outcome_tag(ctx, backend).join(pauli.tag_of_x(qubit_mask));
-            ctx.set_write_tag(inputs.join(outcome_tag));
+            let outcome_tag = outcome_tag(ctx, backend);
+            ctx.set_write_tag(measured_tag(inputs, outcome_tag, &pauli, qubit_mask));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
@@ -466,8 +482,8 @@ fn execute<B: QuantumBackend + ?Sized>(
             // As for QMEAS: the outcome, and zf from it, are tagged.
             let inputs = ctx.iregs.write_tag();
             ctx.tags_live = true;
-            let outcome_tag = outcome_tag(ctx, backend).join(pauli.tag_of_x(mask));
-            ctx.set_write_tag(inputs.join(outcome_tag));
+            let outcome_tag = outcome_tag(ctx, backend);
+            ctx.set_write_tag(measured_tag(inputs, outcome_tag, &pauli, mask));
             ctx.iregs.set(*dst_r, meas.outcome as i64)?;
             ctx.qregs[*src_q as usize] = Some(new_handle);
 
@@ -933,9 +949,27 @@ fn execute_masked_gate_backend<B: QuantumBackend + ?Sized>(
     let mask = ctx.iregs.get(mask_reg)? as u64;
     let n = backend.num_qubits(handle)?;
 
-    let ops: Vec<RegisterOp<'_>> = masked_qubits(mask, n)
-        .map(|qubit| RegisterOp::SingleGate { qubit, gate: gate.clone() })
-        .collect();
+    // A mask that is exactly outcomes the backend has not fed back: the
+    // gate controlled by the qubits that hold them (crate::deferred).
+    let deferred = deferred::masked_pairs(ctx, &*backend, src, mask_reg)
+        .and_then(|pairs| Some((pairs, deferred::controlled(&gate)?)));
+    let ops: Vec<RegisterOp<'_>> = match deferred {
+        Some((pairs, gate2)) => {
+            ctx.deferral.uses += 1;
+            ctx.deferral.gates += pairs.len() as u64;
+            pairs
+                .into_iter()
+                .map(|(qubit_a, qubit_b)| RegisterOp::TwoQubitGate {
+                    qubit_a,
+                    qubit_b,
+                    gate: gate2.clone(),
+                })
+                .collect()
+        }
+        None => masked_qubits(mask, n)
+            .map(|qubit| RegisterOp::SingleGate { qubit, gate: gate.clone() })
+            .collect(),
+    };
     // An empty mask leaves the state as it was, mixed or not.
     let result = apply_to_qreg(ctx, backend, dst, src, handle, &ops)?;
     finish_qop(ctx, backend, result.readings(), intent);
