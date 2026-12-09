@@ -26,9 +26,12 @@ pub struct PhotonicNoise {
     pub fusion_success_prob: f64,
     /// Feedforward latency in seconds: from a detection to the switch
     /// acting on it (see [`NoiseModel::feedforward_latency`]). Photons wait
-    /// in a delay line meanwhile; its loss is not modelled, so a stall
-    /// costs time only.
+    /// in a delay line meanwhile, and lose light there.
     pub feedforward_latency: f64,
+    /// Loss of the delay lines photons wait in, in dB per km of fiber:
+    /// light covers about 204 m of it per microsecond. Photons idle only
+    /// there ([`NoiseModel::kraus_idle`]).
+    pub delay_line_loss_db_per_km: f64,
 }
 
 impl Default for PhotonicNoise {
@@ -43,14 +46,24 @@ impl Default for PhotonicNoise {
             phase_error_std: 5e-3,
             fusion_success_prob: 0.5,
             feedforward_latency: 50e-9,
+            delay_line_loss_db_per_km: 0.2,
         }
     }
 }
+
+/// Group velocity of light in optical fiber, in m/s (group index 1.468).
+const FIBER_GROUP_VELOCITY: f64 = 299_792_458.0 / 1.468;
 
 impl PhotonicNoise {
     /// Compute total transmission for a given number of components.
     fn transmission(&self, num_components: u32) -> f64 {
         (1.0 - self.loss_per_component).powi(num_components as i32)
+    }
+
+    /// The fraction of light a delay line keeps over `duration` seconds.
+    pub fn delay_line_transmission(&self, duration: f64) -> f64 {
+        let km = FIBER_GROUP_VELOCITY * duration.max(0.0) / 1000.0;
+        10f64.powf(-self.delay_line_loss_db_per_km * km / 10.0)
     }
 }
 
@@ -126,8 +139,13 @@ impl NoiseModel for PhotonicNoise {
         result
     }
 
-    fn kraus_idle(&self, _duration: f64) -> Vec<[C64; 4]> {
-        // No idle noise: return identity channel
-        vec![[C64::ONE, C64::ZERO, C64::ZERO, C64::ONE]]
+    fn kraus_idle(&self, duration: f64) -> Vec<[C64; 4]> {
+        // A waiting photon is in a delay line: loss for the fiber it covers.
+        let eta = self.delay_line_transmission(duration);
+        if eta < 1.0 {
+            channels::photon_loss(eta)
+        } else {
+            vec![[C64::ONE, C64::ZERO, C64::ZERO, C64::ONE]]
+        }
     }
 }

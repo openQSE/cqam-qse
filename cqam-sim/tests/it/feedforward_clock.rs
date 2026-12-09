@@ -73,6 +73,36 @@ fn a_wait_decays_every_live_register() {
     assert_eq!(b.clock(), 20e-6);
 }
 
+/// Photons wait out a stall in a fiber delay line and lose light there:
+/// 0.2 dB/km by default, about 204 m per microsecond.
+#[test]
+fn a_photonic_wait_loses_light_in_the_delay_line() {
+    let mut b = SimulationBackend::new();
+    b.set_noise_model(Some(build_noise_model("photonic").unwrap()), NoiseMethod::DensityMatrix);
+    let (h, _) = b.prep(DistId::Zero, 1, false).unwrap();
+    let (h, _) = b.apply_single_gate(h, 0, &X).unwrap();
+    let before = b.diagonal_probabilities(h).unwrap()[1];
+    let factor = b.wait(1e-6).unwrap();
+    let after = b.diagonal_probabilities(h).unwrap()[1];
+    let km = 299_792_458.0 / 1.468 * 1e-6 / 1000.0;
+    let eta = 10f64.powf(-0.2 * km / 10.0);
+    assert!((after / before - eta).abs() < 1e-12, "{} vs {}", after / before, eta);
+    assert!(factor < 1.0, "{}", factor);
+    // A lossless delay line keeps every photon.
+    let model = build_noise_model_from_toml(
+        "modality = \"photonic\"\ndelay_line_loss_db_per_km = 0.0\n",
+        "inline",
+    )
+    .unwrap();
+    let mut b = SimulationBackend::new();
+    b.set_noise_model(Some(model), NoiseMethod::DensityMatrix);
+    let (h, _) = b.prep(DistId::Zero, 1, false).unwrap();
+    let (h, _) = b.apply_single_gate(h, 0, &X).unwrap();
+    let before = b.diagonal_probabilities(h).unwrap()[1];
+    assert_eq!(b.wait(1e-6).unwrap(), 1.0);
+    assert_eq!(b.diagonal_probabilities(h).unwrap()[1], before);
+}
+
 /// Under the trajectory method a long wait draws jumps, on record.
 #[test]
 fn a_trajectory_wait_records_its_jumps() {

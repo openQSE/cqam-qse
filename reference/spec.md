@@ -348,7 +348,9 @@ the latency. The decay counts in the monitors' readings at the next
 quantum operation. Each profile's `feedforward_latency` is an order of
 magnitude (500 ns superconducting, 50 µs trapped-ion, 1 ms neutral-atom,
 50 ns photonic, 1 µs spin), overridable in a profile file; without a
-noise model outcomes are ready at once. The reaction depth is the longest
+noise model outcomes are ready at once. The photonic idle channel is the
+loss of the fiber delay line photons wait in
+(`delay_line_loss_db_per_km`, 0.2 by default, at a group index of 1.468). The reaction depth is the longest
 chain of reactions each waiting on an outcome measured after the one
 before (a measurement is taken to depend on every reaction before it).
 The hardware-gap report prints the reactions, the depth, the stalls, the

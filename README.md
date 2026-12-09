@@ -421,7 +421,10 @@ trapped-ion, 1 ms neutral-atom, 50 ns photonic, 1 µs spin; set it in a
 profile file to model a device). Gates and readouts take their profile's
 times on a device clock; a reaction that comes sooner than the latency
 stalls, and every live register decays for the rest of it, idle noise or
-not. `--resources` reports the reactions, their depth and the stalls.
+not. Photons wait in a fiber delay line, which loses
+`delay_line_loss_db_per_km` (0.2 dB by default; light covers about 204 m
+per microsecond). `--resources` reports the reactions, their depth and the
+stalls.
 
 A quantum section (from the instruction that prepares a register to the
 `qobserve` that ends it) is resampled from its final distribution only when
