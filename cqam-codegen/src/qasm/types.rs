@@ -79,8 +79,18 @@ pub struct UsedRegisters {
     pub complex_regs: BTreeSet<u8>,
     /// Quantum registers Q0-Q7 that appear in instructions.
     pub quantum_regs: BTreeSet<u8>,
+    /// The QASM registers declared besides `q0` to `q7`, as (name, qubits):
+    /// fresh qubits for a state prepared in a register whose qubits went
+    /// into a `qtensor` (`qubit[2] q0_1;`). Filled by the emitter, which
+    /// follows the registers' sizes; empty from `scan_registers`.
+    pub fresh_quantum: Vec<(String, u8)>,
     /// Hybrid registers H0-H7 that appear in instructions.
     pub hybrid_regs: BTreeSet<u8>,
+    /// The hybrid registers that measure a register of another size than
+    /// the program's (a `qtensor` product), as (index, qubits): each is
+    /// declared `bit[qubits] H{index}_{qubits}q;`. Filled by the emitter;
+    /// empty from `scan_registers`.
+    pub sized_hybrid: BTreeSet<(u8, u8)>,
     /// Whether any instruction accesses CMEM (ILdm, IStr, FLdm, FStr, ZLdm, ZStr).
     pub uses_cmem: bool,
     /// Whether any instruction accesses QMEM (QLoad, QStore).

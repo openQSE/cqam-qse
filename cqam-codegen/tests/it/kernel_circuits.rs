@@ -230,3 +230,30 @@ fn prep_circuits_match_the_simulator() {
     }
     assert_eq!(prepared.len(), 5 + 5 + 4 + 4);
 }
+
+/// `let q2_1 = q0 ++ q1;` puts q0's qubits first: qubit i of the alias is
+/// qubit i of q0 for i < n0, and qubit i - n0 of q1 after. The VM's
+/// tensor product orders its qubits the same way, so a gate on qubit i of
+/// the alias is a gate on qubit i of the product: X on each qubit of
+/// either source, then the product, is X on that qubit of the product.
+#[test]
+fn a_products_qubits_are_its_first_sources_first() {
+    for (n0, n1) in [(1u8, 1u8), (1, 2), (2, 1), (2, 3), (3, 2)] {
+        let (a, b) = (state(n0, u64::from(n0)), state(n1, 7 + u64::from(n1)));
+        for qubit in 0..n0 + n1 {
+            let (mut a1, mut b1) = (a.clone(), b.clone());
+            if qubit < n0 {
+                apply(&Gate::X(qubit), 0.0, &mut a1);
+            } else {
+                apply(&Gate::X(qubit - n0), 0.0, &mut b1);
+            }
+            let mut product = a.tensor_product(&b).unwrap();
+            apply(&Gate::X(qubit), 0.0, &mut product);
+            let expected = a1.tensor_product(&b1).unwrap();
+            assert!(
+                equal_up_to_phase(product.amplitudes(), expected.amplitudes()),
+                "{n0} + {n1} qubits, X on qubit {qubit}"
+            );
+        }
+    }
+}

@@ -10,6 +10,7 @@ mod declare;
 mod emit;
 mod helpers;
 mod indexed;
+mod layout;
 mod scan;
 mod support;
 mod types;

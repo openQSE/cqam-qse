@@ -39,6 +39,33 @@ Complex registers are lowered to paired floats (real and imaginary parts).
 A program with `zmul` or `zdiv` also declares their temporaries once:
 `float[64] _tmp_re;`, `float[64] _tmp_im;` and `float[64] _denom;`.
 
+### 3.1 Registers that change size
+
+A CQAM quantum register holds a handle, and `qtensor` gives it a state of
+another size: `qtensor q2, q0, q1` makes q2 the qubits of q0 and q1. An
+OpenQASM register has one name and a fixed size. So the emitter follows
+each register through the program, in order (as the QASM runs: jumps are
+comments there), and names the QASM register it is at each point:
+
+- `q{n}` at first, declared as above;
+- after `qtensor`, an alias of its sources' qubits, the first source's
+  first: `let q2_1 = q0 ++ q1;`, a `qubit[4]` for registers of 2 qubits.
+  CQAM's qubit 0 is the most significant bit of a basis state, and the
+  first source's qubits are the product's first, so qubit i of `q2_1` is
+  the VM's qubit i of q2. The alias is used for q2 until q2 gets another
+  state; an alias of an alias is one more `let`;
+- after its qubits went into a `qtensor`, a register given a new state
+  (by `qprep`, or by a preparation the QASM does not implement) gets fresh
+  qubits, as the VM gives it a new state: `qubit[2] q0_1;`, declared with
+  the others, or, in a fragment, in the body before the instruction. So
+  does a `qtensor` product given a new state, whose size is not the
+  registers'.
+
+The suffix `_v` counts a register's fresh registers and aliases. Gate and
+kernel subroutines (§4.12, §6) take registers of one size: those for
+another size than N have it in their name, `cx_at_4q(q2_1, R0, R1);`, and
+a hybrid register measuring such a register is `bit[4] H0_4q;`.
+
 ## 4. Instruction Translation
 
 ### 4.1 Integer Arithmetic
@@ -202,7 +229,9 @@ def h_mask(qubit[2] q, int[64] m) {
 
 A fragment calls them, and the program it is embedded in defines them
 (`emit_gate_definitions` with a standalone configuration gives the
-definitions). An index the VM refuses, out of range or the same qubit twice,
+definitions). A gate on a register of another size, a `qtensor` product,
+calls the subroutine for that size, defined the same way: `cx_at_4q(q2_1,
+R0, R1);` and `def cx_at_4q(qubit[4] q, int[64] a, int[64] b)` (§3.1). An index the VM refuses, out of range or the same qubit twice,
 stops the VM with an error that no handler can catch; the subroutine ends
 the program there (`end;`), so nothing after it runs either, though QASM
 has no way to report the error. Masks have no such check: the VM accepts
@@ -225,7 +254,7 @@ observation does not exist in the ISA.
 
 | CQAM | QASM |
 |------|------|
-| `qtensor q2, q0, q1` | `// @cqam.qtensor Q2 = Q0 tensor Q1 [no QASM equivalent]` |
+| `qtensor q2, q0, q1` | `let q2_1 = q0 ++ q1;` (an alias of the sources' qubits, §3.1; the same register twice is refused, as the VM refuses it) |
 | `qptrace q1, q0, r0` | `// @cqam.qptrace Q1 = Tr_B(Q0, qubits_a=R0) [no QASM equivalent]` |
 | `qload q0, 10` | `// QLOAD q0 from QMEM[10] [no QASM equivalent]` |
 | `qstore q0, 10` | `// QSTORE q0 to QMEM[10] [no QASM equivalent]` |
@@ -337,7 +366,9 @@ def rotate(qubit[2] q, float[64] theta) {
 
 `fourier` and `fourier_inv` take their range, `def fourier(qubit[2] q,
 int[64] first, int[64] count)`, and their body is the guarded circuit of §5
-on `first` and `count`.
+on `first` and `count`. A kernel called on a register of another size (a
+`qtensor` product, §3.1) is defined for that size too, with the size in its
+name: `def entangle_4q(qubit[4] q)`.
 
 Fragment mode defines nothing: the program the fragment is embedded in
 defines the subroutines it calls.

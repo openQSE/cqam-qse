@@ -8,7 +8,7 @@
 //! returns them with the QASM.
 
 use super::circuits::{kernel_call, prep_circuit};
-use super::types::EmitConfig;
+use super::layout::Step;
 use cqam_core::instruction::{Instruction, ObserveMode};
 
 /// An instruction the QASM output does not implement.
@@ -21,10 +21,11 @@ pub struct Unsupported {
     pub reason: String,
 }
 
-/// Why the QASM for `instr` does not do what `instr` does, or `None` if
-/// it does. The match has no catch-all arm: a new instruction must be
-/// placed.
-pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<String> {
+/// Why the QASM for `instr`, whose quantum registers are those of `step`,
+/// does not do what `instr` does, or `None` if it does. The match has no
+/// catch-all arm: a new instruction must be placed.
+pub(super) fn unsupported(instr: &Instruction, step: &Step) -> Option<String> {
+    let qubits = |r: u8| step.regs[usize::from(r)].qubits;
     let mnemonic = || instr.to_string().split_whitespace().next().unwrap_or_default().to_string();
     let none = |what: &str| Some(format!("{}: {} no QASM equivalent", mnemonic(), what));
     // `dst = op(src)` moves the state from Q[src]; the QASM applies the
@@ -117,13 +118,13 @@ pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<St
         Instruction::HReduce { .. } => none("a hybrid reduction has"),
         Instruction::Reti | Instruction::SetIV { .. } => none("an interrupt has"),
 
-        Instruction::QPrep { dist, .. } => prep_circuit(*dist, config.register_qubits())
+        Instruction::QPrep { dist, dst } => prep_circuit(*dist, qubits(*dst))
             .err()
             .map(|reason| format!("{}: {}", mnemonic(), reason)),
         Instruction::QKernel { dst, src, .. }
         | Instruction::QKernelF { dst, src, .. }
         | Instruction::QKernelZ { dst, src, .. } => moved(*dst, *src).or_else(|| {
-            let call = kernel_call(instr, config.register_qubits())?;
+            let call = kernel_call(instr, qubits(*dst))?;
             call.err().map(|reason| format!("{}: {}", mnemonic(), reason))
         }),
         Instruction::QObserve { mode: ObserveMode::Dist, .. } => None,
@@ -138,8 +139,14 @@ pub(super) fn unsupported(instr: &Instruction, config: &EmitConfig) -> Option<St
         | Instruction::QRot { dst, src, .. }
         | Instruction::QReset { dst, src, .. } => moved(*dst, *src),
         Instruction::QMeas { .. } => None,
-        Instruction::QTensor { .. }
-        | Instruction::QCustom { .. }
+        // `++` refuses a register with itself, as the VM does.
+        Instruction::QTensor { src0, src1, .. } => (src0 == src1).then(|| {
+            format!(
+                "{}: a register with itself would copy its state; the VM refuses it",
+                mnemonic()
+            )
+        }),
+        Instruction::QCustom { .. }
         | Instruction::QPrepR { .. }
         | Instruction::QEncode { .. }
         | Instruction::QMixed { .. }

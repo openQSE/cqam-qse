@@ -5,4 +5,5 @@
 
 mod kernel_circuits;
 mod qasm_emit_tests;
+mod qasm_tensor;
 mod qasm_validation_test;

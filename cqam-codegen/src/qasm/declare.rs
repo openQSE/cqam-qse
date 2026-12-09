@@ -5,6 +5,7 @@
 
 use super::circuits::{fourier_range_lines, is_fourier, kernel_call, render};
 use super::indexed::Indexed;
+use super::layout::{Layout, sized};
 use super::types::{EmitConfig, EmitMode, UsedRegisters};
 use cqam_core::instruction::Instruction;
 use std::collections::BTreeSet;
@@ -20,8 +21,10 @@ use std::collections::BTreeSet;
 /// 2. Float registers (`float[64]`)
 /// 3. Complex register pairs (`float[64]` for _re and _im), and the
 ///    temporaries of `zmul` and `zdiv`
-/// 4. Quantum registers (`qubit[qubits]`)
-/// 5. Hybrid/measurement registers (`bit[qubits]`), one bit per qubit
+/// 4. Quantum registers (`qubit[qubits]`), then the fresh ones of
+///    [`UsedRegisters::fresh_quantum`]
+/// 5. Hybrid/measurement registers (`bit[qubits]`), one bit per qubit,
+///    then those of [`UsedRegisters::sized_hybrid`]
 /// 6. CMEM array (if used)
 ///
 /// Returns an empty string if no registers are used.
@@ -55,10 +58,16 @@ pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
     for &r in &used.quantum_regs {
         lines.push(format!("qubit[{}] q{};", qubits, r));
     }
+    for (name, size) in &used.fresh_quantum {
+        lines.push(format!("qubit[{}] {};", size, name));
+    }
 
     // Hybrid/measurement registers
     for &r in &used.hybrid_regs {
         lines.push(format!("bit[{}] H{};", qubits, r));
+    }
+    for &(r, size) in &used.sized_hybrid {
+        lines.push(format!("bit[{}] {};", size, sized(&format!("H{}", r), size, qubits)));
     }
 
     // CMEM (no QASM 3.0 equivalent — emit as pragma comment)
@@ -78,7 +87,8 @@ pub fn emit_declarations(used: &UsedRegisters, qubits: u8) -> String {
 
 /// Define the subroutine of each gate kind the program applies to qubits
 /// that registers name (`cx_at`, `rx_at`, `measure_at`, `h_mask`, ...), for
-/// registers of the configured size. See the `indexed` module.
+/// registers of the configured size, and for each other size it applies
+/// them to (a `qtensor` product's: `cx_at_4q`). See the `indexed` module.
 ///
 /// Returns an empty string in fragment mode, or when there is none; an
 /// embedding program can take the definitions from a standalone
@@ -87,9 +97,21 @@ pub fn emit_gate_definitions(program: &[Instruction], config: &EmitConfig) -> St
     if config.mode == EmitMode::Fragment {
         return String::new();
     }
-    let kinds: BTreeSet<Indexed> = program.iter().filter_map(Indexed::of).collect();
     let qubits = config.register_qubits();
-    kinds.into_iter().flat_map(|kind| kind.definition(qubits)).collect::<Vec<_>>().join("\n")
+    let layout = Layout::of(program, qubits);
+    let kinds: BTreeSet<(Indexed, u8)> = program
+        .iter()
+        .zip(&layout.steps)
+        .filter_map(|(instr, step)| {
+            let kind = Indexed::of(instr)?;
+            Some((kind, step.regs[usize::from(Indexed::register(instr))].qubits))
+        })
+        .collect();
+    kinds
+        .into_iter()
+        .flat_map(|(kind, size)| kind.definition(size, qubits))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 // ---------------------------------------------------------------------------
@@ -100,7 +122,9 @@ pub fn emit_gate_definitions(program: &[Instruction], config: &EmitConfig) -> St
 /// subroutine on a register of the configured size: `def entangle(qubit[n]
 /// q) { ... }`, with a `float[64] theta` angle parameter for `rotate` and
 /// `phase_shift`, and the range `int[64] first, int[64] count` for
-/// `fourier` and `fourier_inv`.
+/// `fourier` and `fourier_inv`. A kernel called on a register of another
+/// size (a `qtensor` product) is defined for that size too, named with it:
+/// `def entangle_4q(qubit[4] q)`.
 ///
 /// Returns an empty string in fragment mode, when kernels are expanded
 /// inline, or when no kernel with a circuit is called.
@@ -108,18 +132,26 @@ pub fn emit_kernel_definitions(program: &[Instruction], config: &EmitConfig) -> 
     if config.mode == EmitMode::Fragment || config.expand_kernels {
         return String::new();
     }
-    let qubits = config.register_qubits();
+    let configured = config.register_qubits();
+    let layout = Layout::of(program, configured);
     let mut defined = BTreeSet::new();
     let mut lines: Vec<String> = Vec::new();
-    for instr in program {
+    for (instr, step) in program.iter().zip(&layout.steps) {
+        let (Instruction::QKernel { dst, .. }
+        | Instruction::QKernelF { dst, .. }
+        | Instruction::QKernelZ { dst, .. }) = *instr
+        else {
+            continue;
+        };
+        let qubits = step.regs[usize::from(dst)].qubits;
         let Some(Ok(call)) = kernel_call(instr, qubits) else {
             continue;
         };
-        if !defined.insert(call.kernel) {
+        if !defined.insert((call.kernel, qubits)) {
             continue;
         }
+        let name = sized(call.kernel.name(), qubits, configured);
         if is_fourier(call.kernel) {
-            let name = call.kernel.name();
             lines.push(format!("def {name}(qubit[{qubits}] q, int[64] first, int[64] count) {{"));
             let body = fourier_range_lines(call.kernel, "q", ("first", "count"), qubits);
             lines.extend(body.into_iter().map(|line| format!("    {}", line)));
@@ -127,7 +159,7 @@ pub fn emit_kernel_definitions(program: &[Instruction], config: &EmitConfig) -> 
             continue;
         }
         let angle = if call.angle.is_some() { ", float[64] theta" } else { "" };
-        lines.push(format!("def {}(qubit[{}] q{}) {{", call.kernel.name(), qubits, angle));
+        lines.push(format!("def {}(qubit[{}] q{}) {{", name, qubits, angle));
         lines.extend(call.gates.iter().map(|gate| format!("    {}", render(gate, "q", "theta"))));
         lines.push("}".to_string());
     }

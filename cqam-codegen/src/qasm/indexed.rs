@@ -30,7 +30,12 @@
 //!     ...
 //! }
 //! ```
+//!
+//! A subroutine takes registers of one size. For a register of another
+//! size than the program's (a `qtensor` product), its name has the size:
+//! `cx_at_4q(q2_1, R0, R1);`.
 
+use super::layout::{QReg, sized};
 use cqam_core::instruction::{Instruction, RotAxis};
 
 /// A gate whose qubits registers name, as one subroutine.
@@ -68,7 +73,7 @@ impl Indexed {
         })
     }
 
-    /// The subroutine's name.
+    /// The subroutine's name, for registers of the program's size.
     fn name(self) -> &'static str {
         match self {
             Indexed::Cx => "cx_at",
@@ -85,8 +90,16 @@ impl Indexed {
         }
     }
 
-    /// The subroutine's definition for registers of `qubits` qubits.
-    pub(super) fn definition(self, qubits: u8) -> Vec<String> {
+    /// The subroutine's name for registers of `qubits` qubits, in a program
+    /// whose registers have `configured`.
+    fn sized_name(self, qubits: u8, configured: u8) -> String {
+        sized(self.name(), qubits, configured)
+    }
+
+    /// The subroutine's definition for registers of `qubits` qubits, in a
+    /// program whose registers have `configured`.
+    pub(super) fn definition(self, qubits: u8, configured: u8) -> Vec<String> {
+        let name = self.sized_name(qubits, configured);
         let all = 0..qubits;
         let out_of_range = |i: &str| format!("{i} < 0 || {i} >= {qubits}");
         let end_unless_valid = |refused: String| format!("    if ({refused}) {{ end; }}");
@@ -115,7 +128,7 @@ impl Indexed {
             }
             Indexed::Measure => {
                 let mut lines = vec![
-                    format!("def measure_at(qubit[{qubits}] q, int[64] i) -> bit {{"),
+                    format!("def {name}(qubit[{qubits}] q, int[64] i) -> bit {{"),
                     end_unless_valid(out_of_range("i")),
                 ];
                 lines.push("    bit b;".to_string());
@@ -134,32 +147,50 @@ impl Indexed {
                 ("int[64] m", None, cases)
             }
         };
-        let mut lines = vec![format!("def {}(qubit[{}] q, {}) {{", self.name(), qubits, params)];
+        let mut lines = vec![format!("def {}(qubit[{}] q, {}) {{", name, qubits, params)];
         lines.extend(refused.map(end_unless_valid));
         lines.extend(cases.into_iter().map(|case| format!("    {}", case)));
         lines.push("}".to_string());
         lines
     }
 
-    /// The QASM line of `instr`, whose subroutine is `self`.
-    pub(super) fn call(self, instr: &Instruction) -> String {
-        let name = self.name();
+    /// The register `instr` applies its gate to.
+    pub(super) fn register(instr: &Instruction) -> u8 {
         match *instr {
-            Instruction::QCnot { dst, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
-            | Instruction::QCz { dst, ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
-            | Instruction::QSwap { dst, qubit_a_reg: a, qubit_b_reg: b, .. } => {
-                format!("{name}(q{dst}, R{a}, R{b});")
+            Instruction::QMeas { src_q, .. } => src_q,
+            Instruction::QCnot { dst, .. }
+            | Instruction::QCz { dst, .. }
+            | Instruction::QSwap { dst, .. }
+            | Instruction::QRot { dst, .. }
+            | Instruction::QReset { dst, .. }
+            | Instruction::QHadM { dst, .. }
+            | Instruction::QFlip { dst, .. }
+            | Instruction::QPhase { dst, .. } => dst,
+            _ => unreachable!("Indexed::of names only these instructions"),
+        }
+    }
+
+    /// The QASM line of `instr`, whose subroutine is `self`, applied to
+    /// `reg` in a program whose registers have `configured` qubits.
+    pub(super) fn call(self, instr: &Instruction, reg: &QReg, configured: u8) -> String {
+        let name = self.sized_name(reg.qubits, configured);
+        let q = &reg.name;
+        match *instr {
+            Instruction::QCnot { ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
+            | Instruction::QCz { ctrl_qubit_reg: a, tgt_qubit_reg: b, .. }
+            | Instruction::QSwap { qubit_a_reg: a, qubit_b_reg: b, .. } => {
+                format!("{name}({q}, R{a}, R{b});")
             }
-            Instruction::QRot { dst, qubit_reg, angle_freg, .. } => {
-                format!("{name}(q{dst}, R{qubit_reg}, F{angle_freg});")
+            Instruction::QRot { qubit_reg, angle_freg, .. } => {
+                format!("{name}({q}, R{qubit_reg}, F{angle_freg});")
             }
-            Instruction::QReset { dst, qubit_reg, .. } => format!("{name}(q{dst}, R{qubit_reg});"),
-            Instruction::QMeas { dst_r, src_q, qubit_reg } => {
-                format!("R{dst_r} = int[64]({name}(q{src_q}, R{qubit_reg}));")
+            Instruction::QReset { qubit_reg, .. } => format!("{name}({q}, R{qubit_reg});"),
+            Instruction::QMeas { dst_r, qubit_reg, .. } => {
+                format!("R{dst_r} = int[64]({name}({q}, R{qubit_reg}));")
             }
-            Instruction::QHadM { dst, mask_reg, .. }
-            | Instruction::QFlip { dst, mask_reg, .. }
-            | Instruction::QPhase { dst, mask_reg, .. } => format!("{name}(q{dst}, R{mask_reg});"),
+            Instruction::QHadM { mask_reg, .. }
+            | Instruction::QFlip { mask_reg, .. }
+            | Instruction::QPhase { mask_reg, .. } => format!("{name}({q}, R{mask_reg});"),
             _ => unreachable!("Indexed::of names only these instructions"),
         }
     }
