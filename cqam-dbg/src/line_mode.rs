@@ -22,6 +22,17 @@ use crate::command::parse::parse_command;
 use crate::ecall::OutputSource;
 use crate::format::listing::code_line;
 
+/// How a script ([`Session::script`]) ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptEnd {
+    /// Every command ran.
+    Done,
+    /// A command failed; the rest did not run.
+    Failed,
+    /// `quit`.
+    Quit,
+}
+
 /// A line-mode session: the debugger's state, and where its text goes.
 pub struct Session<O: Write, E: Write> {
     app: AppState,
@@ -34,13 +45,16 @@ pub struct Session<O: Write, E: Write> {
     /// What an empty line runs: the last command, if it steps, runs or
     /// lists.
     repeat: Option<String>,
+    /// Whether the last command failed.
+    failed: bool,
 }
 
 impl<O: Write, E: Write> Session<O, E> {
     /// A session over `app`, printing to `out` and `err`.
     pub fn new(mut app: AppState, out: O, err: E) -> Self {
         app.line_mode = true;
-        Self { app, out, err, shown: 0, interrupt: Arc::new(AtomicBool::new(false)), repeat: None }
+        let interrupt = Arc::new(AtomicBool::new(false));
+        Self { app, out, err, shown: 0, interrupt, repeat: None, failed: false }
     }
 
     /// The debugger's state.
@@ -64,11 +78,50 @@ impl<O: Write, E: Write> Session<O, E> {
         (self.out, self.err)
     }
 
+    /// Print what the debugger has said so far (the welcome lines) and
+    /// where execution stands.
+    pub fn start(&mut self) -> io::Result<()> {
+        self.show_output()?;
+        self.show_location()
+    }
+
+    /// Run `commands` (`-x` files, `-e` commands, `--batch` input), one a
+    /// line, until one fails or quits. Blank lines and `#` comments are
+    /// skipped.
+    pub fn script(&mut self, commands: impl IntoIterator<Item = String>) -> io::Result<ScriptEnd> {
+        self.show_output()?;
+        for command in commands {
+            let command = command.trim();
+            if command.is_empty() || command.starts_with('#') {
+                continue;
+            }
+            if !self.command(command)? {
+                return Ok(ScriptEnd::Quit);
+            }
+            if self.failed {
+                return Ok(ScriptEnd::Failed);
+            }
+        }
+        Ok(ScriptEnd::Done)
+    }
+
+    /// `--batch`'s exit status after a script that ended so: 1 if a
+    /// command failed, else the status the program exited with (`ecall
+    /// exit`), else 0.
+    pub fn batch_status(&self, end: ScriptEnd) -> i32 {
+        match end {
+            ScriptEnd::Failed => 1,
+            ScriptEnd::Done | ScriptEnd::Quit => {
+                self.app.engine.ctx().exit_status.map_or(0, i32::from)
+            }
+        }
+    }
+
     /// Read and run commands until `quit` or the end of `input`. With
     /// `prompt` (stdin is a terminal), `(cqam-dbg) ` asks for each line.
+    /// `#` comments are skipped.
     pub fn run(&mut self, mut input: impl BufRead, prompt: bool) -> io::Result<()> {
         self.show_output()?;
-        self.show_location()?;
         let mut line = String::new();
         loop {
             if prompt {
@@ -89,6 +142,7 @@ impl<O: Write, E: Write> Session<O, E> {
             let command = match (line.trim(), &self.repeat) {
                 ("", Some(last)) => last.clone(),
                 ("", None) => continue,
+                (text, _) if text.starts_with('#') => continue,
                 (text, _) => text.to_string(),
             };
             self.repeat = repeatable(&command);
@@ -102,7 +156,7 @@ impl<O: Write, E: Write> Session<O, E> {
     /// `Ok(false)` once the session should end (`quit`).
     pub fn command(&mut self, line: &str) -> io::Result<bool> {
         let before = self.position();
-        self.app.run_command(line);
+        self.failed = !self.app.run_command(line);
         self.show_output()?;
         while matches!(self.app.execution_state, ExecState::Running) {
             if self.interrupt.swap(false, Ordering::Relaxed) {

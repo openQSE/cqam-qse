@@ -8,7 +8,7 @@ use std::time::Duration;
 use cqam_as::loader::load_program;
 use cqam_dbg::app::AppState;
 use cqam_dbg::engine::DebuggerEngine;
-use cqam_dbg::line_mode::Session;
+use cqam_dbg::line_mode::{ScriptEnd, Session};
 use cqam_dbg::simconfig::SimConfig;
 
 /// Counts to three, then prints `x=` with no newline before its end.
@@ -70,6 +70,7 @@ fn session_with(name: &str, src: &str, config: SimConfig) -> Buffers {
 
 /// Run `commands` (one a line) to the end of the input: (stdout, stderr).
 fn transcript(mut session: Buffers, commands: &str) -> (String, String) {
+    session.start().unwrap();
     session.run(commands.as_bytes(), false).unwrap();
     let (out, err) = session.into_outputs();
     (String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap())
@@ -298,4 +299,33 @@ fn an_empty_line_repeats_a_step_or_a_list() {
         out
     );
     assert_eq!(err, "");
+}
+
+#[test]
+fn a_script_stops_at_its_first_failing_command() {
+    let exit7 = ".code\n    ildi r0, 7\n    ecall exit\n";
+    let lines = |text: &str| text.lines().map(str::to_string).collect::<Vec<_>>();
+
+    let mut s = session("exit.cqam", exit7);
+    let end = s.script(lines("# set up\n\nstep\nbogus\ncontinue\n")).unwrap();
+    assert_eq!(end, ScriptEnd::Failed);
+    assert_eq!(s.batch_status(end), 1);
+    let (out, err) = s.into_outputs();
+    let (out, err) = (String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap());
+    assert_eq!(out, "=> 0001  line 3  ecall exit\n", "continue did not run");
+    assert_eq!(err, "Unknown command: 'bogus'\n");
+
+    let mut s = session("exit.cqam", exit7);
+    let end = s.script(lines("continue\nprint r0\n")).unwrap();
+    assert_eq!((end, s.batch_status(end)), (ScriptEnd::Done, 7), "the program's status");
+    let mut s = session("exit.cqam", exit7);
+    let end = s.script(lines("step\nquit\nbogus\n")).unwrap();
+    assert_eq!((end, s.batch_status(end)), (ScriptEnd::Quit, 0));
+}
+
+#[test]
+fn comments_are_skipped_at_the_prompt_too() {
+    let (out, err) = transcript(session("count.cqam", COUNT), "# where are we\ninfo program\n");
+    assert_eq!(err, "");
+    assert!(out.contains("Program: '"), "{}", out);
 }

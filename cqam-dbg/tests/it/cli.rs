@@ -27,6 +27,9 @@ fn the_debugger_takes_the_shared_options() {
         "--noise-method",
         "--seed",
         "--no-tui",
+        "--batch",
+        "--command",
+        "--eval",
     ] {
         assert!(help.contains(option), "{} is not in the help:\n{}", option, help);
     }
@@ -81,4 +84,37 @@ fn a_pipe_drives_line_mode() {
         );
         assert_eq!(err, "");
     }
+}
+
+#[test]
+fn batch_runs_the_scripts_in_order_and_exits_with_their_status() {
+    let dir = std::env::temp_dir().join(format!("cqam-dbg-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("exit7.cqam");
+    std::fs::write(&program, ".code\n    ildi r0, 7\n    ecall exit\n").unwrap();
+    let script = dir.join("script.txt");
+    std::fs::write(&script, "# a script\nstep\n\nprint r0\n").unwrap();
+    let (program, script) = (program.to_str().unwrap(), script.to_str().unwrap());
+
+    // -e and -x run in the order given; the program's status is the exit status.
+    let args = ["--batch", "-e", "print r0", "-x", script, "--eval", "continue", program];
+    let (status, out, err) = dbg(&args);
+    assert_eq!(status, Some(7), "{}", err);
+    assert_eq!(
+        out,
+        "R0 = 0 (0x0000000000000000)\n=> 0001  line 3  ecall exit\n\
+         R0 = 7 (0x0000000000000007)\n** Program exited with status 7 **\n"
+    );
+
+    // A failing command stops the script: status 1.
+    let (status, out, err) = dbg(&["--batch", "-e", "bogus", "-e", "continue", program]);
+    assert_eq!((status, out.as_str(), err.as_str()), (Some(1), "", "Unknown command: 'bogus'\n"));
+
+    // Without -x or -e, --batch runs stdin's commands.
+    let (status, out, _) = dbg_with_input(&["--batch", program], "continue\n");
+    assert_eq!((status, out.as_str()), (Some(7), "** Program exited with status 7 **\n"));
+
+    let (status, _, err) = dbg(&["--batch", "-x", "/nonexistent.txt", program]);
+    assert_eq!(status, Some(1));
+    assert!(err.contains("Could not read the command file '/nonexistent.txt'"), "{}", err);
 }

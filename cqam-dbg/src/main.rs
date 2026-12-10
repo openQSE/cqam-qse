@@ -4,7 +4,7 @@
 //! inspecting registers, quantum state, and setting breakpoints/watchpoints;
 //! with `--no-tui`, or off a terminal, the same commands at a prompt.
 
-use std::io::{self, IsTerminal};
+use std::io::{self, BufRead, IsTerminal};
 use std::path::PathBuf;
 
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
@@ -15,11 +15,11 @@ use crossterm::terminal::{
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
 use cqam_as::loader::load_program;
 use cqam_dbg::app::AppState;
 use cqam_dbg::engine::DebuggerEngine;
-use cqam_dbg::line_mode::Session;
+use cqam_dbg::line_mode::{ScriptEnd, Session};
 use cqam_run::cli::SimArgs;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -36,6 +36,20 @@ struct DbgArgs {
     /// (automatic when stdin or stdout is not a terminal)
     #[arg(long)]
     no_tui: bool,
+
+    /// Run FILE's commands (one a line; # comments) first, in line mode;
+    /// repeatable, in order with -e
+    #[arg(short = 'x', long = "command", value_name = "FILE")]
+    command: Vec<String>,
+
+    /// Run CMD first, in line mode (gdb's -ex); repeatable, in order with -x
+    #[arg(short = 'e', long = "eval", value_name = "CMD")]
+    eval: Vec<String>,
+
+    /// Run the -x and -e commands (or, without them, stdin's), then exit:
+    /// 1 if a command failed, else the program's exit status
+    #[arg(long)]
+    batch: bool,
 
     #[command(flatten)]
     sim: SimArgs,
@@ -75,8 +89,29 @@ fn restore_terminal(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io
     Ok(())
 }
 
+/// The `-x` files' and `-e` commands' lines, in command-line order.
+fn script(matches: &clap::ArgMatches, cli: &DbgArgs) -> Result<Vec<String>, String> {
+    let at = |id: &str| matches.indices_of(id).map(|i| i.collect::<Vec<_>>()).unwrap_or_default();
+    let mut sources: Vec<(usize, Vec<String>)> = Vec::new();
+    for (index, path) in at("command").into_iter().zip(&cli.command) {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("Could not read the command file '{}': {}", path, e))?;
+        sources.push((index, text.lines().map(str::to_string).collect()));
+    }
+    for (index, command) in at("eval").into_iter().zip(&cli.eval) {
+        sources.push((index, vec![command.clone()]));
+    }
+    sources.sort_by_key(|(index, _)| *index);
+    Ok(sources.into_iter().flat_map(|(_, lines)| lines).collect())
+}
+
 fn main() {
-    let cli = DbgArgs::parse();
+    let matches = DbgArgs::command().get_matches();
+    let cli = DbgArgs::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let commands = script(&matches, &cli).unwrap_or_else(|e| {
+        eprintln!("Error: {}", e);
+        std::process::exit(1);
+    });
 
     // The config file, overridden by the options.
     let config = match cli.sim.config() {
@@ -111,22 +146,35 @@ fn main() {
         }
     };
 
-    let line_mode = cli.no_tui || !io::stdin().is_terminal() || !io::stdout().is_terminal();
+    let line_mode = cli.no_tui
+        || cli.batch
+        || !commands.is_empty()
+        || !io::stdin().is_terminal()
+        || !io::stdout().is_terminal();
     let mut app = AppState::new(engine);
     app.line_mode = line_mode;
 
-    // Add a welcome message to the output buffer.
-    app.add_diagnostic(format!(
-        "cqam-dbg {} -- loaded {} instructions from '{}'",
-        VERSION, num_instructions, cli.input,
-    ));
+    // Add a welcome message to the output buffer (not in a batch run, whose
+    // output is the commands').
+    if !cli.batch {
+        app.add_diagnostic(format!(
+            "cqam-dbg {} -- loaded {} instructions from '{}'",
+            VERSION, num_instructions, cli.input,
+        ));
+    }
     app.report_parse_warnings(&warnings);
     app.note_synthetic_lines();
-    app.report_backend();
+    if !cli.batch {
+        app.report_backend();
+    }
     if line_mode {
-        app.add_diagnostic("Type 'help' for commands; an empty line repeats a step.".to_string());
-        run_line_mode(app);
-        return;
+        if !cli.batch {
+            app.add_diagnostic(
+                "Type 'help' for commands; an empty line repeats a step.".to_string(),
+            );
+        }
+        let status = run_line_mode(app, commands, cli.batch);
+        std::process::exit(status);
     }
     app.add_diagnostic(
         "Type 'help' for commands. Press F10 or Space to step, F5 to continue.".to_string(),
@@ -164,8 +212,10 @@ fn main() {
     }
 }
 
-/// Line mode: commands from stdin, a prompt when it is a terminal.
-fn run_line_mode(app: AppState) {
+/// Line mode: `commands` (the -x and -e script) first, then commands from
+/// stdin, a prompt when it is a terminal; with `batch`, the script (stdin
+/// without one) and no more. The exit status.
+fn run_line_mode(app: AppState, commands: Vec<String>, batch: bool) -> i32 {
     let stdin = io::stdin();
     let prompt = stdin.is_terminal();
     let mut session = Session::new(app, io::stdout(), io::stderr());
@@ -175,13 +225,28 @@ fn run_line_mode(app: AppState) {
     {
         eprintln!("warning: Ctrl+C will end the debugger ({})", e);
     }
-    match session.run(stdin.lock(), prompt) {
-        Ok(()) => {}
+    let result = (|| -> io::Result<i32> {
+        if batch {
+            let end = match commands.is_empty() {
+                true => session.script(stdin.lock().lines().map_while(Result::ok))?,
+                false => session.script(commands)?,
+            };
+            return Ok(session.batch_status(end));
+        }
+        session.start()?;
+        if session.script(commands)? == ScriptEnd::Quit {
+            return Ok(0);
+        }
+        session.run(stdin.lock(), prompt)?;
+        Ok(0)
+    })();
+    match result {
+        Ok(status) => status,
         // The reader of our output has gone (`| head`): nothing to tell it.
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {}
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => 0,
         Err(e) => {
             eprintln!("Error: {}", e);
-            std::process::exit(1);
+            1
         }
     }
 }

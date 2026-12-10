@@ -839,12 +839,14 @@ impl AppState {
     /// Parse and execute one command line, reporting errors in the OUTPUT
     /// pane. A run (`continue`, `step N`, ...) executes its first batch here;
     /// if it is still `Running` afterwards, the event loop (or
-    /// [`AppState::finish_run`]) carries it on.
-    pub fn run_command(&mut self, input: &str) {
+    /// [`AppState::finish_run`]) carries it on. `false` if the command
+    /// failed (its error is in OUTPUT): a script stops there.
+    pub fn run_command(&mut self, input: &str) -> bool {
         let result = parse_command(input).and_then(|cmd| execute_command(&cmd, self));
-        if let Err(e) = result {
-            self.add_error(e);
+        if let Err(e) = &result {
+            self.add_error(e.clone());
         }
+        result.is_ok()
     }
 
     /// Toggle a breakpoint at the CODE cursor (or the PC).
