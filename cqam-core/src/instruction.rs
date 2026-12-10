@@ -782,6 +782,7 @@ impl Instruction {
                 ProcId::PrintFloat => vec![(F, 0)],
                 ProcId::PrintStr | ProcId::EprintStr => vec![(R, 0), (R, 1)],
                 ProcId::PrintHist => vec![(R, 0), (R, 1), (R, 2)],
+                ProcId::PrintArray => vec![(R, 0), (R, 1), (R, 2), (R, 3)],
                 ProcId::DumpRegs => vec![],
             },
 
@@ -987,6 +988,7 @@ impl Instruction {
                 ProcId::PrintFloat => run(F, 0, 1),
                 ProcId::PrintStr | ProcId::EprintStr => run(R, 0, 2),
                 ProcId::PrintHist => run(R, 0, 3),
+                ProcId::PrintArray => run(R, 0, 4),
                 ProcId::DumpRegs => {}
             },
 
@@ -1964,6 +1966,9 @@ pub enum ProcId {
     /// Print the state in `Q[R[0]]` to stderr: its amplitudes, or its
     /// density matrix's elements (a simulator's backend only).
     DumpState = 9,
+    /// Print the `R[1]` values at CMEM address `R[0]`, of kind `R[2]`
+    /// (0 int, 1 float, 2 complex), as `[a, b, c]` to stdout.
+    PrintArray = 10,
 }
 
 impl TryFrom<u8> for ProcId {
@@ -1980,6 +1985,7 @@ impl TryFrom<u8> for ProcId {
             7 => Ok(ProcId::Exit),
             8 => Ok(ProcId::EprintStr),
             9 => Ok(ProcId::DumpState),
+            10 => Ok(ProcId::PrintArray),
             _ => Err(CqamError::InvalidId { domain: "ProcId", value: v }),
         }
     }
@@ -2011,6 +2017,7 @@ impl ProcId {
             ProcId::Exit => "EXIT",
             ProcId::EprintStr => "EPRINT_STR",
             ProcId::DumpState => "DUMP_STATE",
+            ProcId::PrintArray => "PRINT_ARRAY",
         }
     }
 
@@ -2027,6 +2034,7 @@ impl ProcId {
             "EXIT" => Some(ProcId::Exit),
             "EPRINT_STR" => Some(ProcId::EprintStr),
             "DUMP_STATE" => Some(ProcId::DumpState),
+            "PRINT_ARRAY" => Some(ProcId::PrintArray),
             _ => None,
         }
     }

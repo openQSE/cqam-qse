@@ -132,6 +132,17 @@ fn dump_regs_owes_the_outcome_a_flag_holds() {
 }
 
 #[test]
+fn an_array_printed_owes_the_outcomes_it_holds() {
+    // The outcome stored at 501, inside the array 500..503; then an array
+    // no outcome wrote.
+    let ctx = run(&measured(
+        "istr r1, 501\nildi r0, 500\nildi r1, 3\nildi r2, 0\nildi r3, -1\necall print_array\n\
+         ildi r0, 600\necall print_array",
+    ));
+    assert_eq!(ctx.outcome_uses.outputs, 1);
+}
+
+#[test]
 fn addresses_from_outcomes_are_counted() {
     let ctx = run(&measured("iadd r2, r1, r9\nildi r3, 100\nistrx r3, r2\nildx r4, r9"));
     assert_eq!(ctx.outcome_uses.addresses, 1, "istrx at r2; ildx at r9 is untagged");

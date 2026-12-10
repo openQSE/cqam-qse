@@ -98,7 +98,7 @@ decode error at that word's address.
 | 0x2C | `label`    | L      | Pseudo: label_id marker |
 | 0x2D | `reti`     | N      | Pop saved PC, clear maskable traps, resume |
 | 0x2E | `setiv`    | JR     | Register handler for trap_id at label |
-| 0x2F | `ecall`    | RR     | Host procedure call, proc (0-9) in the dst field; see [printing.md](printing.md) |
+| 0x2F | `ecall`    | RR     | Host procedure call, proc (0-10) in the dst field; see [printing.md](printing.md) |
 | 0x30 | `qprep`    | QP     | Q[dst] = new_state(dist_id) |
 | 0x31 | `qkernel`  | Q      | Q[dst] = kernel(Q[src], R[c0], R[c1]); `diag`/`perm` with a range: R[c2] = first qubit |
 | 0x32 | `qobserve` | QO_EXT | H[dst] = observe(Q[src], mode, ctx0, ctx1); destructive |

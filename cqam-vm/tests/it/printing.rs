@@ -512,3 +512,39 @@ fn dump_state_refuses_a_register_with_no_state() {
         assert!(err.contains(error), "{err}");
     }
 }
+
+/// A program that prints the array at `label` with `print_array`, of kind
+/// `kind` with `digits` digits.
+fn print_array(data: &str, label: &str, kind: i64, digits: i64) -> Result<String, String> {
+    printed(&format!(
+        ".data\n{data}\n.code\nildi r0, @{label}\nildi r1, @{label}.len\nildi r2, {kind}\n\
+         ildi r3, {digits}\necall print_array\nhalt\n"
+    ))
+}
+
+#[test]
+fn print_array_prints_ints_floats_and_complex_numbers() {
+    let data = "ints:\n    .i64 3, -1, 40\nfloats:\n    .f64 0.5, 1.25, 2.0\n\
+                zs:\n    .c64 1.0J0.5, 0.0J-2.0\nnone:\n    .i64 7";
+    assert_eq!(print_array(data, "ints", 0, -1).unwrap(), "[3, -1, 40]\n");
+    assert_eq!(print_array(data, "floats", 1, -1).unwrap(), "[0.5, 1.25, 2]\n");
+    assert_eq!(print_array(data, "floats", 1, 2).unwrap(), "[0.50, 1.25, 2.00]\n");
+    assert_eq!(print_array(data, "zs", 2, 1).unwrap(), "[1.0 + i0.5, 0.0 - i2.0]\n");
+    // No values: r1 = 0.
+    let empty = printed(".code\nildi r1, 0\necall print_array\nhalt\n");
+    assert_eq!(empty.unwrap(), "[]\n");
+}
+
+#[test]
+fn print_array_refuses_what_is_not_an_array() {
+    let data = "xs:\n    .i64 1, 2";
+    for (kind, digits, error) in [
+        (3, -1, "r2 = 3 is not an array kind (0 int, 1 float, 2 complex)"),
+        (1, 100, "r3 = 100 digits after the point is more than 99"),
+    ] {
+        let err = print_array(data, "xs", kind, digits).unwrap_err();
+        assert!(err.contains(error), "{err}");
+    }
+    let err = printed("ildi r0, -1\nildi r1, 1\necall print_array\nhalt\n").unwrap_err();
+    assert!(err.contains("an array at -1 of 1 values (1 cell(s) each) does not fit"), "{err}");
+}

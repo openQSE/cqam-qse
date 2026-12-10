@@ -249,6 +249,9 @@ fn memory_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
             indexed(*addr_reg, 1)
         }
         Instruction::ZLdx { addr_reg, .. } => indexed(*addr_reg, 2),
+        Instruction::Ecall { proc_id: ProcId::PrintArray } => {
+            ecall::array_cells(ctx).map_or(MeasTag::NONE, |(addr, cells)| ctx.cmem_tag(addr, cells))
+        }
         Instruction::Ecall { proc_id: ProcId::PrintStr | ProcId::EprintStr } => {
             // The format string, and the strings its `%s` specifiers print.
             let len = ctx.iregs.get(1).ok().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);

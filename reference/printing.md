@@ -2,7 +2,7 @@
 
 ## Overview
 
-This reference covers three of the ten environment calls in detail:
+This reference covers three of the eleven environment calls in detail:
 `ecall print_str` for formatted text output from classical memory,
 `ecall print_hist` for structured display of hybrid register contents, and
 `ecall print_cmpx` for printing a complex number held in a Z-register.  All three are
@@ -23,6 +23,7 @@ The full set of `ecall` procedure IDs is:
 |  7 | `exit`        | End the program as `halt` does, with exit status `r0` (0–255) |
 |  8 | `eprint_str`  | `print_str`, to stderr                              |
 |  9 | `dump_state`  | Dump the state in Q[r0] to stderr (debug, simulator only) |
+| 10 | `print_array` | Print an array from CMEM as `[a, b, c]`, with newline |
 
 `ecall dump_regs` writes to stderr a line for each non-zero R, F and Z register, each
 non-empty H register (its kind and size), and the flags set.  A value that depends on
@@ -64,6 +65,25 @@ and an even mixture of `|0>` and `|1>`:
 
 A register of n qubits has 2^n amplitudes and 4^n elements, so a dump of a large one
 is long.  A QPU's state cannot be read: on a QPU backend `dump_state` is an error.
+
+`ecall print_array` prints the `r1` values at the CMEM address in `r0` as `[a, b, c]`
+and a newline.  `r2` is their kind: 0 for integers (`.i64`), 1 for floats (`.f64`),
+2 for complex numbers (`.c64`, two cells each, so `r1` is `@label.len`).  `r3` is the
+digits after the point of each float or part, as `%.Nf` would print them; a negative
+`r3` prints each in its shortest exact form, as `%f` does.  An array that does not fit
+in CMEM, another kind, or more than 99 digits is an error.
+
+```
+.data
+angles:
+    .f64 0.5, 1.25, 2.0
+.code
+    ildi r0, @angles
+    ildi r1, @angles.len
+    ildi r2, 1                 # floats
+    ildi r3, 2                 # [0.50, 1.25, 2.00]
+    ecall print_array
+```
 
 `ecall exit` ends the thread that calls it, as `halt` does, and sets its exit status;
 `r0` outside 0–255 is an error.  `cqam-run` prints its reports, then exits with the

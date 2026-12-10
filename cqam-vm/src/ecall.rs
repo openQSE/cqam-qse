@@ -119,6 +119,7 @@ pub fn render<B: QuantumBackend + ?Sized>(
             stdout(ch.to_string())
         }
         ProcId::PrintStr => stdout(render_format_string(ctx)?),
+        ProcId::PrintArray => stdout(print_array(ctx)?),
         ProcId::EprintStr => EcallOutput {
             stream: OutputStream::Stderr,
             text: render_format_string(ctx).map_err(as_eprint_str)?,
@@ -265,6 +266,84 @@ fn dump_state<B: QuantumBackend + ?Sized>(
     Ok(text)
 }
 
+/// `PRINT_ARRAY`: the R1 values at CMEM address R0, of kind R2 (0 int,
+/// 1 float, 2 complex in two cells), as `[a, b, c]` and a newline; the
+/// floats with R3 digits after the point, in their shortest exact form
+/// when R3 is negative.
+fn print_array(ctx: &ExecutionContext) -> Result<String, CqamError> {
+    let (addr, count, kind) = array(ctx)?;
+    let digits = ctx.iregs.get(3)?;
+    let precision = match digits {
+        ..0 => None,
+        0..=99 => Some(digits as usize),
+        _ => {
+            return Err(array_error(format!(
+                "r3 = {} digits after the point is more than 99",
+                digits
+            )));
+        }
+    };
+    let values: Vec<String> = (0..count)
+        .map(|i| match kind {
+            ArrayKind::Int => ctx.cmem_load(addr + i).to_string(),
+            ArrayKind::Float => crate::format::format_float(ctx.cmem_load_f64(addr + i), precision),
+            ArrayKind::Complex => {
+                let C64(re, im) = ctx.cmem_load_c64(addr + 2 * i);
+                crate::format::format_complex(re, im, precision)
+            }
+        })
+        .collect();
+    Ok(format!("[{}]\n", values.join(", ")))
+}
+
+/// What a `print_array` value is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArrayKind {
+    Int,
+    Float,
+    Complex,
+}
+
+/// The array `print_array` prints: its address, its length and its kind,
+/// or the error for registers that name none in CMEM.
+fn array(ctx: &ExecutionContext) -> Result<(u32, u32, ArrayKind), CqamError> {
+    let (addr, count, kind) = (ctx.iregs.get(0)?, ctx.iregs.get(1)?, ctx.iregs.get(2)?);
+    let (kind, cells) = match kind {
+        0 => (ArrayKind::Int, 1),
+        1 => (ArrayKind::Float, 1),
+        2 => (ArrayKind::Complex, 2),
+        _ => {
+            return Err(array_error(format!(
+                "r2 = {} is not an array kind (0 int, 1 float, 2 complex)",
+                kind
+            )));
+        }
+    };
+    let size = CMEM_SIZE as i64;
+    let fits = (0..size).contains(&addr)
+        && count >= 0
+        && count.checked_mul(cells).is_some_and(|n| n <= size - addr);
+    if !fits {
+        return Err(array_error(format!(
+            "an array at {} of {} values ({} cell(s) each) does not fit in CMEM ({} cells)",
+            addr, count, cells, CMEM_SIZE
+        )));
+    }
+    Ok((addr as u32, count as u32, kind))
+}
+
+/// The CMEM cells `print_array` reads: its address and cells; `None` for
+/// registers that name no array.
+pub fn array_cells(ctx: &ExecutionContext) -> Option<(u32, u32)> {
+    let (addr, count, kind) = array(ctx).ok()?;
+    Some((addr, if kind == ArrayKind::Complex { 2 * count } else { count }))
+}
+
+/// A `print_array` error.
+fn array_error(detail: String) -> CqamError {
+    CqamError::TypeMismatch { instruction: "ECALL PRINT_ARRAY".to_string(), detail }
+}
+
 /// The flags set in `ctx`, in ID order: those `dump_regs` prints.
 pub fn flags_set(ctx: &ExecutionContext) -> Vec<FlagId> {
     (0..ProgramStateWord::FLAG_COUNT as u8)
@@ -323,7 +402,7 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
             format_bytes(ctx).map(|fmt| crate::format::registers(&fmt)).unwrap_or_default()
         }
         ProcId::PrintCmpx => indexed(RegFile::Z),
-        ProcId::Exit | ProcId::DumpState => Vec::new(),
+        ProcId::Exit | ProcId::DumpState | ProcId::PrintArray => Vec::new(),
         ProcId::PrintHist => indexed(RegFile::H),
         ProcId::DumpRegs => (0..16)
             .flat_map(|r| [RegFile::R, RegFile::F, RegFile::Z, RegFile::H].map(|file| (file, r)))
