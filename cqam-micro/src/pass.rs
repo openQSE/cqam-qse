@@ -19,7 +19,7 @@ use crate::cache::OpCache;
 use crate::decompose::decompose_to_standard_cached;
 use crate::error::MicroError;
 use crate::native_map::{map_to_native, map_to_native_traced};
-use crate::optimize::optimize;
+use crate::optimize::{optimize, optimize_traced};
 use crate::routing::{InitialLayout, RoutingResult, route_from};
 use crate::trace::Trace;
 use crate::verify;
@@ -62,6 +62,15 @@ pub trait Pass<Ir>: Send + Sync {
     /// Transform `ir` in place.
     fn run(&self, ir: &mut Ir, ctx: &mut PassContext<'_>) -> Result<(), MicroError>;
 
+    /// Whether the pass keeps traced angles exact ([`crate::trace`]): it
+    /// moves an op's traced parameters, and its payload, with the op, and
+    /// computes and decides on them only through [`PassContext::trace`].
+    /// A compile can be bound to new angles only if every pass does; a
+    /// pass that does not say so is taken not to.
+    fn traces(&self) -> bool {
+        false
+    }
+
     /// For a pass that moves qubits between wires, after it has run: the
     /// wire each wire's qubit ended on, by the wire it started on. `None`
     /// (the default) means each stays on its own wire.
@@ -84,6 +93,13 @@ impl Pass<MicroProgram> for Decompose {
         *ir = decompose_to_standard_cached(ir, ctx.op_cache)?;
         Ok(())
     }
+
+    /// One-qubit gates, whose parameters are the traced angles, pass
+    /// through; what it computes, it computes from the other ops'
+    /// parameters, which are not traced.
+    fn traces(&self) -> bool {
+        true
+    }
 }
 
 /// Places the program's qubits on the device's and inserts SWAPs
@@ -105,6 +121,12 @@ impl Pass<MicroProgram> for Route {
         Ok(())
     }
 
+    /// Ops move with their gates, parameters included; no parameter is
+    /// read.
+    fn traces(&self) -> bool {
+        true
+    }
+
     fn moved_to<'c>(&self, ctx: &'c PassContext<'_>) -> Option<&'c [u32]> {
         ctx.routing.as_ref().map(|r| r.virtual_to_physical.as_slice())
     }
@@ -118,9 +140,16 @@ impl Pass<Circuit> for Peephole {
         "peephole"
     }
 
-    fn run(&self, ir: &mut Circuit, _ctx: &mut PassContext<'_>) -> Result<(), MicroError> {
-        optimize(ir);
+    fn run(&self, ir: &mut Circuit, ctx: &mut PassContext<'_>) -> Result<(), MicroError> {
+        match ctx.trace.as_mut() {
+            Some(trace) => optimize_traced(ir, trace),
+            None => optimize(ir),
+        }
         Ok(())
+    }
+
+    fn traces(&self) -> bool {
+        true
     }
 }
 
@@ -174,6 +203,13 @@ impl PassManager {
                 verify: cfg!(debug_assertions),
             },
         }
+    }
+
+    /// Whether every pass keeps traced angles exact ([`Pass::traces`]),
+    /// so that a compile of traced angles can be bound to new ones.
+    pub fn traces(&self) -> bool {
+        self.program_passes.iter().all(|p| p.traces())
+            && self.circuit_passes.iter().all(|p| p.traces())
     }
 
     /// The names of the passes, in the order they run (the lowering is
@@ -288,6 +324,20 @@ mod tests {
     /// With the check on, a pass that changes what the circuit computes
     /// fails the compilation; without it, it does not. The real passes,
     /// routing included, pass it.
+    /// The built-in passes keep traced angles exact; a pass that does not
+    /// say so, like these, makes a pass list that does not.
+    #[test]
+    fn test_only_the_builtin_passes_trace() {
+        assert!(PassManager::new(OptLevel::Full).traces());
+        assert!(PassManager::new(OptLevel::Minimal).traces());
+        let mut custom = PassManager::default();
+        custom.circuit_passes.push(Arc::new(NegateRz));
+        assert!(!custom.traces());
+        let mut custom = PassManager::default();
+        custom.program_passes.push(Arc::new(DropLast));
+        assert!(!custom.traces());
+    }
+
     #[test]
     fn test_the_check_finds_broken_passes() {
         let (gate_set, graph) = (NativeGateSet::Superconducting, ConnectivityGraph::linear(3));

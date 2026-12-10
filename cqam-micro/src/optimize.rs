@@ -18,11 +18,15 @@
 //! (SX SX SX SX vanishes). Measurements, resets, barriers and Id gates are
 //! never looked past. A look-back stops after [`LOOKBACK`] ops, which keeps
 //! the pass linear in the circuit's length.
+//!
+//! Traced ([`optimize_traced`]), each op carries its angle's node: a merge
+//! adds the nodes, and the test of an Rz for a multiple of 2pi is a guard.
 
 use cqam_core::native_ir::{ApplyGate1q, ApplyGate2q, Circuit, NativeGate1, NativeGate2, Op};
 use std::f64::consts::PI;
 
 use crate::native_map::recalculate_depth;
+use crate::trace::{Angle, Trace};
 
 /// Ops a gate looks back past, at most, on each of its qubits.
 pub const LOOKBACK: usize = 32;
@@ -30,7 +34,16 @@ pub const LOOKBACK: usize = 32;
 /// Apply the optimizations to a native circuit in place, and recompute its
 /// depth.
 pub fn optimize(circuit: &mut Circuit) {
-    pass_drop_initial_resets(circuit);
+    optimize_traced(circuit, &mut Trace::default());
+}
+
+/// [`optimize`], carrying `trace`'s payload (each op's angle node) with the
+/// ops, computing merged angles through it, and recording its decisions on
+/// traced angles as guards. The ops are those [`optimize`] leaves.
+pub fn optimize_traced(circuit: &mut Circuit, trace: &mut Trace) {
+    let mut payload = std::mem::take(&mut trace.payload);
+    payload.resize(circuit.ops.len(), None);
+    pass_drop_initial_resets(circuit, &mut payload);
     let width = circuit
         .ops
         .iter()
@@ -39,12 +52,18 @@ pub fn optimize(circuit: &mut Circuit) {
         .max()
         .unwrap_or(0)
         .max(circuit.num_physical_qubits as usize);
-    let mut peephole =
-        Peephole { out: Vec::with_capacity(circuit.ops.len()), on: vec![Vec::new(); width] };
-    for op in std::mem::take(&mut circuit.ops) {
-        peephole.push(op);
+    let mut peephole = Peephole {
+        out: Vec::with_capacity(circuit.ops.len()),
+        nodes: Vec::with_capacity(circuit.ops.len()),
+        on: vec![Vec::new(); width],
+        trace,
+    };
+    for (op, node) in std::mem::take(&mut circuit.ops).into_iter().zip(payload) {
+        peephole.push(op, node);
     }
-    circuit.ops = peephole.out.into_iter().flatten().collect();
+    let Peephole { out, nodes, trace, .. } = peephole;
+    (circuit.ops, trace.payload) =
+        out.into_iter().zip(nodes).filter_map(|(op, node)| Some((op?, node))).unzip();
     recalculate_depth(circuit);
 }
 
@@ -52,31 +71,40 @@ pub fn optimize(circuit: &mut Circuit) {
 ///
 /// A circuit starts in |0...0>, so a reset before anything else acts on its
 /// qubit does nothing. Decompositions emit resets unconditionally (INIT resets
-/// its wires), and most land at the start of the circuit.
-fn pass_drop_initial_resets(circuit: &mut Circuit) {
+/// its wires), and most land at the start of the circuit. The payload loses
+/// the entries of the resets dropped.
+fn pass_drop_initial_resets(circuit: &mut Circuit, payload: &mut Vec<Option<u32>>) {
     let mut touched = vec![false; circuit.num_physical_qubits as usize];
     let mark = |q: u32, touched: &mut Vec<bool>| {
         if let Some(t) = touched.get_mut(q as usize) {
             *t = true;
         }
     };
-    circuit.ops.retain(|op| match op {
-        Op::Reset(r) => touched.get(r.qubit.0 as usize).copied().unwrap_or(true),
-        Op::Gate1q(g) => {
-            mark(g.qubit.0, &mut touched);
-            true
-        }
-        Op::Gate2q(g) => {
-            mark(g.qubit_a.0, &mut touched);
-            mark(g.qubit_b.0, &mut touched);
-            true
-        }
-        Op::Measure(m) => {
-            mark(m.qubit.0, &mut touched);
-            true
-        }
-        Op::Barrier(_) => true,
-    });
+    let kept: Vec<bool> = circuit
+        .ops
+        .iter()
+        .map(|op| match op {
+            Op::Reset(r) => touched.get(r.qubit.0 as usize).copied().unwrap_or(true),
+            Op::Gate1q(g) => {
+                mark(g.qubit.0, &mut touched);
+                true
+            }
+            Op::Gate2q(g) => {
+                mark(g.qubit_a.0, &mut touched);
+                mark(g.qubit_b.0, &mut touched);
+                true
+            }
+            Op::Measure(m) => {
+                mark(m.qubit.0, &mut touched);
+                true
+            }
+            Op::Barrier(_) => true,
+        })
+        .collect();
+    let mut keep = kept.iter();
+    circuit.ops.retain(|_| *keep.next().expect("one flag per op"));
+    let mut keep = kept.iter();
+    payload.retain(|_| *keep.next().expect("one flag per op"));
 }
 
 /// The qubits an op acts on.
@@ -97,59 +125,69 @@ fn is_trivial_rz(angle: f64) -> bool {
 }
 
 /// The optimized circuit so far.
-struct Peephole {
+struct Peephole<'t> {
     /// The ops kept, `None` where one was removed after being kept.
     out: Vec<Option<Op>>,
+    /// The angle node of each op in `out`.
+    nodes: Vec<Option<u32>>,
     /// For each qubit, the indices in `out` of the kept ops on it, in order.
     on: Vec<Vec<usize>>,
+    trace: &'t mut Trace,
 }
 
-impl Peephole {
-    fn push(&mut self, op: Op) {
+impl Peephole<'_> {
+    fn push(&mut self, op: Op, node: Option<u32>) {
         match op {
-            Op::Gate1q(g) => self.push_1q(g),
+            Op::Gate1q(g) => self.push_1q(g, node),
             Op::Gate2q(g) => self.push_2q(g),
-            other => self.keep(other),
+            other => self.keep(other, node),
         }
     }
 
-    fn keep(&mut self, op: Op) {
+    fn keep(&mut self, op: Op, node: Option<u32>) {
         let at = self.out.len();
         for q in qubits(&op) {
             self.on[q as usize].push(at);
         }
         self.out.push(Some(op));
+        self.nodes.push(node);
     }
 
-    /// Remove the kept op at `on[q][pos]`, a one-qubit gate on `q`.
-    fn take_1q(&mut self, q: u32, pos: usize) -> ApplyGate1q {
+    /// Remove the kept op at `on[q][pos]`, a one-qubit gate on `q`, with
+    /// its angle node.
+    fn take_1q(&mut self, q: u32, pos: usize) -> (ApplyGate1q, Option<u32>) {
         let at = self.on[q as usize].remove(pos);
         match self.out[at].take() {
-            Some(Op::Gate1q(g)) => g,
+            Some(Op::Gate1q(g)) => (g, self.nodes[at]),
             other => unreachable!("a one-qubit partner, found {:?}", other),
         }
     }
 
-    fn push_1q(&mut self, g: ApplyGate1q) {
+    fn push_1q(&mut self, g: ApplyGate1q, node: Option<u32>) {
         let q = g.qubit.0;
-        if let NativeGate1::Rz(angle) = g.gate
-            && is_trivial_rz(angle)
+        if let NativeGate1::Rz(value) = g.gate
+            && self.trace.decide(Angle { value, node }, is_trivial_rz)
         {
             return;
         }
         let Some(pos) = self.partner_1q(q, &g.gate) else {
-            return self.keep(Op::Gate1q(g));
+            return self.keep(Op::Gate1q(g), node);
         };
-        let earlier = self.take_1q(q, pos);
-        let merged = match (earlier.gate, &g.gate) {
+        let (earlier, earlier_node) = self.take_1q(q, pos);
+        let (merged, merged_node) = match (earlier.gate, &g.gate) {
             (NativeGate1::X, NativeGate1::X) => return,
-            (NativeGate1::Sx, NativeGate1::Sx) => NativeGate1::X,
-            (NativeGate1::Rz(a), NativeGate1::Rz(b)) => NativeGate1::Rz(a + b),
+            (NativeGate1::Sx, NativeGate1::Sx) => (NativeGate1::X, None),
+            (NativeGate1::Rz(a), NativeGate1::Rz(b)) => {
+                let sum = self
+                    .trace
+                    .add(Angle { value: a, node: earlier_node }, Angle { value: *b, node });
+                (NativeGate1::Rz(sum.value), sum.node)
+            }
             (earlier, gate) => unreachable!("{:?} and {:?} are not partners", earlier, gate),
         };
         // The merged gate commutes with everything its parts did, so it may
         // stand here, and look back again.
-        self.push_1q(ApplyGate1q { qubit: g.qubit, gate: merged });
+        self.push_1q(ApplyGate1q { qubit: g.qubit, gate: merged }, merged_node);
     }
 
     /// The position in `on[q]` of an earlier gate `gate` merges with: the
@@ -199,7 +237,7 @@ impl Peephole {
                 return;
             }
         }
-        self.keep(Op::Gate2q(g));
+        self.keep(Op::Gate2q(g), None);
     }
 
     /// Whether an op on qubit `q` commutes with CX(a, b), for `q` one of a
@@ -279,11 +317,65 @@ mod tests {
             reset_op(2),
             x_op(2),
         ]);
-        pass_drop_initial_resets(&mut c);
+        // Each op's payload entry, its index, follows it.
+        let mut payload: Vec<Option<u32>> = (0..7).map(Some).collect();
+        pass_drop_initial_resets(&mut c, &mut payload);
         assert_eq!(c.ops.len(), 3);
         assert!(matches!(c.ops[0], Op::Gate1q(_)));
         assert!(matches!(&c.ops[1], Op::Reset(r) if r.qubit.0 == 0));
         assert!(matches!(c.ops[2], Op::Gate1q(_)));
+        assert_eq!(payload, [Some(2), Some(3), Some(6)]);
+    }
+
+    /// Traced, the peephole leaves the ops it leaves untraced; a merged
+    /// angle's node gives, for other slot values, the angle a peephole of
+    /// those values merges; and a guard fails where a merge would vanish.
+    #[test]
+    fn test_traced_merges_and_guards() {
+        use crate::trace::Node;
+        // Rz(s0) SX Rz(s1) Rz(pi/2) Rz(s2) on qubit 0, CX(0, 1), Rz(s3) on 0:
+        // the Rz after SX merge, and Rz(s3) merges with them past the CX.
+        let circuit = |s: &[f64]| {
+            make_circuit(vec![
+                rz_op(0, s[0]),
+                sx_op(0),
+                rz_op(0, s[1]),
+                rz_op(0, PI / 2.0),
+                rz_op(0, s[2]),
+                cx_op(0, 1),
+                rz_op(0, s[3]),
+            ])
+        };
+        let slots = [0.3, 0.2, -0.9, 1.1];
+        let mut trace = Trace::default();
+        let nodes: Vec<u32> = (0..4).map(|i| trace.tape.push(Node::Slot(i))).collect();
+        trace.payload = vec![Some(nodes[0]), None, Some(nodes[1]), None, Some(nodes[2]), None];
+        trace.payload.push(Some(nodes[3]));
+        let mut traced = circuit(&slots);
+        optimize_traced(&mut traced, &mut trace);
+        let mut plain = circuit(&slots);
+        optimize(&mut plain);
+        assert_eq!(format!("{traced:?}"), format!("{plain:?}"));
+        assert_eq!(trace.payload.len(), traced.ops.len());
+        assert_eq!(traced.ops.len(), 4, "{traced:?}");
+
+        let other = [-2.0, 0.75, 0.125, 3.0];
+        let values = trace.tape.eval(&other);
+        assert!(trace.guards_hold(&values));
+        let mut fresh = circuit(&other);
+        optimize(&mut fresh);
+        for ((op, node), want) in traced.ops.iter().zip(&trace.payload).zip(&fresh.ops) {
+            match (op, node, want) {
+                (Op::Gate1q(_), Some(node), Op::Gate1q(w)) => {
+                    let NativeGate1::Rz(angle) = w.gate else { panic!("{w:?}") };
+                    assert_eq!(values[*node as usize].to_bits(), angle.to_bits());
+                }
+                _ => assert_eq!(format!("{op:?}"), format!("{want:?}")),
+            }
+        }
+        // s1 + pi/2 + s2 + s3 = 2 pi: the merged Rz vanishes, and a guard says so.
+        let vanishing = [0.3, 1.0, PI, PI / 2.0 - 1.0];
+        assert!(!trace.guards_hold(&trace.tape.eval(&vanishing)));
     }
 
     fn make_circuit(ops: Vec<Op>) -> Circuit {
