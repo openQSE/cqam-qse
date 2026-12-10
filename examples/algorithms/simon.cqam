@@ -42,14 +42,14 @@ size_fmt:
     .ascii "n = %d: f(x) = 5 min(x, x xor s) + 3 mod %d, so f(x) = f(y) exactly when y = x or y = x xor s\n"
 secret_msg:
     .ascii "the oracle hides a new s:\n"
-z_msg:
-    .ascii "  z = "
+z_fmt:
+    .ascii "  z = %{r4:.*b}"
 rank_fmt:
     .ascii ": z.s = %d, rank %d\n"
-found_msg:
-    .ascii "  rank n - 1: s = "
+found_fmt:
+    .ascii "  rank n - 1: s = %{r4:.*b}"
 queries_fmt:
-    .ascii "; quantum queries: %d; f(0) = %d, f(s) = %d; the oracle hid "
+    .ascii "; quantum queries: %d; f(0) = %d, f(s) = %d; the oracle hid %{r15:.*b}\n"
 ok_msg:
     .ascii "check: ok\n"
 fail_msg:
@@ -109,10 +109,10 @@ query:
     hreduce round, h0, r4
     idiv r4, r4, r14           # z: the input half of the outcome
     iinc r8
-    ildi r0, @z_msg
-    ildi r1, @z_msg.strlen
+    imov r2, r12               # n digits
+    ildi r0, @z_fmt
+    ildi r1, @z_fmt.strlen
     ecall print_str
-    call binary
     iand r3, r4, r15
     call parity
     iadd r6, r6, r9            # z.s must be 0
@@ -129,10 +129,10 @@ query:
 
 # n - 1 independent equations: solve for s, and check it with f
     call solve                 # r4 = s
-    ildi r0, @found_msg
-    ildi r1, @found_msg.strlen
+    imov r2, r12               # n digits
+    ildi r0, @found_fmt
+    ildi r1, @found_fmt.strlen
     ecall print_str
-    call binary
     ieq r9, r4, r15
     ieq r9, r9, r10
     iadd r6, r6, r9            # the hidden s
@@ -146,13 +146,10 @@ query:
     iadd r6, r6, r9
     imov r2, r8
     imov r3, r5
+    imov r5, r12               # n digits for s
     ildi r0, @queries_fmt
     ildi r1, @queries_fmt.strlen
     ecall print_str
-    imov r4, r15
-    call binary
-    ildi r0, 10
-    ecall print_char
     iinc r13
     icmpi r13, @secrets.len
     jlt secret
@@ -289,17 +286,4 @@ parity:
     ishr r9, r3, 1
     ixor r3, r3, r9
     iand r9, r3, r11
-    ret
-
-# binary: print r4 as n binary digits, qubit 0 (the top bit) first
-binary:
-    ishr r5, r14, 1
-binary_digit:
-    iand r0, r4, r5
-    igt r0, r0, r10
-    ildi r9, 48
-    iadd r0, r0, r9            # '0' or '1'
-    ecall print_char
-    ishr r5, r5, 1
-    jnz binary_digit
     ret

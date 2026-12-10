@@ -45,14 +45,14 @@ tolerance:                      # on a probability (a QPU estimates it from shot
     .f64 0.05
 size_fmt:
     .ascii "%d qubits, N = %d\n"
-one_msg:
-    .ascii "one target t = "
+one_fmt:
+    .ascii "one target t = %{r13:b}"
 best_fmt:
     .ascii "; the best k is %d\n"
 k_fmt:
     .ascii "  k = %d: P(t) = %.4f (exact %.4f)\n"
 try_fmt:
-    .ascii "  try %d: measured "
+    .ascii "  try %d: measured %{r4:b}"
 is_t_msg:
     .ascii ", which is t\n"
 not_t_msg:
@@ -64,9 +64,9 @@ many_fmt:
 many_p_fmt:
     .ascii "  P(a target) = %.4f (exact %.4f); a sample: "
 two_msg:
-    .ascii ", which has two bits set\n"
+    .ascii "%{r4:b}, which has two bits set\n"
 not_two_msg:
-    .ascii ", which does not have two bits set\n"
+    .ascii "%{r4:b}, which does not have two bits set\n"
 ok_msg:
     .ascii "check: ok\n"
 fail_msg:
@@ -95,11 +95,9 @@ size:
 # === 1. One target, by grov ===
     ildm r13, @target
     iand r13, r13, r15         # r13 = t
-    ildi r0, @one_msg
-    ildi r1, @one_msg.strlen
+    ildi r0, @one_fmt
+    ildi r1, @one_fmt.strlen
     ecall print_str
-    imov r4, r13
-    call binary
     imov r8, r11               # M = 1
     call best_k                # r7 = best k, f11 = theta
     imov r2, r7
@@ -144,7 +142,6 @@ measure_t:
     ildi r0, @try_fmt
     ildi r1, @try_fmt.strlen
     ecall print_str
-    call binary
     ieq r9, r4, r13            # f(x): is x the target?
     ildi r0, @is_t_msg
     ildi r1, @is_t_msg.strlen
@@ -210,7 +207,6 @@ mark:
     call grover_many
     qobserve h0, q0, sample
     hreduce modev, h0, r4
-    call binary
     call popcount
     ildi r9, 2
     ieq r9, r5, r9
@@ -307,17 +303,4 @@ popcount_bit:
     iadd r5, r5, r1
     ishr r9, r9, 1
     jnz popcount_bit
-    ret
-
-# binary: print r4 as n binary digits, qubit 0 (the top bit) first
-binary:
-    ishr r1, r14, 1            # r1 = the bit of qubit 0
-binary_digit:
-    iand r0, r4, r1
-    igt r0, r0, r10
-    ildi r9, 48
-    iadd r0, r0, r9
-    ecall print_char
-    ishr r1, r1, 1
-    jnz binary_digit
     ret
