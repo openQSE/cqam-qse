@@ -80,6 +80,7 @@ point, as in the protocols.
 | `bb84.cqam` | quantum key distribution, and the error rate an eavesdropper causes |
 | `entanglement_swapping.cqam` | two qubits that never met left as a bell pair |
 | `repeater_chain.cqam` | k bell pairs joined by `qtensor`, k - 1 swaps side by side, and the ends' Pauli frame kept as two bits |
+| `entanglement_distillation.cqam` | DEJMPS distillation to three levels against its recurrence: the pairs each level costs, the Bell pairs its trips to quantum memory spend, and how long a stored pair may wait |
 
 ## algorithms/: the textbook algorithms
 

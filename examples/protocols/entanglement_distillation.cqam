@@ -1,0 +1,484 @@
+# examples/protocols/entanglement_distillation.cqam
+# Entanglement distillation (DEJMPS), level by level, and what it asks
+# of the quantum memory that holds a pair while the next is made.
+#
+# Two noisy Bell pairs, Alice holding qubits 0 and 2 and Bob 1 and 3,
+# become one better pair: Alice applies Rx(pi/2) to hers, Bob Rx(-pi/2)
+# to his, each a CNOT from the first pair's qubit onto the second's, and
+# the second pair's parity Z Z is measured (one qmeasp; on a network,
+# each measures and they compare). Even, and the first pair is kept; odd,
+# and both are lost. On Bell-diagonal pairs, with coefficients A, B, C, D
+# on Phi+, Psi-, Psi+, Phi-, Deutsch et al.'s recurrence gives the kept
+# pair: A' = (A^2 + B^2)/N, B' = 2CD/N, C' = (C^2 + D^2)/N, D' = 2AB/N,
+# with N = (A + B)^2 + (C + D)^2 the chance of success.
+#
+# Level 0 is a Werner pair of fidelity 0.75 (qmixed). Level 1 distils
+# two of them, which two links make at once. Level L > 1 distils two
+# level L - 1 pairs, made one after the other: the first waits in
+# quantum memory (qstore to slot L, then qload; each teleportation costs
+# a Bell pair from the run's budget, 256 by default) while the second is
+# made, failures and all. The program makes 40, 20 and 8 pairs at levels
+# 1, 2 and 3 and prints their fidelity, the success rate and the level-0
+# pairs each took, against the recurrence: 2 / N times the level below's.
+#
+# A waiting pair decays. If memory noise leaves a fraction x of each of
+# its coefficients' distance from the maximally mixed 1/4 (depolarizing,
+# x = exp(-t / t_mem) after a wait t), level L still beats level L - 1
+# only while x stays above a threshold, which the program finds by
+# bisection: the memory must hold the pair for the time the second takes
+# to make, failures and all, under ln(1/x) t_mem. That is the gap a
+# quantum memory must close.
+#
+# The check: each level's fidelity is within 0.05 of the recurrence and
+# above the level below's, and its success rate within three standard
+# errors of N. Under trapped-ion noise (t_mem = 1 s) the gates and the
+# teleportations to memory lower the fidelity a little. Under
+# superconducting noise the gates, the parity's readout and each trip to
+# memory (two teleportations of fidelity 0.993) cost more: level 1
+# reaches 0.76, level 2 0.79, not 0.90, and the check fails.
+#
+# qubits: 4 (two pairs); runs on: simulator
+# expect: level 0: Werner pairs of fidelity 0.75; level 1 from two at once, levels 2 and 3 through memory
+# expect: level 1, 40 pairs: fidelity 0.7885 (recurrence 0.7885), success 0.800 (0.722), level-0 pairs 2.50 (2.77), Bell pairs to memory 0.00
+# expect: beats level 0 while a pair waiting for its partner keeps x > 0.857 of its fidelity above 1/4: a wait under 0.154 t_mem
+# expect: level 2, 20 pairs: fidelity 0.9024 (recurrence 0.9024), success 0.625 (0.689), level-0 pairs 9.40 (8.03), Bell pairs to memory 3.20
+# expect: beats level 1 while a pair waiting for its partner keeps x > 0.710 of its fidelity above 1/4: a wait under 0.342 t_mem
+# expect: level 3, 8 pairs: fidelity 0.9700 (recurrence 0.9700), success 1.000 (0.840), level-0 pairs 16.50 (19.14), Bell pairs to memory 8.50
+# expect: beats level 2 while a pair waiting for its partner keeps x > 0.797 of its fidelity above 1/4: a wait under 0.227 t_mem
+# expect: check: ok
+# also: --noise trapped-ion
+#! qubits 4
+
+.equ levels, 3
+.equ stack, 4096                # the levels of the distillations under way
+
+.data
+trials:                         # pairs made at levels 1, 2, 3 (within the Bell budget)
+    .i64 40, 20, 8
+werner:                         # weight, dimension, amplitudes: Phi+, Phi-, Psi+, Psi-
+    .f64 0.75
+    .i64 4
+    .c64 0.7071067811865476j0.0, 0.0j0.0, 0.0j0.0, 0.7071067811865476j0.0
+    .f64 0.08333333333333333
+    .i64 4
+    .c64 0.7071067811865476j0.0, 0.0j0.0, 0.0j0.0, -0.7071067811865476j0.0
+    .f64 0.08333333333333333
+    .i64 4
+    .c64 0.0j0.0, 0.7071067811865476j0.0, 0.7071067811865476j0.0, 0.0j0.0
+    .f64 0.08333333333333333
+    .i64 4
+    .c64 0.0j0.0, 0.7071067811865476j0.0, -0.7071067811865476j0.0, 0.0j0.0
+first:                          # A, B, C, D of the recurrence's inputs
+    .f64 0, 0, 0, 0
+second:
+    .f64 0, 0, 0, 0
+kept:                           # and of its output
+    .f64 0, 0, 0, 0
+level:                          # the recurrence at the current level
+    .f64 0.75, 0.08333333333333333, 0.08333333333333333, 0.08333333333333333
+attempts:                       # distillations tried and kept, by level
+    .i64 0, 0, 0, 0
+successes:
+    .i64 0, 0, 0, 0
+quarter:
+    .f64 0.25
+f_tolerance:
+    .f64 0.05
+head_fmt:
+    .ascii "level 0: Werner pairs of fidelity 0.75; level 1 from two at once, levels 2 and 3 through memory\n"
+level_fmt:
+    .ascii "level %d, %d pairs: fidelity %.4f (recurrence %.4f), success %.3f (%.3f), level-0 pairs %.2f (%.2f), Bell pairs to memory %.2f\n"
+memory_fmt:
+    .ascii "  beats level %d while a pair waiting for its partner keeps x > %.3f of its fidelity above 1/4: a wait under %.3f t_mem\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, mixed  # the pairs are mixed on purpose
+    ildi r15, 0                # checks passed
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+    fldm f13, @werner          # the level below's fidelity, measured
+    fldi f14, 1                # its level-0 pairs (recurrence)
+    ildi r14, 1                # the level
+level_loop:
+    call recurrence            # f10 = A, f11 = N; f14 = pairs; f12 = x threshold
+    ildi r12, 0                # level-0 pairs used
+    ildi r13, 0                # Bell pairs to memory
+    fldi f9, 0                 # the fidelities' sum
+    ildi r9, @trials
+    iadd r9, r9, r14
+    idec r9
+    ildx r3, r9                # the pairs to make at this level
+    ildi r10, 0
+trial:
+    ildi r11, @stack
+    imov r4, r14
+    call make
+    call fidelity
+    fadd f9, f9, f1
+    iinc r10
+    icmp r10, r3
+    jlt trial
+    call report                # f13 = this level's fidelity, for the next
+    iinc r14
+    icmpi r14, @levels
+    jle level_loop
+
+    ildi r9, 9                 # three checks at each of three levels
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# make: q0 = a pair of level r4. Level 0 is a Werner pair; level L
+# distils two of level L - 1, the first kept in QMEM slot L meanwhile.
+# r11 is the stack of the levels under way.
+make:
+    jif r4, distil
+    ildi r1, @werner
+    ildi r2, 4
+    qmixed q0, r1, r2
+    iinc r12
+    ret
+distil:
+    istrx r4, r11              # push the level
+    iinc r11
+again:
+    idec r9, r11
+    ildx r4, r9
+    icmpi r4, 1
+    jgt via_memory
+    ildi r1, @werner           # level 1: two pairs at once, from two links
+    ildi r2, 4
+    qmixed q1, r1, r2
+    qmixed q0, r1, r2
+    iinc r12
+    iinc r12
+    jmp both
+via_memory:
+    idec r4
+    call make                  # the first pair
+    idec r9, r11
+    ildx r4, r9
+    call store
+    idec r9, r11
+    ildx r4, r9
+    idec r4
+    call make                  # the second
+    idec r9, r11
+    ildx r4, r9
+    call load                  # q1 = the first again
+both:
+    qtensor q2, q1, q0         # A1 B1 A2 B2
+    call dejmps
+    ildi r9, @attempts
+    iadd r9, r9, r4
+    ildx r8, r9
+    iinc r8
+    istrx r8, r9
+    ildi r7, 12                # the second pair: qubits 2 and 3
+    qmeasp r5, q2, r7
+    jif r5, lost
+    ildi r9, @successes
+    iadd r9, r9, r4
+    ildx r8, r9
+    iinc r8
+    istrx r8, r9
+    ildi r7, 2
+    qptrace q0, q2, r7         # keep the first pair
+    idec r11                   # pop
+    ret
+lost:
+    qobserve h7, q2            # both pairs are spent
+    jmp again
+
+# store, load: QMEM slot r4 (levels 2 and 3), by teleportation: a Bell
+# pair each.
+store:
+    iinc r13
+    icmpi r4, 2
+    jgt store3
+    qstore q0, 2
+    ret
+store3:
+    qstore q0, 3
+    ret
+load:
+    iinc r13
+    icmpi r4, 2
+    jgt load3
+    qload q1, 2
+    ret
+load3:
+    qload q1, 3
+    ret
+
+# dejmps: Rx(pi/2) on Alice's qubits 0 and 2, Rx(-pi/2) on Bob's 1 and
+# 3, CNOT 0 -> 2 and 1 -> 3, on q2.
+dejmps:
+    fldi f0, 1
+    fatan2 f0, f0, f0
+    fadd f0, f0, f0            # pi/2
+    fldi f1, 0
+    fsub f1, f1, f0
+    ildi r5, 0
+    ildi r6, 2
+    qrot q2, q2, r5, x, f0
+    qrot q2, q2, r6, x, f0
+    ildi r7, 1
+    ildi r8, 3
+    qrot q2, q2, r7, x, f1
+    qrot q2, q2, r8, x, f1
+    qcnot q2, q2, r5, r6
+    qcnot q2, q2, r7, r8
+    ret
+
+# fidelity: f1 = <Phi+| q0 |Phi+>: CNOT 0 -> 1 and H on 0 take Phi+ to
+# |00>. q0 is consumed.
+fidelity:
+    ildi r5, 0
+    ildi r6, 1
+    qcnot q0, q0, r5, r6
+    qhadm q0, q0, r6
+    qobserve h0, q0, prob, r5
+    hreduce realp, h0, f1
+    ret
+
+# recurrence: from the level below's coefficients at @level, the next:
+# f10 = its fidelity, f11 = the success chance, f14 = the level-0 pairs
+# (2 / N times the level below's), and f12 = the x threshold. @level
+# becomes the new level's.
+recurrence:
+    ildi r5, @level
+    ildi r6, @second
+    call copy4
+    ildi r5, @level
+    ildi r6, @first
+    call copy4
+    call combine               # equal inputs: the next level
+    fmov f11, f0
+    ildi r9, @kept
+    fldx f10, r9
+    fldi f1, 2
+    fmul f14, f14, f1
+    fdiv f14, f14, f11
+    fldm f15, @level           # the level below's fidelity
+    fldi f6, 0                 # bisect x in [0, 1]
+    fldi f7, 1
+    ildi r10, 0
+bisect:
+    fadd f8, f6, f7
+    fldi f1, 2
+    fdiv f8, f8, f1            # x
+    call decayed               # @first = the stored pair after decay x
+    call combine
+    ildi r9, @kept
+    fldx f1, r9
+    fgt r9, f1, f15            # still beats the level below
+    jif r9, lower
+    fmov f6, f8
+    jmp halved
+lower:
+    fmov f7, f8
+halved:
+    iinc r10
+    icmpi r10, 40
+    jlt bisect
+    fmov f12, f7
+    ildi r5, @second           # the level's coefficients, for the next
+    ildi r6, @first
+    call copy4
+    call combine
+    ildi r5, @kept
+    ildi r6, @level
+    call copy4
+    ret
+
+# decayed: @first = @second taken a fraction x = f8 of the way from 1/4.
+decayed:
+    fldm f2, @quarter
+    ildi r5, @second
+    ildi r6, @first
+    ildi r8, 0
+shrink:
+    fldx f1, r5
+    fsub f1, f1, f2
+    fmul f1, f1, f8
+    fadd f1, f1, f2
+    fstrx f1, r6
+    iinc r5
+    iinc r6
+    iinc r8
+    icmpi r8, 4
+    jlt shrink
+    ret
+
+# combine: @kept = the pair DEJMPS keeps from @first and @second;
+# f0 = the chance it succeeds:
+#   N  = (A1 + B1)(A2 + B2) + (C1 + D1)(C2 + D2)
+#   A' = (A1 A2 + B1 B2)/N    B' = (C1 D2 + D1 C2)/N
+#   C' = (C1 C2 + D1 D2)/N    D' = (A1 B2 + B1 A2)/N
+combine:
+    ildi r5, @first
+    ildi r6, @second
+    ildi r7, @kept
+    fldx f1, r5                # A1
+    fldx f2, r6                # A2
+    iinc r5
+    iinc r6
+    fldx f3, r5                # B1
+    fldx f4, r6                # B2
+    fmul f0, f1, f2
+    fmul f5, f3, f4
+    fadd f9, f0, f5
+    fstrx f9, r7               # A' N
+    fmul f0, f1, f4
+    fmul f5, f3, f2
+    fadd f9, f0, f5
+    iinc r8, r7                # D' N, at kept + 3
+    iinc r8
+    iinc r8
+    fstrx f9, r8
+    fadd f1, f1, f3
+    fadd f2, f2, f4
+    fmul f0, f1, f2            # (A1 + B1)(A2 + B2)
+    iinc r5
+    iinc r6
+    fldx f1, r5                # C1
+    fldx f2, r6                # C2
+    iinc r5
+    iinc r6
+    fldx f3, r5                # D1
+    fldx f4, r6                # D2
+    fmul f9, f1, f2
+    fmul f5, f3, f4
+    fadd f9, f9, f5
+    iinc r7
+    iinc r7
+    fstrx f9, r7               # C' N, at kept + 2
+    fmul f9, f1, f4
+    fmul f5, f3, f2
+    fadd f9, f9, f5
+    idec r7
+    fstrx f9, r7               # B' N, at kept + 1
+    fadd f1, f1, f3
+    fadd f2, f2, f4
+    fmul f5, f1, f2
+    fadd f0, f0, f5            # N
+    ildi r7, @kept
+    ildi r8, 0
+normalize:
+    fldx f1, r7
+    fdiv f1, f1, f0
+    fstrx f1, r7
+    iinc r7
+    iinc r8
+    icmpi r8, 4
+    jlt normalize
+    ret
+
+# report: print the level r14 against the recurrence, and the memory's
+# threshold; count the checks; f13 = the level's fidelity.
+report:
+    cvtif f0, r3
+    fdiv f1, f9, f0            # the mean fidelity
+    fmov f2, f10
+    ildi r9, @successes
+    iadd r9, r9, r14
+    ildx r8, r9
+    cvtif f3, r8
+    ildi r9, @attempts
+    iadd r9, r9, r14
+    ildx r8, r9
+    cvtif f4, r8
+    fdiv f3, f3, f4            # the success rate
+    fmov f4, f11
+    cvtif f5, r12
+    fdiv f5, f5, f0            # level-0 pairs a pair
+    fmov f6, f14
+    cvtif f7, r13
+    fdiv f7, f7, f0            # Bell pairs a pair
+    imov r2, r14
+    ildi r0, @level_fmt
+    ildi r1, @level_fmt.strlen
+    ecall print_str
+    fsub f0, f1, f2            # the fidelity against the recurrence
+    fmul f0, f0, f0
+    fldm f8, @f_tolerance
+    fmul f8, f8, f8
+    flt r9, f0, f8
+    iadd r15, r15, r9
+    fgt r9, f1, f13            # above the level below
+    iadd r15, r15, r9
+    fsub f0, f3, f4            # the success rate against N: within three
+    fmul f0, f0, f0            #   standard errors, N (1 - N) / attempts each
+    fldi f8, 1
+    fsub f8, f8, f4
+    fmul f8, f8, f4
+    ildi r9, @attempts
+    iadd r9, r9, r14
+    ildx r8, r9
+    cvtif f9, r8
+    fdiv f8, f8, f9
+    fldi f9, 9
+    fmul f8, f8, f9
+    flt r9, f0, f8
+    iadd r15, r15, r9
+    fmov f13, f1
+    idec r2, r14
+    fmov f1, f12
+    call log_inverse           # f2 = ln(1/x)
+    ildi r0, @memory_fmt
+    ildi r1, @memory_fmt.strlen
+    ecall print_str
+    ret
+
+# log_inverse: f2 = ln(1/f1) for f1 in (0, 1]: with y = (1 - x)/(1 + x),
+# ln(1/x) = 2 (y + y^3/3 + y^5/5 + ...), 12 terms (y < 1/3 for x > 1/2).
+log_inverse:
+    fldi f3, 1
+    fsub f4, f3, f1
+    fadd f5, f3, f1
+    fdiv f4, f4, f5            # y
+    fmul f5, f4, f4            # y^2
+    fldi f2, 0
+    fmov f6, f4                # y^(2k+1)
+    fldi f7, 1                 # 2k + 1
+    ildi r9, 0
+series:
+    fdiv f8, f6, f7
+    fadd f2, f2, f8
+    fmul f6, f6, f5
+    fldi f8, 2
+    fadd f7, f7, f8
+    iinc r9
+    icmpi r9, 12
+    jlt series
+    fadd f2, f2, f2
+    ret
+
+# copy4: the 4 cells at r5 to r6.
+copy4:
+    ildi r8, 0
+copy_cell:
+    fldx f1, r5
+    fstrx f1, r6
+    iinc r5
+    iinc r6
+    iinc r8
+    icmpi r8, 4
+    jlt copy_cell
+    ret
+
+# mixed: the pairs are mixed states; the trap needs no action.
+mixed:
+    reti
