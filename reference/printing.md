@@ -39,7 +39,7 @@ to read.
 |----------|--------------------------------------------------------------------------------|
 | `r0`       | CMEM base address of the format string                                         |
 | `r1`       | Length in characters, **excluding** the NUL terminator                         |
-| `r2`, `r3`, `r4`, ... | Integer arguments, consumed left-to-right for each `%d` specifier   |
+| `r2`, `r3`, `r4`, ... | Integer arguments, consumed left-to-right for each `%d`, `%b`, `%x` and `.*` |
 | `f1`, `f2`, `f3`, ... | Float arguments, consumed left-to-right for each `%f` specifier     |
 | `z0`, `z1`, `z2`, ... | Complex arguments, consumed left-to-right for each `%c` specifier  |
 
@@ -60,6 +60,10 @@ terminates execution.
 | `%c`      | Next `z` register, from `z0` | Complex number from the Z-file in `a + ib` / `a - ib` form |
 | `%.Nf`    | Next `f` register | The float with N digits after the point (N: one or two digits) |
 | `%.Nc`    | Next `z` register | The complex number, each part with N digits after the point |
+| `%b`      | Next `r` register | The integer in binary, at least the qubit count's digits: `101` |
+| `%x`      | Next `r` register | The integer in hex: `ff` |
+| `%.Nb`, `%.Nx` | Next `r` register | At least N digits: `%.4b` of 5 is `0101` |
+| `%.*b`, `%.*f`, ... | Next two `r` registers, or one and the next of the conversion's file | The precision is the first integer argument's value, 0–99 |
 | `%e`      | Next `f` register | The float with an exponent: `2.5e-7` |
 | `%g`      | Next `f` register | Fixed point, or with an exponent when that is shorter |
 | `%.Ne`    | Next `f` register | N digits after the mantissa's point: `%.3e` of 2.5e-7 is `2.500e-7` |
@@ -93,7 +97,7 @@ and terminates execution: write a literal `%` as `%%`.
 ### Argument Cursor Rules
 
 Integer arguments use a cursor that starts at register index 2 and advances by 1
-with each `%d` encountered.  Float arguments use a separate cursor that starts at
+with each `%d`, `%b`, `%x` and `.*` encountered.  Float arguments use a separate cursor that starts at
 register index 1 and advances by 1 with each `%f` encountered.  Complex arguments
 use a third independent cursor that starts at register index 0 and advances by 1
 with each `%c` encountered.  All three cursors advance independently; mixing
@@ -118,6 +122,20 @@ Between the `%` and the precision come flags and a width, as in C: `%[flags][wid
 A value wider than its width prints whole.  A complex number pads as a whole, and `+`
 signs its real part.  The width counts characters, not bytes.  In braces the flags and
 width come after the colon: `%{r7:6}`, `%{f3:-9.4}`, `%{z0:+.1}`.
+
+### Binary and Hex
+
+`%b` prints an integer in binary with at least as many digits as the program's
+qubit count (`--qubits`, `#! qubits`), qubit 0 the leftmost, as `print_hist` labels
+outcomes: with 3 qubits, `|%b>` of 5 is `|101>`.  `%x` prints it in hex.  A precision
+is the fewest digits (`%.4b` of 5 is `0101`, `%.2x` of 10 is `0a`); a value that
+needs more prints them all.  A negative integer prints its 64 bits, two's
+complement.  Neither takes `+`.
+
+A precision `.*` takes its value from the next integer argument, as C's does, before
+the value itself: `%.*b` prints `r3` with `r2` digits, for a bit string whose length
+the program computes.  In braces, `.*` also takes the next integer argument:
+`%{r9:.*b}`.  The value must be 0–99.
 
 ### Naming the Register
 

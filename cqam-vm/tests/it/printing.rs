@@ -223,3 +223,51 @@ fn flags_that_do_not_suit_a_conversion_are_errors() {
         assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
     }
 }
+
+#[test]
+fn b_and_x_print_binary_and_hex() {
+    let text = rendered("%b %.4b %x %.4x %08b %{r9:b} %{r9:.2x}", |ctx| {
+        ctx.config.default_qubits = 3;
+        for (r, v) in [(2, 5), (3, 5), (4, 255), (5, 255), (6, 5), (9, 10)] {
+            ctx.iregs.set(r, v).unwrap();
+        }
+    });
+    // %b has the 3 qubits' digits at least: 10 needs 4.
+    assert_eq!(text.unwrap(), "101 0101 ff 00ff 00000101 1010 0a");
+}
+
+#[test]
+fn b_and_x_print_a_negative_integer_s_64_bits() {
+    let text = rendered("%x %b", |ctx| {
+        ctx.iregs.set(2, -1).unwrap();
+        ctx.iregs.set(3, -2).unwrap();
+    });
+    assert_eq!(text.unwrap(), format!("ffffffffffffffff {}0", "1".repeat(63)));
+}
+
+#[test]
+fn a_star_precision_is_the_next_integer_argument() {
+    let text = rendered("%.*b and %{r9:.*b}, %.*f", |ctx| {
+        for (r, v) in [(2, 6), (3, 5), (4, 2), (9, 1), (5, 3)] {
+            ctx.iregs.set(r, v).unwrap();
+        }
+        ctx.fregs.set(1, 2.0 / 3.0).unwrap();
+    });
+    assert_eq!(text.unwrap(), "000101 and 01, 0.667");
+}
+
+#[test]
+fn a_star_precision_outside_0_to_99_is_an_error() {
+    for v in [100, -1] {
+        let err = rendered("%.*b", |ctx| ctx.iregs.set(2, v).unwrap()).unwrap_err();
+        assert!(err.contains(&format!("a .* precision of {v} (r2) is not 0-99")), "{err}");
+    }
+}
+
+#[test]
+fn b_and_x_take_no_sign() {
+    for fmt in ["%+b", "%{r1:+x}"] {
+        let err = rendered(fmt, |_| {}).unwrap_err();
+        assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
+    }
+}

@@ -9,8 +9,11 @@
 //! point, `%.Ng` N significant digits. Flags and a width come before the
 //! precision: `-` aligns left, `+` signs positive numbers, `0` pads with
 //! zeros after the sign, and a width of one or two digits pads with
-//! spaces (`%-8d`, `%+08.3f`, `%{r7:6}`). `%%` is a `%`, and a `%` that
-//! ends the string prints as it is; any other `%` is an error.
+//! spaces (`%-8d`, `%+08.3f`, `%{r7:6}`). `%b` prints an integer in
+//! binary, at least the qubit count's digits, and `%x` in hex; their
+//! precision is the fewest digits. A precision `.*` is the next integer
+//! argument's value. `%%` is a `%`, and a `%` that ends the string prints
+//! as it is; any other `%` is an error.
 
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
@@ -34,6 +37,10 @@ enum Style {
 enum Conv {
     /// `d`: a signed decimal integer.
     Int,
+    /// `b`: an integer in binary, its 64 bits two's complement.
+    Bin,
+    /// `x`: an integer in hex, its 64 bits two's complement.
+    Hex,
     /// `f`, `e`, `g`: a float.
     Float(Style),
     /// `c`: a complex number, `a + ib`, each part a float.
@@ -45,6 +52,8 @@ impl Conv {
     fn of(letter: u8) -> Option<Conv> {
         match letter {
             b'd' => Some(Conv::Int),
+            b'b' => Some(Conv::Bin),
+            b'x' => Some(Conv::Hex),
             b'f' => Some(Conv::Float(Style::Fixed)),
             b'e' => Some(Conv::Float(Style::Exp)),
             b'g' => Some(Conv::Float(Style::General)),
@@ -66,7 +75,7 @@ impl Conv {
     /// The register file it prints from.
     fn file(self) -> RegFile {
         match self {
-            Conv::Int => RegFile::R,
+            Conv::Int | Conv::Bin | Conv::Hex => RegFile::R,
             Conv::Float(_) => RegFile::F,
             Conv::Cmpx(_) => RegFile::Z,
         }
@@ -76,6 +85,8 @@ impl Conv {
     fn letter(self) -> char {
         match self {
             Conv::Int => 'd',
+            Conv::Bin => 'b',
+            Conv::Hex => 'x',
             Conv::Float(Style::Fixed) => 'f',
             Conv::Float(Style::Exp) => 'e',
             Conv::Float(Style::General) => 'g',
@@ -90,7 +101,7 @@ impl Conv {
 
     /// Whether it prints a signed number, for `+`.
     fn signed(self) -> bool {
-        true
+        !matches!(self, Conv::Bin | Conv::Hex)
     }
 
     /// Whether it prints one number, for `0`.
@@ -107,6 +118,14 @@ struct Flags {
     zero: bool,
 }
 
+/// A precision: digits written in the string, or `.*`, an integer
+/// register's value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Precision {
+    Digits(usize),
+    Reg(u8),
+}
+
 /// A specifier: the register it prints, how, and laid out how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Spec {
@@ -114,7 +133,7 @@ struct Spec {
     reg: u8,
     flags: Flags,
     width: usize,
-    precision: Option<usize>,
+    precision: Option<Precision>,
 }
 
 /// A piece of a format string: a byte to print as it is, or a specifier.
@@ -139,30 +158,57 @@ pub fn render(ctx: &ExecutionContext, fmt: &[u8]) -> Result<String, CqamError> {
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// The registers `fmt`'s specifiers print; none if it has a bad one.
+/// The registers `fmt`'s specifiers read; none if it has a bad one.
 pub fn registers(fmt: &[u8]) -> Vec<(RegFile, u8)> {
-    pieces(fmt)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|piece| match piece {
-            Piece::Byte(_) => None,
-            Piece::Spec(spec) => Some((spec.conv.file(), spec.reg)),
-        })
-        .collect()
+    let mut regs = Vec::new();
+    for piece in pieces(fmt).unwrap_or_default() {
+        if let Piece::Spec(spec) = piece {
+            if let Some(Precision::Reg(r)) = spec.precision {
+                regs.push((RegFile::R, r));
+            }
+            regs.push((spec.conv.file(), spec.reg));
+        }
+    }
+    regs
 }
 
 /// What `spec` prints in `ctx`.
 fn value(ctx: &ExecutionContext, spec: Spec) -> Result<String, CqamError> {
-    let past_the_end = |_| past_the_end(spec);
+    let what = format!("%{}", spec.conv.letter());
+    let past_the_end = |_| past_the_end(&what, spec.conv.file(), spec.reg);
+    let precision = match spec.precision {
+        None => None,
+        Some(Precision::Digits(n)) => Some(n),
+        Some(Precision::Reg(r)) => Some(precision_in(ctx, r)?),
+    };
     Ok(match spec.conv {
         Conv::Int => ctx.iregs.get(spec.reg).map_err(past_the_end)?.to_string(),
+        Conv::Bin | Conv::Hex => {
+            // An integer's 64 bits, two's complement for a negative one.
+            let bits = ctx.iregs.get(spec.reg).map_err(past_the_end)? as u64;
+            if spec.conv == Conv::Bin {
+                let qubits = usize::from(ctx.config.default_qubits.max(1));
+                format!("{:0digits$b}", bits, digits = precision.unwrap_or(qubits))
+            } else {
+                format!("{:0digits$x}", bits, digits = precision.unwrap_or(1))
+            }
+        }
         Conv::Float(style) => {
-            format_part(ctx.fregs.get(spec.reg).map_err(past_the_end)?, style, spec.precision)
+            format_part(ctx.fregs.get(spec.reg).map_err(past_the_end)?, style, precision)
         }
         Conv::Cmpx(style) => {
             let C64(re, im) = ctx.zregs.get(spec.reg).map_err(past_the_end)?;
-            complex(re, im, style, spec.precision)
+            complex(re, im, style, precision)
         }
+    })
+}
+
+/// The precision a `.*` reads from integer register `r`: 0 to 99.
+fn precision_in(ctx: &ExecutionContext, r: u8) -> Result<usize, CqamError> {
+    let v = ctx.iregs.get(r).map_err(|_| past_the_end(".*", RegFile::R, r))?;
+    usize::try_from(v).ok().filter(|&n| n <= 99).ok_or_else(|| CqamError::TypeMismatch {
+        instruction: "ECALL PRINT_STR".to_string(),
+        detail: format!("a .* precision of {} (r{}) is not 0-99", v, r),
     })
 }
 
@@ -186,9 +232,10 @@ fn laid_out(mut text: String, spec: Spec) -> String {
     }
 }
 
-/// The error for a specifier whose cursor ran past its file's end.
-fn past_the_end(spec: Spec) -> CqamError {
-    let file = match spec.conv.file() {
+/// The error for `what` (a specifier, or a `.*`), whose cursor ran past
+/// its file's end to register `reg`.
+fn past_the_end(what: &str, file: RegFile, reg: u8) -> CqamError {
+    let file = match file {
         RegFile::R => 'r',
         RegFile::F => 'f',
         _ => 'z',
@@ -196,11 +243,9 @@ fn past_the_end(spec: Spec) -> CqamError {
     CqamError::TypeMismatch {
         instruction: "ECALL PRINT_STR".to_string(),
         detail: format!(
-            "a %{} would print {}{}, past the register file's end: a string prints at most \
+            "a {} would print {}{}, past the register file's end: a string prints at most \
              14 integers (r2-r15), 15 floats (f1-f15) and 16 complex numbers (z0-z15)",
-            spec.conv.letter(),
-            file,
-            spec.reg
+            what, file, reg
         ),
     }
 }
@@ -281,14 +326,21 @@ impl Scan<'_> {
         std::str::from_utf8(&self.bytes[start..self.pos]).ok()?.parse().ok()
     }
 
-    /// A precision, `.` and one or two digits: `Some(None)` when there is
-    /// none, and `None` for a `.` without digits.
-    fn precision(&mut self) -> Option<Option<usize>> {
-        if self.eat(b'.') { self.number().map(Some) } else { Some(None) }
+    /// A precision, `.` and one or two digits or `*` (the next integer
+    /// argument): `Some(None)` when there is none, and `None` for a `.`
+    /// without either.
+    fn precision(&mut self, cursors: &mut Cursors) -> Option<Option<Precision>> {
+        if !self.eat(b'.') {
+            Some(None)
+        } else if self.eat(b'*') {
+            Some(Some(Precision::Reg(cursors.next(RegFile::R))))
+        } else {
+            self.number().map(|n| Some(Precision::Digits(n)))
+        }
     }
 
     /// The flags, width and precision that come next.
-    fn layout(&mut self) -> Option<(Flags, usize, Option<usize>)> {
+    fn layout(&mut self, cursors: &mut Cursors) -> Option<(Flags, usize, Option<Precision>)> {
         let mut flags = Flags::default();
         loop {
             match self.peek() {
@@ -300,7 +352,7 @@ impl Scan<'_> {
             self.pos += 1;
         }
         let width = self.number().unwrap_or(0);
-        Some((flags, width, self.precision()?))
+        Some((flags, width, self.precision(cursors)?))
     }
 
     /// The conversion letter, if one comes next.
@@ -324,7 +376,7 @@ fn specifier(scan: &mut Scan, cursors: &mut Cursors) -> Option<Spec> {
         scan.pos += 1;
         let reg = u8::try_from(scan.number()?).ok().filter(|&r| r < 16)?;
         let ((flags, width, precision), conv) = if scan.eat(b':') {
-            let layout = scan.layout()?;
+            let layout = scan.layout(cursors)?;
             (layout, scan.conversion())
         } else {
             ((Flags::default(), 0, None), None)
@@ -339,7 +391,7 @@ fn specifier(scan: &mut Scan, cursors: &mut Cursors) -> Option<Spec> {
         };
         valid(Spec { conv, reg, flags, width, precision }).filter(|spec| spec.conv.file() == file)
     } else {
-        let (flags, width, precision) = scan.layout()?;
+        let (flags, width, precision) = scan.layout(cursors)?;
         let conv = scan.conversion()?;
         valid(Spec { conv, reg: cursors.next(conv.file()), flags, width, precision })
     }
@@ -364,7 +416,7 @@ fn unknown_specifier(fmt: &[u8], at: usize) -> CqamError {
     };
     let shown = if rest.starts_with('{') {
         upto(rest.find('}'), 12)
-    } else if rest.starts_with(|c: char| "-+.".contains(c) || c.is_ascii_digit()) {
+    } else if rest.starts_with(|c: char| "-+.*".contains(c) || c.is_ascii_digit()) {
         upto(rest.find(|c: char| c.is_ascii_alphabetic()), 8)
     } else {
         rest.chars().take(1).collect()
