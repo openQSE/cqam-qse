@@ -1,0 +1,33 @@
+# Hypothetical Superconducting Processor with Erasure Qubits
+#
+# A dual-rail encoding: a qubit lives in two coupled resonators or
+# transmons, so its dominant error, losing an excitation, leaves the
+# qubit's subspace, and a check detects it. Errors become erasures whose
+# location is known. Here a gate erases each qubit it touches with
+# probability 1%, every erasure is heralded, and the other errors are
+# small.
+#
+# Usage:
+#   cargo run --bin cqam-run -- program.cqam --noise examples/noise_profiles/superconducting_erasure.toml --noise-method trajectory
+
+modality = "superconducting"
+
+# Coherence times (seconds): long, as the erasures take the dominant decay
+t1 = 1e-3
+t2 = 1e-3
+
+# Gates
+single_gate_error = 1e-4
+single_gate_time = 40e-9
+two_gate_error = 1e-3
+two_gate_time = 100e-9
+
+# Readout
+readout_error = [0.001, 0.001]  # [P(1|0), P(0|1)]
+readout_time = 500e-9
+
+# Erasures: a gate leaves the qubit's subspace with this probability, and
+# the check heralds it with this efficiency
+leakage_rate = 1e-2
+erasure_herald_efficiency = 1.0
+thermal_population = 0.0

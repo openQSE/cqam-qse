@@ -154,6 +154,7 @@ These run with a noise model (`--noise`), or on a QPU, which brings its own.
 |---------|---------------|
 | `readout_mitigation.cqam` | each qubit's misread rates from two calibration runs; a GHZ state's populations and correlation corrected by the inverse confusion matrix, as one reduction each |
 | `monitor_comparison.cqam` | three decoherence monitors on one circuit: the calibration's estimate (free), a SWAP test on two copies (shots), the exact purity; with a drifted calibration (`--calibration`) the SWAP test catches the estimate's error |
+| `erasure_flag.cqam` | a repetition code that knows where its errors are: heralded leaks as erasures, d - 1 corrected against (d - 1)/2 flips, and the logical error as the detector's efficiency falls |
 | `zero_noise_extrapolation.cqam` | a circuit folded to 3 and 5 times its noise, extrapolated back to none: linear, Richardson and exponential fits, and the noise that decides between them |
 | `depth_decay.cqam` | randomized benchmarking: random Clifford layers and their inverse decay as A p^m + 1/2; p, the gates' error, does not change when the preparation errs |
 
@@ -179,4 +180,6 @@ and checks its result whatever the count.
 
 Noise models for `--noise` (a profile name, or a path to one of these
 files): superconducting transmons, trapped ions, neutral atoms, silicon
-spins and photonic fusion. See the README's noise section for the fields.
+spins and photonic fusion, and a superconducting processor whose errors
+are mostly heralded erasures (`superconducting_erasure.toml`). See the
+README's noise section for the fields.

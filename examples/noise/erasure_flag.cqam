@@ -1,0 +1,426 @@
+# examples/noise/erasure_flag.cqam
+# What erasure detection is worth: a repetition code that knows where its
+# errors are corrects twice as many.
+#
+# A qubit that leaves its subspace (leakage) is lost: its state is
+# replaced by a random one, which reads the wrong bit half the time. If
+# the device heralds the leak, the error is an erasure, at a known place.
+# A repetition code of d qubits (|b..b>) then decodes by majority over
+# the qubits not erased: it fails only if all d are, so it corrects any
+# d - 1 erasures. Unheralded, an erasure is an unknown bit flip half the
+# time, and the code corrects only (d - 1)/2 flips.
+#
+# Each run encodes b (0 and 1 in turn), applies 10 rounds of X X to every
+# qubit (the identity, with a chance to leak at each X: 1% under the
+# profile below), reads the heralds (qinfo erased) and the qubits (one
+# sample), and decodes four ways: as if the detector caught each herald
+# with probability eta = 0, 0.5, 0.9 and 1. The profile heralds every
+# erasure; the program drops each herald unless a draw from a linear
+# congruential generator falls below eta, one draw a qubit for all four,
+# so a herald seen at one eta is seen at every larger one.
+#
+# Against each: the logical error the erasure rate e (measured, from the
+# heralds) predicts. A qubit is erased and its herald seen with
+# probability e eta (left out of the vote), erased unseen and flipped with
+# e (1 - eta)/2, and right otherwise; the vote fails when the flips
+# outnumber the right ones, and a tie or an empty vote (decided 0) fails
+# half the time. The other errors (gates, readout) are far rarer.
+#
+# The check: at eta = 1 the runs with up to d - 1 erasures fail under
+# 0.5% of the time, for the other errors alone (a misread voter can tie
+# the vote); the logical error falls as eta rises; and each is within
+# three standard errors (and 0.005 for the other errors) of the
+# prediction.
+#
+# qubits: 3..7, odd (iqcfg); runs on: simulator (the trajectory method)
+# expect: d = 3 qubits, b = 0 and 1 in turn; 10 rounds of X X, each X a chance to leak; 1000 runs
+# expect: erasures: 0.1890 a qubit (heralded); runs with up to d - 1 = 2 erasures: 993, of which 1 failed at eta = 1
+# expect: eta 0.00: logical error 0.0280 (predicted 0.0251)
+# expect: eta 0.50: logical error 0.0220 (predicted 0.0197)
+# expect: eta 0.90: logical error 0.0120 (predicted 0.0075)
+# expect: eta 1.00: logical error 0.0050 (predicted 0.0034)
+# expect: check: ok
+# args: --noise examples/noise_profiles/superconducting_erasure.toml --noise-method trajectory
+# also: --noise examples/noise_profiles/superconducting_erasure.toml --noise-method trajectory --qubits 5
+# also: --noise examples/noise_profiles/superconducting_erasure.toml --noise-method trajectory --qubits 7
+#! qubits 3
+
+.equ runs, 1000
+.equ rounds, 10
+.equ etas, 4
+.equ errors, 4096               # logical errors at each eta
+.equ place, 4100                # qubit i's place in a basis state's index
+.equ bit, 4120                  # qubit i's reading in this run
+.equ draw, 4140                 # qubit i's uniform draw in this run
+.equ factorial, 4160            # k!, k = 0 .. 12
+
+.data
+eta:
+    .f64 0, 0.5, 0.9, 1
+lcg_a:
+    .i64 1103515245
+lcg_m:
+    .i64 2147483648
+lcg_mf:
+    .f64 2147483648
+seed:
+    .i64 20261209
+slack:
+    .f64 0.005
+b_cell:                         # this run's b
+    .i64 0
+few_cell:                       # this run has up to d - 1 erasures
+    .i64 0
+rate_cell:                      # e
+    .f64 0
+head_fmt:
+    .ascii "d = %d qubits, b = 0 and 1 in turn; %d rounds of X X, each X a chance to leak; %d runs\n"
+rate_fmt:
+    .ascii "erasures: %.4f a qubit (heralded); runs with up to d - 1 = %d erasures: %d, of which %d failed at eta = 1\n"
+row_fmt:
+    .ascii "eta %.2f: logical error %.4f (predicted %.4f)\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, jumped
+    ildi r15, 0                # checks failed
+    iqcfg r12                  # d
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size
+    idec r14                   # every qubit's mask
+    ishr r5, r14, 1            # qubit 0's place: 2^(d-1)
+    iinc r5
+    ildi r9, @place
+    ildi r4, 0
+places:
+    istrx r5, r9
+    ishr r5, r5, 1
+    iinc r9
+    iinc r4
+    icmp r4, r12
+    jlt places
+    ildi r9, @errors
+    ildi r4, 0
+    ildi r5, 0
+clear:
+    istrx r5, r9
+    iinc r9
+    iinc r4
+    icmpi r4, @etas
+    jlt clear
+    imov r2, r12
+    ildi r3, @rounds
+    ildi r4, @runs
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+
+    ildm r13, @seed            # the generator's state
+    ildi r11, 0                # erasures, all runs
+    ildi r10, 0                # runs with up to d - 1
+    ildi r8, 0                 # of those, failed at eta = 1
+    ildi r6, 0                 # the run
+run:
+    call one_run
+    iinc r6
+    icmpi r6, @runs
+    jlt run
+
+    cvtif f1, r11              # e = erasures / (d runs)
+    ildi r9, @runs
+    cvtif f0, r9
+    fdiv f1, f1, f0
+    cvtif f0, r12
+    fdiv f1, f1, f0
+    fstr f1, @rate_cell
+    idec r2, r12
+    imov r3, r10
+    imov r4, r8
+    ildi r0, @rate_fmt
+    ildi r1, @rate_fmt.strlen
+    ecall print_str
+    cvtif f4, r8               # at eta = 1, under 0.5% of them failed
+    cvtif f5, r10
+    fldm f6, @slack
+    fmul f5, f5, f6
+    fgt r9, f4, f5
+    iadd r15, r15, r9
+
+    call factorials
+    fldi f12, 2                # the last error, for the fall
+    ildi r7, 0                 # eta
+each_eta:
+    ildi r9, @eta
+    iadd r9, r9, r7
+    fldx f1, r9
+    ildi r9, @errors
+    iadd r9, r9, r7
+    ildx r5, r9
+    cvtif f2, r5
+    ildi r9, @runs
+    cvtif f0, r9
+    fdiv f2, f2, f0            # measured
+    call predicted             # f3
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    fgt r9, f2, f12            # it falls (or holds)
+    iadd r15, r15, r9
+    fmov f12, f2
+    fsub f4, f2, f3            # within three standard errors and slack
+    fmul f4, f4, f4
+    fldi f5, 1
+    fsub f5, f5, f3
+    fmul f5, f5, f3
+    ildi r9, @runs
+    cvtif f0, r9
+    fdiv f5, f5, f0
+    fsqrt f5, f5
+    fldi f0, 3
+    fmul f5, f5, f0
+    fldm f0, @slack
+    fadd f5, f5, f0
+    fmul f5, f5, f5
+    fgt r9, f4, f5
+    iadd r15, r15, r9
+    iinc r7
+    icmpi r7, @etas
+    jlt each_eta
+
+    ildi r9, 0
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# one_run: run r6: encode b = r6 & 1, the rounds, the heralds and the
+# readings, then the four decodings.
+one_run:
+    ildi r9, 1
+    iand r9, r6, r9            # b
+    istr r9, @b_cell
+    qprep q0, zero
+    jif r9, encode_one
+    jmp exposed
+encode_one:
+    qflip q0, q0, r14
+exposed:
+    ildi r4, @rounds
+round:
+    qflip q0, q0, r14
+    qflip q0, q0, r14
+    idec r4
+    jnz round
+    ildi r0, 0
+    qinfo r7, q0, erased, r0   # the heralds
+    qobserve h0, q0, sample
+    hreduce round, h0, r5      # the readings
+    ildi r4, 0                 # qubit i: its bit, its draw, its herald
+    ildi r3, 0                 # heralds
+read_qubit:
+    ildi r9, @place
+    iadd r9, r9, r4
+    ildx r2, r9
+    idiv r1, r5, r2
+    ildi r2, 2
+    imod r1, r1, r2
+    ildi r9, @bit
+    iadd r9, r9, r4
+    istrx r1, r9
+    ildm r2, @lcg_a            # x <- (a x + 12345) mod 2^31
+    imul r13, r13, r2
+    ildi r2, 12345
+    iadd r13, r13, r2
+    ildm r2, @lcg_m
+    imod r13, r13, r2
+    cvtif f4, r13
+    fldm f5, @lcg_mf
+    fdiv f4, f4, f5
+    ildi r9, @draw
+    iadd r9, r9, r4
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r12
+    jlt read_qubit
+    ildi r4, 0                 # count the heralds: qubit i is bit i
+    imov r2, r7
+count:
+    ildi r9, 1
+    iand r9, r2, r9
+    iadd r3, r3, r9
+    ishr r2, r2, 1
+    iinc r4
+    icmp r4, r12
+    jlt count
+    iadd r11, r11, r3
+    ilt r9, r3, r12            # up to d - 1
+    iadd r10, r10, r9
+    istr r9, @few_cell
+    ildi r1, 0                 # eta
+decode:
+    call vote                  # r2 = 1 if it failed
+    ildi r9, @errors
+    iadd r9, r9, r1
+    ildx r4, r9
+    iadd r4, r4, r2
+    istrx r4, r9
+    iinc r1
+    icmpi r1, @etas
+    jlt decode
+    ildm r9, @few_cell         # at eta = 1, with up to d - 1
+    iand r9, r9, r2
+    iadd r8, r8, r9
+    ret
+
+# vote: eta r1: the qubits whose herald is seen (erased, draw < eta) are
+# left out; the rest vote. r2 = 1 if the decision is not b.
+vote:
+    ildi r9, @eta
+    iadd r9, r9, r1
+    fldx f6, r9
+    ildi r4, 0
+    ildi r3, 0                 # ones
+    ildi r0, 0                 # voters
+    imov r5, r7
+voter:
+    ildi r9, 1
+    iand r9, r5, r9            # qubit r4 erased
+    ishr r5, r5, 1
+    jif r9, maybe_seen
+    jmp counted
+maybe_seen:
+    ildi r9, @draw
+    iadd r9, r9, r4
+    fldx f4, r9
+    flt r9, f4, f6
+    jif r9, left_out
+counted:
+    iinc r0
+    ildi r9, @bit
+    iadd r9, r9, r4
+    ildx r9, r9
+    iadd r3, r3, r9
+left_out:
+    iinc r4
+    icmp r4, r12
+    jlt voter
+    iadd r3, r3, r3            # 2 ones > voters: 1
+    igt r9, r3, r0
+    ildm r4, @b_cell
+    ieq r2, r9, r4
+    ildi r9, 1
+    isub r2, r9, r2
+    ret
+
+# factorials: k! at @factorial, k = 0 .. 12.
+factorials:
+    fldi f4, 1
+    ildi r9, @factorial
+    fstrx f4, r9
+    ildi r4, 1
+fact_k:
+    cvtif f5, r4
+    fmul f4, f4, f5
+    iinc r9
+    fstrx f4, r9
+    iinc r4
+    icmpi r4, 12
+    jle fact_k
+    ret
+
+# predicted: f3 = the logical error at eta f1 with erasure rate e: a
+# qubit is left out with s = e eta, flipped with q = e (1 - eta)/2, right
+# with c = 1 - s - q; sum over the counts (ns, nf, nc) of the multinomial
+# chance of failing: nf > nc, or half of nf = nc.
+predicted:
+    fldm f6, @rate_cell        # e
+    fmul f7, f6, f1            # s
+    fldi f8, 1
+    fsub f8, f8, f1
+    fmul f8, f8, f6
+    fldi f9, 2
+    fdiv f8, f8, f9            # q
+    fldi f9, 1
+    fsub f9, f9, f7
+    fsub f9, f9, f8            # c
+    fldi f3, 0
+    ildi r2, 0                 # ns
+outer:
+    ildi r3, 0                 # nf
+inner:
+    iadd r4, r2, r3
+    isub r4, r12, r4           # nc
+    ildi r9, 0                 # nc < 0: none
+    ilt r9, r4, r9
+    jif r9, next_ns
+    ilt r9, r4, r3             # fails
+    ieq r5, r4, r3             # a tie: half
+    iadd r9, r9, r9
+    iadd r9, r9, r5            # 2 if fails, 1 if a tie
+    jif r9, term
+    jmp next_nf
+term:
+    cvtif f10, r9
+    fldi f11, 2
+    fdiv f10, f10, f11         # its weight: 1 or 1/2
+    ildi r9, @factorial
+    iadd r9, r9, r12
+    fldx f11, r9
+    fmul f10, f10, f11         # d!
+    ildi r9, @factorial
+    iadd r9, r9, r2
+    fldx f11, r9
+    fdiv f10, f10, f11
+    ildi r9, @factorial
+    iadd r9, r9, r3
+    fldx f11, r9
+    fdiv f10, f10, f11
+    ildi r9, @factorial
+    iadd r9, r9, r4
+    fldx f11, r9
+    fdiv f10, f10, f11
+    imov r5, r2                # s^ns q^nf c^nc
+    call power_s
+    imov r5, r3
+    fmov f13, f8
+    call power
+    imov r5, r4
+    fmov f13, f9
+    call power
+    fadd f3, f3, f10
+next_nf:
+    iinc r3
+    icmp r3, r12
+    jle inner
+next_ns:
+    iinc r2
+    icmp r2, r12
+    jle outer
+    ret
+
+# power_s: f10 *= s^r5; power: f10 *= f13^r5.
+power_s:
+    fmov f13, f7
+power:
+    jif r5, power_step
+    ret
+power_step:
+    fmul f10, f10, f13
+    idec r5
+    jmp power
+
+# jumped: a trajectory's jump fires the trap; the run reads on.
+jumped:
+    reti
