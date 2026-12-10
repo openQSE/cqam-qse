@@ -1,0 +1,321 @@
+# examples/noise/monitor_comparison.cqam
+# Three decoherence monitors on one noisy circuit, and the one that
+# notices when the calibration has drifted.
+#
+# The circuit C is 6 layers of H on every qubit and a CNOT ladder, then
+# the same undone: ideally the identity, so the fidelity of its output
+# with |0...0> is F = P(0...0), which the simulator gives exactly. Three
+# monitors estimate F without that:
+#
+#   predicted: the estimated success probability from calibration (qinfof
+#     under --monitor predicted), the product of each gate's chance of no
+#     error. Free, but only as good as the calibration. Read as a
+#     fidelity: an error leaves the state maximally mixed, so
+#     F = ESP + (1 - ESP)/d (d = 2^m for m qubits).
+#   estimated: the purity Tr(rho^2) from the destructive SWAP test on two
+#     copies: a CNOT from each qubit of one copy onto its twin, H on the
+#     first copy, and every qubit read; the purity is the mean of
+#     (-1)^(the pairs that read 11). It needs two copies (2m qubits), the
+#     test's gates (whose noise it also measures) and shots: 1000 here.
+#     Read as a fidelity under the same white-noise model,
+#     Tr(rho^2) = F^2 + (1 - F)^2/(d - 1).
+#   ideal: the same purity, exactly: what a simulator knows.
+#
+# If the predicted and estimated fidelities differ by more than three of
+# the SWAP test's standard errors (and 0.01 for the model), the program
+# says the calibration has drifted. --calibration takes the predicted
+# monitor from another profile than the noise: trapped-ion gates are
+# better than superconducting ones, so that calibration is optimistic,
+# and the SWAP test, which reads the state, catches it.
+#
+# The predicted monitor needs a noise model as well as a calibration:
+# white noise fits two qubits here, but on three (--qubits 6) the ESP's
+# reading errs by 0.04 by itself, since an error that C undoes into a Z
+# leaves |000> as it was, and the verdict would cry drift. The program
+# stays at two copies of two qubits.
+#
+# The check: the estimated fidelity is within three standard errors and
+# 0.02 (the white-noise model and the test's own noise) of F, under any
+# calibration.
+#
+# qubits: 4 (two copies of two; the code takes qubits/2); runs on: simulator
+# expect: two copies of m = 2 qubits; C: 6 layers of H and CNOTs, then undone
+# expect: true fidelity: F = P(0...0) = 0.8753
+# expect: predicted (calibration, free): ESP = 0.8338, F = 0.8754, error 0.0001
+# expect: ideal (exact purity): purity 0.7819, F = 0.8816, error 0.0064
+# expect: estimated (SWAP test, 2 copies, 4 qubits, 1000 shots): purity 0.8140, F = 0.9004 +- 0.0105, error 0.0251
+# expect: predicted and estimated differ by 0.0250: the calibration holds
+# expect: check: ok
+# args: --noise superconducting --monitor predicted
+# also: --noise superconducting --monitor predicted --calibration trapped-ion
+# also: --noise trapped-ion --monitor predicted
+#! qubits 4
+
+.equ layers, 6
+.equ shots, 1000
+.equ signs, 4096                # (-1)^(pairs reading 11) for each outcome
+
+.data
+model_error:
+    .f64 0.02
+drift_margin:
+    .f64 0.01
+head_fmt:
+    .ascii "two copies of m = %d qubits; C: %d layers of H and CNOTs, then undone\n"
+true_fmt:
+    .ascii "true fidelity: F = P(0...0) = %.4f\n"
+pred_fmt:
+    .ascii "predicted (calibration, free): ESP = %.4f, F = %.4f, error %.4f\n"
+ideal_fmt:
+    .ascii "ideal (exact purity): purity %.4f, F = %.4f, error %.4f\n"
+est_fmt:
+    .ascii "estimated (SWAP test, 2 copies, %d qubits, %d shots): purity %.4f, F = %.4f +- %.4f, error %.4f\n"
+agree_fmt:
+    .ascii "predicted and estimated differ by %.4f: the calibration holds\n"
+drift_fmt:
+    .ascii "predicted and estimated differ by %.4f: the calibration has drifted\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, decayed
+    iqcfg r12                  # 2m qubits
+    ishr r13, r12, 1           # m
+    ildi r14, 1
+    imov r9, r13
+power:
+    iadd r14, r14, r14
+    idec r9
+    jnz power                  # d = 2^m
+    idec r15, r14              # the first m qubits' mask
+    cvtif f15, r14             # d
+    imov r2, r13
+    ildi r3, @layers
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+    call sign_table
+
+# The true fidelity, and the predicted monitor's reading on the same run.
+    call circuit
+    qinfof f12, q0             # ESP
+    ildi r9, 0
+    qobserve h0, q0, prob, r9
+    hreduce realp, h0, f11     # F
+    fmov f1, f11
+    ildi r0, @true_fmt
+    ildi r1, @true_fmt.strlen
+    ecall print_str
+    fldi f1, 1
+    fsub f2, f1, f12
+    fdiv f2, f2, f15
+    fadd f2, f2, f12           # F predicted
+    fmov f10, f2
+    fsub f3, f2, f11
+    call absolute
+    fmov f1, f12
+    ildi r0, @pred_fmt
+    ildi r1, @pred_fmt.strlen
+    ecall print_str
+
+# The ideal monitor: the SWAP test's exact purity.
+    call two_copies
+    qobserve h0, q2
+    ildi r9, @signs
+    hreduce expct, h0, f9      # the table at CMEM[r9]
+    fmov f1, f9
+    call f_of_purity
+    fsub f3, f2, f11
+    call absolute
+    ildi r0, @ideal_fmt
+    ildi r1, @ideal_fmt.strlen
+    ecall print_str
+
+# The estimated monitor: the SWAP test, one outcome a shot.
+    ildi r11, 0
+    fldi f8, 0
+shot:
+    call two_copies
+    qobserve h0, q2, sample
+    hreduce round, h0, r9
+    ildi r7, @signs
+    iadd r7, r7, r9
+    fldx f0, r7
+    fadd f8, f8, f0
+    iinc r11
+    icmpi r11, @shots
+    jlt shot
+    ildi r9, @shots
+    cvtif f9, r9
+    fdiv f1, f8, f9            # the purity
+    fmul f13, f1, f1
+    fldi f0, 1
+    fsub f13, f0, f13
+    fdiv f13, f13, f9
+    fsqrt f13, f13             # its standard error
+    fmov f14, f1
+    call f_of_purity
+    fmov f12, f2               # F estimated
+    fadd f1, f14, f13
+    call f_of_purity
+    fsub f3, f2, f12
+    call absolute
+    fmov f13, f3               # F's standard error
+    fsub f3, f12, f11
+    call absolute
+    fmov f4, f3                # its error
+    fmov f1, f14
+    fmov f2, f12
+    fmov f3, f13
+    imov r2, r12
+    ildi r3, @shots
+    ildi r0, @est_fmt
+    ildi r1, @est_fmt.strlen
+    ecall print_str
+    fldi f0, 3
+    fmul f5, f13, f0           # three standard errors
+    fldm f0, @model_error
+    fadd f0, f5, f0
+    flt r14, f4, f0            # the check
+    fsub f3, f10, f12          # predicted against estimated
+    call absolute
+    fmov f1, f3
+    fldm f0, @drift_margin
+    fadd f0, f5, f0
+    ildi r0, @agree_fmt
+    ildi r1, @agree_fmt.strlen
+    flt r9, f1, f0
+    jif r9, verdict
+    ildi r0, @drift_fmt
+    ildi r1, @drift_fmt.strlen
+verdict:
+    ecall print_str
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r14, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# circuit: q0 = C, then C undone, on m qubits from |0...0>.
+circuit:
+    qprepn q0, zero, r13
+    ildi r5, 0
+forward:
+    qhadm q0, q0, r15
+    ildi r6, 0
+up:
+    iinc r7, r6
+    qcnot q0, q0, r6, r7       # CNOT i -> i + 1
+    imov r6, r7
+    iinc r7
+    icmp r7, r13
+    jlt up
+    iinc r5
+    icmpi r5, @layers
+    jlt forward
+    ildi r5, 0
+backward:
+    idec r6, r13
+down:
+    idec r6
+    iinc r7, r6
+    qcnot q0, q0, r6, r7       # from the last CNOT back
+    icmpi r6, 0
+    jgt down
+    qhadm q0, q0, r15
+    iinc r5
+    icmpi r5, @layers
+    jlt backward
+    ret
+
+# two_copies: q2 = two copies of C's output, after the SWAP test's gates:
+# a CNOT from each qubit of the first copy onto its twin, H on the first.
+two_copies:
+    call circuit
+    qprepn q1, zero, r13       # a placeholder, swapped out at once
+    qxch q1, q0
+    call circuit
+    qtensor q2, q1, q0         # copy A: qubits 0 .. m-1; B: m .. 2m-1
+    ildi r6, 0
+pairs:
+    iadd r7, r6, r13
+    qcnot q2, q2, r6, r7
+    iinc r6
+    icmp r6, r13
+    jlt pairs
+    qhadm q2, q2, r15          # H on copy A
+    ret
+
+# sign_table: signs[k] = (-1)^popcount(a & b) for outcome k = (a, b), a
+# copy A's m bits and b copy B's.
+sign_table:
+    imul r10, r14, r14         # d^2 outcomes
+    ildi r4, 0
+entry:
+    imov r5, r4
+    imov r6, r13
+high:
+    ishr r5, r5, 1
+    idec r6
+    jnz high                   # a
+    iand r6, r4, r15           # b
+    iand r5, r5, r6
+    ildi r7, 0
+    ildi r8, 1
+bits:
+    iand r6, r5, r8
+    ixor r7, r7, r6
+    ishr r5, r5, 1
+    jif r5, bits
+    fldi f0, 1
+    jif r7, minus
+    jmp store
+minus:
+    fldi f0, -1
+store:
+    ildi r6, @signs
+    iadd r6, r6, r4
+    fstrx f0, r6
+    iinc r4
+    icmp r4, r10
+    jlt entry
+    ret
+
+# f_of_purity: f2 = F, from the purity f1 under white noise:
+# F = (1 + sqrt((d - 1)(d P - 1)))/d.
+f_of_purity:
+    fmul f4, f15, f1
+    fldi f5, 1
+    fsub f4, f4, f5
+    fldi f6, 0
+    flt r9, f4, f6
+    jif r9, clamp
+    jmp root
+clamp:
+    fldi f4, 0
+root:
+    fsub f6, f15, f5
+    fmul f4, f4, f6
+    fsqrt f4, f4
+    fadd f4, f4, f5
+    fdiv f2, f4, f15
+    ret
+
+# absolute: f3 = |f3|.
+absolute:
+    fldi f4, 0
+    flt r9, f3, f4
+    jif r9, negate
+    ret
+negate:
+    fsub f3, f4, f3
+    ret
+
+# decayed: noise lowered the purity; the monitors measure it.
+decayed:
+    reti

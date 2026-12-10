@@ -148,6 +148,7 @@ These run with a noise model (`--noise`), or on a QPU, which brings its own.
 | Program | What it shows |
 |---------|---------------|
 | `readout_mitigation.cqam` | each qubit's misread rates from two calibration runs; a GHZ state's populations and correlation corrected by the inverse confusion matrix, as one reduction each |
+| `monitor_comparison.cqam` | three decoherence monitors on one circuit: the calibration's estimate (free), a SWAP test on two copies (shots), the exact purity; with a drifted calibration (`--calibration`) the SWAP test catches the estimate's error |
 | `zero_noise_extrapolation.cqam` | a circuit folded to 3 and 5 times its noise, extrapolated back to none: linear, Richardson and exponential fits, and the noise that decides between them |
 | `depth_decay.cqam` | randomized benchmarking: random Clifford layers and their inverse decay as A p^m + 1/2; p, the gates' error, does not change when the preparation errs |
 
