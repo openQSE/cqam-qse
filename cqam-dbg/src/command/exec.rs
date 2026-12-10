@@ -178,6 +178,11 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             }
             Ok(())
         }
+        Command::Focus(_) if app.line_mode => {
+            Err("There are no panes in line mode: 'info registers' and 'info quantum' \
+                 show what they would"
+                .into())
+        }
         Command::Focus(target) => {
             app.focus = match target {
                 FocusTarget::Code => PaneFocus::Code,
@@ -1010,12 +1015,24 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "Backend changes restart the program. Defaults match cqam-run; settings",
                 "that make a run differ from it (trap ... ignore) are flagged.",
                 "",
-                "Keys: F5=continue F10/Space=step F9=breakpoint at cursor/PC",
-                "      F4=run to cursor Tab=focus (in CODE, Up/Down move the cursor, Esc=PC)",
-                "      Ctrl+R=restart Ctrl+C=quit (or interrupt while running)",
-                "Commands are case-insensitive. Unambiguous prefixes accepted.",
             ];
-            for line in &lines {
+            let keys: &[&str] = if app.line_mode {
+                &["Ctrl+C interrupts a run; Ctrl+D or 'quit' ends the session."]
+            } else {
+                &[
+                    "Keys: F5=continue F10/Space=step F9=breakpoint at cursor/PC",
+                    "      F4=run to cursor Tab=focus (in CODE, Up/Down move the cursor, Esc=PC)",
+                    "      Ctrl+R=restart Ctrl+C=quit (or interrupt while running)",
+                ]
+            };
+            for line in lines
+                .iter()
+                .chain(keys)
+                .chain(&["Commands are case-insensitive. Unambiguous prefixes accepted."])
+            {
+                if app.line_mode && line.starts_with("  focus ") {
+                    continue;
+                }
                 app.add_diagnostic(line.to_string());
             }
         }

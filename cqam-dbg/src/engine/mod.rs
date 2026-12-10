@@ -923,6 +923,12 @@ impl DebuggerEngine {
         lines
     }
 
+    /// End the pending line of program output, if any (see
+    /// [`take_output`](Self::take_output), which leaves it pending).
+    pub fn flush_output(&mut self) -> Option<OutputLine> {
+        self.output.flush(self.cycle_count())
+    }
+
     /// Execute a single instruction with full debugger instrumentation.
     pub fn step_one(&mut self) -> StepResult {
         let stop = |reason| StepResult {

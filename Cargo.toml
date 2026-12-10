@@ -79,6 +79,8 @@ rayon = "1.10"
 reqwest = { version = "0.12", features = ["blocking", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# cqam-dbg's line mode: Ctrl+C interrupts a run. crossterm builds it already.
+signal-hook = "0.3"
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros"] }
 toml = "1"

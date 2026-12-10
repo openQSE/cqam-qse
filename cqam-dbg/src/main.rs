@@ -1,9 +1,10 @@
-//! `cqam-dbg` -- TUI debugger for CQAM programs.
+//! `cqam-dbg` -- debugger for CQAM programs.
 //!
 //! Provides an interactive terminal UI for stepping through CQAM programs,
-//! inspecting registers, quantum state, and setting breakpoints/watchpoints.
+//! inspecting registers, quantum state, and setting breakpoints/watchpoints;
+//! with `--no-tui`, or off a terminal, the same commands at a prompt.
 
-use std::io;
+use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
@@ -18,17 +19,23 @@ use clap::Parser;
 use cqam_as::loader::load_program;
 use cqam_dbg::app::AppState;
 use cqam_dbg::engine::DebuggerEngine;
+use cqam_dbg::line_mode::Session;
 use cqam_run::cli::SimArgs;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Interactive TUI debugger for CQAM programs.
+/// Interactive debugger for CQAM programs.
 #[derive(Parser)]
 #[command(version, about, after_help = AFTER_HELP)]
 struct DbgArgs {
     /// The program: CQAM source (.cqam) or binary (.cqb)
     #[arg(value_name = "FILE")]
     input: String,
+
+    /// Line mode, as gdb: commands at a prompt instead of the panes
+    /// (automatic when stdin or stdout is not a terminal)
+    #[arg(long)]
+    no_tui: bool,
 
     #[command(flatten)]
     sim: SimArgs,
@@ -104,7 +111,9 @@ fn main() {
         }
     };
 
+    let line_mode = cli.no_tui || !io::stdin().is_terminal() || !io::stdout().is_terminal();
     let mut app = AppState::new(engine);
+    app.line_mode = line_mode;
 
     // Add a welcome message to the output buffer.
     app.add_diagnostic(format!(
@@ -114,6 +123,11 @@ fn main() {
     app.report_parse_warnings(&warnings);
     app.note_synthetic_lines();
     app.report_backend();
+    if line_mode {
+        app.add_diagnostic("Type 'help' for commands.".to_string());
+        run_line_mode(app);
+        return;
+    }
     app.add_diagnostic(
         "Type 'help' for commands. Press F10 or Space to step, F5 to continue.".to_string(),
     );
@@ -143,6 +157,28 @@ fn main() {
                 eprintln!("{}", msg);
             }
         }
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Line mode: commands from stdin, a prompt when it is a terminal.
+fn run_line_mode(app: AppState) {
+    let stdin = io::stdin();
+    let prompt = stdin.is_terminal();
+    let mut session = Session::new(app, io::stdout(), io::stderr());
+    // Ctrl+C interrupts a run instead of ending the debugger.
+    if let Err(e) =
+        signal_hook::flag::register(signal_hook::consts::SIGINT, session.interrupt_flag())
+    {
+        eprintln!("warning: Ctrl+C will end the debugger ({})", e);
+    }
+    match session.run(stdin.lock(), prompt) {
+        Ok(()) => {}
+        // The reader of our output has gone (`| head`): nothing to tell it.
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {}
         Err(e) => {
             eprintln!("Error: {}", e);
             std::process::exit(1);

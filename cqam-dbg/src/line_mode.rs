@@ -1,0 +1,153 @@
+//! Line mode (`--no-tui`): the debugger at a prompt, as gdb is.
+//!
+//! The commands, the engine and the messages are the TUI's: a command line
+//! goes through [`AppState::run_command`], a run it starts goes on until it
+//! stops, and what the command added to the output buffer is printed: the
+//! program's output to the stream it wrote, the debugger's messages to
+//! stdout and its errors to stderr. When the PC has moved, a line says
+//! where execution stands:
+//!
+//! ```text
+//! ** Breakpoint 1 hit at PC 0x0004 **
+//! => 0004 <loop+1>  line 12  iadd r2, r2, r3
+//! ```
+
+use std::io::{self, BufRead, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::app::{AppState, ExecState};
+use crate::ecall::OutputSource;
+use crate::format::listing::code_line;
+
+/// A line-mode session: the debugger's state, and where its text goes.
+pub struct Session<O: Write, E: Write> {
+    app: AppState,
+    out: O,
+    err: E,
+    /// The output buffer's lines printed so far.
+    shown: usize,
+    /// Set to interrupt a run (by SIGINT, in the binary).
+    interrupt: Arc<AtomicBool>,
+}
+
+impl<O: Write, E: Write> Session<O, E> {
+    /// A session over `app`, printing to `out` and `err`.
+    pub fn new(mut app: AppState, out: O, err: E) -> Self {
+        app.line_mode = true;
+        Self { app, out, err, shown: 0, interrupt: Arc::new(AtomicBool::new(false)) }
+    }
+
+    /// The debugger's state.
+    pub fn app(&self) -> &AppState {
+        &self.app
+    }
+
+    /// The debugger's state, to change.
+    pub fn app_mut(&mut self) -> &mut AppState {
+        &mut self.app
+    }
+
+    /// The flag that interrupts a run: set it (from a signal handler or
+    /// another thread) and the run stops before its next batch.
+    pub fn interrupt_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.interrupt)
+    }
+
+    /// The streams the session printed to.
+    pub fn into_outputs(self) -> (O, E) {
+        (self.out, self.err)
+    }
+
+    /// Read and run commands until `quit` or the end of `input`. With
+    /// `prompt` (stdin is a terminal), `(cqam-dbg) ` asks for each line.
+    pub fn run(&mut self, mut input: impl BufRead, prompt: bool) -> io::Result<()> {
+        self.show_output()?;
+        self.show_location()?;
+        let mut line = String::new();
+        loop {
+            if prompt {
+                write!(self.out, "(cqam-dbg) ")?;
+                self.out.flush()?;
+            }
+            line.clear();
+            if input.read_line(&mut line)? == 0 {
+                if prompt {
+                    // End the prompt's line, as the shell would after Ctrl+D.
+                    writeln!(self.out)?;
+                }
+                return Ok(());
+            }
+            // A Ctrl+C typed at the prompt interrupts nothing.
+            self.interrupt.store(false, Ordering::Relaxed);
+            if !self.command(line.trim())? {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Run one command line, and the run it starts until that stops.
+    /// `Ok(false)` once the session should end (`quit`).
+    pub fn command(&mut self, line: &str) -> io::Result<bool> {
+        let before = self.position();
+        self.app.run_command(line);
+        self.show_output()?;
+        while matches!(self.app.execution_state, ExecState::Running) {
+            if self.interrupt.swap(false, Ordering::Relaxed) {
+                self.app.interrupt();
+            } else {
+                self.app.tick();
+            }
+            self.show_output()?;
+        }
+        if self.position() != before {
+            self.app.end_output_line();
+            self.show_output()?;
+            self.show_location()?;
+        }
+        Ok(!self.app.should_quit)
+    }
+
+    /// Where execution stands: the cycle, the shown thread and its PC. A
+    /// command that changes it gets a location line.
+    fn position(&self) -> (usize, u16, usize) {
+        let engine = &self.app.engine;
+        (engine.cycle_count(), engine.selected_thread(), engine.view_pc())
+    }
+
+    /// Print what the output buffer gained since the last call. A line for
+    /// stderr first sends what stdout holds, so the two keep their order
+    /// on a terminal.
+    fn show_output(&mut self) -> io::Result<()> {
+        for line in &self.app.output_buffer[self.shown..] {
+            match line.source {
+                OutputSource::Ecall | OutputSource::Debugger => {
+                    writeln!(self.out, "{}", line.text)?
+                }
+                OutputSource::EcallStderr | OutputSource::Error => {
+                    self.out.flush()?;
+                    writeln!(self.err, "{}", line.text)?;
+                    self.err.flush()?;
+                }
+            }
+        }
+        self.shown = self.app.output_buffer.len();
+        self.out.flush()
+    }
+
+    /// The instruction at the PC of the shown thread, while execution is
+    /// stopped (not once the program has ended).
+    fn show_location(&mut self) -> io::Result<()> {
+        if !matches!(self.app.execution_state, ExecState::Stopped) {
+            return Ok(());
+        }
+        let engine = &self.app.engine;
+        if let Some(line) = code_line(engine, engine.view_pc(), "=>") {
+            match engine.selected_thread() {
+                0 => writeln!(self.out, "{}", line)?,
+                thread => writeln!(self.out, "[thread {}] {}", thread, line)?,
+            }
+        }
+        self.out.flush()
+    }
+}

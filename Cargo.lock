@@ -403,6 +403,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "serde",
+ "signal-hook",
  "toml",
 ]
 

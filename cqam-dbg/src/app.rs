@@ -135,6 +135,9 @@ pub struct AppState {
     /// CODE pane cursor, moved with the arrow keys while CODE has focus.
     /// `None` follows the PC. F9 and F4 act on it.
     pub code_cursor: Option<usize>,
+    /// Line mode (`--no-tui`): no panes, and program output not ended by a
+    /// newline is shown when execution stops.
+    pub line_mode: bool,
     /// Largest useful STATE / QUANTUM scroll offsets, as of the last draw.
     pub state_scroll_max: Cell<usize>,
     pub quantum_scroll_max: Cell<usize>,
@@ -165,6 +168,7 @@ impl AppState {
             run_goal: RunGoal::Unbounded,
             waiting: None,
             code_cursor: None,
+            line_mode: false,
             state_scroll_max: Cell::new(0),
             quantum_scroll_max: Cell::new(0),
             quantum_view: RefCell::new(None),
@@ -326,6 +330,16 @@ impl AppState {
     /// Move new program output from the engine into the output buffer.
     pub fn drain_ecall_output(&mut self) {
         for line in self.engine.take_output() {
+            self.push_output(line);
+        }
+    }
+
+    /// Move program output into the output buffer, ending a line the
+    /// program has not ended yet (line mode, when execution stops: a
+    /// prompt the program printed would stay hidden).
+    pub fn end_output_line(&mut self) {
+        self.drain_ecall_output();
+        if let Some(line) = self.engine.flush_output() {
             self.push_output(line);
         }
     }
@@ -557,6 +571,9 @@ impl AppState {
     pub fn interrupt(&mut self) {
         if matches!(self.execution_state, ExecState::Running) {
             self.execution_state = ExecState::Stopped;
+            if self.line_mode {
+                self.end_output_line();
+            }
             let waiting = self.waiting.take().map(|w| format!(": {}", w)).unwrap_or_default();
             self.add_diagnostic(format!(
                 "** Interrupted at PC 0x{:04X}{} **",
@@ -653,6 +670,9 @@ impl AppState {
 
     /// Handle a stop reason from the engine.
     pub fn handle_stop_reason(&mut self, reason: StopReason) {
+        if self.line_mode {
+            self.end_output_line();
+        }
         match reason {
             StopReason::Breakpoint(id) => {
                 let pc = self.engine.ctx().pc;
@@ -974,8 +994,12 @@ impl AppState {
     pub fn note_synthetic_lines(&mut self) {
         if self.engine.synthetic_lines() {
             self.add_diagnostic(
-                "No source line info: using listing lines (line N = Nth entry in CODE pane)"
-                    .to_string(),
+                if self.line_mode {
+                    "No source line info: using listing lines (line N = Nth listing entry)"
+                } else {
+                    "No source line info: using listing lines (line N = Nth entry in CODE pane)"
+                }
+                .to_string(),
             );
         }
     }
