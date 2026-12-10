@@ -2,7 +2,7 @@
 //! in-memory streams, as a pipe drives the binary.
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use cqam_as::loader::load_program;
@@ -40,6 +40,18 @@ loop:
 
 type Buffers = Session<Vec<u8>, Vec<u8>>;
 
+/// Write `src` to a file of its own, named after `name`: tests run in
+/// parallel, and one writing a file another is loading would hand it a
+/// truncated program.
+fn write_program(name: &str, src: &str) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("cqam-dbg-line-mode-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{}-{}", NEXT.fetch_add(1, Ordering::Relaxed), name));
+    std::fs::write(&path, src).unwrap();
+    path
+}
+
 /// A session on `src`, written to `name` in a directory of this test
 /// process's own.
 fn session(name: &str, src: &str) -> Buffers {
@@ -50,10 +62,7 @@ fn session(name: &str, src: &str) -> Buffers {
 
 /// [`session`] with `config`.
 fn session_with(name: &str, src: &str, config: SimConfig) -> Buffers {
-    let dir = std::env::temp_dir().join(format!("cqam-dbg-line-mode-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(name);
-    std::fs::write(&path, src).unwrap();
+    let path = write_program(name, src);
     let parsed = load_program(path.to_str().unwrap()).unwrap();
     let engine = DebuggerEngine::from_parsed(parsed, PathBuf::from(&path), config).unwrap();
     Session::new(AppState::new(engine), Vec::new(), Vec::new())
@@ -251,10 +260,7 @@ fn displays_print_after_every_stop() {
 #[test]
 fn displays_show_in_the_tui_output_too() {
     let mut app = AppState::new({
-        let dir = std::env::temp_dir().join(format!("cqam-dbg-line-mode-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("count-tui.cqam");
-        std::fs::write(&path, COUNT).unwrap();
+        let path = write_program("count.cqam", COUNT);
         let parsed = load_program(path.to_str().unwrap()).unwrap();
         DebuggerEngine::from_parsed(parsed, path, SimConfig::default()).unwrap()
     });
