@@ -18,6 +18,14 @@ fn round_trips(transfers: u32) -> String {
     )
 }
 
+/// One round trip of a register of `qubits` qubits.
+fn round_trip_of(qubits: u32) -> String {
+    format!(
+        "ildi r1, {qubits}\nqprepn q0, zero, r1\nqstore q0, 0\nqload q0, 0\nqobserve h0, q0\n\
+         halt\n"
+    )
+}
+
 /// Run `source` under the photonic profile with fusions that succeed with
 /// probability `p`, and a budget of `budget` pairs.
 fn run(source: &str, p: f64, budget: u32) -> (ExecutionContext, Result<(), String>) {
@@ -50,6 +58,20 @@ fn failed_fusions_cost_pairs_too() {
     let (ctx, result) = run(&round_trips(200), 1.0, 100_000);
     result.unwrap();
     assert_eq!(100_000 - ctx.bell_pair_budget, 200);
+}
+
+#[test]
+fn a_register_takes_a_pair_a_qubit() {
+    // Teleportation sends each qubit on its own pair: 3 qubits there and
+    // back take 6.
+    let (ctx, result) = run(&round_trip_of(3), 1.0, 100);
+    result.unwrap();
+    assert_eq!(100 - ctx.bell_pair_budget, 6);
+    assert_eq!((ctx.bell_pairs.transfers, ctx.bell_pairs.pairs), (2, 6));
+    // A budget for one qubit's worth does not move three.
+    let (_, result) = run(&round_trip_of(3), 1.0, 2);
+    let err = result.expect_err("exhausted");
+    assert!(err.contains("Bell pair budget exhausted during QSTORE"), "{err}");
 }
 
 #[test]

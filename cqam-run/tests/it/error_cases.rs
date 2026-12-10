@@ -382,23 +382,24 @@ fn test_clone_state_unevolved_succeeds() {
 // Test 9: Bell pair budget exhaustion
 // =============================================================================
 
-/// With `bell_pair_budget = 1`, the first QSTORE consumes the only available
-/// Bell pair (budget goes to 0). The subsequent QLOAD finds budget = 0 and
-/// returns `CqamError::BellPairExhausted { instruction: "QLOAD" }`.
+/// With `bell_pair_budget = 2`, the first QSTORE of a 2-qubit register
+/// consumes both Bell pairs, one a qubit (budget goes to 0). The subsequent
+/// QLOAD finds budget = 0 and returns
+/// `CqamError::BellPairExhausted { instruction: "QLOAD" }`.
 ///
 /// The VM logic in qop.rs is:
 ///   - QSTORE: check `ctx.bell_pair_budget == 0 && ctx.config.bell_pair_budget != 0`
 ///   - If false, decrement and proceed.
 ///   - QLOAD: same check.
 ///
-/// With budget=1: QSTORE decrements to 0 (succeeds), QLOAD sees 0 → error.
+/// With budget=2: QSTORE decrements to 0 (succeeds), QLOAD sees 0 → error.
 #[test]
 fn test_bell_pair_budget_exhaustion_at_qload() {
-    // budget=1: QSTORE uses it (success), QLOAD has none left (error)
-    let config = mock_qpu_config_with_bell_budget(1);
+    // budget=2: QSTORE uses it (success), QLOAD has none left (error)
+    let config = mock_qpu_config_with_bell_budget(2);
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
-        Instruction::QStore { src_q: 0, addr: 0 }, // uses 1 bell pair (0 remaining)
+        Instruction::QStore { src_q: 0, addr: 0 }, // 2 qubits: 2 bell pairs (0 remaining)
         Instruction::QLoad { dst_q: 1, addr: 0 },  // budget exhausted -> error
         Instruction::Halt,
     ];
@@ -642,7 +643,7 @@ fn test_out_of_range_qubit_returns_error() {
 /// To get BellPairExhausted at QSTORE, we need the runtime counter to have
 /// decremented to 0, which requires a finite budget that is already used up.
 ///
-/// This tests with budget=1 and verifies QSTORE itself succeeds (it is QLOAD
+/// This tests with budget=2 and verifies QSTORE itself succeeds (it is QLOAD
 /// that fails — see test_bell_pair_budget_exhaustion_at_qload above).
 /// A separate test verifies the QSTORE path by using budget=0 at the VM level.
 ///
@@ -656,12 +657,12 @@ fn test_out_of_range_qubit_returns_error() {
 /// The following test confirms this two-step exhaustion scenario.
 #[test]
 fn test_bell_pair_exhaustion_at_second_qstore() {
-    // budget=1: first QSTORE succeeds (1->0), second QSTORE sees budget=0 -> error
-    let config = mock_qpu_config_with_bell_budget(1);
+    // budget=2: first QSTORE of 2 qubits succeeds (2->0), second sees 0 -> error
+    let config = mock_qpu_config_with_bell_budget(2);
     let program = vec![
         Instruction::QPrep { dst: 0, dist: DistId::Zero },
         Instruction::QPrep { dst: 1, dist: DistId::Zero },
-        Instruction::QStore { src_q: 0, addr: 0 }, // uses 1 bell pair (0 remaining)
+        Instruction::QStore { src_q: 0, addr: 0 }, // 2 qubits: 2 bell pairs (0 remaining)
         Instruction::QStore { src_q: 1, addr: 1 }, // budget=0 -> BellPairExhausted
         Instruction::Halt,
     ];

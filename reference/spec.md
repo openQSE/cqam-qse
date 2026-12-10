@@ -49,9 +49,9 @@ Design philosophy:
 
 CMEM is accessed by `ildm`, `istr`, `fldm`, `fstr`, `zldm`, `zstr` and their
 register-indirect variants (`ildx`, `istrx`, `fldx`, `fstrx`, `zldx`, `zstrx`).
-QMEM is accessed by `qload` and `qstore`. Both operations consume a Bell pair from
-`bell_pair_budget` (see section 2.5), or more where sharing one is a heralded
-event that can fail. The state exists in exactly one location
+QMEM is accessed by `qload` and `qstore`. Both operations consume a Bell pair
+for each qubit of the register from `bell_pair_budget` (see section 2.5), or
+more where sharing one is a heralded event that can fail. The state exists in exactly one location
 before and after each operation.
 
 ### 2.4 Call Stack
@@ -64,11 +64,13 @@ before and after each operation.
 ### 2.5 Bell Pair Budget
 
 - Type: `u32` (counter on ExecutionContext, initialized from VmConfig)
-- Each `qstore` or `qload` consumes one Bell pair (decrements by 1), or, where
+- Each `qstore` or `qload` of an n-qubit register consumes n Bell pairs
+  (decrements by n): teleportation sends each qubit on its own pair. Where
   sharing a pair is a heralded event that can fail (photonic fusion,
-  `NoiseModel::bell_pair_success`), one per attempt until one succeeds
-  (`QuantumBackend::share_bell_pair`): a geometric number, 1/p on average.
-- Default value: 256 (one Bell pair per QMEM slot).
+  `NoiseModel::bell_pair_success`), each qubit's pair costs one per attempt
+  until one succeeds (`QuantumBackend::share_bell_pair`): a geometric
+  number, 1/p on average.
+- Default value: 256.
 - A budget of 0 means unlimited: no budget check is performed.
 - When the budget is non-zero and cannot pay for a transfer's attempts, the
   `qstore` or `qload` sets `psw.int_quantum_err = true` and fails with
@@ -1245,16 +1247,16 @@ slot is NULL, the VM raises `CqamError::UninitializedRegister`.
 
 **Quantum Store -- Teleportation (`qstore`):**
 ```
-    Q[src] != NULL     BPB_cfg = 0 (unlimited)  or  BPB > 0
-    handle = Q[src]
+    Q[src] != NULL     BPB_cfg = 0 (unlimited)  or  BPB >= n
+    handle = Q[src]     n = qubits(handle)
   -------------------------------------------------------
   sigma --qstore(src_q, addr)-->
     sigma[QMEM[addr] := handle,
           Q[src_q]   := NULL,
-          BPB        := if BPB_cfg = 0 then BPB else BPB - 1,
+          BPB        := if BPB_cfg = 0 then BPB else BPB - n,
           PC         := PC + 1]
 
-    Q[src] != NULL     BPB_cfg > 0     BPB = 0  (budget used up)
+    Q[src] != NULL     BPB_cfg > 0     BPB < n  (budget used up)
   -------------------------------------------------------
   sigma --qstore(src_q, addr)--> sigma[PSW.int_quantum_err := true]
     => CqamError::BellPairExhausted { instruction: "QSTORE" }  (stops the program)
@@ -1266,16 +1268,16 @@ is applied to QMEM[addr] after the move.
 
 **Quantum Load -- Teleportation (`qload`):**
 ```
-    QMEM[addr] != NULL     BPB_cfg = 0 (unlimited)  or  BPB > 0
-    handle = QMEM[addr]
+    QMEM[addr] != NULL     BPB_cfg = 0 (unlimited)  or  BPB >= n
+    handle = QMEM[addr]     n = qubits(handle)
   -------------------------------------------------------
   sigma --qload(dst_q, addr)-->
     sigma[Q[dst_q]   := handle,
           QMEM[addr] := NULL,
-          BPB        := if BPB_cfg = 0 then BPB else BPB - 1,
+          BPB        := if BPB_cfg = 0 then BPB else BPB - n,
           PC         := PC + 1]
 
-    QMEM[addr] != NULL     BPB_cfg > 0     BPB = 0  (budget used up)
+    QMEM[addr] != NULL     BPB_cfg > 0     BPB < n  (budget used up)
   -------------------------------------------------------
   sigma --qload(dst_q, addr)--> sigma[PSW.int_quantum_err := true]
     => CqamError::BellPairExhausted { instruction: "QLOAD" }  (stops the program)
@@ -1284,7 +1286,8 @@ is applied to QMEM[addr] after the move.
 Note: QMEM[addr] is consumed; the state moves to Q[dst_q]. Teleportation noise
 is applied in the same way as for `qstore`. A `qstore` followed by a `qload` is a
 move round-trip: the state returns to the Q register file, but two Bell pairs
-have been consumed and noise has been applied twice (once per operation).
+a qubit have been consumed and noise has been applied twice (once per
+operation).
 
 **Quantum Kernel with Float Context (`qkernelf`):**
 ```

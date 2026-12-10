@@ -16,10 +16,11 @@
 # two of them, which two links make at once. Level L > 1 distils two
 # level L - 1 pairs, made one after the other: the first waits in
 # quantum memory (qstore to slot L, then qload; each teleportation costs
-# a Bell pair from the run's budget, 256 by default) while the second is
-# made, failures and all. The program makes 40, 20 and 8 pairs at levels
-# 1, 2 and 3 and prints their fidelity, the success rate and the level-0
-# pairs each took, against the recurrence: 2 / N times the level below's.
+# a Bell pair a qubit, two for a pair, from the run's budget, 256 by
+# default) while the second is made, failures and all. The program makes
+# 40, 20 and 6 pairs at levels 1, 2 and 3 and prints their fidelity, the
+# success rate and the level-0 pairs each took, against the recurrence:
+# 2 / N times the level below's.
 #
 # A waiting pair decays. If memory noise leaves a fraction x of each of
 # its coefficients' distance from the maximally mixed 1/4 (depolarizing,
@@ -41,9 +42,9 @@
 # expect: level 0: Werner pairs of fidelity 0.75; level 1 from two at once, levels 2 and 3 through memory
 # expect: level 1, 40 pairs: fidelity 0.7885 (recurrence 0.7885), success 0.800 (0.722), level-0 pairs 2.50 (2.77), Bell pairs to memory 0.00
 # expect: beats level 0 while a pair waiting for its partner keeps x > 0.857 of its fidelity above 1/4: a wait under 0.154 t_mem
-# expect: level 2, 20 pairs: fidelity 0.9024 (recurrence 0.9024), success 0.625 (0.689), level-0 pairs 9.40 (8.03), Bell pairs to memory 3.20
+# expect: level 2, 20 pairs: fidelity 0.9024 (recurrence 0.9024), success 0.625 (0.689), level-0 pairs 9.40 (8.03), Bell pairs to memory 6.40
 # expect: beats level 1 while a pair waiting for its partner keeps x > 0.710 of its fidelity above 1/4: a wait under 0.342 t_mem
-# expect: level 3, 8 pairs: fidelity 0.9700 (recurrence 0.9700), success 1.000 (0.840), level-0 pairs 16.50 (19.14), Bell pairs to memory 8.50
+# expect: level 3, 6 pairs: fidelity 0.9700 (recurrence 0.9700), success 1.000 (0.840), level-0 pairs 18.00 (19.14), Bell pairs to memory 18.00
 # expect: beats level 2 while a pair waiting for its partner keeps x > 0.797 of its fidelity above 1/4: a wait under 0.227 t_mem
 # expect: check: ok
 # also: --noise trapped-ion
@@ -54,7 +55,7 @@
 
 .data
 trials:                         # pairs made at levels 1, 2, 3 (within the Bell budget)
-    .i64 40, 20, 8
+    .i64 40, 20, 6
 werner:                         # weight, dimension, amplitudes: Phi+, Phi-, Psi+, Psi-
     .f64 0.75
     .i64 4
@@ -202,8 +203,9 @@ lost:
     jmp again
 
 # store, load: QMEM slot r4 (levels 2 and 3), by teleportation: a Bell
-# pair each.
+# pair for each of the pair's two qubits.
 store:
+    iinc r13
     iinc r13
     icmpi r4, 2
     jgt store3
@@ -213,6 +215,7 @@ store3:
     qstore q0, 3
     ret
 load:
+    iinc r13
     iinc r13
     icmpi r4, 2
     jgt load3

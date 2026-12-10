@@ -249,7 +249,7 @@ fn execute<B: QuantumBackend + ?Sized>(
             let handle = ctx.qmem.take(*addr).ok_or(CqamError::EmptyQMemSlot { addr: *addr })?;
 
             // Spend the Bell pairs; on failure the state stays in QMEM.
-            if let Err(e) = spend_bell_pairs(ctx, backend, "QLOAD") {
+            if let Err(e) = spend_bell_pairs(ctx, backend, handle, "QLOAD") {
                 ctx.qmem.store(*addr, handle);
                 return Err(e);
             }
@@ -279,7 +279,7 @@ fn execute<B: QuantumBackend + ?Sized>(
             // Teleportation semantics: MOVE from Q[src] to QMEM[addr] (consumes source)
             let handle = require_qreg(ctx, *src_q)?;
 
-            spend_bell_pairs(ctx, backend, "QSTORE")?;
+            spend_bell_pairs(ctx, backend, handle, "QSTORE")?;
 
             // Release old QMEM occupant if any
             if let Some(old) = ctx.qmem.take(*addr) {
@@ -860,14 +860,16 @@ fn prep_qreg<B: QuantumBackend + ?Sized>(
     Ok(())
 }
 
-/// Spend the Bell pairs of one teleportation (`qstore`, `qload`): every
-/// attempt the backend took to share one
-/// ([`QuantumBackend::share_bell_pair`]), from the budget (0: unlimited).
+/// Spend the Bell pairs of one teleportation (`qstore`, `qload`) of the
+/// register `handle`: one a qubit, each every attempt the backend took to
+/// share it ([`QuantumBackend::share_bell_pair`]), from the budget (0:
+/// unlimited).
 /// A budget that cannot pay for them raises the quantum error interrupt
 /// and fails with `BellPairExhausted`.
 fn spend_bell_pairs<B: QuantumBackend + ?Sized>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
+    handle: QRegHandle,
     instruction: &str,
 ) -> Result<(), CqamError> {
     let exhausted = |ctx: &mut ExecutionContext| {
@@ -879,7 +881,11 @@ fn spend_bell_pairs<B: QuantumBackend + ?Sized>(
     if limited && ctx.bell_pair_budget == 0 {
         return exhausted(ctx);
     }
-    let attempts = backend.share_bell_pair()?;
+    // Teleportation sends a qubit on a pair: a register takes one a qubit.
+    let mut attempts = 0u32;
+    for _ in 0..backend.num_qubits(handle)? {
+        attempts = attempts.saturating_add(backend.share_bell_pair()?);
+    }
     if limited {
         if ctx.bell_pair_budget < attempts {
             return exhausted(ctx);

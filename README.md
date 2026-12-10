@@ -63,7 +63,7 @@ The full lifecycle of a hybrid computation in CQAM:
 5. **Structural operations.** `qptrace` computes the partial trace over
    subsystem B, producing a reduced density matrix. `qreset` resets a single
    qubit to |0>. `qstore` and `qload` move quantum state to and from QMEM via
-   quantum teleportation (each operation consumes the source and one Bell pair).
+   quantum teleportation (each operation consumes the source and one Bell pair a qubit).
    `qinfo` reads what the program alone says about a register: which qubits
    may be entangled with a given one, and which are in a basis state the
    program determines, with their values; `qinfof` reads its decoherence
