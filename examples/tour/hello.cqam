@@ -5,8 +5,8 @@
 # The program greets, prints the powers of two up to 2^10 from a loop,
 # in columns, spells a word one character at a time from memory, computes
 # pi as 4 atan(1), and checks that (e^(i pi/4))^8 = 1 in complex
-# arithmetic, printed exactly (%g, which takes an exponent for the tiny
-# imaginary part that rounding leaves) and to three digits (%.3c).
+# arithmetic, printed exactly (%{z1:g}, which takes an exponent for the tiny
+# imaginary part that rounding leaves) and to three digits (%{z1:.3}).
 # It prints its verdict, and exits with status 1 if the check failed.
 #
 # runs on: simulator, qpu (no quantum instructions)
