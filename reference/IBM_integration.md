@@ -381,7 +381,9 @@ device's calibration when there is any:
    Rz rotations merge (an Rz by a multiple of 2π vanishes).
 5. **Cache**: compiled circuits are cached by the exact program, parameter
    values included, and by the calibration's two-qubit errors that routing
-   weighed, so running the same program again skips compilation.
+   weighed, so running the same program again skips compilation. The
+   threads `hfork` starts share the cache: a circuit one compiled, the
+   others find.
 
 **Step 6 — Convert `native_ir::Circuit` to `QkCircuit`.**
 

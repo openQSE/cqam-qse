@@ -619,15 +619,12 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
         backend.set_qpu_cache_limits(CacheLimits::OFF);
     }
     let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
-    let compiled = backend.compile_metrics();
+    // Every thread's lookups: hfork workers' backends share the cache.
+    let (stats, compile_secs) = backend.shared_compile_stats();
     result.caches.push(CacheUse {
         name: "compiled circuits",
-        stats: CacheStats {
-            hits: compiled.cache_hits,
-            misses: compiled.cache_misses,
-            evictions: compiled.cache_evictions,
-        },
-        detail: Some(format!("{:.3} s compiling", compiled.compile_secs)),
+        stats,
+        detail: Some(format!("{compile_secs:.3} s compiling")),
     });
     if let Some((name, stats)) = backend.qpu_cache_stats() {
         result.caches.push(CacheUse { name, stats, detail: None });

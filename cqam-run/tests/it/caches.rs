@@ -173,3 +173,52 @@ fn a_repeated_qcustom_matrix_is_checked_once() {
     assert_eq!(cached, uncached);
     assert!(cached.contains("|11>"), "{cached}");
 }
+
+/// THRICE on four threads.
+const THRICE_ON_FOUR_THREADS: &str = "\
+#! threads 4
+    hfork
+    ildi r5, 0
+again:
+    qprep q0, uniform
+    qobserve h0, q0
+    ildi r0, 0
+    ildi r1, 0
+    ecall print_hist
+    iinc r5
+    icmpi r5, 3
+    jlt again
+    hmerge
+    halt
+";
+
+/// The hits and misses `--verbose` prints for the cache named `name`.
+fn counts(stderr: &str, name: &str) -> (u64, u64) {
+    let line = stderr
+        .lines()
+        .find(|l| l.starts_with(&format!("Cache of {name}: ")))
+        .unwrap_or_else(|| panic!("no line for {name}: {stderr}"));
+    let number = |word: &str| -> u64 {
+        let words: Vec<&str> = line.split([' ', ',', ';']).filter(|w| !w.is_empty()).collect();
+        let at = words.iter().position(|w| w.starts_with(word)).unwrap();
+        words[at - 1].parse().unwrap()
+    };
+    (number("hit"), number("miss"))
+}
+
+/// The threads' backends share the compiled circuits: the counts are all
+/// the threads', and a thread compiles the circuit only if it looked
+/// before any other had compiled it. The output is the same without.
+#[test]
+fn threads_share_the_compiled_circuits() {
+    let args = ["--backend", "mock", "--seed", "1", "--verbose"];
+    let (status, cached, stderr) = run(THRICE_ON_FOUR_THREADS, &args);
+    assert_eq!(status, Some(0), "{stderr}");
+    let (hits, misses) = counts(&stderr, "compiled circuits");
+    assert_eq!(hits + misses, 12, "{stderr}");
+    assert!((1..=4).contains(&misses), "{stderr}");
+    let (status, uncached, stderr) =
+        run(THRICE_ON_FOUR_THREADS, &[&args[..], &["--no-cache"]].concat());
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(cached, uncached);
+}

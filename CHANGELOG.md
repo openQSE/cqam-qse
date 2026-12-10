@@ -40,6 +40,11 @@ change here; a patch release (0.x.y) changes none of them.
   simulation would give. `hfork` workers share the cache. A program that
   runs a circuit shot by shot gains most: `amplitude_estimation` at 6
   qubits took 28 s and takes 1.8 s; `simon`, 38 s and 7.6 s.
+- The threads `hfork` starts share the compiled-circuit cache: a circuit
+  one thread compiled, the others find, where each worker's backend began
+  with an empty cache. `parallel_shots` on four threads compiles 4
+  circuits instead of 4000. `--verbose` counts every thread's lookups
+  (it counted thread 0's).
 
 ### Fixed
 
@@ -71,6 +76,10 @@ change here; a patch release (0.x.y) changes none of them.
   for its cache of `qcustom` matrices found unitary
   (`backend::UNITARY_CHECK_CACHE`); `configure_sim_backend` turns it off
   under `SimConfig::no_cache`.
+- A clone of a `CompilationPipeline` shares its cache (it began empty);
+  `set_passes` gives the pipeline a cache of its own.
+  `CompilationPipeline::shared_cache_stats` and `shared_compile_secs`,
+  and `CircuitBackend::shared_compile_stats`, count every sharer's.
 
 ## 0.2.0 (2026-12-10)
 

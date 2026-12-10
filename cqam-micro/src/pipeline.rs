@@ -8,9 +8,10 @@ use crate::cache::{ProgramKey, calibration_bits, program_key};
 use crate::error::MicroError;
 use crate::pass::{OptLevel, PassContext, PassManager};
 use cqam_core::circuit_ir;
-use cqam_core::lru::{CacheLimits, Lru, MIB};
+use cqam_core::lru::{CacheLimits, CacheStats, Lru, MIB};
 use cqam_core::native_ir::{self, Circuit, NativeGateSet};
 use cqam_qpu::traits::{CalibrationData, ConnectivityGraph, QpuMetrics};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 /// The byte limit of a pipeline's circuit cache.
@@ -20,8 +21,29 @@ pub struct CompilationPipeline {
     gate_set: NativeGateSet,
     connectivity: ConnectivityGraph,
     passes: PassManager,
-    cache: Lru<ProgramKey, Circuit>,
+    /// Shared with the pipeline's clones (`hfork` workers' backends').
+    cache: Arc<Mutex<SharedCache>>,
     metrics: QpuMetrics,
+}
+
+/// The circuits a pipeline and its clones compiled, and the time they all
+/// spent compiling. It is not locked while compiling: two clones that miss
+/// the same program both compile it, to the same circuit.
+struct SharedCache {
+    circuits: Lru<ProgramKey, Circuit>,
+    compile_secs: f64,
+}
+
+impl SharedCache {
+    fn new(limits: CacheLimits) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self { circuits: Lru::new(limits), compile_secs: 0.0 }))
+    }
+}
+
+/// The cache. A panic elsewhere leaves it consistent: every change to it
+/// is a single call.
+fn lock(cache: &Mutex<SharedCache>) -> MutexGuard<'_, SharedCache> {
+    cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl CompilationPipeline {
@@ -37,20 +59,33 @@ impl CompilationPipeline {
             gate_set,
             connectivity,
             passes: PassManager::default(),
-            cache: Lru::new(CacheLimits::new(cache_capacity, CIRCUIT_CACHE_BYTES)),
+            cache: SharedCache::new(CacheLimits::new(cache_capacity, CIRCUIT_CACHE_BYTES)),
             metrics: QpuMetrics::default(),
         }
     }
 
     /// Bound the circuit cache by `limits` from now on
-    /// ([`CacheLimits::OFF`]: compile every program anew).
+    /// ([`CacheLimits::OFF`]: compile every program anew). The clones
+    /// sharing the cache share the limits.
     pub fn set_cache_limits(&mut self, limits: CacheLimits) {
-        self.cache.set_limits(limits);
+        lock(&self.cache).circuits.set_limits(limits);
     }
 
     /// The circuit cache's limits.
     pub fn cache_limits(&self) -> CacheLimits {
-        self.cache.limits()
+        lock(&self.cache).circuits.limits()
+    }
+
+    /// What the circuit cache did, for this pipeline and every clone
+    /// sharing it; [`Self::metrics`] counts this pipeline's alone.
+    pub fn shared_cache_stats(&self) -> CacheStats {
+        lock(&self.cache).circuits.stats()
+    }
+
+    /// The seconds this pipeline and every clone sharing its cache spent
+    /// compiling.
+    pub fn shared_compile_secs(&self) -> f64 {
+        lock(&self.cache).compile_secs
     }
 
     /// The passes the pipeline runs.
@@ -58,11 +93,12 @@ impl CompilationPipeline {
         &self.passes
     }
 
-    /// Run `passes` from now on. The cache is emptied, since it holds
-    /// circuits the old passes compiled.
+    /// Run `passes` from now on, with a cache of the pipeline's own,
+    /// empty: the old one holds circuits the old passes compiled, and the
+    /// clones made before keep it.
     pub fn set_passes(&mut self, passes: PassManager) {
         self.passes = passes;
-        self.cache.clear();
+        self.cache = SharedCache::new(self.cache_limits());
     }
 
     /// Run the passes of `level` from now on (see [`Self::set_passes`]).
@@ -81,10 +117,11 @@ impl CompilationPipeline {
         let key = program_key(program, calibration_key.as_deref());
 
         // 2. Check cache
-        if let Some(cached) = self.cache.get(&key) {
+        let cached = lock(&self.cache).circuits.get(&key).cloned();
+        if let Some(cached) = cached {
             self.metrics.cache_hits += 1;
             self.metrics.compilations += 1;
-            return Ok(cached.clone());
+            return Ok(cached);
         }
         self.metrics.cache_misses += 1;
 
@@ -93,7 +130,9 @@ impl CompilationPipeline {
         let start = Instant::now();
         let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
         let native = self.passes.run(program, &mut ctx);
-        self.metrics.compile_secs += start.elapsed().as_secs_f64();
+        let secs = start.elapsed().as_secs_f64();
+        self.metrics.compile_secs += secs;
+        lock(&self.cache).compile_secs += secs;
         let mut native = native?;
         check_fits(&native, &self.connectivity)?;
 
@@ -109,10 +148,11 @@ impl CompilationPipeline {
         self.metrics.compilations += 1;
 
         // 5. Cache the result
-        let evicted = self.cache.stats().evictions;
         let size = key.size() + circuit_size(&native);
-        self.cache.insert(key, native.clone(), size);
-        self.metrics.cache_evictions += self.cache.stats().evictions - evicted;
+        let mut cache = lock(&self.cache);
+        let evicted = cache.circuits.stats().evictions;
+        cache.circuits.insert(key, native.clone(), size);
+        self.metrics.cache_evictions += cache.circuits.stats().evictions - evicted;
 
         Ok(native)
     }
@@ -154,16 +194,15 @@ fn check_fits(circuit: &Circuit, connectivity: &ConnectivityGraph) -> Result<(),
 }
 
 impl Clone for CompilationPipeline {
-    /// Clone the pipeline, but start with a fresh empty cache.
-    ///
-    /// Fork threads run short-lived quantum sections that will not benefit from
-    /// the parent's cached compiled circuits, so the cache is not copied.
+    /// Clone the pipeline, sharing its cache: an `hfork` worker's backend
+    /// finds the circuits the other threads compiled, which are those it
+    /// would compile (compiling is deterministic).
     fn clone(&self) -> Self {
         Self {
             gate_set: self.gate_set.clone(),
             connectivity: self.connectivity.clone(),
             passes: self.passes.clone(),
-            cache: Lru::new(self.cache.limits()),
+            cache: Arc::clone(&self.cache),
             metrics: self.metrics.clone(),
         }
     }
@@ -430,6 +469,32 @@ mod tests {
         pipeline.set_opt_level(OptLevel::Minimal);
         assert_eq!(pipeline.synthesize(&mp, None).unwrap().ops.len(), 2);
         assert_eq!(pipeline.metrics().cache_hits, 0);
+    }
+
+    /// Clones (hfork workers' backends) share the cache, and its counts; a
+    /// clone given other passes starts a cache of its own.
+    #[test]
+    fn test_clones_share_the_cache() {
+        let mp = program(1, vec![x(0), x(0)]);
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::all_to_all(1),
+            16,
+        );
+        pipeline.synthesize(&mp, None).unwrap();
+        let mut worker = pipeline.clone();
+        assert_eq!(worker.synthesize(&mp, None).unwrap().ops.len(), 0);
+        assert_eq!(worker.metrics().cache_hits, 1);
+        let shared = pipeline.shared_cache_stats();
+        assert_eq!((shared.hits, shared.misses), (1, 1));
+
+        let mut minimal = pipeline.clone();
+        minimal.set_opt_level(OptLevel::Minimal);
+        assert_eq!(minimal.synthesize(&mp, None).unwrap().ops.len(), 2);
+        // The others keep the old passes' circuit.
+        assert_eq!(worker.synthesize(&mp, None).unwrap().ops.len(), 0);
+        assert_eq!(pipeline.shared_cache_stats().hits, 2);
+        assert_eq!(minimal.shared_cache_stats().misses, 1);
     }
 
     /// Passes that do not route cannot put a gate on uncoupled qubits.

@@ -378,9 +378,16 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
     }
 
     /// The compiler's counts: compilations, the cache's hits, misses and
-    /// evictions, and the time the passes took.
+    /// evictions, and the time the passes took, for this backend alone.
     pub fn compile_metrics(&self) -> &QpuMetrics {
         self.pipeline.metrics()
+    }
+
+    /// What the compiled-circuit cache did for this backend and every copy
+    /// sharing it (`hfork` workers' backends), and the seconds they all
+    /// spent compiling.
+    pub fn shared_compile_stats(&self) -> (cqam_core::lru::CacheStats, f64) {
+        (self.pipeline.shared_cache_stats(), self.pipeline.shared_compile_secs())
     }
 
     /// Bound the device's own cache, if it has one (the mock QPU's
