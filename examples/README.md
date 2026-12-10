@@ -133,6 +133,7 @@ classically, and checks that the two agree.
 |---------|---------------|
 | `trotter.cqam` | exp(-iHt) from steps of its two parts: the first-order error halves when the steps double, the second-order error quarters |
 | `spectroscopy.cqam` | a molecule's vibrational levels from the Fourier transform of a signal the Hadamard test measures |
+| `noise_aware_trotter.cqam` | how many Trotter steps a noisy device affords, chosen from its calibration (the predicted monitor) against the true best, and a drifted calibration that promises too much |
 
 ## error_correction/: errors found and undone
 

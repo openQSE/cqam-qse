@@ -1,0 +1,522 @@
+# examples/simulation/noise_aware_trotter.cqam
+# How many Trotter steps? More steps cut the product formula's error
+# and add the gates' noise; a device's calibration says how much, and
+# the choice is only as good as the calibration.
+#
+#   H = -sum_i Z_i Z_i+1 - sum_i X_i     (n qubits in a ring), t = 1
+#
+# First-order Trotter, r steps of dt = 1/r: each step is exp(i dt Z Z)
+# on every bond (CNOT, Rz(-2 dt), CNOT) and exp(i dt X) on every qubit
+# (Rx(-2 dt)): 2n CNOTs. From |0..0>, the program measures for
+# r = 1, 2, 4, .., 32 what the state's fidelity with exp(-iHt)|0..0>
+# owes to each cause:
+#   Trotter F: the product formula alone, run with kernels (which carry
+#     no noise): 1 - F falls as a / r^2;
+#   ESP: the predicted monitor's reading after the gates (qinfof under
+#     --monitor predicted): the chance no gate erred, from calibration;
+#   predicted F = ESP * (Trotter F) + (1 - ESP) / 2^n: an error leaves
+#     the state maximally mixed (white noise);
+#   true F: the noisy state's fidelity itself, which only a simulator
+#     knows (the exact evolution undone with kernels, then P(0..0)).
+# Every probability is read through the readout's errors, so the program
+# first measures them on |0..0> and |1..1>, which kernels prepare without
+# noise, and reads P(0..0) through the confusion's inverse (one expct
+# reduction). The Trotter F starts from |0..0> made the same way.
+#
+# The predicted F chooses r from calibration alone, as a QPU's compiler
+# could; the true F says which r was best. With 1 - F ~ a / r^2 + eps r
+# (eps the error a step adds: 1 - ESP(2)/ESP(1)), the best r is
+# r* = (2a / eps)^(1/3). White noise is pessimistic, since some errors
+# do little harm: with a sound calibration the predicted F stays below
+# the true F.
+#
+# --calibration takes the predicted monitor from another profile than
+# the noise: trapped-ion gates are better than superconducting ones, so
+# that calibration promises more than the device gives, and the program
+# says it has drifted when the predicted F exceeds the true F by more
+# than 0.03. The choice of r barely moves, though: r* goes as
+# eps^(-1/3), and a calibration 2.3 times too optimistic moves it from
+# 2.9 to 3.8. The choice survives the drift; the promised fidelity
+# (0.79 at r = 4, against 0.69 delivered) does not.
+#
+# The check: the Trotter F at r = 32 is above 0.99, and the predicted
+# choice is within one doubling of the best r.
+#
+# qubits: 3..5 (iqcfg); runs on: simulator
+# expect: n = 4 qubits in a ring, from |0..0> to t = 1; first-order Trotter by gates, 8 CNOTs a step
+# expect: readout, measured on states kernels prepare: P(1|0) = 0.0100, P(0|1) = 0.0200; F read through its inverse
+# expect: r = 1: Trotter F 0.1776, ESP 0.8683, predicted F 0.1624, true F 0.1649
+# expect: r = 2: Trotter F 0.6616, ESP 0.7849, predicted F 0.5328, true F 0.5648
+# expect: r = 4: Trotter F 0.9211, ESP 0.6414, predicted F 0.6132, true F 0.6945
+# expect: r = 8: Trotter F 0.9814, ESP 0.4283, predicted F 0.4560, true F 0.5838
+# expect: r = 16: Trotter F 0.9955, ESP 0.1910, predicted F 0.2407, true F 0.3829
+# expect: r = 32: Trotter F 0.9989, ESP 0.0380, predicted F 0.0980, true F 0.1921
+# expect: chosen from calibration: r = 4 (predicted F 0.6132, true 0.6945); best: r = 4 (true F 0.6945)
+# expect: 1 - F ~ a/r^2 + eps r with a = 1.147, eps = 0.0960 (calibration): r* = (2a/eps)^(1/3) = 2.88
+# expect: the calibration holds: the predicted F never exceeds the true F
+# expect: check: ok
+# args: --noise superconducting --monitor predicted
+# also: --noise superconducting --monitor predicted --calibration trapped-ion
+# also: --noise trapped-ion --monitor predicted
+# also: --noise superconducting --monitor predicted --qubits 5
+#! qubits 4
+
+.equ max_r, 32
+.equ exact_steps, 128           # second order, for the exact evolution
+.equ tzz, 2048                  # sum Z_i Z_i+1 on |k>: N values
+.equ tz, 3072                   # sum Z_i on |k>
+.equ coupling, 8192             # exp(i dt sum Z Z): 2N cells
+.equ field, 10240               # exp(i dt sum Z), between H's
+.equ back_half, 12288           # the exact evolution undone: exp(-i dt/2 sum Z Z)
+.equ back_field, 14336          # and exp(-i dt sum Z)
+.equ flip, 16384                # Z on every qubit: exp(i pi/2 sum Z), 2N cells
+.equ bit0, 18432                # qubit 0's bit of k
+.equ unbit0, 19456              # 1 - that bit
+.equ mitigate, 20480            # row 0 of the inverse readout confusion
+
+.data
+esp1:                           # the ESP after one step and after two
+    .f64 0
+esp2:
+    .f64 0
+drift_tolerance:
+    .f64 0.03
+converged:
+    .f64 0.99
+head_fmt:
+    .ascii "n = %d qubits in a ring, from |0..0> to t = 1; first-order Trotter by gates, %d CNOTs a step\n"
+readout_fmt:
+    .ascii "readout, measured on states kernels prepare: P(1|0) = %.4f, P(0|1) = %.4f; F read through its inverse\n"
+row_fmt:
+    .ascii "  r = %d: Trotter F %.4f, ESP %.4f, predicted F %.4f, true F %.4f\n"
+choice_fmt:
+    .ascii "chosen from calibration: r = %d (predicted F %.4f, true %.4f); best: r = %d (true F %.4f)\n"
+model_fmt:
+    .ascii "1 - F ~ a/r^2 + eps r with a = %.3f, eps = %.4f (calibration): r* = (2a/eps)^(1/3) = %.2f\n"
+holds_fmt:
+    .ascii "the calibration holds: the predicted F never exceeds the true F\n"
+drift_fmt:
+    .ascii "the calibration has drifted: the predicted F exceeds the true F by up to %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, mixed
+    ildi r15, 0                # checks failed
+    iqcfg r12                  # n
+    ildi r14, 1
+    imov r9, r12
+size:
+    iadd r14, r14, r14
+    idec r9
+    jnz size                   # N = 2^n
+    imov r2, r12
+    iadd r3, r12, r12
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+    call observables
+    call calibrate_readout
+    fldi f5, 1                 # the exact evolution's tables, backwards
+    ildi r9, @exact_steps
+    cvtif f4, r9
+    fdiv f5, f5, f4            # dt
+    fldi f4, 0
+    fsub f5, f4, f5            # -dt
+    fmov f1, f5
+    ildi r1, @tz
+    ildi r2, @back_field
+    call build
+    fldi f4, 2
+    fdiv f1, f5, f4
+    ildi r1, @tzz
+    ildi r2, @back_half
+    call build
+
+    fldi f14, 0                # the best predicted F, and the true F there
+    fldi f13, 0
+    fldi f15, 0                # the best true F
+    fldi f9, -1                # the most the prediction promised over the truth
+    ildi r13, 1                # r
+each_r:
+    fldi f5, 1
+    cvtif f4, r13
+    fdiv f5, f5, f4            # dt
+    fmov f1, f5
+    ildi r1, @tzz
+    ildi r2, @coupling
+    call build
+    fmov f1, f5
+    ildi r1, @tz
+    ildi r2, @field
+    call build
+
+    call clean_zero
+    call trotter_kernels
+    call fidelity
+    fmov f10, f1               # Trotter F
+    qprep q0, zero
+    call trotter_gates
+    qinfof f11, q0             # ESP
+    call fidelity
+    fmov f12, f1               # true F
+    icmpi r13, 2
+    jgt predicted
+    jeq second
+    fstr f11, @esp1
+    jmp predicted
+second:
+    fstr f11, @esp2
+predicted:
+    fmul f1, f11, f10
+    fldi f4, 1
+    fsub f4, f4, f11
+    cvtif f6, r14
+    fdiv f4, f4, f6
+    fadd f8, f1, f4            # predicted F
+    fsub f4, f8, f12
+    fgt r9, f4, f9
+    jif r9, wider
+    jmp chosen
+wider:
+    fmov f9, f4
+chosen:
+    fgt r9, f8, f14
+    jif r9, new_pred
+    jmp best
+new_pred:
+    fmov f14, f8
+    fmov f13, f12
+    imov r10, r13
+best:
+    fgt r9, f12, f15
+    jif r9, new_best
+    jmp row
+new_best:
+    fmov f15, f12
+    imov r11, r13
+row:
+    fmov f1, f10
+    fmov f2, f11
+    fmov f3, f8
+    fmov f4, f12
+    imov r2, r13
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    iadd r13, r13, r13
+    icmpi r13, @max_r
+    jle each_r
+
+    imov r2, r10
+    imov r3, r11
+    fmov f1, f14
+    fmov f2, f13
+    fmov f3, f15
+    ildi r0, @choice_fmt
+    ildi r1, @choice_fmt.strlen
+    ecall print_str
+
+    fldi f4, 1                 # a = r^2 (1 - Trotter F) at r = 32
+    fsub f1, f4, f10
+    ildi r9, @max_r
+    cvtif f4, r9
+    fmul f1, f1, f4
+    fmul f1, f1, f4
+    fldm f2, @esp2             # eps = 1 - ESP(2)/ESP(1): a step's, the
+    fldm f4, @esp1             #   preparation's left out
+    fdiv f2, f2, f4
+    fldi f4, 1
+    fsub f2, f4, f2
+    fadd f6, f1, f1
+    fldi f4, 0
+    fgt r9, f2, f4
+    jif r9, model
+    jmp verdicts               # no noise: no r* to find
+model:
+    fdiv f6, f6, f2            # 2a / eps
+    call cube_root             # f3
+    ildi r0, @model_fmt
+    ildi r1, @model_fmt.strlen
+    ecall print_str
+verdicts:
+
+    fldm f4, @converged        # the product formula converges
+    flt r9, f10, f4
+    iadd r15, r15, r9
+    imov r9, r10               # the choice within one doubling of the best
+    iadd r9, r9, r9
+    ilt r8, r9, r11
+    iadd r15, r15, r8
+    imov r9, r11
+    iadd r9, r9, r9
+    ilt r8, r9, r10
+    iadd r15, r15, r8
+    fmov f1, f9
+    fldm f4, @drift_tolerance
+    fgt r9, f1, f4
+    ildi r0, @drift_fmt
+    ildi r1, @drift_fmt.strlen
+    jif r9, verdict
+    ildi r0, @holds_fmt
+    ildi r1, @holds_fmt.strlen
+verdict:
+    ecall print_str
+    ildi r9, 0
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# hall: H on every qubit of q0, by one-qubit Fourier transforms (kernels:
+# no noise).
+hall:
+    ildi r3, 0
+    ildi r4, 1
+hall_qubit:
+    qkernel qfft, q0, q0, r3, r4
+    iinc r3
+    icmp r3, r12
+    jlt hall_qubit
+    ret
+
+# trotter_kernels: r13 first-order steps on q0, with kernels.
+trotter_kernels:
+    ildi r1, @coupling
+    ildi r2, @field
+    imov r6, r13
+kernel_step:
+    qkernel diag, q0, q0, r1, r14
+    call hall
+    qkernel diag, q0, q0, r2, r14
+    call hall
+    idec r6
+    jnz kernel_step
+    ret
+
+# trotter_gates: r13 first-order steps on q0, with gates: on each bond
+# CNOT, Rz(-2 dt), CNOT; on each qubit Rx(-2 dt).
+trotter_gates:
+    fldi f8, 0
+    fsub f8, f8, f5
+    fadd f8, f8, f8            # -2 dt
+    imov r6, r13
+gate_step:
+    ildi r3, 0
+bond:
+    iinc r4, r3
+    icmp r4, r12
+    jlt neighbour
+    ildi r4, 0                 # around the ring
+neighbour:
+    qcnot q0, q0, r3, r4
+    qrot q0, q0, r4, z, f8
+    qcnot q0, q0, r3, r4
+    iinc r3
+    icmp r3, r12
+    jlt bond
+    ildi r3, 0
+field_qubit:
+    qrot q0, q0, r3, x, f8
+    iinc r3
+    icmp r3, r12
+    jlt field_qubit
+    idec r6
+    jnz gate_step
+    ret
+
+# fidelity: f1 = <psi(t)| q0 |psi(t)>: the exact evolution undone
+# (second order, kernels), then P(0..0) from the observed distribution
+# through the inverse of the readout's confusion. q0 is consumed.
+fidelity:
+    ildi r1, @back_half
+    ildi r2, @back_field
+    ildi r6, @exact_steps
+back_step:
+    qkernel diag, q0, q0, r1, r14
+    call hall
+    qkernel diag, q0, q0, r2, r14
+    call hall
+    qkernel diag, q0, q0, r1, r14
+    idec r6
+    jnz back_step
+    qobserve h0, q0
+    ildi r1, @mitigate
+    hreduce expct, h0, f1      # P(0..0), the readout's confusion undone
+    ret
+
+# clean_zero: q0 = |0..0>, with no preparation noise: the init kernel's
+# uniform superposition, then H on every qubit.
+clean_zero:
+    qprep q0, zero
+    qkernel unit, q0, q0, r12, r12
+    call hall
+    ret
+
+# calibrate_readout: the readout's confusion, from |0..0> and |1..1>
+# prepared by kernels: P(1|0) and P(0|1) as qubit 0 reads them (the
+# profiles' errors are the same on every qubit); then row 0 of the
+# inverse confusion, one weight a basis state:
+#   w(k) = m0^(n - |k|) m1^|k|,  m0 = (1 - P(0|1))/D, m1 = -P(0|1)/D,
+#   D = 1 - P(1|0) - P(0|1),
+# so that sum_k w(k) P_read(k) = P(0..0) (hreduce expct).
+calibrate_readout:
+    ildi r4, 0
+    ishr r5, r14, 1            # N/2: qubit 0's bit
+bit_k:
+    ilt r9, r4, r5             # qubit 0 reads 0
+    ildi r8, 1
+    isub r8, r8, r9            # its bit
+    cvtif f4, r8
+    ildi r9, @bit0
+    iadd r9, r9, r4
+    fstrx f4, r9
+    ildi r7, 1
+    isub r7, r7, r8
+    cvtif f4, r7
+    ildi r9, @unbit0
+    iadd r9, r9, r4
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r14
+    jlt bit_k
+    fldi f1, 1                 # Z on every qubit: exp(i pi/2 sum Z),
+    fatan2 f1, f1, f1          #   up to a global phase
+    fadd f1, f1, f1
+    ildi r1, @tz
+    ildi r2, @flip
+    call build
+    call clean_zero
+    ildi r2, @bit0
+    qobserve h0, q0
+    hreduce expct, h0, f2      # P(1|0)
+    call clean_zero
+    call hall
+    ildi r1, @flip
+    qkernel diag, q0, q0, r1, r14
+    call hall                  # |1..1>
+    ildi r3, @unbit0
+    qobserve h0, q0
+    hreduce expct, h0, f3      # P(0|1)
+    fmov f1, f2
+    fmov f2, f3
+    ildi r0, @readout_fmt
+    ildi r1, @readout_fmt.strlen
+    ecall print_str
+    fldi f4, 1
+    fsub f4, f4, f1
+    fsub f4, f4, f2            # D
+    fldi f6, 1
+    fsub f6, f6, f2
+    fdiv f6, f6, f4            # m0
+    fldi f7, 0
+    fsub f7, f7, f2
+    fdiv f7, f7, f4            # m1
+    ildi r4, 0
+weight_k:
+    fldi f1, 1
+    ishr r3, r14, 1            # qubit 0's bit
+weight_bit:
+    iand r9, r4, r3
+    jif r9, one_bit
+    fmul f1, f1, f6
+    jmp next_bit
+one_bit:
+    fmul f1, f1, f7
+next_bit:
+    ishr r3, r3, 1
+    jnz weight_bit
+    ildi r9, @mitigate
+    iadd r9, r9, r4
+    fstrx f1, r9
+    iinc r4
+    icmp r4, r14
+    jlt weight_k
+    ret
+
+# build: exp(i f1 T(k)) at r2, T the table at r1
+build:
+    ildi r9, 0
+build_k:
+    fldx f4, r1
+    fmul f4, f4, f1
+    fcos f6, f4
+    fstrx f6, r2
+    iinc r2
+    fsin f6, f4
+    fstrx f6, r2
+    iinc r2
+    iinc r1
+    iinc r9
+    icmp r9, r14
+    jlt build_k
+    ret
+
+# observables: sum Z_i Z_i+1 and sum Z_i on each |k> (qubit 0 the
+# highest bit)
+observables:
+    ildi r4, 0                 # k
+observe_k:
+    ildi r3, 0                 # sum Z_i Z_i+1
+    ildi r5, 0                 # sum Z_i
+    ishr r1, r14, 1            # qubit i's bit of k
+observe_bit:
+    ishr r2, r1, 1             # qubit i+1's
+    jnz observe_pair
+    ishr r2, r14, 1            # around the ring: qubit 0's
+observe_pair:
+    ildi r8, 0
+    ildi r7, 1
+    iand r9, r4, r1
+    ieq r9, r9, r8             # 1 - b_i
+    iand r0, r4, r2
+    ieq r0, r0, r8             # 1 - b_i+1
+    ieq r0, r0, r9             # 1 if Z_i Z_i+1 = 1
+    iadd r0, r0, r0
+    isub r0, r0, r7
+    iadd r3, r3, r0
+    iadd r9, r9, r9
+    isub r9, r9, r7
+    iadd r5, r5, r9            # Z_i = 1 - 2 b_i
+    ishr r1, r1, 1
+    jnz observe_bit
+    cvtif f4, r3
+    ildi r9, @tzz
+    iadd r9, r9, r4
+    fstrx f4, r9
+    cvtif f4, r5
+    ildi r9, @tz
+    iadd r9, r9, r4
+    fstrx f4, r9
+    iinc r4
+    icmp r4, r14
+    jlt observe_k
+    ret
+
+# cube_root: f3 = f6^(1/3), by Newton's x <- (2x + c/x^2)/3 from 1 + c.
+cube_root:
+    fldi f3, 1
+    fadd f3, f3, f6
+    ildi r9, 0
+newton:
+    fmul f4, f3, f3
+    fdiv f4, f6, f4
+    fadd f4, f4, f3
+    fadd f4, f4, f3
+    fldi f7, 3
+    fdiv f3, f4, f7
+    iinc r9
+    icmpi r9, 60
+    jlt newton
+    ret
+
+# mixed: the noisy states are mixed; the trap needs no action.
+mixed:
+    reti
