@@ -81,6 +81,7 @@ point, as in the protocols.
 | `entanglement_swapping.cqam` | two qubits that never met left as a bell pair |
 | `repeater_chain.cqam` | k bell pairs joined by `qtensor`, k - 1 swaps side by side, and the ends' Pauli frame kept as two bits |
 | `entanglement_distillation.cqam` | DEJMPS distillation to three levels against its recurrence: the pairs each level costs, the Bell pairs its trips to quantum memory spend, and how long a stored pair may wait |
+| `mbqc_photonic.cqam` | a rotation by measurements on a photonic cluster fused from 3-photon chains: adaptive angles and retried fusions with feedback, or 1 run in 32 kept without |
 
 ## algorithms/: the textbook algorithms
 

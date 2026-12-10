@@ -1,0 +1,351 @@
+# examples/protocols/mbqc_photonic.cqam
+# A rotation by measurements alone: a cluster state of photons from
+# heralded fusions, measured at angles that adapt to earlier outcomes,
+# and what a device gives up without feedback.
+#
+# A linear cluster state (qubits in |+>, CZ between neighbours) computes
+# by measurement: measuring a qubit in the basis (|0> +- e^(i phi) |1>)
+# with outcome s moves its state to its neighbour as X^s H P(-phi), with
+# P(phi) = diag(1, e^(i phi)). Four measurements at phi1 .. phi4 apply
+# U = H P(-phi4) H P(-phi3) H P(-phi2) H P(-phi1), an arbitrary rotation,
+# to the first qubit's |+>; the fifth holds the result. The X^s carried
+# along turns the later angles' signs: the second is measured at
+# (-1)^s1 phi2, the third at (-1)^s2 phi3, the fourth at
+# (-1)^(s1 + s3) phi4, and the output owes X^(s2 + s4) Z^(s1 + s3), a
+# Pauli frame (qflip, qphase).
+#
+# Photons do not interact, so the cluster is fused from small resource
+# states, here 3-photon chains: a type-I fusion of one chain's end with
+# the next one's start joins them into a 5-photon chain when it
+# succeeds. Linear optics tells success from failure (the detectors
+# herald it) but succeeds only half the time: here a ZZ parity (qmeasp),
+# even with probability 1/2, then an X measurement of one photon (its
+# outcome a Z on the other, the frame again). A failure spends both
+# chains and the device fuses two more.
+#
+# Each of three rotations runs two ways:
+#   feedback: fusions repeated until one succeeds, the angles adapted,
+#     the frame undone (a reaction to each outcome; under --noise photonic
+#     the photons wait 50 ns in a delay line for each);
+#   postselection: one fusion and fixed angles; the run counts only if
+#     the fusion succeeded and the four outcomes were 0, which leaves the
+#     angles and the frame as intended: 1/32 of the runs.
+# Each run undoes U with gates (P(phi1) H P(phi2) H P(phi3) H P(phi4) H)
+# and H, and reads P(0): the fidelity with the rotated |+>.
+#
+# Under --noise photonic each optical component loses 2.3% of the
+# light, and the fidelity falls to about 0.7 in both tiers alike, much of
+# it from the gates that undo U. The feedback's waits, 50 ns each in a
+# delay line (10 m of fiber, 0.002 dB: a photon in 2000 lost), cost it
+# under 0.003 of fidelity; the gap report (--resources) counts them. A
+# lost photon reads 0, so postselection keeps more runs than 1/32 (about
+# 1/18), and not better ones.
+#
+# The check: the feedback's fidelity is above 1/2 (a guess's) and the
+# two tiers' agree within 0.02, the fusions a feedback run takes are
+# within three standard errors of 2, and a kept run costs at least 5
+# times a feedback run's photons.
+#
+# qubits: 6 (two 3-photon chains); runs on: simulator
+# expect: a 5-photon chain from two 3-photon chains by type-I fusion (success 1/2); 40 feedback runs and 320 postselected a rotation
+# expect: rotation 1: feedback F 1.0000, 1.95 fusions and 11.7 photons a run; postselection kept 0.0344 (1/32), F 1.0000, 175 photons a kept run
+# expect: rotation 2: feedback F 1.0000, 1.88 fusions and 11.2 photons a run; postselection kept 0.0281 (1/32), F 1.0000, 213 photons a kept run
+# expect: rotation 3: feedback F 1.0000, 2.23 fusions and 13.4 photons a run; postselection kept 0.0250 (1/32), F 1.0000, 240 photons a kept run
+# expect: check: ok
+# also: --noise photonic
+#! qubits 6
+
+.equ fb_runs, 40
+.equ ps_runs, 320
+.equ rotations, 3
+
+.data
+angles:                         # phi1 .. phi4 of each rotation
+    .f64 0.3, 0.7, 1.1, 0.5
+    .f64 1.2, 0.4, 2.0, 0.9
+    .f64 0.8, 1.5, 0.6, 2.4
+f_min:
+    .f64 0.5
+tier_tolerance:
+    .f64 0.02
+head_fmt:
+    .ascii "a 5-photon chain from two 3-photon chains by type-I fusion (success 1/2); %d feedback runs and %d postselected a rotation\n"
+row_fmt:
+    .ascii "rotation %d: feedback F %.4f, %.2f fusions and %.1f photons a run; postselection kept %.4f (1/32), F %.4f, %.0f photons a kept run\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, noisy
+    ildi r15, 0                # checks passed
+    ildi r2, @fb_runs
+    ildi r3, @ps_runs
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+    ildi r14, 0                # the rotation
+rotation:
+    ildi r10, @angles
+    ishl r9, r14, 2
+    iadd r10, r10, r9          # its angles
+
+    ildi r12, 0                # fusions
+    fldi f9, 0                 # the fidelities' sum
+    ildi r13, 0
+feedback_run:
+    call fuse_until
+    call adaptive
+    call undo
+    fadd f9, f9, f1
+    iinc r13
+    icmpi r13, @fb_runs
+    jlt feedback_run
+
+    ildi r11, 0                # runs kept
+    fldi f10, 0
+    ildi r13, 0
+postselected_run:
+    call chains
+    call fuse                  # r7 = 0 if it succeeded
+    call fixed                 # r7 |= the four outcomes
+    call undo
+    ildi r9, 0
+    ieq r7, r7, r9             # kept
+    iadd r11, r11, r7
+    cvtif f2, r7
+    fmul f1, f1, f2
+    fadd f10, f10, f1
+    iinc r13
+    icmpi r13, @ps_runs
+    jlt postselected_run
+
+    call report
+    iinc r14
+    icmpi r14, @rotations
+    jlt rotation
+
+    ildi r9, 12                # four checks a rotation
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# chains: q0 = two 3-photon chains, qubits 0-1-2 and 3-4-5.
+chains:
+    ildi r1, 3
+    qprepn q1, zero, r1
+    ildi r1, 7
+    qhadm q1, q1, r1
+    ildi r4, 0
+    ildi r5, 1
+    ildi r6, 2
+    qcz q1, q1, r4, r5
+    qcz q1, q1, r5, r6
+    ildi r1, 3
+    qprepn q2, zero, r1
+    ildi r1, 7
+    qhadm q2, q2, r1
+    qcz q2, q2, r4, r5
+    qcz q2, q2, r5, r6
+    qtensor q0, q1, q2
+    ret
+
+# fuse: a type-I fusion of qubits 3 and 2: their ZZ parity (r7, 0 when
+# it succeeds), then qubit 2 in the X basis (r8): the chain is
+# 5-4-3-1-0, with Z^r8 on qubit 3.
+fuse:
+    ildi r1, 12
+    qmeasp r7, q0, r1
+    ildi r1, 4
+    qhadm q0, q0, r1
+    ildi r1, 2
+    qmeas r8, q0, r1
+    ret
+
+# fuse_until: chains fused until a fusion succeeds.
+fuse_until:
+    iinc r12
+    call chains
+    call fuse
+    jif r7, fuse_until
+    ret
+
+# measure: qubit r4 (mask r6) in the basis (|0> +- e^(i f1) |1>): P(-f1),
+# H, then Z; the outcome in r5.
+measure:
+    fldi f0, 0
+    fsub f0, f0, f1
+    qrot q0, q0, r4, z, f0
+    qhadm q0, q0, r6
+    qmeas r5, q0, r4
+    ret
+
+# signed: f1 = (-1)^r5 f1.
+signed:
+    cvtif f2, r5
+    fadd f2, f2, f2
+    fldi f3, 1
+    fsub f2, f3, f2
+    fmul f1, f1, f2
+    ret
+
+# adaptive: the chain 5-4-3-1 measured at its angles, each sign from the
+# outcomes before; then the frame X^(s2 + s4) Z^(s1 + s3) on qubit 0,
+# each outcome its own mask (qubit 0 is bit 0). The fusion's r8 is a Z
+# on qubit 3, which flips s3.
+adaptive:
+    fldx f1, r10               # phi1 on qubit 5
+    ildi r4, 5
+    ildi r6, 32
+    call measure
+    imov r1, r5                # s1
+    iinc r9, r10
+    fldx f1, r9                # phi2 on 4, signed by s1
+    call signed
+    ildi r4, 4
+    ildi r6, 16
+    call measure
+    imov r2, r5                # s2
+    iinc r9, r10
+    iinc r9
+    fldx f1, r9                # phi3 on 3, signed by s2
+    imov r5, r2
+    call signed
+    ildi r4, 3
+    ildi r6, 8
+    call measure
+    ixor r3, r5, r8            # s3, the fusion's Z undone
+    iinc r9, r10
+    iinc r9
+    iinc r9
+    fldx f1, r9                # phi4 on 1, signed by s1 + s3
+    ixor r5, r1, r3
+    call signed
+    ildi r4, 1
+    ildi r6, 2
+    call measure               # s4 in r5
+    qflip q0, q0, r2
+    qflip q0, q0, r5
+    qphase q0, q0, r1
+    qphase q0, q0, r3
+    ret
+
+# fixed: the same measurements at fixed angles; r7 |= every outcome (s3
+# with the fusion's Z undone).
+fixed:
+    fldx f1, r10
+    ildi r4, 5
+    ildi r6, 32
+    call measure
+    ior r7, r7, r5
+    iinc r9, r10
+    fldx f1, r9
+    ildi r4, 4
+    ildi r6, 16
+    call measure
+    ior r7, r7, r5
+    iinc r9, r10
+    iinc r9
+    fldx f1, r9
+    ildi r4, 3
+    ildi r6, 8
+    call measure
+    ixor r5, r5, r8
+    ior r7, r7, r5
+    iinc r9, r10
+    iinc r9
+    iinc r9
+    fldx f1, r9
+    ildi r4, 1
+    ildi r6, 2
+    call measure
+    ior r7, r7, r5
+    ret
+
+# undo: U^-1 = P(phi1) H P(phi2) H P(phi3) H P(phi4) H on qubit 0, then
+# H; f1 = P(0) of qubit 0 alone.
+undo:
+    ildi r4, 0
+    ildi r6, 1
+    iinc r9, r10
+    iinc r9
+    iinc r9
+    ildi r5, 0
+unwind:
+    qhadm q0, q0, r6
+    fldx f1, r9
+    qrot q0, q0, r4, z, f1
+    idec r9
+    iinc r5
+    icmpi r5, 4
+    jlt unwind
+    qhadm q0, q0, r6
+    ildi r1, 1
+    qptrace q1, q0, r1
+    qobserve h0, q1, prob, r4
+    hreduce realp, h0, f1
+    ret
+
+# report: the rotation r14's row; count its checks.
+report:
+    ildi r9, @fb_runs
+    cvtif f0, r9
+    fdiv f1, f9, f0            # feedback F
+    cvtif f2, r12
+    fdiv f2, f2, f0            # fusions a run
+    fldi f3, 6
+    fmul f3, f3, f2            # photons a run
+    ildi r9, @ps_runs
+    cvtif f0, r9
+    cvtif f4, r11
+    fdiv f4, f4, f0            # kept
+    fldi f5, 0
+    fldi f6, 0
+    jif r11, kept_some
+    jmp row
+kept_some:
+    cvtif f5, r11
+    fdiv f5, f10, f5           # postselected F
+    fldi f6, 6
+    fmul f6, f6, f0
+    cvtif f7, r11
+    fdiv f6, f6, f7            # photons a kept run
+row:
+    iinc r2, r14
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    fldm f0, @f_min
+    fgt r9, f1, f0
+    iadd r15, r15, r9
+    fsub f7, f1, f5            # the tiers agree
+    fmul f7, f7, f7
+    fldm f8, @tier_tolerance
+    fmul f8, f8, f8
+    flt r9, f7, f8
+    iadd r15, r15, r9
+    fldi f0, 2                 # fusions: mean 2, variance 2
+    fsub f7, f2, f0
+    fmul f7, f7, f7
+    fldi f8, 18                # 9 variances
+    ildi r9, @fb_runs
+    cvtif f0, r9
+    fdiv f8, f8, f0
+    flt r9, f7, f8
+    iadd r15, r15, r9
+    fldi f0, 5                 # postselection's photons
+    fmul f7, f3, f0
+    fgt r9, f6, f7
+    iadd r15, r15, r9
+    ret
+
+# noisy: under noise the states are mixed; the runs read on.
+noisy:
+    reti
