@@ -268,6 +268,24 @@ its error.  The region prints nothing until it ends; a long region that should s
 its progress prints it before `hfork` or after `hmerge`.  The debugger's output pane
 follows the same rule.
 
+### JSON Lines Output
+
+`cqam-run --output jsonl` writes each `ecall`'s output as a JSON object on a line of
+stdout, whatever its stream, for a program that reads another's results; its own
+reports (`--print-final-state`, `--resources`, ...) go to stderr.  An object holds the
+call's `cycle` (counting from 1, as `dump_regs` names outcomes), its `thread`, its
+`proc`, the `stream` the text is for, and the `text`.  `print_hist` adds `hist`, an
+object for each register it printed: a distribution's `probabilities` (`exact` unless
+measured on a QPU), a histogram's `shots` and `counts`, each as `[state, value]` pairs
+in state order, a `sample`, or a `float`:
+
+```
+{"cycle":12,"thread":0,"proc":"print_str","stream":"stdout","text":"x=5\n"}
+{"cycle":15,"thread":0,"proc":"print_hist","stream":"stdout","text":"H0 (1000 shots, 2 outcomes):\n...","hist":[{"h":0,"shots":1000,"counts":[[0,507],[3,493]]}]}
+```
+
+A parallel region's records come in thread order, as its text does.
+
 ### Naming the Register
 
 A specifier can name its register in braces instead of taking a cursor's:

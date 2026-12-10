@@ -287,6 +287,7 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--precision <p>` | Arithmetic of the `wgpu` engine: `f32` (default), `df64` (emulated double) or `f64` (native, where the GPU has it) |
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
+| `--output jsonl` | Each `ecall`'s output as a JSON record a line; reports go to stderr |
 | `--psw` | Print the Program State Word |
 | `--resources` | Print the resource usage counters and the hardware-gap report (see Hardware gaps) |
 | `--verbose` | Print configuration and execution summary |

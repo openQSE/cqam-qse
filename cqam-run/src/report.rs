@@ -83,97 +83,115 @@ pub fn unhandled_trap_hint(
 /// - `print_psw`: Print the full Program State Word.
 /// - `print_resources`: Print cumulative resource usage.
 pub fn print_report(result: &RunResult, print_state: bool, print_psw: bool, print_resources: bool) {
+    // Stdout's errors (a closed pipe) are those println! would ignore.
+    let _ = write_report(&mut std::io::stdout(), result, print_state, print_psw, print_resources);
+}
+
+/// [`print_report`], to `out`.
+///
+/// # Errors
+///
+/// `out`'s write errors.
+pub fn write_report(
+    out: &mut dyn std::io::Write,
+    result: &RunResult,
+    print_state: bool,
+    print_psw: bool,
+    print_resources: bool,
+) -> std::io::Result<()> {
     let ctx = result.ctx();
     let is_shots = result.is_shots();
 
     if print_state {
         // -- Integer registers (R0-R15) --
-        println!("\n=== Integer Registers (non-zero) ===");
+        writeln!(out, "\n=== Integer Registers (non-zero) ===")?;
         for i in 0..16u8 {
             let val = ctx.iregs.get(i).unwrap_or(0);
             if val != 0 {
-                println!("  R{:2} = {}", i, val);
+                writeln!(out, "  R{:2} = {}", i, val)?;
             }
         }
 
         // -- Float registers (F0-F15) --
-        println!("\n=== Float Registers (non-zero) ===");
+        writeln!(out, "\n=== Float Registers (non-zero) ===")?;
         for i in 0..16u8 {
             let val = ctx.fregs.get(i).unwrap_or(0.0);
             if val != 0.0 {
-                println!("  F{:2} = {:.6}", i, val);
+                writeln!(out, "  F{:2} = {:.6}", i, val)?;
             }
         }
 
         // -- Complex registers (Z0-Z15) --
-        println!("\n=== Complex Registers (non-zero) ===");
+        writeln!(out, "\n=== Complex Registers (non-zero) ===")?;
         for i in 0..16u8 {
             let C64(re, im) = ctx.zregs.get(i).unwrap_or(C64(0.0, 0.0));
             if re != 0.0 || im != 0.0 {
-                println!("  Z{:2} = ({:.6}, {:.6}i)", i, re, im);
+                writeln!(out, "  Z{:2} = ({:.6}, {:.6}i)", i, re, im)?;
             }
         }
 
         // -- Hybrid registers (H0-H7) --
         if is_shots {
-            println!("\n=== Hybrid Registers (shot histograms) ===");
+            writeln!(out, "\n=== Hybrid Registers (shot histograms) ===")?;
         } else {
-            println!("\n=== Hybrid Registers (non-empty) ===");
+            writeln!(out, "\n=== Hybrid Registers (non-empty) ===")?;
         }
         for i in 0..8u8 {
             if let Ok(val) = ctx.hregs.get(i) {
                 match val {
                     HybridValue::Empty => {}
                     HybridValue::Hist(hist) => {
-                        println!(
+                        writeln!(
+                            out,
                             "  H{} = ShotHistogram ({} shots, {} outcomes):",
                             i,
                             hist.total_shots,
                             hist.num_outcomes()
-                        );
+                        )?;
                         for line in shot_histogram_lines(hist, ctx.config.default_qubits) {
-                            println!("{}", line);
+                            writeln!(out, "{}", line)?;
                         }
                     }
                     _ => {
-                        println!("  H{} = {:?}", i, val);
+                        writeln!(out, "  H{} = {:?}", i, val)?;
                     }
                 }
             }
         }
 
         // -- Quantum registers (Q0-Q7) --
-        println!("\n=== Quantum Registers (active) ===");
+        writeln!(out, "\n=== Quantum Registers (active) ===")?;
         for i in 0..8usize {
             if let Some(handle) = ctx.qregs[i] {
-                println!("  Q{} = QRegHandle({})", i, handle.0);
+                writeln!(out, "  Q{} = QRegHandle({})", i, handle.0)?;
             }
         }
 
         // -- Classical memory (non-zero cells) --
-        println!("\n=== Classical Memory (non-zero) ===");
+        writeln!(out, "\n=== Classical Memory (non-zero) ===")?;
         for (addr, val) in ctx.cmem.non_zero_entries() {
-            println!("  CMEM[{:7}] = {}", addr, val);
+            writeln!(out, "  CMEM[{:7}] = {}", addr, val)?;
         }
 
         // -- Quantum memory (occupied slots) --
-        println!("\n=== Quantum Memory (occupied slots) ===");
+        writeln!(out, "\n=== Quantum Memory (occupied slots) ===")?;
         for addr in 0..=255u8 {
             if let Some(handle) = ctx.qmem.load(addr) {
-                println!("  QMEM[{:3}] = QRegHandle({})", addr, handle.0);
+                writeln!(out, "  QMEM[{:3}] = QRegHandle({})", addr, handle.0)?;
             }
         }
     }
 
     if print_psw {
-        println!("\n=== Program State Word ===");
-        println!("{:?}", ctx.psw);
+        writeln!(out, "\n=== Program State Word ===")?;
+        writeln!(out, "{:?}", ctx.psw)?;
     }
 
     if print_resources {
-        println!("\n=== Resource Tracker ===");
-        println!("{:?}", ctx.resource_tracker);
+        writeln!(out, "\n=== Resource Tracker ===")?;
+        writeln!(out, "{:?}", ctx.resource_tracker)?;
     }
+    Ok(())
 }
 
 /// The hardware-gap report printed with the resources (`--resources`): one

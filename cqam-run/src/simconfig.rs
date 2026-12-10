@@ -281,6 +281,11 @@ pub struct SimConfig {
     #[serde(skip)]
     pub qpu_timeout: Option<u64>,
 
+    /// Whether each `ecall`'s output is a JSON Lines record on stdout
+    /// (from --output jsonl).
+    #[serde(skip)]
+    pub json_output: bool,
+
     /// Largest density matrix the simulator may allocate, in GiB. A QPREP
     /// (or tensor product) that would exceed it fails with an error instead
     /// of exhausting memory. `0` = unlimited. Default: 8 (up to 14 qubits).
@@ -316,6 +321,7 @@ impl Default for SimConfig {
             iqm_server_url: None,
             iqm_token: None,
             qpu_timeout: None,
+            json_output: false,
             max_density_matrix_gib: None,
         }
     }

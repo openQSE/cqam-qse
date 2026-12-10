@@ -115,6 +115,10 @@ pub struct ExecutionContext {
     /// parallel region's output reaches it when the region ends.
     pub output_capture: Option<OutputCapture>,
 
+    /// Whether each ECALL's output is delivered as a JSON Lines record
+    /// ([`crate::jsonl`]) rather than as its text. Default: `false`.
+    pub json_output: bool,
+
     /// The exit status an `ecall exit` set: this thread's, and from HMERGE
     /// on the largest of its and its workers'. `None` when no thread set
     /// one.
@@ -205,6 +209,7 @@ impl ExecutionContext {
             shared_memory: None,
             bell_pair_budget: VmConfig::default().bell_pair_budget,
             output_capture: None,
+            json_output: false,
             exit_status: None,
             thread_output: None,
             unhandled_traps: Vec::new(),

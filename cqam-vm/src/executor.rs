@@ -496,7 +496,10 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
             return Ok(()); // Do NOT advance PC, as HALT
         }
         Instruction::Ecall { proc_id } => {
-            let output = crate::ecall::render(ctx, *proc_id, &*backend)?;
+            let mut output = crate::ecall::render(ctx, *proc_id, &*backend)?;
+            if ctx.json_output {
+                output = crate::jsonl::record(ctx, *proc_id, output)?;
+            }
             ctx.emit(output);
         }
 

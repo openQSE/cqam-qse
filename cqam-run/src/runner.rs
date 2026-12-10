@@ -274,6 +274,7 @@ pub fn build_context(
     let mut ctx = ExecutionContext::new(program);
     ctx.load_sections(data, shared)?;
     ctx.apply_config(config.to_vm_config(metadata));
+    ctx.json_output = config.json_output;
     Ok(ctx)
 }
 

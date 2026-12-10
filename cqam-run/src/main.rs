@@ -12,7 +12,7 @@ use cqam_run::cli::SimArgs;
 use cqam_run::loader::load_program;
 use cqam_run::report::{
     EXIT_CYCLE_LIMIT, EXIT_UNHANDLED_TRAP, describe_early_stop, describe_unhandled_trap, gap_lines,
-    print_report, unhandled_trap_hint,
+    unhandled_trap_hint, write_report,
 };
 use cqam_run::runner::run_program_with_data;
 use cqam_run::shot::EarlyStop;
@@ -65,6 +65,10 @@ struct RunArgs {
     /// Print config and execution summary
     #[arg(long)]
     verbose: bool,
+
+    /// Output: text, or jsonl for each ecall's output as a JSON record a line (reports go to stderr)
+    #[arg(long, value_name = "FORMAT", value_parser = ["text", "jsonl"], default_value = "text")]
+    output: String,
 
     /// Backend [default: simulation]
     #[arg(long, value_name = "BACKEND", value_parser = ["simulation", "mock", "ibm", "ionq", "iqm"])]
@@ -204,6 +208,7 @@ fn main() {
     if let Some(ref precision) = cli.precision {
         config.precision = Some(precision.clone());
     }
+    config.json_output = cli.output == "jsonl";
 
     // The backend: the simulator, or a QPU provider.
     let convergence = convergence(&cli);
@@ -343,14 +348,22 @@ fn main() {
         eprintln!("Execution complete (PC={}, halted={})", ctx.pc, ctx.psw.trap_halt);
     }
 
-    print_report(&result, cli.print_state, cli.psw, cli.resources);
-    if cli.resources {
-        let feedback = matches!(config.backend_choice(), BackendChoice::Simulation);
-        println!("\n=== Hardware Gaps ===");
-        for line in gap_lines(result.ctx(), feedback) {
-            println!("{}", line);
+    // The reports: on stdout, unless it carries JSON records.
+    let mut out: Box<dyn std::io::Write> =
+        if config.json_output { Box::new(std::io::stderr()) } else { Box::new(std::io::stdout()) };
+    let report = write_report(&mut out, &result, cli.print_state, cli.psw, cli.resources);
+    let mut gaps = || -> std::io::Result<()> {
+        if cli.resources {
+            let feedback = matches!(config.backend_choice(), BackendChoice::Simulation);
+            writeln!(out, "\n=== Hardware Gaps ===")?;
+            for line in gap_lines(result.ctx(), feedback) {
+                writeln!(out, "{}", line)?;
+            }
         }
-    }
+        Ok(())
+    };
+    // A closed pipe ends the reports, as it would println!'s output.
+    let _ = report.and_then(|()| gaps());
     for note in &result.notes {
         eprintln!("note: {}", note);
     }

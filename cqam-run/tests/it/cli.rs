@@ -598,3 +598,37 @@ fn dump_state_is_refused_on_a_qpu() {
     assert_eq!(status, Some(1), "{stderr}");
     assert!(stderr.contains("dump_state runs on the simulator"), "{stderr}");
 }
+
+/// `--output jsonl`: a JSON record a line on stdout for each `ecall`, and
+/// the reports on stderr.
+#[test]
+fn jsonl_output_gives_each_ecall_a_record() {
+    let program = "#! qubits 2\n.data\nf:\n    .ascii \"x=%d\\n\"\ne:\n    .ascii \"\\\"warn\\\"\\t\\n\"\n.code\n\
+                   ildi r1, 1\nildi r0, 0\nqprep q0, zero\nqhadm q0, q0, r1\nqcnot q0, q0, r0, r1\n\
+                   qobserve h0, q0\nildi r1, 0\necall print_hist\nildi r2, 5\nildi r0, @f\n\
+                   ildi r1, @f.strlen\necall print_str\nildi r0, @e\nildi r1, @e.strlen\n\
+                   ecall eprint_str\nhalt\n";
+    let (status, stdout, stderr) = cli_on(program, &["--output", "jsonl", "--print-final-state"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "{stdout}");
+    assert!(
+        lines[0].starts_with(
+            "{\"cycle\":8,\"thread\":0,\"proc\":\"print_hist\",\"stream\":\"stdout\",\
+             \"text\":\"H0 (exact, 2 outcomes):\\n  |00> : 0.500000\\n  |11> : 0.500000\\n\",\
+             \"hist\":[{\"h\":0,\"exact\":true,\"probabilities\":[[0,0.5"
+        ),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(
+        lines[1],
+        "{\"cycle\":12,\"thread\":0,\"proc\":\"print_str\",\"stream\":\"stdout\",\"text\":\"x=5\\n\"}"
+    );
+    assert_eq!(
+        lines[2],
+        "{\"cycle\":15,\"thread\":0,\"proc\":\"eprint_str\",\"stream\":\"stderr\",\
+         \"text\":\"\\\"warn\\\"\\t\\n\"}"
+    );
+    assert!(stderr.contains("=== Integer Registers (non-zero) ==="), "{stderr}");
+}

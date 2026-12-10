@@ -68,6 +68,7 @@ pub mod gaps;
 pub mod histogram_fmt;
 pub mod hybrid;
 pub mod isr;
+pub mod jsonl;
 pub mod monitor;
 pub mod psw;
 pub mod qop;
