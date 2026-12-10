@@ -458,8 +458,8 @@ a newline.  This is the primary way to inspect measurement results produced by
 | Register | Role                                                                          |
 |----------|-------------------------------------------------------------------------------|
 | `r0`       | Hybrid register index to display (0–7)                                        |
-| `r1`       | Display mode (0 = table, 1 = bar chart, 2 = sorted-by-state, 3 = top-K)      |
-| `r2`       | Top-K count (mode 3 only); if `r2` ≤ 0 or unset, defaults to 5                 |
+| `r1`       | Display mode (0 = table, 1 = bar chart, 2 = sorted-by-state, 3 = top-K, 4 = standard errors, 5 = comparison) |
+| `r2`       | Mode 3: the top-K count (≤ 0 means 5); mode 4: a measured distribution's shot count; mode 5: the second H register |
 
 `r0` must be in [0, 7].  Values outside this range return
 `CqamError::TypeMismatch` and terminate execution.
@@ -539,8 +539,41 @@ H0 (exact, top 3 of 8):
   ... 5 more outcomes (62.50% total)
 ```
 
-Any mode value not in {0, 1, 2, 3} falls through to the default branch, which behaves
-identically to mode 0 (probability-descending table).
+#### Mode 4 — Standard Errors
+
+Each outcome's probability and its standard error sqrt(p(1 − p)/N), most probable
+first: how far a frequency of N shots may be from the probability it estimates.  A
+shot histogram holds its N.  A distribution measured on a QPU holds frequencies but
+not their shot count, so `r2` gives it (an error without it); an exact distribution's
+errors are 0.
+
+```
+H0 (1000 shots, 2 outcomes):
+  |00> : 0.600000 ± 0.015492
+  |11> : 0.400000 ± 0.015492
+```
+
+#### Mode 5 — Comparison
+
+H[r0] and H[r2] side by side, by state: the first's probability, the second's, and
+the second's minus the first's, then their total variation distance, half the sum of
+the differences' sizes (0 for equal distributions, 1 for disjoint ones).  It measures
+the gap between two runs of a program: the ideal tier against an emulated or a native
+one, a noise profile against none.
+
+```
+H0 (exact) vs H1 (1000 shots), 3 outcomes:
+  |00> : 0.500000  0.480000  -0.020000
+  |01> : 0.000000  0.020000  +0.020000
+  |11> : 0.500000  0.500000  +0.000000
+  total variation distance: 0.020000
+```
+
+Both modes need distributions: an empty H register, a single sample or a float is an
+error, as is an `r2` outside 0–7 in mode 5.
+
+Any mode value not in {0, 1, 2, 3, 4, 5} falls through to the default branch, which
+behaves identically to mode 0 (probability-descending table).
 
 ### HybridValue Handling
 

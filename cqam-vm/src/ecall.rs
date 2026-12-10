@@ -129,31 +129,40 @@ pub fn render<B: QuantumBackend + ?Sized>(
             EcallOutput { stream: OutputStream::Stderr, text: dump_state(ctx, backend)? }
         }
         ProcId::PrintHist => {
-            let h_index = ctx.iregs.get(0)?;
-            let mode = ctx.iregs.get(1)? as u32;
-            let top_k = match ctx.iregs.get(2) {
-                Ok(v) if v > 0 => v as u32,
-                _ => 5,
+            use crate::histogram_fmt::{format_comparison, format_errors, format_histogram};
+            let error = |detail: String| CqamError::TypeMismatch {
+                instruction: "ECALL PRINT_HIST".to_string(),
+                detail,
             };
-
             // Checked before narrowing: 256 must not wrap to H0.
-            if !(0..8).contains(&h_index) {
-                return Err(CqamError::TypeMismatch {
-                    instruction: "ECALL PRINT_HIST".to_string(),
-                    detail: format!("H register index {} out of range 0-7", h_index),
-                });
-            }
-            let h_index = h_index as u8;
+            let h_register = |v: i64| {
+                u8::try_from(v)
+                    .ok()
+                    .filter(|&h| h < 8)
+                    .ok_or_else(|| error(format!("H register index {} out of range 0-7", v)))
+            };
+            let h_index = h_register(ctx.iregs.get(0)?)?;
+            let mode = ctx.iregs.get(1)? as u32;
+            let r2 = ctx.iregs.get(2)?;
+            let (qubits, exact) = (ctx.config.default_qubits, !ctx.config.measured);
 
             let value = ctx.hregs.get(h_index)?.to_host()?;
-            let output = crate::histogram_fmt::format_histogram(
-                h_index,
-                &value,
-                mode,
-                top_k,
-                ctx.config.default_qubits,
-                !ctx.config.measured,
-            );
+            let output = match mode {
+                4 => {
+                    let shots = u32::try_from(r2).ok().filter(|&n| n > 0);
+                    format_errors(h_index, &value, qubits, exact, shots).map_err(error)?
+                }
+                5 => {
+                    let other = h_register(r2)?;
+                    let other_value = ctx.hregs.get(other)?.to_host()?;
+                    format_comparison((h_index, &value), (other, &other_value), qubits, exact)
+                        .map_err(error)?
+                }
+                _ => {
+                    let top_k = if r2 > 0 { r2 as u32 } else { 5 };
+                    format_histogram(h_index, &value, mode, top_k, qubits, exact)
+                }
+            };
             stdout(format!("{}\n", output))
         }
         ProcId::PrintCmpx => {
@@ -403,7 +412,17 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
         }
         ProcId::PrintCmpx => indexed(RegFile::Z),
         ProcId::Exit | ProcId::DumpState | ProcId::PrintArray => Vec::new(),
-        ProcId::PrintHist => indexed(RegFile::H),
+        ProcId::PrintHist => {
+            // Mode 5 compares H[r0] with H[r2].
+            let mut regs = indexed(RegFile::H);
+            let other = ctx.iregs.get(2).ok().and_then(|v| u8::try_from(v).ok());
+            if ctx.iregs.get(1).ok() == Some(5)
+                && let Some(h) = other
+            {
+                regs.push((RegFile::H, h));
+            }
+            regs
+        }
         ProcId::DumpRegs => (0..16)
             .flat_map(|r| [RegFile::R, RegFile::F, RegFile::Z, RegFile::H].map(|file| (file, r)))
             .collect(),

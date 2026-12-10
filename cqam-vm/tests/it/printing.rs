@@ -561,3 +561,20 @@ fn a_string_in_shared_memory_prints_as_loads_read_it() {
     result.unwrap();
     assert_eq!(text, "b[b]b[b]");
 }
+
+#[test]
+fn print_hist_mode_5_compares_two_registers() {
+    // A Bell pair against a uniform state on 2 qubits.
+    let source = "#! qubits 2\nildi r1, 1\nqprep q0, zero\nqhadm q0, q0, r1\nqcnot q0, q0, r0, r1\n\
+                  qobserve h0, q0\nqprep q1, uniform\nqobserve h1, q1\nildi r0, 0\nildi r1, 5\n\
+                  ildi r2, 1\necall print_hist\nildi r2, 8\necall print_hist\nhalt\n";
+    let (text, result) = printed_by(source, 1);
+    assert_eq!(
+        text,
+        "H0 (exact) vs H1 (exact), 4 outcomes:\n  |00> : 0.500000  0.250000  -0.250000\n\
+         \x20 |01> : 0.000000  0.250000  +0.250000\n  |10> : 0.000000  0.250000  +0.250000\n\
+         \x20 |11> : 0.500000  0.250000  -0.250000\n  total variation distance: 0.500000\n"
+    );
+    let err = result.unwrap_err();
+    assert!(err.contains("H register index 8 out of range 0-7"), "{err}");
+}
