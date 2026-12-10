@@ -62,6 +62,7 @@ pub mod ecall;
 pub mod executor;
 pub mod feedforward;
 pub mod fork;
+pub mod format;
 pub mod frame;
 pub mod gaps;
 pub mod histogram_fmt;

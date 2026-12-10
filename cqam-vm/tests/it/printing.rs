@@ -1,5 +1,7 @@
 //! What the print `ecall`s write, and the strings they refuse.
 
+use cqam_core::complex::C64;
+use cqam_core::instruction::Instruction;
 use cqam_core::parser::parse_program;
 use cqam_sim::backend::SimulationBackend;
 use cqam_vm::context::ExecutionContext;
@@ -104,4 +106,39 @@ fn an_unknown_specifier_stops_print_str() {
 fn a_percent_sign_that_ends_the_string_prints() {
     assert_eq!(printed(&print_str("100%", "")).unwrap(), "100%");
     assert_eq!(printed(&print_str("100%%", "")).unwrap(), "100%");
+}
+
+/// What format string `fmt` prints after `setup` sets the registers.
+fn rendered(fmt: &str, setup: impl FnOnce(&mut ExecutionContext)) -> Result<String, String> {
+    let mut ctx = ExecutionContext::new(vec![Instruction::Halt]);
+    setup(&mut ctx);
+    cqam_vm::format::render(&ctx, fmt.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_braced_specifier_prints_the_register_it_names() {
+    let text = rendered("%{r7} %{f3:.4} %{R7:d} %{z1:.2} %{z1:c} %{f3:f}", |ctx| {
+        ctx.iregs.set(7, 42).unwrap();
+        ctx.fregs.set(3, 2.0 / 3.0).unwrap();
+        ctx.zregs.set(1, C64(0.5, -0.25)).unwrap();
+    });
+    assert_eq!(text.unwrap(), "42 0.6667 42 0.50 - i0.25 0.5 - i0.25 0.6666666666666666");
+}
+
+#[test]
+fn a_braced_specifier_moves_no_cursor() {
+    let text = rendered("%d %{r2} %d %{r9}", |ctx| {
+        ctx.iregs.set(2, 1).unwrap();
+        ctx.iregs.set(3, 2).unwrap();
+        ctx.iregs.set(9, 9).unwrap();
+    });
+    assert_eq!(text.unwrap(), "1 1 2 9");
+}
+
+#[test]
+fn a_bad_braced_specifier_is_an_error() {
+    for fmt in ["%{r16}", "%{q1}", "%{r7:f}", "%{r7:.3}", "%{f1", "%{f1:.}", "%{z2:d}", "%{}"] {
+        let err = rendered(fmt, |_| {}).unwrap_err();
+        assert!(err.contains("unknown format specifier \"%{"), "{fmt}: {err}");
+    }
 }

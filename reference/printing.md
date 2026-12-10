@@ -60,6 +60,9 @@ terminates execution.
 | `%c`      | Next `z` register, from `z0` | Complex number from the Z-file in `a + ib` / `a - ib` form |
 | `%.Nf`    | Next `f` register | The float with N digits after the point (N: one or two digits) |
 | `%.Nc`    | Next `z` register | The complex number, each part with N digits after the point |
+| `%{rN}`, `%{fN}`, `%{zN}` | The register named | As `%d`, `%f` and `%c` print it; no cursor moves |
+| `%{fN:.P}`, `%{zN:.P}` | The register named | With P digits after the point |
+| `%{rN:d}`, `%{fN:f}`, `%{zN:c}` | The register named | With the conversion named, which must suit the register's file |
 | `%%`      | _(none)_         | Literal `%` character                            |
 | Any other `%` | _(none)_   | An error, except a `%` that ends the string, which prints as it is |
 
@@ -86,6 +89,30 @@ Each file has 16 registers, so a string prints at most 14 integers (`r2`–`r15`
 15 floats (`f1`–`f15`) and 16 complex numbers (`z0`–`z15`).  A specifier past the
 file's end (a 15th `%d` would print `r16`) returns `CqamError::TypeMismatch` and
 terminates execution.
+
+### Naming the Register
+
+A specifier can name its register in braces instead of taking a cursor's:
+`%{r7}` prints `r7` as `%d` would, `%{f3:.4}` prints `f3` with four digits after the
+point, and `%{z0:c}` prints `z0` as `%c`.  After the colon come a precision and a
+conversion letter, both optional; the conversion must suit the register's file (`d`
+for `r`, `f` for `f`, `c` for `z`), and is that one when the string names none.  A
+braced specifier moves no cursor, so one string can use both: `"%d of %{r9}"`
+prints `r2`, then `r9`.  The register's letter may be either case, and its number
+is 0–15.  Anything else in braces is an unknown specifier.
+
+Naming registers spares the moves into `r2`, `f1`, ... before a call:
+
+```
+.data
+progress:
+    .ascii "step %{r6} of %{r12}: energy %{f9:.6}\n"
+.code
+    ...
+    ildi r0, @progress
+    ildi r1, @progress.strlen
+    ecall print_str
+```
 
 ### String Storage in CMEM
 
