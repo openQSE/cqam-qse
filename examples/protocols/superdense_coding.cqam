@@ -24,11 +24,13 @@ message:
 received:
     .i64 0, 0, 0, 0, 0
 sent_fmt:
-    .ascii "sent \"qubit\" with %d bell pairs\nBob read \""
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "sent \"%s\" with %{r12} bell pairs\nBob read \""
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -85,10 +87,12 @@ no_z:
     icmpi r13, @received.len
     jlt character
 
-    imov r2, r12
+    ildi r2, @message
     ildi r0, @sent_fmt
     ildi r1, @sent_fmt.strlen
     ecall print_str
+# Bob's bytes one at a time: a misread one need not be UTF-8, which %s
+# requires, and print_char prints any.
     ildi r13, 0
 show:
     ildi r9, @received
@@ -104,11 +108,13 @@ show:
     ecall print_char
 
     ieq r9, r14, r13
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit

@@ -72,19 +72,21 @@ latencies:                      # ns
 flips:                          # each outcome's flips, as a mask (n/2 - 1 of them)
     .i64 0, 0, 0, 0, 0
 size_fmt:
-    .ascii "n = %d qubits\n"
+    .ascii "n = %{r12} qubits\n"
 ladder_fmt:
-    .ascii "ladder: CNOTs %d (%d layers), reactions 0; fidelity >= %.4f\n"
+    .ascii "ladder: CNOTs %d (%{r2} layers), reactions 0; fidelity >= %.4f\n"
 dynamic_fmt:
     .ascii "dynamic: CNOTs %d (1 layer), parity measurements %d (1 layer), conditioned X gates %d (reaction depth 1); fidelity >= %.4f\n"
 cross_fmt:
     .ascii "latency %.0f ns: dynamic faster from n = %d (model: n > %.2f)\n"
-odd_msg:
-    .ascii "the qubit count must be even and at least 4\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+odd_fmt:
+    .ascii "the qubit count must be even and at least 4, not %{r12}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, decayed
@@ -102,7 +104,6 @@ size:
     jnz size                   # r13 = 2^n
     idec r14, r13              # r14 = 2^n - 1: |1...1>, and the mask of every qubit
     call parity_table
-    imov r2, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -111,7 +112,6 @@ size:
     ildi r11, 0                # the ladder
     call witness
     idec r2, r12
-    imov r3, r2
     ildi r0, @ladder_fmt
     ildi r1, @ladder_fmt.strlen
     ecall print_str
@@ -178,19 +178,22 @@ found:
 
     ildi r9, 6                 # two fidelities and four crossovers
     ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 odd:
-    ildi r0, @odd_msg
-    ildi r1, @odd_msg.strlen
-    ecall print_str
-    halt
+    ildi r0, @odd_fmt
+    ildi r1, @odd_fmt.strlen
+    ecall eprint_str
+    ildi r0, 1
+    ecall exit
 
 # witness: f3 = the bound P - (1 - X)/2 on the fidelity of the state the
 # preparation r11 makes (0: ladder, 1: dynamic), from three preparations;

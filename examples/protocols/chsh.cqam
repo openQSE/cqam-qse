@@ -30,20 +30,14 @@ products:                       # the product of the two answers per outcome
     .f64 1, -1, -1, 1
 classical_fmt:
     .ascii "best of 16 classical strategies: S = %d\n"
-e_ab_fmt:
-    .ascii "E(a, b)   = %.4f\n"
-e_abp_fmt:
-    .ascii "E(a, b')  = %.4f\n"
-e_apb_fmt:
-    .ascii "E(a', b)  = %.4f\n"
-e_apbp_fmt:
-    .ascii "E(a', b') = %.4f\n"
-s_fmt:
-    .ascii "S = %.4f (2 sqrt(2) = %.4f), above the classical bound 2\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+quantum_fmt:
+    .ascii "E(a, b)   = %{f4:.4}\nE(a, b')  = %{f5:.4}\nE(a', b)  = %{f6:.4}\nE(a', b') = %{f7:.4}\nS = %{f12:.4} (2 sqrt(2) = %{f2:.4}), above the classical bound 2\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
 # --- Classical: answers A0, A1, B0, B1 = +-1 from the bits of s = 0..15 ---
@@ -86,34 +80,24 @@ not_better:
     ildi r4, 0                 # a
     ildi r5, 2                 # b
     call correlator
-    fmov f12, f1
-    ildi r0, @e_ab_fmt
-    ildi r1, @e_ab_fmt.strlen
-    ecall print_str
+    fmov f4, f1                # E(a, b)
     ildi r5, 3                 # b'
     call correlator
-    fadd f12, f12, f1
-    ildi r0, @e_abp_fmt
-    ildi r1, @e_abp_fmt.strlen
-    ecall print_str
+    fmov f5, f1                # E(a, b')
     ildi r4, 1                 # a'
     ildi r5, 2
     call correlator
-    fadd f12, f12, f1
-    ildi r0, @e_apb_fmt
-    ildi r1, @e_apb_fmt.strlen
-    ecall print_str
+    fmov f6, f1                # E(a', b)
     ildi r5, 3
     call correlator
-    fsub f12, f12, f1
-    ildi r0, @e_apbp_fmt
-    ildi r1, @e_apbp_fmt.strlen
-    ecall print_str
-    fmov f1, f12
+    fmov f7, f1                # E(a', b')
+    fadd f12, f4, f5
+    fadd f12, f12, f6
+    fsub f12, f12, f7          # S
     fldi f2, 8
     fsqrt f2, f2               # 2 sqrt(2)
-    ildi r0, @s_fmt
-    ildi r1, @s_fmt.strlen
+    ildi r0, @quantum_fmt
+    ildi r1, @quantum_fmt.strlen
     ecall print_str
 
 # check: S within 0.25 of 2 sqrt 2, well clear of the bound 2 (and no
@@ -124,14 +108,16 @@ not_better:
     fldi f5, 16
     fdiv f4, f4, f5            # 0.25^2
     flt r9, f3, f4
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # answer: r7 = +1 or -1 from the low bit of r9, which is shifted out
 answer:

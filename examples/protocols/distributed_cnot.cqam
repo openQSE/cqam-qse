@@ -66,16 +66,22 @@ f_tolerance:
     .f64 0.05
 half:
     .f64 0.5
-every_fmt:
-    .ascii "every pair: Bell pairs %d, CNOTs skipped %d, as a local X %d; F %.4f\n"
-tracked_fmt:
-    .ascii "tracked:    Bell pairs %d, CNOTs skipped %d, as a local X %d; F %.4f\n"
-exact_fmt:
-    .ascii "exact:      Bell pairs %d, CNOTs skipped %d, as a local X %d; F %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+every_name:
+    .ascii "every pair:"
+tracked_name:
+    .ascii "tracked:"
+exact_name:
+    .ascii "exact:"
+names:                          # each controller's name
+    .i64 @every_name, @tracked_name, @exact_name
+row_fmt:
+    .ascii "%-11s Bell pairs %{r12}, CNOTs skipped %{r11}, as a local X %{r10}; F %.4f\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 scratch_i:
     .i64 0
 spent:                          # pairs and fidelity of each controller
@@ -105,23 +111,11 @@ gate:
     ildi r9, @fidelity
     iadd r9, r9, r14
     fstrx f1, r9
-    imov r2, r12
-    imov r3, r11
-    imov r4, r10
-    icmpi r14, 1
-    jlt print_every
-    jeq print_tracked
-    ildi r0, @exact_fmt
-    ildi r1, @exact_fmt.strlen
-    jmp print_row
-print_every:
-    ildi r0, @every_fmt
-    ildi r1, @every_fmt.strlen
-    jmp print_row
-print_tracked:
-    ildi r0, @tracked_fmt
-    ildi r1, @tracked_fmt.strlen
-print_row:
+    ildi r9, @names
+    iadd r9, r9, r14
+    ildx r2, r9                # the controller's name
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
     ecall print_str
     iinc r14
     icmpi r14, 3
@@ -174,14 +168,16 @@ judge_one:
 
     ildi r9, 0
     ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # load: gate r3 of the circuit: op r4, qubits r1 and r2.
 load:

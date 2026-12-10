@@ -72,10 +72,12 @@ head_fmt:
     .ascii "a 5-photon chain from two 3-photon chains by type-I fusion (success 1/2); %d feedback runs and %d postselected a rotation\n"
 row_fmt:
     .ascii "rotation %d: feedback F %.4f, %.2f fusions and %.1f photons a run; postselection kept %.4f (1/32), F %.4f, %.0f photons a kept run\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, noisy
@@ -128,14 +130,16 @@ postselected_run:
 
     ildi r9, 12                # four checks a rotation
     ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # chains: q0 = two 3-photon chains, qubits 0-1-2 and 3-4-5.
 chains:

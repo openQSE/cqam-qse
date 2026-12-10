@@ -36,17 +36,19 @@
 
 .data
 setup_fmt:
-    .ascii "%d pairs (%d qubits) joined by qtensor, %d swaps\n"
+    .ascii "%{r11} pairs (%{r12} qubits) joined by qtensor, %d swaps\n"
 run_fmt:
-    .ascii "run %d: %d of %d inner qubits read 1, frame x = %d, z = %d; the ends read %d %d\n"
+    .ascii "run %{r13:2}: %{r6} of %d inner qubits read 1, frame x = %{r4}, z = %{r5}; the ends read %{r9} %{r3}\n"
 summary_fmt:
-    .ascii "the ends read the frame's (z, x) in %d of %d runs\n"
-few_msg:
-    .ascii "a chain needs 2 pairs: at least 4 qubits\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "the ends read the frame's (z, x) in %{r14} of %{r3} runs\n"
+few_fmt:
+    .ascii "a chain needs 2 pairs: at least 4 qubits, not %{r10}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     iqcfg r10                  # n qubits
@@ -55,9 +57,7 @@ fail_msg:
     jlt too_few
     iadd r12, r11, r11         # r12 = 2k qubits in the chain
     idec r15, r12              # r15 = 2k - 1: the far end
-    imov r2, r11
-    imov r3, r12
-    idec r4, r11
+    idec r2, r11               # swaps
     ildi r0, @setup_fmt
     ildi r1, @setup_fmt.strlen
     ecall print_str
@@ -130,37 +130,32 @@ framed:
     iand r2, r2, r7
     iadd r14, r14, r2
     iinc r13
-    imov r8, r3                # %d: run, ones, inner qubits, x, z, the ends
-    imov r7, r9
-    imov r10, r6
-    imov r6, r5
-    imov r5, r4
-    idec r4, r15
-    imov r3, r10
-    imov r2, r13
+    idec r2, r15               # inner qubits: 2k - 2
     ildi r0, @run_fmt
     ildi r1, @run_fmt.strlen
     ecall print_str
     icmpi r13, @runs
     jlt run
 
-    imov r2, r14
     ildi r3, @runs
     ildi r0, @summary_fmt
     ildi r1, @summary_fmt.strlen
     ecall print_str
     ieq r9, r14, r3
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 too_few:
-    ildi r0, @few_msg
-    ildi r1, @few_msg.strlen
-    ecall print_str
-    halt
+    ildi r0, @few_fmt
+    ildi r1, @few_fmt.strlen
+    ecall eprint_str
+    ildi r0, 1
+    ecall exit

@@ -33,11 +33,13 @@ zz03:                           # (-1)^(qubit 0 + qubit 3): bits of value 8 and 
 tolerance:
     .f64 1e-12
 run_fmt:
-    .ascii "run %d: qubits 1, 2 read %d %d, then %d %d; <Z0 Z3> = %.4f, <X0 X3> = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "run %{r13}: qubits 1, 2 read %{r2} %{r3}, then %{r4} %{r5}; <Z0 Z3> = %{f1:.4}, <X0 X3> = %{f9:.4}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 1
@@ -47,26 +49,18 @@ fail_msg:
 run:
     ildi r15, 0                # basis: Z
     call swap
-    fmov f1, f9
-    imov r2, r4
+    fmov f1, f9                # <Z0 Z3>
+    imov r2, r4                # the first run's outcomes
     imov r3, r5
     ildi r15, 1                # basis: X
-    call swap
-    fmov f2, f9
-    imov r14, r4               # the second run's outcomes
-    imov r6, r5
+    call swap                  # f9 = <X0 X3>, r4 and r5 the second's outcomes
     iinc r13
-    imov r9, r13               # %d: run, outcomes, outcomes
-    imov r5, r14
-    imov r4, r3
-    imov r3, r2
-    imov r2, r9
     ildi r0, @run_fmt
     ildi r1, @run_fmt.strlen
     ecall print_str
     fldi f3, 1
     fsub f4, f1, f3
-    fsub f5, f2, f3
+    fsub f5, f9, f3
     fmul f4, f4, f4
     fmul f5, f5, f5
     fadd f4, f4, f5
@@ -78,14 +72,16 @@ run:
 
     ildi r9, @runs
     ieq r9, r12, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # swap: two pairs, a bell measurement of qubits 1 and 2 (r4, r5), the
 # corrections on qubit 3; then f9 = <Z0 Z3>, or <X0 X3> if r15 = 1

@@ -24,8 +24,6 @@
 
 .equ sent, 512                  # qubits per session
 .equ shown, 40                  # key bits printed
-.equ alice_key, 4096            # the first sifted bits of each key
-.equ bob_key, 4160
 
 .data
 without_msg:
@@ -33,15 +31,13 @@ without_msg:
 with_msg:
     .ascii "with eve:\n"
 sift_fmt:
-    .ascii "  %d qubits sent, %d with the same basis, %d of those differ: QBER %.4f\n"
-alice_msg:
-    .ascii "  alice "
-bob_msg:
-    .ascii "  bob   "
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "  %{r12} qubits sent, %{r13} with the same basis, %{r14} of those differ: QBER %.4f\n  alice %.*b\n  bob   %.*b\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 1                # mask and qubit 0
@@ -74,14 +70,16 @@ fail_msg:
     fdiv f3, f3, f4            # 0.1^2
     flt r9, f2, f3
     iand r9, r8, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # session: send the qubits, eve listening if r15 = 1; print the sifted
 # counts and the first bits of both keys; f1 = QBER
@@ -89,6 +87,8 @@ session:
     ildi r12, 0                # r12 = qubits sent
     ildi r13, 0                # r13 = sifted
     ildi r14, 0                # r14 = sifted bits that differ
+    ildi r3, 0                 # r3, r5 = the first bits of alice's and
+    ildi r5, 0                 # bob's keys, the first bit highest
 send:
 # Four random bits: alice's bit (8), alice's basis (4), bob's (2), eve's (1)
     qprepn q1, unif, r11
@@ -141,19 +141,17 @@ bob_measure:
 # Sift: keep the bit if the bases agree
     ishr r4, r7, 2
     iand r4, r4, r10           # alice's basis
-    ishr r5, r7, 1
-    iand r5, r5, r10           # bob's basis
-    icmp r4, r5
+    ishr r9, r7, 1
+    iand r9, r9, r10           # bob's basis
+    icmp r4, r9
     jne next
     ishr r4, r7, 3             # alice's bit
     icmpi r13, @shown
     jge counted
-    ildi r9, @alice_key
-    iadd r9, r9, r13
-    istrx r4, r9
-    ildi r9, @bob_key
-    iadd r9, r9, r13
-    istrx r8, r9
+    ishl r3, r3, 1
+    ior r3, r3, r4             # append the bits to the keys
+    ishl r5, r5, 1
+    ior r5, r5, r8
 counted:
     iinc r13
     ixor r4, r4, r8
@@ -166,36 +164,9 @@ next:
     cvtif f1, r14
     cvtif f2, r13
     fdiv f1, f1, f2
-    imov r2, r12
-    imov r3, r13
-    imov r4, r14
+    ildi r2, @shown            # each key's digits
+    ildi r4, @shown
     ildi r0, @sift_fmt
     ildi r1, @sift_fmt.strlen
     ecall print_str
-    ildi r0, @alice_msg
-    ildi r1, @alice_msg.strlen
-    ecall print_str
-    ildi r6, @alice_key
-    call print_bits
-    ildi r0, @bob_msg
-    ildi r1, @bob_msg.strlen
-    ecall print_str
-    ildi r6, @bob_key
-    call print_bits
-    ret
-
-# print_bits: the first bits of the key at r6, as 0 and 1
-print_bits:
-    ildi r5, 0
-bit:
-    ildx r0, r6
-    ildi r9, 48
-    iadd r0, r0, r9            # '0' + bit
-    ecall print_char
-    iinc r6
-    iinc r5
-    icmpi r5, @shown
-    jlt bit
-    ildi r0, 10
-    ecall print_char
     ret

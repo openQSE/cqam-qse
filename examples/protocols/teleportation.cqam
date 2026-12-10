@@ -37,11 +37,13 @@ bob_zero:                       # 1 on the outcomes where qubit 1 (value 2) is 0
 tolerance:
     .f64 1e-9
 run_fmt:
-    .ascii "theta = %.2f pi: Alice reads m_z = %d, m_x = %d; P(Bob's qubit is |psi>) = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "theta = %{f12:.2} pi: Alice reads m_z = %d, m_x = %d; P(Bob's qubit is |psi>) = %.4f\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -70,8 +72,6 @@ bob_z_apply:
     qphase q0, q0, r12         # Z on qubit 1
 verify:
     call fidelity
-    fmov f2, f1
-    fmov f1, f12
     ildi r0, @run_fmt
     ildi r1, @run_fmt.strlen
     ecall print_str
@@ -82,14 +82,16 @@ verify:
 
     ildi r9, @angles.len
     ieq r9, r14, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # prepare: the pair on qubits 0 and 1, the message r13 on qubit 2, and
 # Alice's change of basis. f12 = theta / pi, f13 = theta.
@@ -117,10 +119,10 @@ fidelity:
     fmov f1, f9
     ret
 
-# count: r14 += 1 if f2 (the fidelity) is 1 within the tolerance
+# count: r14 += 1 if f1 (the fidelity) is 1 within the tolerance
 count:
     fldi f4, 1
-    fsub f4, f2, f4
+    fsub f4, f1, f4
     fmul f4, f4, f4
     fldm f5, @tolerance
     flt r9, f4, f5
