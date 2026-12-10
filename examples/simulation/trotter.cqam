@@ -19,13 +19,16 @@
 # A nor B leaves the state alone; the program follows the magnetization
 # <Z> = (1/n) sum <Z_i>, one expct reduction, to t = 1, for r = 1, 2, 4, ..,
 # 128, against a reference: second order with 1024 steps, which 512 steps
-# already match to about 1e-6.
+# already match to about 1e-6. A row for each r gives each order's <Z>
+# and its error; the errors span five orders of magnitude, so they print
+# with an exponent (%.2e).
 #
 # qubits: 3..10 (iqcfg); runs on: simulator
 # expect: reference, second order with 1024 steps: <Z> = 0.56281918 (512 steps: 0.56281967)
-# expect: r = 1: first order -0.506055, error 1.068874; second order 0.149951, error 0.412868
-# expect: r = 4: first order 0.571347, error 0.008528; second order 0.573218, error 0.010399
-# expect: r = 128: first order 0.565208, error 0.002389; second order 0.562829, error 0.000010
+# expect: r  first order     error  second order     error
+# expect: 1    -0.506055    1.07e0      0.149951   4.13e-1
+# expect: 4     0.571347   8.53e-3      0.573218   1.04e-2
+# expect: 128     0.565208   2.39e-3      0.562829   1.03e-5
 # expect: error ratios from r = 64 to 128: first order 1.949 (-> 2), second order 4.047 (-> 4)
 # expect: check: ok
 # also: --qubits 3
@@ -50,17 +53,19 @@ ratio_low2:                     # the last second-order ratio within [3.6, 4.4]
 ratio_high2:
     .f64 4.4
 size_fmt:
-    .ascii "n = %d qubits in a ring, each tilted to theta = pi/3; <Z> at t = 1\n"
+    .ascii "n = %{r12} qubits in a ring, each tilted to theta = pi/3; <Z> at t = 1\n"
 ref_fmt:
-    .ascii "reference, second order with 1024 steps: <Z> = %.8f (512 steps: %.8f)\n"
+    .ascii "reference, second order with 1024 steps: <Z> = %{f12:.8} (512 steps: %.8f)\n    r  first order     error  second order     error\n"
 row_fmt:
-    .ascii "  r = %d: first order %.6f, error %.6f; second order %.6f, error %.6f\n"
+    .ascii "%{r13:5}  %{f8:11.6}  %{f9:8.2e}  %{f1:12.6}  %{f4:8.2e}\n"
 ratio_fmt:
-    .ascii "error ratios from r = 64 to 128: first order %.3f (-> 2), second order %.3f (-> 4)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "error ratios from r = 64 to 128: first order %{f6:.3} (-> 2), second order %{f7:.3} (-> 4)\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -73,7 +78,6 @@ size:
     iadd r14, r14, r14
     idec r9
     jnz size                   # N = 2^n
-    imov r2, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -86,8 +90,6 @@ size:
     fmov f12, f1               # the reference
     ildi r13, 512
     call evolve
-    fmov f2, f1
-    fmov f1, f12
     ildi r0, @ref_fmt
     ildi r1, @ref_fmt.strlen
     ecall print_str
@@ -102,13 +104,9 @@ each_r:
     fsqrt f9, f9               # the first-order error
     ildi r15, 2
     call evolve
-    fmov f3, f1
     fsub f4, f1, f12
     fmul f4, f4, f4
     fsqrt f4, f4               # the second-order error
-    fmov f1, f8
-    fmov f2, f9
-    imov r2, r13
     ildi r0, @row_fmt
     ildi r1, @row_fmt.strlen
     ecall print_str
@@ -120,33 +118,33 @@ each_r:
     ildi r9, 128
     icmp r13, r9
     jle each_r
-    fmov f1, f6
-    fmov f2, f7
     ildi r0, @ratio_fmt
     ildi r1, @ratio_fmt.strlen
     ecall print_str
     fldm f4, @ratio_low1
-    flt r9, f1, f4
+    flt r9, f6, f4
     iadd r6, r6, r9
     fldm f4, @ratio_high1
-    fgt r9, f1, f4
+    fgt r9, f6, f4
     iadd r6, r6, r9
     fldm f4, @ratio_low2
-    flt r9, f2, f4
+    flt r9, f7, f4
     iadd r6, r6, r9
     fldm f4, @ratio_high2
-    fgt r9, f2, f4
+    fgt r9, f7, f4
     iadd r6, r6, r9
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # evolve: f1 = <Z> at t = 1 after r13 steps of order r15
 evolve:

@@ -45,12 +45,13 @@
 # qubits: 3..5 (iqcfg); runs on: simulator
 # expect: n = 4 qubits in a ring, from |0..0> to t = 1; first-order Trotter by gates, 8 CNOTs a step
 # expect: readout, measured on states kernels prepare: P(1|0) = 0.0100, P(0|1) = 0.0200; F read through its inverse
-# expect: r = 1: Trotter F 0.1776, ESP 0.8683, predicted F 0.1624, true F 0.1649
-# expect: r = 2: Trotter F 0.6616, ESP 0.7849, predicted F 0.5328, true F 0.5648
-# expect: r = 4: Trotter F 0.9211, ESP 0.6414, predicted F 0.6132, true F 0.6945
-# expect: r = 8: Trotter F 0.9814, ESP 0.4283, predicted F 0.4560, true F 0.5838
-# expect: r = 16: Trotter F 0.9955, ESP 0.1910, predicted F 0.2407, true F 0.3829
-# expect: r = 32: Trotter F 0.9989, ESP 0.0380, predicted F 0.0980, true F 0.1921
+# expect: r  Trotter F     ESP  predicted F  true F
+# expect: 1     0.1776  0.8683       0.1624  0.1649
+# expect: 2     0.6616  0.7849       0.5328  0.5648
+# expect: 4     0.9211  0.6414       0.6132  0.6945
+# expect: 8     0.9814  0.4283       0.4560  0.5838
+# expect: 16     0.9955  0.1910       0.2407  0.3829
+# expect: 32     0.9989  0.0380       0.0980  0.1921
 # expect: chosen from calibration: r = 4 (predicted F 0.6132, true 0.6945); best: r = 4 (true F 0.6945)
 # expect: 1 - F ~ a/r^2 + eps r with a = 1.147, eps = 0.0960 (calibration): r* = (2a/eps)^(1/3) = 2.88
 # expect: the calibration holds: the predicted F never exceeds the true F
@@ -84,23 +85,25 @@ drift_tolerance:
 converged:
     .f64 0.99
 head_fmt:
-    .ascii "n = %d qubits in a ring, from |0..0> to t = 1; first-order Trotter by gates, %d CNOTs a step\n"
+    .ascii "n = %{r12} qubits in a ring, from |0..0> to t = 1; first-order Trotter by gates, %d CNOTs a step\n"
 readout_fmt:
-    .ascii "readout, measured on states kernels prepare: P(1|0) = %.4f, P(0|1) = %.4f; F read through its inverse\n"
+    .ascii "readout, measured on states kernels prepare: P(1|0) = %{f2:.4}, P(0|1) = %{f3:.4}; F read through its inverse\n    r  Trotter F     ESP  predicted F  true F\n"
 row_fmt:
-    .ascii "  r = %d: Trotter F %.4f, ESP %.4f, predicted F %.4f, true F %.4f\n"
+    .ascii "%{r13:5}  %{f10:9.4}  %{f11:6.4}  %{f8:11.4}  %{f12:6.4}\n"
 choice_fmt:
-    .ascii "chosen from calibration: r = %d (predicted F %.4f, true %.4f); best: r = %d (true F %.4f)\n"
+    .ascii "chosen from calibration: r = %{r10} (predicted F %{f14:.4}, true %{f13:.4}); best: r = %{r11} (true F %{f15:.4})\n"
 model_fmt:
     .ascii "1 - F ~ a/r^2 + eps r with a = %.3f, eps = %.4f (calibration): r* = (2a/eps)^(1/3) = %.2f\n"
 holds_fmt:
     .ascii "the calibration holds: the predicted F never exceeds the true F\n"
 drift_fmt:
-    .ascii "the calibration has drifted: the predicted F exceeds the true F by up to %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "the calibration has drifted: the predicted F exceeds the true F by up to %{f9:.4}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, mixed
@@ -112,13 +115,15 @@ size:
     iadd r14, r14, r14
     idec r9
     jnz size                   # N = 2^n
-    imov r2, r12
-    iadd r3, r12, r12
+    iadd r2, r12, r12
     ildi r0, @head_fmt
     ildi r1, @head_fmt.strlen
     ecall print_str
     call observables
-    call calibrate_readout
+    call calibrate_readout     # f2 = P(1|0), f3 = P(0|1)
+    ildi r0, @readout_fmt
+    ildi r1, @readout_fmt.strlen
+    ecall print_str            # and the table's head
     fldi f5, 1                 # the exact evolution's tables, backwards
     ildi r9, @exact_steps
     cvtif f4, r9
@@ -198,11 +203,6 @@ new_best:
     fmov f15, f12
     imov r11, r13
 row:
-    fmov f1, f10
-    fmov f2, f11
-    fmov f3, f8
-    fmov f4, f12
-    imov r2, r13
     ildi r0, @row_fmt
     ildi r1, @row_fmt.strlen
     ecall print_str
@@ -210,11 +210,6 @@ row:
     icmpi r13, @max_r
     jle each_r
 
-    imov r2, r10
-    imov r3, r11
-    fmov f1, f14
-    fmov f2, f13
-    fmov f3, f15
     ildi r0, @choice_fmt
     ildi r1, @choice_fmt.strlen
     ecall print_str
@@ -254,9 +249,8 @@ verdicts:
     iadd r9, r9, r9
     ilt r8, r9, r10
     iadd r15, r15, r8
-    fmov f1, f9
     fldm f4, @drift_tolerance
-    fgt r9, f1, f4
+    fgt r9, f9, f4
     ildi r0, @drift_fmt
     ildi r1, @drift_fmt.strlen
     jif r9, verdict
@@ -266,14 +260,16 @@ verdict:
     ecall print_str
     ildi r9, 0
     ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # hall: H on every qubit of q0, by one-qubit Fourier transforms (kernels:
 # no noise).
@@ -405,19 +401,14 @@ bit_k:
     ildi r3, @unbit0
     qobserve h0, q0
     hreduce expct, h0, f3      # P(0|1)
-    fmov f1, f2
-    fmov f2, f3
-    ildi r0, @readout_fmt
-    ildi r1, @readout_fmt.strlen
-    ecall print_str
     fldi f4, 1
-    fsub f4, f4, f1
-    fsub f4, f4, f2            # D
+    fsub f4, f4, f2
+    fsub f4, f4, f3            # D
     fldi f6, 1
-    fsub f6, f6, f2
+    fsub f6, f6, f3
     fdiv f6, f6, f4            # m0
     fldi f7, 0
-    fsub f7, f7, f2
+    fsub f7, f7, f3
     fdiv f7, f7, f4            # m1
     ildi r4, 0
 weight_k:

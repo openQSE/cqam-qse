@@ -26,9 +26,10 @@
 #
 # qubits: 3..5 (iqcfg: an ancilla and n - 1 system qubits); runs on: simulator, qpu
 # expect: M = 8 levels, E_n = (n + 1/2) - (n + 1/2)^2/(4M), from 0.4922 to 5.7422; dt = 0.9048, resolution 0.1085
-# expect: g(t) at t = 0, dt, 2 dt: (1.0000, 0.0000), (0.1374, -0.1098), (-0.1621, 0.0185)
-# expect: line at E = 0.4959: level 0, E = 0.4922
-# expect: line at E = 5.7585: level 7, E = 5.7422
+# expect: g(t) at t = 0, dt, 2 dt: [1.0000 + i0.0000, 0.1374 - i0.1098, -0.1621 + i0.0185]
+# expect: line at E  level      E_n
+# expect: 0.4959      0   0.4922
+# expect: 5.7585      7   5.7422
 # expect: 8 lines for 8 levels, each within 0.0543
 # expect: check: ok
 # also: --qubits 3
@@ -52,19 +53,23 @@ block:                          # ctlu: diag (9), power 0,
 targets:                        # and the system qubits
     .i64 0
 levels_fmt:
-    .ascii "M = %d levels, E_n = (n + 1/2) - (n + 1/2)^2/(4M), from %.4f to %.4f; dt = %.4f, resolution %.4f\n"
+    .ascii "M = %{r13} levels, E_n = (n + 1/2) - (n + 1/2)^2/(4M), from %{f2:.4} to %{f3:.4}; dt = %{f11:.4}, resolution %{f12:.4}\n"
 signal_fmt:
-    .ascii "g(t) at t = 0, dt, 2 dt: (%.4f, %.4f), (%.4f, %.4f), (%.4f, %.4f)\n"
+    .ascii "g(t) at t = 0, dt, 2 dt: "
 threshold:                      # a quarter of a line's height
     .f64 0
+peaks_fmt:
+    .ascii "  line at E  level      E_n\n"
 peak_fmt:
-    .ascii "  line at E = %.4f: level %d, E = %.4f\n"
+    .ascii "%{f4:11.4}  %{r5:5}  %{f6:7.4}\n"
 lines_fmt:
-    .ascii "%d lines for %d levels, each within %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "%{r7} lines for %{r13} levels, each within %.4f\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -128,11 +133,6 @@ levels:
     cvtif f5, r9
     fmul f5, f5, f11
     fdiv f12, f12, f5          # resolution 2 pi/(64 dt)
-    imov r2, r13
-    fmov f1, f2
-    fmov f2, f3
-    fmov f3, f11
-    fmov f4, f12
     ildi r0, @levels_fmt
     ildi r1, @levels_fmt.strlen
     ecall print_str
@@ -200,21 +200,14 @@ propagate:
     ildi r9, @samples
     icmp r15, r9
     jlt sample
-    ildi r9, @signal
-    fldx f1, r9
-    iinc r9
-    fldx f2, r9
-    iinc r9
-    fldx f3, r9
-    iinc r9
-    fldx f4, r9
-    iinc r9
-    fldx f5, r9
-    iinc r9
-    fldx f6, r9
     ildi r0, @signal_fmt
     ildi r1, @signal_fmt.strlen
     ecall print_str
+    ildi r0, @signal
+    ildi r1, 3                 # g(0), g(dt), g(2 dt)
+    ildi r2, 2                 # complex: (re, im) pairs
+    ildi r3, 4                 # 4 digits
+    ecall print_array
 
 # === the spectrum, on a grid of a quarter of the resolution ===
     fldi f4, 4
@@ -234,6 +227,9 @@ propagate:
     fldi f5, 4
     fdiv f4, f4, f5
     fstr f4, @threshold        # a quarter of a line's height, 1/M^2
+    ildi r0, @peaks_fmt
+    ildi r1, @peaks_fmt.strlen
+    ecall print_str
     fldi f2, 0                 # S two points back
     fldi f3, 0                 # S one point back
     ildi r7, 0                 # lines
@@ -257,8 +253,6 @@ spectrum_next:
     flt r9, f8, f15
     jif r9, spectrum
 
-    imov r2, r7
-    imov r3, r13
     fldi f4, 2
     fdiv f1, f12, f4
     ildi r0, @lines_fmt
@@ -280,14 +274,16 @@ check_levels:
     jlt check_levels
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # hadamard_test: f1 = <Z> of the ancilla after |+>, controlled
 # exp(-iHt), S-dagger if r8, H
@@ -377,14 +373,9 @@ match_next:
     ildx r4, r9
     iinc r4
     istrx r4, r9
-    fmov f0, f1
-    fmov f6, f2
-    fmov f13, f3
-    fmov f1, f4
     ildi r9, @energies
     iadd r9, r9, r5
-    fldx f2, r9
-    imov r2, r5
+    fldx f6, r9                # the level's E_n
     ildi r0, @peak_fmt
     ildi r1, @peak_fmt.strlen
     ecall print_str
@@ -392,7 +383,4 @@ match_next:
     fdiv f4, f12, f4
     fgt r9, f5, f4
     iadd r6, r6, r9            # within half the resolution
-    fmov f1, f0
-    fmov f2, f6
-    fmov f3, f13
     ret
