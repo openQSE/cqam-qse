@@ -60,6 +60,7 @@ terminates execution.
 | `%c`      | Next `z` register, from `z0` | Complex number from the Z-file in `a + ib` / `a - ib` form |
 | `%.Nf`    | Next `f` register | The float with N digits after the point (N: one or two digits) |
 | `%.Nc`    | Next `z` register | The complex number, each part with N digits after the point |
+| `%z`, `%.Nz` | Next `z` register | The same as `%c` and `%.Nc` (in C, `%c` prints a character) |
 | `%b`      | Next `r` register | The integer in binary, at least the qubit count's digits: `101` |
 | `%x`      | Next `r` register | The integer in hex: `ff` |
 | `%.Nb`, `%.Nx` | Next `r` register | At least N digits: `%.4b` of 5 is `0101` |

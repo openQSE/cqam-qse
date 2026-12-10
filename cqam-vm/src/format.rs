@@ -48,7 +48,7 @@ enum Conv {
     Str,
     /// `f`, `e`, `g`: a float.
     Float(Style),
-    /// `c`: a complex number, `a + ib`, each part a float.
+    /// `c` or `z`: a complex number, `a + ib`, each part a float.
     Cmpx(Style),
 }
 
@@ -63,7 +63,8 @@ impl Conv {
             b'f' => Some(Conv::Float(Style::Fixed)),
             b'e' => Some(Conv::Float(Style::Exp)),
             b'g' => Some(Conv::Float(Style::General)),
-            b'c' => Some(Conv::Cmpx(Style::Fixed)),
+            // `z` reads better to those who know C, where `c` is a character.
+            b'c' | b'z' => Some(Conv::Cmpx(Style::Fixed)),
             _ => None,
         }
     }

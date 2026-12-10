@@ -308,3 +308,14 @@ fn s_takes_no_sign_and_no_zeros() {
         assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
     }
 }
+
+#[test]
+fn z_is_c() {
+    let text = rendered("%z %.1c %.1z %{z0:z}", |ctx| {
+        for r in 0..3 {
+            ctx.zregs.set(r, C64(f64::from(r), -0.5)).unwrap();
+        }
+    });
+    // One cursor for both: z0, z1, z2.
+    assert_eq!(text.unwrap(), "0 - i0.5 1.0 - i0.5 2.0 - i0.5 0 - i0.5");
+}
