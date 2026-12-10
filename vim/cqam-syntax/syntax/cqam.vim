@@ -1,7 +1,7 @@
 " Vim syntax file for CQAM (Classical-Quantum Abstract Machine)
 " Language:    CQAM Assembly
 " Maintainer:  Santiago Nunez-Corrales
-" Last Change: 2026-03-21
+" Last Change: 2026-12-10
 
 if exists("b:current_syntax")
   finish
@@ -119,13 +119,15 @@ syn keyword cqamHybridOp  HREDUCE
 " =============================================================================
 " System calls
 " =============================================================================
-syn keyword cqamSysOp     ECALL IQCFG ICCFG ITID
+syn keyword cqamSysOp     ECALL nextgroup=cqamEcallProc skipwhite
+syn keyword cqamSysOp     IQCFG ICCFG ITID
 
 " =============================================================================
-" ECALL procedure names
+" ECALL procedure names, only after ECALL: a label may be named exit
 " =============================================================================
-syn keyword cqamEcallProc PRINT_STR PRINT_HIST PRINT_CMPX
-syn keyword cqamEcallProc PRINT_INT PRINT_FLOAT PRINT_CHAR DUMP_REGS
+syn keyword cqamEcallProc contained PRINT_INT PRINT_FLOAT PRINT_STR PRINT_CHAR
+syn keyword cqamEcallProc contained DUMP_REGS PRINT_HIST PRINT_CMPX EXIT
+syn keyword cqamEcallProc contained EPRINT_STR DUMP_STATE PRINT_ARRAY
 
 " =============================================================================
 " Distribution IDs (and their synonyms uniform, ghz)
@@ -179,8 +181,19 @@ syn match   cqamHReg      "\<H[0-7]\>"
 " =============================================================================
 syn match   cqamNumber    "\<-\?\d\+\>"
 syn match   cqamFloat     "\<-\?\d\+\.\d*\>"
-syn region  cqamString    start='"' end='"' contains=cqamEscape
+syn region  cqamString    start='"' end='"' contains=cqamEscape,cqamFormat
 syn match   cqamEscape    "\\[nt\\\"0]" contained
+" print_str's format specifiers (cqam-vm/src/format.rs): %%, the cursor form
+" %[flags][width][.precision|.*]conversion, and the braced form
+" %{reg[:[flags][width][.precision][conversion]]}, whose conversion is one
+" the register's file takes. Conversions are lowercase.
+syn case match
+syn match   cqamFormat    "%%" contained
+syn match   cqamFormat    "%[-+0#]*\d\{,2}\%(\.\%(\d\{1,2}\|\*\)\)\=[dbxsfegcz]" contained
+syn match   cqamFormat    "%{[rR]\%(1[0-5]\|0\=\d\)\%(:[-+0#]*\d\{,2}\%(\.\%(\d\{1,2}\|\*\)\)\=[dbxs]\=\)\=}" contained
+syn match   cqamFormat    "%{[fF]\%(1[0-5]\|0\=\d\)\%(:[-+0#]*\d\{,2}\%(\.\%(\d\{1,2}\|\*\)\)\=[feg]\=\)\=}" contained
+syn match   cqamFormat    "%{[zZ]\%(1[0-5]\|0\=\d\)\%(:[-+0#]*\d\{,2}\%(\.\%(\d\{1,2}\|\*\)\)\=[czfeg]\=\)\=}" contained
+syn case ignore
 syn match   cqamComplex   "\<-\?\d\+\(\.\d*\)\?J-\?\d\+\(\.\d*\)\?\>"
 
 " =============================================================================
@@ -222,6 +235,7 @@ hi def link cqamNumber    Number
 hi def link cqamFloat     Float
 hi def link cqamString    String
 hi def link cqamEscape    SpecialChar
+hi def link cqamFormat    SpecialChar
 hi def link cqamComplex   Number
 
 let b:current_syntax = "cqam"

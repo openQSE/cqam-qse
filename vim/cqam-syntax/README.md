@@ -52,8 +52,11 @@ cp -r ftdetect syntax indent ~/.config/nvim/
 - Quantum operations highlighted distinctly from classical
 - Register files color-coded by type (R=integer, F=float, Z=complex, Q=quantum, H=hybrid)
 - Named constants: distribution IDs (`zero`/`unif`/`bell`/`ghzs`), kernel IDs, reduce functions, the 15 PSW flags
-- `ecall` procedure names, observe modes, `qrot` axes (`x`/`y`/`z`)
-- String literals with escape sequences (`\n`, `\t`, `\\`, `\"`, `\0`)
+- `ecall` procedure names, all eleven and only after `ecall` (a label may be named `exit`),
+  observe modes, `qrot` axes (`x`/`y`/`z`)
+- String literals with escape sequences (`\n`, `\t`, `\\`, `\"`, `\0`) and `print_str`'s format
+  specifiers: `%%`, `%[flags][width][.precision]conv` (`%-8d`, `%+.4f`, `%.*b`, `%#s`) and the
+  braced `%{r7}`, `%{f3:.4}`, `%{r2:-#12.3s}`, as `cqam-vm/src/format.rs` accepts them
 - Complex number literals (`ajb` format)
 - Label definitions and @label references
 - Section headers (`.data`, `.code`, `.shared`, `.private`) and data directives
