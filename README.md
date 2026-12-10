@@ -542,9 +542,10 @@ label: on_fidelity
 ```
 
 ```bash
-# Purity drops below 0.95 at the first noisy gate: halts with exit status 3
+# Purity drops below 0.95 at the first noisy gate; the program's handler lets
+# it go on, and the noise fails its check (exit status 1)
 cargo run --bin cqam-run -- examples/error_correction/bitflip_code.cqam --noise superconducting
-# Same run with the check off
+# Same run with the purity check off
 cargo run --bin cqam-run -- examples/error_correction/bitflip_code.cqam --noise superconducting \
     --config <(echo 'fidelity_threshold = 0.0')
 ```

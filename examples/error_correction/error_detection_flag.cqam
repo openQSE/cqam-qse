@@ -17,9 +17,10 @@
 # readout other than 0000 and 1111 is a logical error (the logical Z's,
 # Z0 Z2 and Z0 Z1, are not 0).
 #
-# The program prints the flag against the monitor, how many of the jumps
-# the flag caught, and the logical error over every run, over the runs
-# the flag kept, and over those whose readout's parity is also even.
+# The program prints a table of the monitor against the flag, how many of
+# the jumps the flag caught, and the logical error over every run, over
+# the runs the flag kept, and over those whose readout's parity is also
+# even, each with its count of runs.
 # Some jumps it cannot catch: a Z on two qubits commutes with both
 # stabilizers (Z0 Z1 is a logical Z), and the code, of distance 2, only
 # detects. It also raises false alarms: a syndrome's readout errs. Kept
@@ -35,9 +36,12 @@
 #
 # qubits: 4 (fixed); runs on: simulator (the trajectory method)
 # expect: [[4,2,2]] code, logical |00>: 2000 runs, 10 rounds of idle gates each
-# expect: ideal monitor against the flag: jumped 220 flagged, 57 not; no jump 42 flagged, 1681 not
+# expect: jumped       220    57
+# expect: no jump       42  1681
 # expect: the flag caught 0.79 of the jumps; 42 false alarms
-# expect: logical error: every run 0.1390; kept by the flag (1738 runs) 0.0713; and by the readout's parity (1635 runs) 0.0128
+# expect: every run                    2000 runs  0.1390
+# expect: kept by the flag             1738 runs  0.0713
+# expect: and by the readout's parity  1635 runs  0.0128
 # expect: check: ok
 # args: --noise superconducting --noise-method trajectory
 # also: --noise trapped-ion --noise-method trajectory
@@ -62,15 +66,17 @@ gain_min:
 head_fmt:
     .ascii "[[4,2,2]] code, logical |00>: %d runs, %d rounds of idle gates each\n"
 table_fmt:
-    .ascii "ideal monitor against the flag: jumped %d flagged, %d not; no jump %d flagged, %d not\n"
+    .ascii "ideal monitor against the flag:\n           flagged   not\n  jumped   %7d %5d\n  no jump  %7d %5d\n"
 caught_fmt:
-    .ascii "the flag caught %.2f of the jumps; %d false alarms\n"
+    .ascii "the flag caught %.2f of the jumps; %{r4} false alarms\n"
 error_fmt:
-    .ascii "logical error: every run %.4f; kept by the flag (%d runs) %.4f; and by the readout's parity (%d runs) %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "logical error:\n  every run                    %4d runs  %.4f\n  kept by the flag             %4d runs  %.4f\n  and by the readout's parity  %4d runs  %.4f\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, jumped  # the trap fires at a jump: noted by qinfof
@@ -97,8 +103,17 @@ run:
     iinc r13
     icmpi r13, @runs
     jlt run
-    call report
-    halt
+    call report                # r14 = 1 when the check passed
+    ildi r2, @ok_word
+    jif r14, done
+    ildi r2, @failed_word
+done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
+    ecall print_str
+    ildi r0, 1
+    isub r0, r0, r14           # exit status 1 when the check failed
+    ecall exit
 
 # encode: q0 = logical |00> of [[4,2,2]] after the idle rounds.
 encode:
@@ -174,7 +189,8 @@ parity:
 tallied:
     ret
 
-# report: print the table, the jumps caught and the logical errors; check.
+# report: print the table, the jumps caught and the logical errors; r14 =
+# 1 when the check passed.
 report:
     ildi r9, @counts
     ildx r2, r9
@@ -191,19 +207,18 @@ report:
     cvtif f1, r2
     cvtif f2, r6
     fdiv f1, f1, f2            # caught
-    imov r2, r4
     ildi r0, @caught_fmt
     ildi r1, @caught_fmt.strlen
     ecall print_str
     fldm f9, @caught_min
     fgt r14, f1, f9
-    ildi r9, @runs
-    cvtif f2, r9
+    ildi r2, @runs
+    cvtif f2, r2
     ildm r9, @errors
     cvtif f1, r9
     fdiv f1, f1, f2            # every run
-    ildm r2, @kept
-    cvtif f3, r2
+    ildm r3, @kept
+    cvtif f3, r3
     ildi r9, @errors
     iinc r9
     ildx r9, r9
@@ -211,8 +226,8 @@ report:
     fdiv f2, f2, f3            # kept by the flag
     ildi r9, @kept
     iinc r9
-    ildx r3, r9
-    cvtif f4, r3
+    ildx r4, r9
+    cvtif f4, r4
     ildi r9, @errors
     iinc r9
     iinc r9
@@ -226,13 +241,6 @@ report:
     fmul f4, f3, f9
     flt r15, f4, f1            # 3 x kept < every run
     iand r14, r14, r15
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
-    jif r14, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
-done:
-    ecall print_str
     ret
 
 # jumped: the trajectory jumped; qinfof reads it, so go on.

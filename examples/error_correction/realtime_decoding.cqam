@@ -34,13 +34,13 @@
 # qubits: 4..12 (iqcfg: d; d = 3 cannot reach rho = 1.5); runs on: simulator
 # expect: d = 5: 4 parities a round, tau = 1 us; the decoder takes 0.1 us + 1 us a defect
 # expect: p = 0.053: 0.39 defects a round, rho = 0.48
-# expect: 1 decoder(s), rho/k = 0.48: waits at the T gates 4.4, 1.8, 2.0, 1.9 us: bounded
-# expect: 2 decoder(s), rho/k = 0.24: waits at the T gates 2.2, 0.0, 0.0, 0.0 us: bounded
-# expect: 4 decoder(s), rho/k = 0.12: waits at the T gates 1.1, 1.0, 0.0, 0.0 us: bounded
+# expect: 1 decoder(s), rho/k = 0.48: bounded waits at the T gates (us) [4.4, 1.8, 2.0, 1.9]
+# expect: 2 decoder(s), rho/k = 0.24: bounded waits at the T gates (us) [2.2, 0.0, 0.0, 0.0]
+# expect: 4 decoder(s), rho/k = 0.12: bounded waits at the T gates (us) [1.1, 1.0, 0.0, 0.0]
 # expect: p = 0.226: 1.48 defects a round, rho = 1.57
-# expect: 1 decoder(s), rho/k = 1.57: waits at the T gates 19.9, 43.9, 74.4, 132.5 us: growing
-# expect: 2 decoder(s), rho/k = 0.79: waits at the T gates 3.9, 1.2, 2.1, 4.0 us: bounded
-# expect: 4 decoder(s), rho/k = 0.39: waits at the T gates 2.1, 1.0, 2.0, 4.0 us: bounded
+# expect: 1 decoder(s), rho/k = 1.57: growing waits at the T gates (us) [19.9, 43.9, 74.4, 132.5]
+# expect: 2 decoder(s), rho/k = 0.79: bounded waits at the T gates (us) [3.9, 1.2, 2.1, 4.0]
+# expect: 4 decoder(s), rho/k = 0.39: bounded waits at the T gates (us) [2.1, 1.0, 2.0, 4.0]
 # expect: check: ok
 # also: --qubits 7
 #! qubits 5
@@ -63,31 +63,33 @@ decoders:
     .i64 1, 2, 4
 bound:                          # a wait below 10 rounds is bounded
     .f64 10
-never:                          # the wait the queue did not reach (ns)
-    .f64 1e9
+never:                          # the wait the queue did not reach (us)
+    .f64 1e6
 free:                           # when each decoder is free (ns)
     .f64 0, 0, 0, 0
-waits:                          # the wait at each T gate (ns)
+waits:                          # the wait at each T gate (us)
     .f64 0, 0, 0, 0
 size_fmt:
-    .ascii "d = %d: %d parities a round, tau = 1 us; the decoder takes 0.1 us + 1 us a defect\n"
+    .ascii "d = %{r12}: %{r13} parities a round, tau = 1 us; the decoder takes 0.1 us + 1 us a defect\n"
 rate_fmt:
-    .ascii "p = %.3f: %.2f defects a round, rho = %.2f\n"
-bounded_fmt:
-    .ascii "  %d decoder(s), rho/k = %.2f: waits at the T gates %.1f, %.1f, %.1f, %.1f us: bounded\n"
-growing_fmt:
-    .ascii "  %d decoder(s), rho/k = %.2f: waits at the T gates %.1f, %.1f, %.1f, %.1f us: growing\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "p = %{f7:.3}: %{f8:.2} defects a round, rho = %{f6:.2}\n"
+queue_fmt:
+    .ascii "  %{r7} decoder(s), rho/k = %{f1:.2}: %s waits at the T gates (us) "
+bounded_word:
+    .ascii "bounded"
+growing_word:
+    .ascii "growing"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     iqcfg r12                  # d
     idec r13, r12              # d - 1 parities
     ildi r15, 0                # checks passed
-    imov r2, r12
-    imov r3, r13
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -114,15 +116,17 @@ decoder:
     jlt target
 
     ildi r9, 6
-    ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r15, r9            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # pick_p: f7 = the p whose expected rho is targets[r11]: the expected
 # defects a round are E = (rho tau - cost a round) / cost a defect, and
@@ -221,9 +225,6 @@ counted:
     fmul f6, f8, f12
     fadd f6, f6, f11
     fdiv f6, f6, f10           # rho
-    fmov f1, f7
-    fmov f2, f8
-    fmov f3, f6
     ildi r0, @rate_fmt
     ildi r1, @rate_fmt.strlen
     ecall print_str
@@ -267,9 +268,11 @@ wait:
     jif r9, waited
     fldi f0, 0
 waited:
+    fldi f1, 1000
+    fdiv f1, f0, f1            # in us
     ildi r9, @waits
     iadd r9, r9, r8
-    fstrx f0, r9
+    fstrx f1, r9
     fadd f13, f13, f0
     fadd f13, f13, f15         # the next T gate
     iinc r8
@@ -313,31 +316,27 @@ next_round:
 report:
     cvtif f0, r7
     fdiv f1, f6, f0            # rho/k
-    ildi r9, @waits
-    fldi f0, 1000
-    fldx f2, r9
-    fdiv f2, f2, f0
-    iinc r9
-    fldx f3, r9
-    fdiv f3, f3, f0
-    iinc r9
-    fldx f4, r9
-    fdiv f4, f4, f0
-    iinc r9
-    fldx f5, r9
-    fdiv f5, f5, f0            # the last wait, in us
+    ildi r9, @tgates
+    ildi r10, @waits
+    iadd r9, r9, r10
+    idec r9
+    fldx f5, r9                # the last wait
     fldm f0, @bound
     flt r9, f5, f0             # bounded
     fldi f0, 1
     flt r10, f1, f0            # rho/k < 1
     ieq r10, r9, r10
     iadd r15, r15, r10
-    imov r2, r7
-    ildi r0, @bounded_fmt
-    ildi r1, @bounded_fmt.strlen
+    ildi r2, @bounded_word
     jif r9, print
-    ildi r0, @growing_fmt
-    ildi r1, @growing_fmt.strlen
+    ildi r2, @growing_word
 print:
+    ildi r0, @queue_fmt
+    ildi r1, @queue_fmt.strlen
     ecall print_str
+    ildi r0, @waits
+    ildi r1, @waits.len
+    ildi r2, 1                 # floats
+    ildi r3, 1                 # to 0.1 us
+    ecall print_array
     ret

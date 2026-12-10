@@ -68,13 +68,15 @@ state_msg:
 none_fmt:
     .ascii "  no flip: syndrome %d%d; P(recovered) = %.4f\n"
 one_fmt:
-    .ascii "  X on qubit %d: syndrome %d%d, the flip found and undone; P(recovered) = %.4f\n"
+    .ascii "  X on qubit %{r4}: syndrome %d%d, the flip found and undone; P(recovered) = %.4f\n"
 two_fmt:
     .ascii "  X on qubits 0 and 1: syndrome %d%d, blamed on qubit 2: a logical X; P(recovered) = %.4f = |<psi|X|psi>|^2 = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, on_mixed
@@ -106,25 +108,14 @@ qubit_of_mask:
     iinc r4
     jmp qubit_of_mask
 qubit_found:
-    imov r5, r3
-    imov r3, r2
-    imov r2, r4
-    imov r4, r5
     ildi r0, @one_fmt
     ildi r1, @one_fmt.strlen
-    ecall print_str
-    call expect_syndrome
-    fldi f4, 1
-    fsub f4, f1, f4
-    call within
-    jmp next_error
+    jmp show_recovered
 show_none:
     ildi r0, @none_fmt
     ildi r1, @none_fmt.strlen
+show_recovered:
     ecall print_str
-    ildi r4, 0
-    imov r5, r2
-    imov r7, r3
     call expect_bits
     fldi f4, 1
     fsub f4, f1, f4
@@ -140,8 +131,6 @@ show_two:
     ildi r0, @two_fmt
     ildi r1, @two_fmt.strlen
     ecall print_str
-    imov r5, r2
-    imov r7, r3
     ildi r4, 2
     call expect_bits           # qubit 2's syndrome, 01
     fsub f4, f1, f2
@@ -151,15 +140,17 @@ next_error:
     icmpi r13, 5
     jlt each_error
 
-    ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # run: prepare, encode, flip the mask r15, extract the syndrome, correct,
 # decode, undo the preparation; r2, r3 = the ancillas, f1 = P(000)
@@ -197,12 +188,7 @@ run:
     fgt r3, f3, f4
     ret
 
-# expect_syndrome: the syndrome r3, r4 (as printed) of a flip of qubit r2
-expect_syndrome:
-    imov r5, r3
-    imov r7, r4
-    imov r4, r2
-# expect_bits: a failure unless (r5, r7) is the syndrome of qubit r4's
+# expect_bits: a failure unless (r2, r3) is the syndrome of qubit r4's
 # flip (00 for none: r13 = 0)
 expect_bits:
     ildi r8, 0
@@ -219,8 +205,8 @@ expect_bits:
 expect_q2:
     ildi r9, 1                 # qubit 2: 01
 expect_compare:
-    ieq r8, r8, r5
-    ieq r9, r9, r7
+    ieq r8, r8, r2
+    ieq r9, r9, r3
     iand r8, r8, r9
     ieq r8, r8, r10
     iadd r6, r6, r8

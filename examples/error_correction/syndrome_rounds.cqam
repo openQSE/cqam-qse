@@ -65,19 +65,17 @@ previous:                       # the last syndrome read
 fails:                          # qubit 0, majority, trusting, waiting
     .i64 0, 0, 0, 0
 size_fmt:
-    .ascii "d = %d: %d data qubits and %d ancillas; %d rounds, p = %.2f for each flip and each syndrome bit's readout; %d trials\n"
-bare_fmt:
-    .ascii "  qubit 0 left to itself:        P(flipped) = %.4f (exact %.4f)\n"
-majority_fmt:
-    .ascii "  majority of the final readout: P(logical flip) = %.4f\n"
-trusting_fmt:
-    .ascii "  decoder trusting each round:   P(logical flip) = %.4f\n"
-waiting_fmt:
-    .ascii "  decoder waiting for a repeat:  P(logical flip) = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "d = %{r12}: %{r12} data qubits and %d ancillas; %d rounds, p = %.2f for each flip and each syndrome bit's readout; %d trials\n"
+qubit_fmt:
+    .ascii "  qubit 0 left to itself:        P(flipped) = %{f8:.4} (exact %{f2:.4})\n"
+decoders_fmt:
+    .ascii "  majority of the final readout: P(logical flip) = %{f9:.4}\n  decoder trusting each round:   P(logical flip) = %{f10:.4}\n  decoder waiting for a repeat:  P(logical flip) = %{f11:.4}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -108,12 +106,10 @@ size_d:
     iadd r15, r15, r15
     idec r9
     jnz size_d                 # 2^d
-    imov r2, r12
-    imov r3, r12
-    idec r4, r12
-    ildi r5, @rounds
+    idec r2, r12
+    ildi r3, @rounds
     fldm f1, @p
-    ildi r6, @trials
+    ildi r4, @trials
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -144,64 +140,56 @@ exact_power:
     fdiv f2, f2, f4
     ildi r9, @fails
     ildx r2, r9
-    cvtif f1, r2
-    fdiv f1, f1, f7
-    ildi r0, @bare_fmt
-    ildi r1, @bare_fmt.strlen
+    cvtif f8, r2
+    fdiv f8, f8, f7            # qubit 0
+    iinc r9
+    ildx r2, r9
+    cvtif f9, r2
+    fdiv f9, f9, f7            # majority
+    iinc r9
+    ildx r2, r9
+    cvtif f10, r2
+    fdiv f10, f10, f7          # trusting
+    iinc r9
+    ildx r2, r9
+    cvtif f11, r2
+    fdiv f11, f11, f7          # waiting
+    ildi r0, @qubit_fmt
+    ildi r1, @qubit_fmt.strlen
     ecall print_str
-    fsub f4, f1, f2
+    ildi r0, @decoders_fmt
+    ildi r1, @decoders_fmt.strlen
+    ecall print_str
+    fsub f4, f8, f2
     fmul f4, f4, f4
     fldm f5, @tolerance
     fmul f5, f5, f5
     fgt r9, f4, f5
     iadd r6, r6, r9            # qubit 0 flips as a bare qubit does
-    fmov f8, f1
-    ildi r9, @fails
-    iinc r9
-    ildx r2, r9
-    cvtif f1, r2
-    fdiv f1, f1, f7
-    fmov f9, f1
-    ildi r0, @majority_fmt
-    ildi r1, @majority_fmt.strlen
-    ecall print_str
-    iinc r9
-    ildx r2, r9
-    cvtif f1, r2
-    fdiv f1, f1, f7
-    fmov f10, f1
-    ildi r0, @trusting_fmt
-    ildi r1, @trusting_fmt.strlen
-    ecall print_str
-    iinc r9
-    ildx r2, r9
-    cvtif f1, r2
-    fdiv f1, f1, f7
-    ildi r0, @waiting_fmt
-    ildi r1, @waiting_fmt.strlen
-    ecall print_str
-    flt r9, f1, f8
+    flt r9, f11, f8
     ieq r9, r9, r10
     iadd r6, r6, r9            # waiting beats the bare qubit
-    flt r9, f1, f9
+    flt r9, f11, f9
     ieq r9, r9, r10
     iadd r6, r6, r9            # and the majority vote
     ildi r9, 5
     icmp r12, r9
     jlt checked                # at d = 3 the two decoders are close
-    flt r9, f1, f10
+    flt r9, f11, f10
     ieq r9, r9, r10
     iadd r6, r6, r9            # and, at d = 5, the trusting decoder
 checked:
-    ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # trial: |0_L>, the rounds, the final readout, each reading's verdict
 trial:
