@@ -1,5 +1,7 @@
 # CQAM Binary Opcode Reference
 
+The encodings of ISA version 0.2 (CQAM 0.2.0); see `reference/isa.md`.
+
 ## 1. Instruction Word Format
 
 All instructions are 32 bits wide (4 bytes). Bit numbering is big-endian:
