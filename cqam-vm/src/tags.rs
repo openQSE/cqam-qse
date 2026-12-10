@@ -16,7 +16,7 @@
 use cqam_core::error::{CqamError, NoPostselection};
 use cqam_core::instruction::{InstrClass, Instruction, ProcId, ReduceFn};
 use cqam_core::quantum_backend::QuantumBackend;
-use cqam_core::register::RegFile;
+use cqam_core::register::{HybridValue, RegFile};
 use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
@@ -205,10 +205,13 @@ fn exact_tag(ctx: &ExecutionContext, instr: &Instruction) -> Option<MeasTag> {
     }
 }
 
-/// The join of the tags of the CMEM cells `instr` reads. A table an
-/// instruction reads at an address it computes (a kernel's, `qcustom`'s
-/// matrix, `qmixed`'s states, `qprepsm`'s angles, `hreduce expct`'s
-/// eigenvalues) is taken to be anywhere: the join of every tagged cell.
+/// The join of the tags of the CMEM cells `instr` reads. `qprepsm`'s
+/// amplitudes are 4 cells a qubit from its base, and `hreduce expct`'s
+/// eigenvalues one cell an outcome from its base, up to the distribution's
+/// largest outcome. A table whose extent the VM does not know in advance
+/// (a kernel's, `qcustom`'s matrix, `qmixed`'s states, the eigenvalues
+/// for a distribution left on a GPU) is taken to be anywhere: the join of
+/// every tagged cell.
 fn memory_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
     if ctx.cmem_tags.is_empty() {
         return MeasTag::NONE;
@@ -228,15 +231,35 @@ fn memory_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
             let len = ctx.iregs.get(1).ok().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
             indexed(0, len)
         }
-        Instruction::QKernel { .. }
-        | Instruction::QCustom { .. }
-        | Instruction::QMixed { .. }
-        | Instruction::QPrepsm { .. }
-        | Instruction::HReduce { func: ReduceFn::Expect, .. } => {
+        Instruction::QPrepsm { r_base, r_count, .. } => {
+            let count = ctx.iregs.get(*r_count).ok().and_then(|n| u32::try_from(n).ok());
+            indexed(*r_base, count.unwrap_or(0).saturating_mul(4))
+        }
+        Instruction::HReduce { func: ReduceFn::Expect, src, dst } => {
+            match outcome_span(ctx, *src) {
+                Some(cells) => indexed(*dst, cells),
+                None => ctx.cmem_tags.values().copied().collect(),
+            }
+        }
+        Instruction::QKernel { .. } | Instruction::QCustom { .. } | Instruction::QMixed { .. } => {
             ctx.cmem_tags.values().copied().collect()
         }
         _ => MeasTag::NONE,
     }
+}
+
+/// The cells `hreduce expct` reads for the distribution in `H[src]`: its
+/// largest outcome plus one. `None` for one left on a GPU, whose outcomes
+/// the VM does not read in advance.
+fn outcome_span(ctx: &ExecutionContext, src: u8) -> Option<u32> {
+    let largest = match ctx.hregs.get(src).ok()? {
+        HybridValue::Dist(entries) => entries.iter().map(|&(k, _)| k).max(),
+        HybridValue::Hist(hist) => hist.counts.keys().next_back().copied(),
+        HybridValue::DeviceDist(_) => return None,
+        _ => Some(0),
+    };
+    // No outcome reads no cell; an outcome past CMEM fails the reduction.
+    Some(largest.map_or(0, |k| u32::try_from(k).unwrap_or(u32::MAX).saturating_add(1)))
 }
 
 /// What `instr` does with an outcome when what it reads is tagged `input`:

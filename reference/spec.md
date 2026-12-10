@@ -269,10 +269,11 @@ the cycle of the measurement. Every R, F, Z and H register, the flags zf,
 nf, of and pf, and every CMEM cell carry a tag, and a value an instruction
 writes takes the join of the tags of what the instruction read: its source
 registers, the flags it tests, the CMEM cells it loads, and the registers
-an `ecall` prints. The join keeps the latest measurement cycle. A table an
-instruction reads at an address it computes (a kernel's, `qcustom`'s,
-`qmixed`'s, `qprepsm`'s, `hreduce expct`'s) counts as reading every tagged
-cell. Writes by the host, between instructions, are untagged, and tags do
+an `ecall` prints. The join keeps the latest measurement cycle.
+`qprepsm` reads 4 cells a qubit from its base, and `hreduce expct` one
+cell an outcome, up to the distribution's largest. A table whose extent is
+not known in advance (a kernel's, `qcustom`'s, `qmixed`'s, `expct`'s for a
+distribution left on a GPU) counts as reading every tagged cell. Writes by the host, between instructions, are untagged, and tags do
 not cross threads. An outcome from `qobserve` is not tagged: the
 observation ends the register's circuit, so a branch on it needs no
 feedback within a circuit.

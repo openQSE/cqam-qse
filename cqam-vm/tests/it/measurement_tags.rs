@@ -136,3 +136,29 @@ fn every_thread_s_uses_are_counted_at_hmerge() {
     cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend).expect("run");
     assert_eq!(ctx.outcome_uses.branches, 4, "1 before the fork, 1 per thread in it");
 }
+
+/// `hreduce expct` reads its eigenvalues from its base up to the
+/// distribution's largest outcome, not every tagged cell.
+#[test]
+fn expct_reads_only_its_table() {
+    let read = |base: i32| {
+        run(&measured(&format!(
+            "istr r1, 500\nqobserve h0, q0\nildi r0, {base}\nhreduce expct, h0, f0"
+        )))
+    };
+    assert!(!read(100).fregs.tag(0).is_measured(), "cells 100..104 are untagged");
+    assert!(read(500).fregs.tag(0).is_measured(), "cell 500 holds the outcome");
+}
+
+/// `qprepsm` reads 4 cells a qubit from its base, not every tagged cell.
+#[test]
+fn qprepsm_reads_only_its_amplitudes() {
+    let prep = |base: i32| {
+        run(&measured(&format!(
+            "istr r1, 500\nfldi f1, 1\nfstr f1, {base}\nqprep q1, zero\nildi r2, {base}\n\
+             qprepsm q1, r2, r9"
+        )))
+    };
+    assert_eq!(prep(100).outcome_uses.quantum, 0, "cells 100..104 are untagged");
+    assert_eq!(prep(497).outcome_uses.quantum, 1, "cell 500 is the fourth of 497..501");
+}
