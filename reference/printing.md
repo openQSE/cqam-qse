@@ -74,8 +74,8 @@ terminates execution.
 shortest representation that reads back as the same value: a probability
 computed as 0.125 may print as `0.12499999999999997`. A precision rounds it:
 `%.3f` prints `0.125`. A value that rounds to zero prints without a minus sign
-(`%.2f` of -0.001 is `0.00`, and `%.2c` of 1 - i0.001 is `1.00 + i0.00`). There
-is no width field, and `%.f` (no digits) is an unknown specifier.
+(`%.2f` of -0.001 is `0.00`, and `%.2c` of 1 - i0.001 is `1.00 + i0.00`).
+`%.f` (no digits) is an unknown specifier.
 
 `%f` never switches to an exponent: 1e-300 prints as 302 characters, and `%.4f`
 prints 2.5e-7 as `0.0000`.  `%e` writes a mantissa and an exponent as Rust does:
@@ -103,6 +103,21 @@ Each file has 16 registers, so a string prints at most 14 integers (`r2`–`r15`
 15 floats (`f1`–`f15`) and 16 complex numbers (`z0`–`z15`).  A specifier past the
 file's end (a 15th `%d` would print `r16`) returns `CqamError::TypeMismatch` and
 terminates execution.
+
+### Width, Alignment and Sign
+
+Between the `%` and the precision come flags and a width, as in C: `%[flags][width][.precision]conversion`.
+
+| Part | Effect | Example |
+|------|--------|---------|
+| width (one or two digits) | Pads the value with spaces on the left to that many characters | `%5d` of 42 is `   42` |
+| `-` | Pads on the right instead: the value aligns left | `%-5d` of 42 is `42   ` |
+| `0` | Pads with zeros after the sign (one number only: not `%c`) | `%05d` of -42 is `-0042`, `%08.3f` of -3.14159 is `-003.142` |
+| `+` | Signs positive numbers and zeros too | `%+.2f` of 2.5 is `+2.50`, of -0.001 is `+0.00` |
+
+A value wider than its width prints whole.  A complex number pads as a whole, and `+`
+signs its real part.  The width counts characters, not bytes.  In braces the flags and
+width come after the colon: `%{r7:6}`, `%{f3:-9.4}`, `%{z0:+.1}`.
 
 ### Naming the Register
 

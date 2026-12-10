@@ -6,8 +6,11 @@
 //! name, moving no cursor. `%e` prints a float with an exponent, and `%g`
 //! in the shorter of the two forms; a braced complex register takes them
 //! too (`%{z0:.3e}`). `%.Nf`, `%.Ne` and `%.Nc` print N digits after the
-//! point, `%.Ng` N significant digits. `%%` is a `%`, and a `%` that ends
-//! the string prints as it is; any other `%` is an error.
+//! point, `%.Ng` N significant digits. Flags and a width come before the
+//! precision: `-` aligns left, `+` signs positive numbers, `0` pads with
+//! zeros after the sign, and a width of one or two digits pads with
+//! spaces (`%-8d`, `%+08.3f`, `%{r7:6}`). `%%` is a `%`, and a `%` that
+//! ends the string prints as it is; any other `%` is an error.
 
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
@@ -84,13 +87,33 @@ impl Conv {
     fn takes_precision(self) -> bool {
         self != Conv::Int
     }
+
+    /// Whether it prints a signed number, for `+`.
+    fn signed(self) -> bool {
+        true
+    }
+
+    /// Whether it prints one number, for `0`.
+    fn pads_with_zeros(self) -> bool {
+        !matches!(self, Conv::Cmpx(_))
+    }
 }
 
-/// A specifier: the register it prints, how, and to what precision.
+/// A specifier's flags: `-`, `+` and `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Flags {
+    left: bool,
+    plus: bool,
+    zero: bool,
+}
+
+/// A specifier: the register it prints, how, and laid out how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Spec {
     conv: Conv,
     reg: u8,
+    flags: Flags,
+    width: usize,
     precision: Option<usize>,
 }
 
@@ -107,7 +130,9 @@ pub fn render(ctx: &ExecutionContext, fmt: &[u8]) -> Result<String, CqamError> {
     for piece in pieces(fmt)? {
         match piece {
             Piece::Byte(b) => out.push(b),
-            Piece::Spec(spec) => out.extend_from_slice(value(ctx, spec)?.as_bytes()),
+            Piece::Spec(spec) => {
+                out.extend_from_slice(laid_out(value(ctx, spec)?, spec).as_bytes())
+            }
         }
     }
     // The string is UTF-8 and every specifier ASCII, so the text is too.
@@ -139,6 +164,26 @@ fn value(ctx: &ExecutionContext, spec: Spec) -> Result<String, CqamError> {
             complex(re, im, style, spec.precision)
         }
     })
+}
+
+/// `text` with `spec`'s sign and padding. The width counts characters.
+fn laid_out(mut text: String, spec: Spec) -> String {
+    if spec.flags.plus && !text.starts_with('-') {
+        text.insert(0, '+');
+    }
+    let fill = spec.width.saturating_sub(text.chars().count());
+    let signed = text.starts_with(['+', '-']);
+    let digits = text[usize::from(signed)..].starts_with(|c: char| c.is_ascii_digit());
+    if fill == 0 {
+        text
+    } else if spec.flags.left {
+        text + &" ".repeat(fill)
+    } else if spec.flags.zero && digits {
+        text.insert_str(usize::from(signed), &"0".repeat(fill));
+        text
+    } else {
+        " ".repeat(fill) + &text
+    }
 }
 
 /// The error for a specifier whose cursor ran past its file's end.
@@ -242,6 +287,22 @@ impl Scan<'_> {
         if self.eat(b'.') { self.number().map(Some) } else { Some(None) }
     }
 
+    /// The flags, width and precision that come next.
+    fn layout(&mut self) -> Option<(Flags, usize, Option<usize>)> {
+        let mut flags = Flags::default();
+        loop {
+            match self.peek() {
+                Some(b'-') => flags.left = true,
+                Some(b'+') => flags.plus = true,
+                Some(b'0') => flags.zero = true,
+                _ => break,
+            }
+            self.pos += 1;
+        }
+        let width = self.number().unwrap_or(0);
+        Some((flags, width, self.precision()?))
+    }
+
     /// The conversion letter, if one comes next.
     fn conversion(&mut self) -> Option<Conv> {
         let conv = Conv::of(self.peek()?)?;
@@ -262,11 +323,11 @@ fn specifier(scan: &mut Scan, cursors: &mut Cursors) -> Option<Spec> {
         };
         scan.pos += 1;
         let reg = u8::try_from(scan.number()?).ok().filter(|&r| r < 16)?;
-        let (precision, conv) = if scan.eat(b':') {
-            let precision = scan.precision()?;
-            (precision, scan.conversion())
+        let ((flags, width, precision), conv) = if scan.eat(b':') {
+            let layout = scan.layout()?;
+            (layout, scan.conversion())
         } else {
-            (None, None)
+            ((Flags::default(), 0, None), None)
         };
         if !scan.eat(b'}') {
             return None;
@@ -276,22 +337,26 @@ fn specifier(scan: &mut Scan, cursors: &mut Cursors) -> Option<Spec> {
             (RegFile::Z, Some(Conv::Float(style))) => Conv::Cmpx(style),
             (_, conv) => conv.or(Conv::default_for(file))?,
         };
-        valid(Spec { conv, reg, precision }).filter(|spec| spec.conv.file() == file)
+        valid(Spec { conv, reg, flags, width, precision }).filter(|spec| spec.conv.file() == file)
     } else {
-        let precision = scan.precision()?;
+        let (flags, width, precision) = scan.layout()?;
         let conv = scan.conversion()?;
-        valid(Spec { conv, reg: cursors.next(conv.file()), precision })
+        valid(Spec { conv, reg: cursors.next(conv.file()), flags, width, precision })
     }
 }
 
-/// `spec`, if its conversion takes the precision it has.
+/// `spec`, if its conversion takes the precision and flags it has.
 fn valid(spec: Spec) -> Option<Spec> {
-    (spec.precision.is_none() || spec.conv.takes_precision()).then_some(spec)
+    let conv = spec.conv;
+    let precision = spec.precision.is_none() || conv.takes_precision();
+    let plus = !spec.flags.plus || conv.signed();
+    let zero = !spec.flags.zero || conv.pads_with_zeros();
+    (precision && plus && zero).then_some(spec)
 }
 
 /// The error for the bad specifier at byte `at` of `fmt`: shown as `%` and
-/// the character after it, up to the first letter after a `.`, or up to
-/// the `}` after a `{`.
+/// the character after it, up to the first letter after flags, a width or
+/// a precision, or up to the `}` after a `{`.
 fn unknown_specifier(fmt: &[u8], at: usize) -> CqamError {
     let rest = std::str::from_utf8(&fmt[at + 1..]).unwrap_or("");
     let upto = |end: Option<usize>, most: usize| -> String {
@@ -299,8 +364,8 @@ fn unknown_specifier(fmt: &[u8], at: usize) -> CqamError {
     };
     let shown = if rest.starts_with('{') {
         upto(rest.find('}'), 12)
-    } else if rest.starts_with('.') {
-        upto(rest.find(|c: char| c.is_ascii_alphabetic()), 4)
+    } else if rest.starts_with(|c: char| "-+.".contains(c) || c.is_ascii_digit()) {
+        upto(rest.find(|c: char| c.is_ascii_alphabetic()), 8)
     } else {
         rest.chars().take(1).collect()
     };

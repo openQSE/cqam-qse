@@ -172,3 +172,54 @@ fn a_braced_complex_register_prints_its_parts_as_e_or_g() {
     });
     assert_eq!(text.unwrap(), "1.23e3 - i1.20e-4 1234.5 - i0.00012 1234.5 + i0.0");
 }
+
+#[test]
+fn flags_and_a_width_lay_a_value_out() {
+    let text = rendered(
+        "[%5d] [%-5d] [%05d] [%+d] [%+d] [%8.3f] [%-8.2f] [%+.2f] [%08.3f] [%+08.2f]",
+        |ctx| {
+            for (r, v) in [(2, 42), (3, 42), (4, -42), (5, 7), (6, -7)] {
+                ctx.iregs.set(r, v).unwrap();
+            }
+            for (r, v) in [(1, 1.23456), (2, 2.5), (3, -0.001), (4, -1.23456), (5, 2.5)] {
+                ctx.fregs.set(r, v).unwrap();
+            }
+        },
+    );
+    // -0.001 rounds to 0.00, which takes a + as any other zero.
+    assert_eq!(
+        text.unwrap(),
+        "[   42] [42   ] [-0042] [+7] [-7] [   1.235] [2.50    ] [+0.00] [-001.235] [+0002.50]"
+    );
+}
+
+#[test]
+fn a_braced_specifier_takes_flags_and_a_width() {
+    let text = rendered("[%{r7:6}] [%{f3:-9.4}] [%{z0:+.1}] [%{z0:16.1}] [%{f3:+}]", |ctx| {
+        ctx.iregs.set(7, 5).unwrap();
+        ctx.fregs.set(3, 2.0 / 3.0).unwrap();
+        ctx.zregs.set(0, C64(1.0, -0.5)).unwrap();
+    });
+    assert_eq!(
+        text.unwrap(),
+        "[     5] [0.6667   ] [+1.0 - i0.5] [      1.0 - i0.5] [+0.6666666666666666]"
+    );
+}
+
+#[test]
+fn a_value_wider_than_its_width_prints_whole() {
+    let text = rendered("[%2d] [%3.4f]", |ctx| {
+        ctx.iregs.set(2, 12345).unwrap();
+        ctx.fregs.set(1, 1.23456).unwrap();
+    });
+    assert_eq!(text.unwrap(), "[12345] [1.2346]");
+}
+
+#[test]
+fn flags_that_do_not_suit_a_conversion_are_errors() {
+    // Zeros cannot pad a complex number; a width has at most two digits.
+    for fmt in ["%08c", "%{z0:08.1}", "%123d"] {
+        let err = rendered(fmt, |_| {}).unwrap_err();
+        assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
+    }
+}
