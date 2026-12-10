@@ -6,7 +6,8 @@
 use super::{
     Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, UnwatchTarget,
 };
-use crate::engine::TrapPolicy;
+use crate::engine::{Assignment, TrapPolicy};
+use cqam_core::complex::C64;
 use cqam_sim::noise::NoiseMethod;
 use cqam_vm::isr::MaskableTrap;
 
@@ -437,6 +438,7 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
 
     let sub = args[0].to_lowercase();
     match sub.as_str() {
+        "var" | "variable" => parse_assignment(&args[1..].join("")).map(Command::SetVar),
         "threshold" | "thresh" => {
             if args.len() < 2 {
                 return Err("Usage: set threshold FLOAT".to_string());
@@ -554,9 +556,87 @@ fn parse_set(args: &[&str]) -> Result<Command, String> {
     }
 }
 
+/// `set var`'s usage.
+const SET_VAR_USAGE: &str = "Usage: set var rN|fN|zN|cmem[ADDR] = VALUE";
+
+/// `REG = VALUE` or `CMEM[ADDR] = VALUE` (spaces removed): an integer for
+/// r and CMEM (decimal or 0x hex), a float for f, a complex for z (`0.5`,
+/// `0.5+0.25i`, `-1i`).
+fn parse_assignment(text: &str) -> Result<Assignment, String> {
+    let (target, value) = text.split_once('=').ok_or(SET_VAR_USAGE)?;
+    let lower = target.to_lowercase();
+    if let Some(inner) = lower.strip_prefix("cmem[").and_then(|s| s.strip_suffix(']')) {
+        let addr =
+            cmem_address(inner).ok_or_else(|| format!("Invalid CMEM address: '{}'", inner))?;
+        return Ok(Assignment::Cmem(addr, parse_int(value)?));
+    }
+    let mut chars = lower.chars();
+    let file = chars.next().ok_or(SET_VAR_USAGE)?;
+    let index: u8 =
+        chars.as_str().parse().ok().filter(|&i| i < 16).ok_or_else(|| {
+            format!("Invalid register: '{}' (r, f and z registers are 0-15)", target)
+        })?;
+    match file {
+        'r' => Ok(Assignment::Int(index, parse_int(value)?)),
+        'f' => value
+            .parse()
+            .map(|v| Assignment::Float(index, v))
+            .map_err(|_| format!("Invalid float: '{}'", value)),
+        'z' => parse_complex(value).map(|z| Assignment::Complex(index, z)),
+        'q' => Err("A Q register's state cannot be set; set var writes r, f and z registers \
+             and CMEM cells"
+            .to_string()),
+        'h' => Err("H registers hold measurement results; set var writes r, f and z \
+             registers and CMEM cells"
+            .to_string()),
+        _ => Err(SET_VAR_USAGE.to_string()),
+    }
+}
+
+/// A decimal integer, or hex after `0x`, with an optional `-`.
+fn parse_int(text: &str) -> Result<i64, String> {
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let magnitude = match digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")) {
+        Some(hex) => i128::from_str_radix(hex, 16),
+        None => digits.parse::<i128>(),
+    };
+    magnitude
+        .ok()
+        .map(|m| if negative { -m } else { m })
+        .and_then(|v| i64::try_from(v).ok())
+        .ok_or_else(|| format!("Invalid integer: '{}'", text))
+}
+
+/// `RE`, `IMi`, or `RE+IMi` / `RE-IMi` (`j` for `i` too).
+fn parse_complex(text: &str) -> Result<C64, String> {
+    let invalid = || format!("Invalid complex number: '{}' (e.g. 0.5, 0.5+0.25i, -1i)", text);
+    let number = |s: &str| match s {
+        "" | "+" => Ok(1.0),
+        "-" => Ok(-1.0),
+        _ => s.parse::<f64>().map_err(|_| invalid()),
+    };
+    let Some(body) = text.strip_suffix(['i', 'j', 'I', 'J']) else {
+        return text.parse().map(|re| C64::new(re, 0.0)).map_err(|_| invalid());
+    };
+    // The sign that starts the imaginary part: not the first character,
+    // nor an exponent's.
+    let bytes = body.as_bytes();
+    let split = (1..bytes.len())
+        .rev()
+        .find(|&p| matches!(bytes[p], b'+' | b'-') && !matches!(bytes[p - 1], b'e' | b'E'));
+    match split {
+        Some(p) => Ok(C64::new(body[..p].parse().map_err(|_| invalid())?, number(&body[p..])?)),
+        None => Ok(C64::new(0.0, number(body)?)),
+    }
+}
+
 const SET_USAGE: &str = "Usage: set threshold FLOAT | topk N | qreg QN | backend sv|dm | \
                          noise PROFILE|none | noise-method auto|dm|trajectory | seed N|random | \
-                         fidelity-threshold FLOAT | max-cycles N | dm-limit GiB";
+                         fidelity-threshold FLOAT | max-cycles N | dm-limit GiB | \
+                         var REG|CMEM[ADDR] = VALUE";
 
 const TRAP_USAGE: &str = "Usage: trap [quantum|arith|sync|all stop|halt|ignore] \
                           (no arguments: show the trap settings)";
@@ -697,6 +777,42 @@ mod tests {
         match parse_command("run to loop").unwrap() {
             Command::RunTo(Location::Label(name)) => assert_eq!(name, "loop"),
             other => panic!("Expected RunTo(Label), got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn set_var_values() {
+        let assignment = |s: &str| match parse_command(s) {
+            Ok(Command::SetVar(a)) => a,
+            other => panic!("{}: {:?}", s, other),
+        };
+        assert_eq!(assignment("set var r3 = 5"), Assignment::Int(3, 5));
+        assert_eq!(assignment("set var R15=-0x10"), Assignment::Int(15, -16));
+        assert_eq!(assignment("set var f1 = 2.5e-3"), Assignment::Float(1, 2.5e-3));
+        assert_eq!(assignment("set var cmem[0x64] = 7"), Assignment::Cmem(100, 7));
+        for (text, re, im) in [
+            ("0.5", 0.5, 0.0),
+            ("0.5+0.25i", 0.5, 0.25),
+            ("0.5 - 0.25j", 0.5, -0.25),
+            ("-1i", 0.0, -1.0),
+            ("i", 0.0, 1.0),
+            ("1e-3-2e-3i", 1e-3, -2e-3),
+            ("-2-i", -2.0, -1.0),
+        ] {
+            let parsed = assignment(&format!("set var z0 = {}", text));
+            assert_eq!(parsed, Assignment::Complex(0, C64::new(re, im)), "{}", text);
+        }
+        for bad in [
+            "set var r3",
+            "set var r16 = 1",
+            "set var r1 = 1.5",
+            "set var f1 = x",
+            "set var z1 = 1+",
+            "set var q0 = 1",
+            "set var h0 = 1",
+            "set var cmem[-1] = 1",
+        ] {
+            assert!(parse_command(bad).is_err(), "{}", bad);
         }
     }
 

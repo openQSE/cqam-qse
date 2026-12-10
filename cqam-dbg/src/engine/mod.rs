@@ -16,6 +16,7 @@ use crate::engine::breakpoint::BreakpointTable;
 use crate::engine::snapshot::RegisterSnapshot;
 use crate::engine::watchpoint::WatchpointTable;
 use crate::simconfig::SimConfig;
+use cqam_core::complex::C64;
 use cqam_core::instruction::Instruction;
 use cqam_core::parser::{DataSection, ParsedProgram, ProgramMetadata, SharedSection};
 use cqam_run::runner::{build_context, configure_sim_backend};
@@ -134,11 +135,36 @@ pub struct Divergence {
     pub ignored_traps: Vec<(UnhandledTrap, u32)>,
     /// `fidelity_threshold` changed mid-run: (from, to, at cycle).
     pub threshold_changes: Vec<(f64, f64, usize)>,
+    /// Values `set var` wrote, at their cycles.
+    pub assignments: Vec<(Assignment, usize)>,
+}
+
+/// A value `set var` writes into thread 0's state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Assignment {
+    Int(u8, i64),
+    Float(u8, f64),
+    Complex(u8, C64),
+    Cmem(u32, i64),
+}
+
+impl std::fmt::Display for Assignment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Assignment::Int(r, v) => write!(f, "r{} = {}", r, v),
+            Assignment::Float(r, v) => write!(f, "f{} = {}", r, v),
+            Assignment::Complex(r, z) if z.1 < 0.0 => write!(f, "z{} = {}{}i", r, z.0, z.1),
+            Assignment::Complex(r, z) => write!(f, "z{} = {}+{}i", r, z.0, z.1),
+            Assignment::Cmem(addr, v) => write!(f, "cmem[{}] = {}", addr, v),
+        }
+    }
 }
 
 impl Divergence {
     pub fn is_empty(&self) -> bool {
-        self.ignored_traps.is_empty() && self.threshold_changes.is_empty()
+        self.ignored_traps.is_empty()
+            && self.threshold_changes.is_empty()
+            && self.assignments.is_empty()
     }
 
     fn record_ignored(&mut self, trap: UnhandledTrap) {
@@ -159,7 +185,10 @@ impl Divergence {
         let thresholds = self.threshold_changes.iter().map(|(from, to, cycle)| {
             format!("fidelity_threshold changed from {} to {} at cycle {}", from, to, cycle)
         });
-        ignored.chain(thresholds).collect()
+        let assignments = self.assignments.iter().map(|(a, cycle)| {
+            format!("set var {} at cycle {}; cqam-run cannot change it", a, cycle)
+        });
+        ignored.chain(thresholds).chain(assignments).collect()
     }
 }
 
@@ -606,6 +635,21 @@ impl DebuggerEngine {
         if self.cycle_count() > 0 && old != threshold {
             self.divergence.threshold_changes.push((old, threshold, self.cycle_count()));
         }
+    }
+
+    /// Write a register or a CMEM cell of thread 0 (`set var`), recorded
+    /// as a departure from cqam-run. The value depends on no measurement.
+    pub fn assign(&mut self, assignment: Assignment) -> Result<(), String> {
+        let written = match assignment {
+            Assignment::Int(r, v) => self.ctx.iregs.set(r, v),
+            Assignment::Float(r, v) => self.ctx.fregs.set(r, v),
+            Assignment::Complex(r, z) => self.ctx.zregs.set(r, z),
+            Assignment::Cmem(addr, v) => self.ctx.cmem_store(addr, v),
+        };
+        written.map_err(|e| e.to_string())?;
+        self.state_version += 1;
+        self.divergence.assignments.push((assignment, self.cycle_count()));
+        Ok(())
     }
 
     /// Instructions thread 0 has executed (`ctx.cycle_count`).

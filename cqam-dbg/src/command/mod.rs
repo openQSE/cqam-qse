@@ -67,6 +67,8 @@ pub enum Command {
     SetFidelityThreshold(f64),
     /// Cycle limit.
     SetMaxCycles(usize),
+    /// Write a register or a CMEM cell (`set var`).
+    SetVar(crate::engine::Assignment),
     /// Density-matrix memory limit in GiB (0 = unlimited).
     SetDmLimit(f64),
     /// What to do with unhandled traps of these kinds (thread 0).

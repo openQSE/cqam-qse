@@ -9,7 +9,7 @@ use super::{
 use crate::app::{AppState, Display, ExecState, PaneFocus, RunGoal};
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
-use crate::engine::{BackendInfo, TrapPolicy, format_bytes, worker_state_label};
+use crate::engine::{Assignment, BackendInfo, TrapPolicy, format_bytes, worker_state_label};
 use crate::format::listing::code_lines;
 use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
@@ -166,6 +166,34 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
                 app.add_error(
                     "Changed mid-run: this run now differs from cqam-run; restart to run with \
                      the new threshold from the start"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
+        Command::SetVar(assignment) => {
+            if is_terminated(&app.execution_state) {
+                return Err("Program has terminated. Use 'restart' to reset.".into());
+            }
+            if app.engine.selected_thread() != 0 {
+                return Err(format!(
+                    "set var writes thread 0's state, but thread {} is selected: 'thread 0' \
+                     selects it",
+                    app.engine.selected_thread()
+                ));
+            }
+            app.engine.assign(*assignment)?;
+            let target = match *assignment {
+                Assignment::Int(r, _) => PrintTarget::Register(format!("R{}", r)),
+                Assignment::Float(r, _) => PrintTarget::Register(format!("F{}", r)),
+                Assignment::Complex(r, _) => PrintTarget::Register(format!("Z{}", r)),
+                Assignment::Cmem(addr, _) => PrintTarget::CmemAddr(addr),
+            };
+            exec_print(app, &target)?;
+            if app.engine.divergence().assignments.len() == 1 {
+                app.add_error(
+                    "This run now differs from cqam-run, which cannot change a value; restart \
+                     to run without it"
                         .into(),
                 );
             }
@@ -1162,6 +1190,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  set fidelity-threshold X  Purity below which QuantumError fires (0 = off)",
                 "  set max-cycles N  Cycle limit (raise it to go on after hitting it)",
                 "  set dm-limit GiB  Largest density matrix allowed (0 = unlimited)",
+                "  set var REG = VAL Write r/f/z register or CMEM[ADDR] (run then differs from cqam-run)",
                 "  trap [KIND POLICY] Unhandled traps: stop (default), halt, or ignore",
                 "  focus PANE        Focus a pane (code/state/quantum/output)",
                 "  load FILE         Load a new program",
@@ -1262,7 +1291,10 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                           Backend settings restart the program.\n\
                           set fidelity-threshold X  QuantumError threshold (0 = off).\n\
                           set max-cycles N  Cycle limit.\n\
-                          set dm-limit GiB  Largest density matrix (0 = unlimited)."
+                          set dm-limit GiB  Largest density matrix (0 = unlimited).\n\
+                          set var rN|fN|zN|cmem[ADDR] = VALUE  Write it (thread 0): an integer\n\
+                          (or 0x hex) for r and cmem, a float for f, 0.5+0.25i for z. The\n\
+                          run then differs from cqam-run."
                 }
                 "backend" | "noise" => {
                     "info backend  Show representation, noise, and seed.\n\

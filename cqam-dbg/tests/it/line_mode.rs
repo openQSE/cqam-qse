@@ -329,3 +329,28 @@ fn comments_are_skipped_at_the_prompt_too() {
     assert_eq!(err, "");
     assert!(out.contains("Program: '"), "{}", out);
 }
+
+#[test]
+fn set_var_changes_a_value_and_the_run_says_it_differs() {
+    let (out, err) = transcript(
+        session("count.cqam", COUNT),
+        "break loop\ncontinue\nset var r9 = 1\nset var cmem[200] = 0x10\ninfo status\n\
+         delete all\ncontinue\nset var r1 = 2\n",
+    );
+    // r9 bounds the loop: it now runs once.
+    assert!(out.contains("R9 = 1 (0x0000000000000001)\nCMEM[0x000C8] = 16"), "{}", out);
+    assert!(out.contains("i = 1\nx=\n** Program halted **\n"), "{}", out);
+    assert!(!out.contains("i = 2"), "{}", out);
+    assert!(
+        out.contains(
+            "This run differs from cqam-run:\n  \
+             - set var r9 = 1 at cycle 3; cqam-run cannot change it\n  \
+             - set var cmem[200] = 16 at cycle 3; cqam-run cannot change it\n"
+        ),
+        "{}",
+        out
+    );
+    assert_eq!(err.matches("This run now differs from cqam-run").count(), 1, "once: {}", err);
+    assert!(err.contains("This run differs from cqam-run with the same settings:\n"), "{}", err);
+    assert!(err.contains("Program has terminated"), "{}", err);
+}
