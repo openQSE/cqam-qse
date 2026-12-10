@@ -588,3 +588,13 @@ fn ecall_exit_sets_the_exit_status() {
     let (status, _, stderr) = cli_on("ildi r0, 0\necall exit\n", &[]);
     assert_eq!(status, Some(0), "{stderr}");
 }
+
+/// A QPU's state cannot be read: `ecall dump_state` is an error there.
+#[test]
+fn dump_state_is_refused_on_a_qpu() {
+    let program =
+        "#! qubits 1\nqprep q0, zero\nildi r0, 0\necall dump_state\nqobserve h0, q0\nhalt\n";
+    let (status, _, stderr) = cli_on(program, &["--backend", "mock"]);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(stderr.contains("dump_state runs on the simulator"), "{stderr}");
+}

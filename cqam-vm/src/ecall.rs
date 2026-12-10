@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{FlagId, ProcId};
+use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::{HybridValue, RegFile};
 use cqam_core::tag::MeasTag;
 
@@ -92,11 +93,16 @@ impl RegionOutput {
     }
 }
 
-/// Render the output of `ECALL proc_id` against the current machine state.
+/// Render the output of `ECALL proc_id` against the current machine state,
+/// and for `DUMP_STATE` the quantum state `backend` holds.
 ///
 /// Performs no I/O. Errors are the same runtime errors the instruction
 /// raises (e.g. an out-of-range H register for `PRINT_HIST`).
-pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, CqamError> {
+pub fn render<B: QuantumBackend + ?Sized>(
+    ctx: &ExecutionContext,
+    proc_id: ProcId,
+    backend: &B,
+) -> Result<EcallOutput, CqamError> {
     let stdout = |text: String| EcallOutput { stream: OutputStream::Stdout, text };
 
     Ok(match proc_id {
@@ -118,6 +124,9 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             text: render_format_string(ctx).map_err(as_eprint_str)?,
         },
         ProcId::DumpRegs => EcallOutput { stream: OutputStream::Stderr, text: dump(ctx) },
+        ProcId::DumpState => {
+            EcallOutput { stream: OutputStream::Stderr, text: dump_state(ctx, backend)? }
+        }
         ProcId::PrintHist => {
             let h_index = ctx.iregs.get(0)?;
             let mode = ctx.iregs.get(1)? as u32;
@@ -204,6 +213,58 @@ fn dump(ctx: &ExecutionContext) -> String {
     text
 }
 
+/// `DUMP_STATE`: the state in `Q[R0]`, a line each for its non-zero
+/// amplitudes (a pure state) or density matrix elements (a mixed one),
+/// read from `backend`. A QPU's state cannot be read: an error.
+fn dump_state<B: QuantumBackend + ?Sized>(
+    ctx: &ExecutionContext,
+    backend: &B,
+) -> Result<String, CqamError> {
+    let error = |detail: String| CqamError::TypeMismatch {
+        instruction: "ECALL DUMP_STATE".to_string(),
+        detail,
+    };
+    let r0 = ctx.iregs.get(0)?;
+    let last = ctx.qregs.len() - 1;
+    let q = usize::try_from(r0)
+        .ok()
+        .filter(|&q| q <= last)
+        .ok_or_else(|| error(format!("r0 = {} is not a Q register (0-{})", r0, last)))?;
+    let handle = ctx.qregs[q].ok_or_else(|| error(format!("Q{} holds no state", q)))?;
+    let readable = |e: CqamError| match e {
+        CqamError::QpuUnsupportedOperation { .. } => CqamError::QpuUnsupportedOperation {
+            operation: "ecall dump_state".to_string(),
+            detail: "a QPU's state cannot be read; dump_state runs on the simulator".to_string(),
+        },
+        e => e,
+    };
+    let pure = backend.is_pure(handle).map_err(readable)?;
+    let n = usize::from(backend.num_qubits(handle).map_err(readable)?);
+    let dim = backend.dimension(handle).map_err(readable)?;
+    let ket = |k: usize| format!("{:0n$b}", k, n = n);
+    let qubits = format!("{} qubit{}", n, if n == 1 { "" } else { "s" });
+    let nonzero = |z: &C64| z.0.abs() > 1e-12 || z.1.abs() > 1e-12;
+    let mut text;
+    if pure {
+        text = format!("  Q{}: {}, pure\n", q, qubits);
+        let amplitudes = backend.amplitudes_in(handle, 0..dim).map_err(readable)?;
+        for (k, z) in amplitudes.iter().enumerate().filter(|(_, z)| nonzero(z)) {
+            text.push_str(&format!("  |{}>  {}\n", ket(k), crate::format::amplitude(*z)));
+        }
+    } else {
+        let purity = crate::format::significant(backend.purity(handle).map_err(readable)?);
+        text = format!("  Q{}: {}, mixed, purity {}\n", q, qubits, purity);
+        for row in 0..dim {
+            let elements = backend.row_elements(handle, row, 0..dim).map_err(readable)?;
+            for (col, z) in elements.iter().enumerate().filter(|(_, z)| nonzero(z)) {
+                let element = crate::format::amplitude(*z);
+                text.push_str(&format!("  |{}><{}|  {}\n", ket(row), ket(col), element));
+            }
+        }
+    }
+    Ok(text)
+}
+
 /// The flags set in `ctx`, in ID order: those `dump_regs` prints.
 pub fn flags_set(ctx: &ExecutionContext) -> Vec<FlagId> {
     (0..ProgramStateWord::FLAG_COUNT as u8)
@@ -262,7 +323,7 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
             format_bytes(ctx).map(|fmt| crate::format::registers(&fmt)).unwrap_or_default()
         }
         ProcId::PrintCmpx => indexed(RegFile::Z),
-        ProcId::Exit => Vec::new(),
+        ProcId::Exit | ProcId::DumpState => Vec::new(),
         ProcId::PrintHist => indexed(RegFile::H),
         ProcId::DumpRegs => (0..16)
             .flat_map(|r| [RegFile::R, RegFile::F, RegFile::Z, RegFile::H].map(|file| (file, r)))
@@ -312,12 +373,16 @@ mod tests {
         ExecutionContext::new(vec![Instruction::Halt])
     }
 
+    fn backend() -> cqam_sim::backend::SimulationBackend {
+        cqam_sim::backend::SimulationBackend::new()
+    }
+
     #[test]
     fn print_int_ends_the_line_print_char_does_not() {
         let mut c = ctx();
         c.iregs.set(0, 72).unwrap();
-        assert_eq!(render(&c, ProcId::PrintInt).unwrap().text, "72\n");
-        assert_eq!(render(&c, ProcId::PrintChar).unwrap().text, "H");
+        assert_eq!(render(&c, ProcId::PrintInt, &backend()).unwrap().text, "72\n");
+        assert_eq!(render(&c, ProcId::PrintChar, &backend()).unwrap().text, "H");
     }
 
     #[test]
@@ -330,7 +395,7 @@ mod tests {
         c.iregs.set(1, 15).unwrap();
         c.iregs.set(2, 7).unwrap();
         c.fregs.set(1, 0.5).unwrap();
-        assert_eq!(render(&c, ProcId::PrintStr).unwrap().text, "n=7 x=0.5 100%");
+        assert_eq!(render(&c, ProcId::PrintStr, &backend()).unwrap().text, "n=7 x=0.5 100%");
     }
 
     #[test]
@@ -347,7 +412,10 @@ mod tests {
         c.fregs.set(3, 2.5).unwrap();
         c.zregs.set(0, C64(0.712, -1e-17)).unwrap();
         // -0.4 rounds to 0, without a sign; so does -1e-17.
-        assert_eq!(render(&c, ProcId::PrintStr).unwrap().text, "p=0.125 q=0 z=0.71 + i0.00 r=2.5");
+        assert_eq!(
+            render(&c, ProcId::PrintStr, &backend()).unwrap().text,
+            "p=0.125 q=0 z=0.71 + i0.00 r=2.5"
+        );
     }
 
     #[test]
@@ -362,7 +430,7 @@ mod tests {
         let mut c = ctx();
         c.iregs.set(3, 9).unwrap();
         c.fregs.set(2, 1.5).unwrap();
-        let out = render(&c, ProcId::DumpRegs).unwrap();
+        let out = render(&c, ProcId::DumpRegs, &backend()).unwrap();
         assert_eq!(out.stream, OutputStream::Stderr);
         assert_eq!(out.text, "  R 3 = 9\n  F 2 = 1.5\n");
     }
@@ -371,7 +439,7 @@ mod tests {
     fn print_hist_rejects_bad_register() {
         let mut c = ctx();
         c.iregs.set(0, 8).unwrap();
-        assert!(render(&c, ProcId::PrintHist).is_err());
+        assert!(render(&c, ProcId::PrintHist, &backend()).is_err());
     }
 
     #[test]

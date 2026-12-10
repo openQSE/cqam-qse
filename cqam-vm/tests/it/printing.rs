@@ -441,18 +441,25 @@ fn eprint_str_s_errors_name_it() {
 
 /// What `source` wrote to stderr.
 fn stderr_of(source: &str) -> String {
+    stderr_after(source, |_| {}).unwrap()
+}
+
+/// What `source` wrote to stderr when run after `setup`, or its error.
+fn stderr_after(source: &str, setup: impl FnOnce(&mut ExecutionContext)) -> Result<String, String> {
     let parsed = parse_program(source).expect("parse");
     let mut ctx = ExecutionContext::new(parsed.instructions);
     ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section).unwrap();
+    setup(&mut ctx);
     let capture = new_capture();
     ctx.output_capture = Some(capture.clone());
     let mut backend = SimulationBackend::new();
-    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend).unwrap();
-    drain_capture(&capture)
+    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend)
+        .map_err(|e| e.to_string())?;
+    Ok(drain_capture(&capture)
         .into_iter()
         .filter(|o| o.stream == OutputStream::Stderr)
         .map(|o| o.text)
-        .collect()
+        .collect())
 }
 
 #[test]
@@ -468,4 +475,40 @@ fn dump_regs_lists_every_file_the_flags_and_what_values_owe() {
         "  R 2 = 5\n  R 4 = 1 (outcome of cycle 10)\n  R 9 = 1\n  F 1 = 1\n  Z 0 = 1 + i0\n\
          \x20 H 0 = dist, 1 outcome\n  H 1 = dist, 1 outcome\n  flags: ZF (outcome of cycle 10), DF, CF\n"
     );
+}
+
+#[test]
+fn dump_state_prints_a_pure_state_s_amplitudes() {
+    let bell = "#! qubits 2\nildi r1, 1\nqprep q0, zero\nqhadm q0, q0, r1\nqcnot q0, q0, r0, r1\n\
+                ildi r0, 0\necall dump_state\nqobserve h0, q0\nhalt\n";
+    assert_eq!(
+        stderr_of(bell),
+        "  Q0: 2 qubits, pure\n  |00>  0.707107 + i0\n  |11>  0.707107 + i0\n"
+    );
+}
+
+#[test]
+fn dump_state_prints_a_mixed_state_s_elements() {
+    // An even mixture of |0> and |1>: weight, dimension, amplitudes.
+    let source = "#! qubits 1\nildi r0, 0\nildi r1, 2\nqmixed q2, r0, r1\nildi r0, 2\n\
+                  ecall dump_state\nqobserve h0, q2\nhalt\n";
+    let text = stderr_after(source, |ctx| {
+        let (half, one) = (0.5f64.to_bits() as i64, 1.0f64.to_bits() as i64);
+        for (addr, cell) in [half, 2, one, 0, 0, 0, half, 2, 0, 0, one, 0].into_iter().enumerate() {
+            ctx.cmem.store(addr as u32, cell);
+        }
+    });
+    assert_eq!(
+        text.unwrap(),
+        "  Q2: 1 qubit, mixed, purity 0.5\n  |0><0|  0.5 + i0\n  |1><1|  0.5 + i0\n"
+    );
+}
+
+#[test]
+fn dump_state_refuses_a_register_with_no_state() {
+    for (r0, error) in [(3, "Q3 holds no state"), (8, "r0 = 8 is not a Q register (0-7)")] {
+        let source = format!("ildi r0, {r0}\necall dump_state\nhalt\n");
+        let err = stderr_after(&source, |_| {}).unwrap_err();
+        assert!(err.contains(error), "{err}");
+    }
 }

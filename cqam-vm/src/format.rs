@@ -508,6 +508,16 @@ pub(crate) fn format_complex(re: f64, im: f64, precision: Option<usize>) -> Stri
     complex(re, im, Style::Fixed, precision)
 }
 
+/// `v` to six significant digits, as `%.6g` prints it.
+pub(crate) fn significant(v: f64) -> String {
+    format_general(v, Some(6))
+}
+
+/// An amplitude `z` as `%.6g` would print its parts: `0.707107 + i0`.
+pub(crate) fn amplitude(C64(re, im): C64) -> String {
+    complex(re, im, Style::General, Some(6))
+}
+
 /// `re + i im` or `re - i |im|`, each part in `style`.
 fn complex(re: f64, im: f64, style: Style, precision: Option<usize>) -> String {
     let magnitude = format_part(im.abs(), style, precision);

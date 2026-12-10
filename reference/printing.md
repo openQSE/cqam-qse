@@ -2,7 +2,7 @@
 
 ## Overview
 
-This reference covers three of the nine environment calls in detail:
+This reference covers three of the ten environment calls in detail:
 `ecall print_str` for formatted text output from classical memory,
 `ecall print_hist` for structured display of hybrid register contents, and
 `ecall print_cmpx` for printing a complex number held in a Z-register.  All three are
@@ -22,6 +22,7 @@ The full set of `ecall` procedure IDs is:
 |  6 | `print_cmpx`  | Print Z[r0] as a complex number in `a + ib` form    |
 |  7 | `exit`        | End the program as `halt` does, with exit status `r0` (0–255) |
 |  8 | `eprint_str`  | `print_str`, to stderr                              |
+|  9 | `dump_state`  | Dump the state in Q[r0] to stderr (debug, simulator only) |
 
 `ecall dump_regs` writes to stderr a line for each non-zero R, F and Z register, each
 non-empty H register (its kind and size), and the flags set.  A value that depends on
@@ -41,6 +42,28 @@ count them, and says when the backend cannot feed that outcome back:
 
 Here `r4` is a qubit measured at cycle 10, and `isub r5, r4, r9` set ZF from it.
 Its values are an output: like a print, it needs the outcomes they hold.
+
+`ecall dump_state` writes to stderr the state in the Q register `r0` names: for a
+pure state its non-zero amplitudes, for a mixed one its purity and its density
+matrix's non-zero elements, each part to six significant digits and each basis state
+qubit 0 first, as `print_hist` labels them.  A Bell pair:
+
+```
+  Q0: 2 qubits, pure
+  |00>  0.707107 + i0
+  |11>  0.707107 + i0
+```
+
+and an even mixture of `|0>` and `|1>`:
+
+```
+  Q0: 1 qubit, mixed, purity 0.5
+  |0><0|  0.5 + i0
+  |1><1|  0.5 + i0
+```
+
+A register of n qubits has 2^n amplitudes and 4^n elements, so a dump of a large one
+is long.  A QPU's state cannot be read: on a QPU backend `dump_state` is an error.
 
 `ecall exit` ends the thread that calls it, as `halt` does, and sets its exit status;
 `r0` outside 0–255 is an error.  `cqam-run` prints its reports, then exits with the
