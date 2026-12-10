@@ -778,7 +778,7 @@ impl Instruction {
                     vec![(R, 0)]
                 }
                 ProcId::PrintFloat => vec![(F, 0)],
-                ProcId::PrintStr => vec![(R, 0), (R, 1)],
+                ProcId::PrintStr | ProcId::EprintStr => vec![(R, 0), (R, 1)],
                 ProcId::PrintHist => vec![(R, 0), (R, 1), (R, 2)],
                 ProcId::DumpRegs => vec![],
             },
@@ -981,7 +981,7 @@ impl Instruction {
                     run(R, 0, 1)
                 }
                 ProcId::PrintFloat => run(F, 0, 1),
-                ProcId::PrintStr => run(R, 0, 2),
+                ProcId::PrintStr | ProcId::EprintStr => run(R, 0, 2),
                 ProcId::PrintHist => run(R, 0, 3),
                 ProcId::DumpRegs => {}
             },
@@ -1954,6 +1954,9 @@ pub enum ProcId {
     PrintCmpx = 6,
     /// End the thread as HALT does, with exit status `R[0]` (0-255).
     Exit = 7,
+    /// Print formatted string from CMEM to stderr, as `PrintStr` does to
+    /// stdout.
+    EprintStr = 8,
 }
 
 impl TryFrom<u8> for ProcId {
@@ -1968,6 +1971,7 @@ impl TryFrom<u8> for ProcId {
             5 => Ok(ProcId::PrintHist),
             6 => Ok(ProcId::PrintCmpx),
             7 => Ok(ProcId::Exit),
+            8 => Ok(ProcId::EprintStr),
             _ => Err(CqamError::InvalidId { domain: "ProcId", value: v }),
         }
     }
@@ -1997,6 +2001,7 @@ impl ProcId {
             ProcId::PrintHist => "PRINT_HIST",
             ProcId::PrintCmpx => "PRINT_CMPX",
             ProcId::Exit => "EXIT",
+            ProcId::EprintStr => "EPRINT_STR",
         }
     }
 
@@ -2011,6 +2016,7 @@ impl ProcId {
             "PRINT_HIST" => Some(ProcId::PrintHist),
             "PRINT_CMPX" => Some(ProcId::PrintCmpx),
             "EXIT" => Some(ProcId::Exit),
+            "EPRINT_STR" => Some(ProcId::EprintStr),
             _ => None,
         }
     }

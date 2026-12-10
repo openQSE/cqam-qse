@@ -409,3 +409,32 @@ fn a_program_s_status_is_the_largest_any_thread_set() {
     result.unwrap();
     assert_eq!(ctx.exit_status, Some(6));
 }
+
+#[test]
+fn eprint_str_prints_a_format_string_to_stderr() {
+    let source = ".data\ns:\n    .ascii \"r2 = %d\\n\"\n.code\nildi r2, 5\nildi r0, @s\n\
+                  ildi r1, @s.strlen\necall eprint_str\necall print_str\nhalt\n";
+    let parsed = parse_program(source).expect("parse");
+    let mut ctx = ExecutionContext::new(parsed.instructions);
+    ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section).unwrap();
+    let capture = new_capture();
+    ctx.output_capture = Some(capture.clone());
+    let mut backend = SimulationBackend::new();
+    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend).unwrap();
+    let streams: Vec<_> = drain_capture(&capture).into_iter().map(|o| (o.stream, o.text)).collect();
+    assert_eq!(
+        streams,
+        [
+            (OutputStream::Stderr, "r2 = 5\n".to_string()),
+            (OutputStream::Stdout, "r2 = 5\n".to_string())
+        ]
+    );
+}
+
+#[test]
+fn eprint_str_s_errors_name_it() {
+    let source = ".data\ns:\n    .ascii \"%q\"\n.code\nildi r0, @s\nildi r1, @s.strlen\n\
+                  ecall eprint_str\nhalt\n";
+    let err = printed(source).unwrap_err();
+    assert!(err.contains("EPRINT_STR") && err.contains("unknown format specifier"), "{err}");
+}

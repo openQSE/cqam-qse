@@ -111,6 +111,10 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             stdout(ch.to_string())
         }
         ProcId::PrintStr => stdout(render_format_string(ctx)?),
+        ProcId::EprintStr => EcallOutput {
+            stream: OutputStream::Stderr,
+            text: render_format_string(ctx).map_err(as_eprint_str)?,
+        },
         ProcId::DumpRegs => {
             let mut text = String::new();
             for r in 0..16u8 {
@@ -165,6 +169,16 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
     })
 }
 
+/// `error`, which `PRINT_STR` would raise, as `EPRINT_STR`'s.
+fn as_eprint_str(error: CqamError) -> CqamError {
+    match error {
+        CqamError::TypeMismatch { instruction, detail } if instruction == "ECALL PRINT_STR" => {
+            CqamError::TypeMismatch { instruction: "ECALL EPRINT_STR".to_string(), detail }
+        }
+        error => error,
+    }
+}
+
 /// `PRINT_STR`: the format string ([`crate::format`]) in the R1 cells of
 /// CMEM from address R0. The string must lie within CMEM: 0 <= R0 and
 /// R0 + R1 <= CMEM size.
@@ -188,7 +202,7 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
         index.map(|i| vec![(file, i)]).unwrap_or_default()
     };
     match proc_id {
-        ProcId::PrintStr => {
+        ProcId::PrintStr | ProcId::EprintStr => {
             format_bytes(ctx).map(|fmt| crate::format::registers(&fmt)).unwrap_or_default()
         }
         ProcId::PrintCmpx => indexed(RegFile::Z),
