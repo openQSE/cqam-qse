@@ -4,6 +4,7 @@
 //! quantum measurement results into classical register values.
 
 use crate::context::ExecutionContext;
+use crate::ecall::RegionOutput;
 use crate::fork::ForkManager;
 use crate::qop::cmem_addr;
 use crate::thread_pool::{SharedMemory, SharedRegionConfig, ThreadBarrier};
@@ -77,6 +78,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             // 2. Create barrier
             let barrier = Arc::new(ThreadBarrier::new(n));
 
+            // Each thread's output waits in its own buffer until the region
+            // ends, so the threads' lines come out in thread order.
+            let output = RegionOutput::new(ctx.output_capture.clone(), n);
+
             // 3. Spawn N-1 worker threads
             let fork_pc = ctx.pc + 1;
             // Debuggers watch and pause the workers (they start paused).
@@ -98,6 +103,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                 worker_ctx.qmem = Default::default();
                 // Workers get a reference to shared memory for load/store interception
                 worker_ctx.shared_memory = Some(Arc::clone(&shared_mem));
+                worker_ctx.thread_output = Some(output.thread(tid));
 
                 // Traps recorded before the fork belong to thread 0, and so
                 // do the uses of outcomes counted before it.
@@ -167,9 +173,11 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
             ctx.psw.forked = true;
             ctx.psw.merged = false;
             ctx.shared_memory = Some(Arc::clone(&shared_mem));
+            ctx.thread_output = Some(output.thread(0));
 
             fork_mgr.set_shared_resources(Arc::clone(&shared_mem), Arc::clone(&barrier));
             fork_mgr.set_monitor(monitor);
+            fork_mgr.set_output(output);
 
             Ok(false)
         }
@@ -234,6 +242,10 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     ctx.deferral.add(&worker.deferral);
                     ctx.bell_pairs.add(&worker.bell_pairs);
                 }
+                // The region's output, in thread order, even when a worker
+                // failed: what it printed comes before its error.
+                fork_mgr.write_output();
+                ctx.thread_output = None;
                 joined?;
 
                 // Write back shared memory to thread 0's CMEM

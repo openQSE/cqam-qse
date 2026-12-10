@@ -6,6 +6,7 @@
 //! it owns `JoinHandle` values.
 
 use crate::context::ExecutionContext;
+use crate::ecall::RegionOutput;
 use crate::monitor::SpmdMonitor;
 use crate::thread_pool::{SharedMemory, ThreadBarrier};
 use cqam_core::error::CqamError;
@@ -52,6 +53,10 @@ pub struct ForkManager {
     /// The current region's monitor (thread 0), or the one this worker
     /// reports to.
     monitor: Option<Arc<SpmdMonitor>>,
+
+    /// The current region's output, held back until the region ends
+    /// (thread 0's manager only).
+    output: Option<RegionOutput>,
 }
 
 impl ForkManager {
@@ -64,6 +69,7 @@ impl ForkManager {
             barrier: None,
             monitoring: false,
             monitor: None,
+            output: None,
         }
     }
 
@@ -111,6 +117,7 @@ impl ForkManager {
     /// Cancel the current parallel region (if any) and wait for its worker
     /// threads to exit. Workers stop before their next instruction, or
     /// wake from a barrier wait, and return an error that is discarded.
+    /// What the threads printed is written, in thread order.
     ///
     /// Front ends call this to abandon a run in the middle of HFORK..HMERGE
     /// (the debugger's restart); dropping the manager does it too.
@@ -143,6 +150,7 @@ impl ForkManager {
         }
         self.shared_mem = None;
         self.barrier = None;
+        self.write_output();
         errors
     }
 
@@ -199,6 +207,18 @@ impl ForkManager {
         self.active_forks.iter().all(|h| h.is_finished())
     }
 
+    pub(crate) fn set_output(&mut self, output: RegionOutput) {
+        self.output = Some(output);
+    }
+
+    /// Write what the current region's threads printed, in thread order,
+    /// once their workers are joined.
+    pub(crate) fn write_output(&mut self) {
+        if let Some(output) = self.output.take() {
+            output.write();
+        }
+    }
+
     /// Get a reference to the barrier.
     pub fn get_barrier(&self) -> Option<&Arc<ThreadBarrier>> {
         self.barrier.as_ref()
@@ -208,11 +228,12 @@ impl ForkManager {
 impl Drop for ForkManager {
     /// Workers of an HFORK region that never reached HMERGE (the program
     /// halted or failed first) would otherwise be left running or blocked
-    /// at a barrier.
+    /// at a barrier, and what the region printed would be lost.
     fn drop(&mut self) {
         if self.barrier.is_some() && !self.active_forks.is_empty() {
             self.cancel();
         }
+        self.write_output();
     }
 }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::decoherence::MonitorStats;
 use crate::deferred::Deferral;
-use crate::ecall::{EcallOutput, OutputCapture, OutputStream};
+use crate::ecall::{EcallOutput, OutputCapture};
 use crate::feedforward::Feedforward;
 use crate::gaps::ParityStats;
 use crate::isr::{IsrTable, UnhandledTrap};
@@ -111,9 +111,14 @@ pub struct ExecutionContext {
     pub bell_pair_budget: u32,
 
     /// Where ECALL output goes. `None` (the default) writes to the process's
-    /// stdout/stderr; `Some` appends it to the shared buffer instead. HFORK
-    /// workers clone the context, so their output lands in the same buffer.
+    /// stdout/stderr; `Some` appends it to the shared buffer instead. A
+    /// parallel region's output reaches it when the region ends.
     pub output_capture: Option<OutputCapture>,
+
+    /// Between HFORK and HMERGE, the buffer this thread's ECALL output waits
+    /// in: thread 0 writes every thread's to `output_capture` (or stdout),
+    /// in thread order, when the region ends. `None` outside a region.
+    pub thread_output: Option<OutputCapture>,
 
     /// Maskable traps that halted a thread because no handler was installed,
     /// in the order they happened. Thread 0 records its own; workers' are
@@ -195,6 +200,7 @@ impl ExecutionContext {
             shared_memory: None,
             bell_pair_budget: VmConfig::default().bell_pair_budget,
             output_capture: None,
+            thread_output: None,
             unhandled_traps: Vec::new(),
             cycle_count: 0,
             tags_live: false,
@@ -254,16 +260,11 @@ impl ExecutionContext {
         self.config = config;
     }
 
-    /// Deliver ECALL output: to the capture buffer if one is installed,
-    /// otherwise to stdout/stderr.
+    /// Deliver ECALL output: in a parallel region to this thread's buffer,
+    /// otherwise to the capture buffer if one is installed, or to
+    /// stdout/stderr.
     pub fn emit(&self, output: EcallOutput) {
-        match &self.output_capture {
-            Some(capture) => crate::sync::lock(capture).push(output),
-            None => match output.stream {
-                OutputStream::Stdout => print!("{}", output.text),
-                OutputStream::Stderr => eprint!("{}", output.text),
-            },
-        }
+        crate::ecall::deliver(self.thread_output.as_ref().or(self.output_capture.as_ref()), output);
     }
 
     /// Store a new handle in a Q register, releasing any previous handle via the backend.

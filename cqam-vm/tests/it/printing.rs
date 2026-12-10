@@ -10,20 +10,30 @@ use cqam_vm::fork::ForkManager;
 
 /// Run `source`: what it printed to stdout, or the error that stopped it.
 fn printed(source: &str) -> Result<String, String> {
-    let parsed = parse_program(source).map_err(|e| e.to_string())?;
+    let (text, result) = printed_by(source, 1);
+    result.map(|()| text)
+}
+
+/// Run `source` with `threads` threads: what it printed to stdout, and
+/// whether it ran to its end or the error that stopped it.
+fn printed_by(source: &str, threads: u16) -> (String, Result<(), String>) {
+    let parsed = parse_program(source).expect("parse");
     let mut ctx = ExecutionContext::new(parsed.instructions);
-    ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section)
-        .map_err(|e| e.to_string())?;
+    ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section).expect("sections");
+    ctx.thread_count = threads;
     let capture = new_capture();
     ctx.output_capture = Some(capture.clone());
     let mut backend = SimulationBackend::new();
-    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend)
-        .map_err(|e| e.to_string())?;
-    Ok(drain_capture(&capture)
+    let mut fork_mgr = ForkManager::new();
+    let result = cqam_vm::step::run(&mut ctx, &mut fork_mgr, &mut backend);
+    // As cqam-run's does, the manager ends a region the run left.
+    drop(fork_mgr);
+    let text = drain_capture(&capture)
         .into_iter()
         .filter(|o| o.stream == OutputStream::Stdout)
         .map(|o| o.text)
-        .collect())
+        .collect();
+    (text, result.map(|_| ()).map_err(|e| e.to_string()))
 }
 
 /// A program that runs `setup`, then prints the string `text` (as an
@@ -318,4 +328,48 @@ fn z_is_c() {
     });
     // One cursor for both: z0, z1, z2.
     assert_eq!(text.unwrap(), "0 - i0.5 1.0 - i0.5 2.0 - i0.5 0 - i0.5");
+}
+
+/// A program whose threads print `t<id> a` and `t<id> b` between `hfork`
+/// and `hmerge`, a loop between them, with a line before and after.
+const REGION: &str = ".data\nbefore:\n    .ascii \"before\\n\"\na:\n    .ascii \"t%d a\\n\"\n\
+                      b:\n    .ascii \"t%d b\\n\"\nafter:\n    .ascii \"after\\n\"\n.code\n\
+                      ildi r0, @before\nildi r1, @before.strlen\necall print_str\nhfork\nitid r2\n\
+                      ildi r0, @a\nildi r1, @a.strlen\necall print_str\nildi r5, 200\nspin:\n\
+                      idec r5\njnz spin\nildi r0, @b\nildi r1, @b.strlen\necall print_str\nhmerge\n\
+                      ildi r0, @after\nildi r1, @after.strlen\necall print_str\nhalt\n";
+
+#[test]
+fn a_region_prints_in_thread_order() {
+    let expected = "before\nt0 a\nt0 b\nt1 a\nt1 b\nt2 a\nt2 b\nt3 a\nt3 b\nafter\n";
+    for _ in 0..10 {
+        let (text, result) = printed_by(REGION, 4);
+        result.unwrap();
+        assert_eq!(text, expected);
+    }
+}
+
+#[test]
+fn a_halt_inside_a_region_writes_what_it_printed() {
+    // hatms is a full barrier: every thread has printed when thread 0, the
+    // first in turn, halts; the others are cancelled.
+    let source = ".data\nf:\n    .ascii \"t%d\\n\"\n.code\nhfork\nitid r2\nildi r0, @f\n\
+                  ildi r1, @f.strlen\necall print_str\nhatms\nildi r4, 0\nieq r5, r2, r4\n\
+                  jif r5, stop\nhatme\nhmerge\nhalt\nstop:\nhalt\n";
+    let (text, result) = printed_by(source, 3);
+    result.unwrap();
+    assert_eq!(text, "t0\nt1\nt2\n");
+}
+
+#[test]
+fn a_worker_s_output_comes_before_its_error() {
+    // Thread 1 prints, then prints the character -1, an error; thread 0
+    // reaches hmerge.
+    let source = ".data\nf:\n    .ascii \"t%d\\n\"\n.code\nhfork\nitid r2\nildi r0, @f\n\
+                  ildi r1, @f.strlen\necall print_str\nildi r4, 0\nieq r5, r2, r4\njif r5, merge\n\
+                  ildi r0, -1\necall print_char\nmerge:\nhmerge\nhalt\n";
+    let (text, result) = printed_by(source, 2);
+    let err = result.unwrap_err();
+    assert!(err.contains("r0 = -1 is not a Unicode character"), "{err}");
+    assert_eq!(text, "t0\nt1\n");
 }

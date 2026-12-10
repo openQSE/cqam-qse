@@ -7,8 +7,9 @@
 //! front ends such as the debugger, which own the terminal).
 //!
 //! Keeping rendering here means every front end shows exactly what the VM
-//! would print, including output from HFORK worker threads: workers clone the
-//! context, so they share the same capture buffer.
+//! would print. Between HFORK and HMERGE each thread's output waits in its
+//! own buffer and is written in thread order when the region ends, so a
+//! parallel program prints the same text on every run.
 
 use cqam_core::complex::C64;
 use std::sync::{Arc, Mutex};
@@ -46,6 +47,47 @@ pub fn new_capture() -> OutputCapture {
 /// Take everything captured so far, leaving the buffer empty.
 pub fn drain_capture(capture: &OutputCapture) -> Vec<EcallOutput> {
     std::mem::take(&mut *crate::sync::lock(capture))
+}
+
+/// Write `output` to `sink`, or to stdout/stderr when there is none.
+pub(crate) fn deliver(sink: Option<&OutputCapture>, output: EcallOutput) {
+    match sink {
+        Some(capture) => crate::sync::lock(capture).push(output),
+        None => match output.stream {
+            OutputStream::Stdout => print!("{}", output.text),
+            OutputStream::Stderr => eprint!("{}", output.text),
+        },
+    }
+}
+
+/// A parallel region's output: each thread's held back while the region
+/// runs, and written in thread order (thread 0's first) when it ends.
+pub(crate) struct RegionOutput {
+    /// Where it goes: the run's capture, or stdout/stderr when `None`.
+    sink: Option<OutputCapture>,
+    /// Each thread's output, by thread index.
+    threads: Vec<OutputCapture>,
+}
+
+impl RegionOutput {
+    /// Empty buffers for `threads` threads, to be written to `sink`.
+    pub(crate) fn new(sink: Option<OutputCapture>, threads: u16) -> Self {
+        Self { sink, threads: (0..threads).map(|_| new_capture()).collect() }
+    }
+
+    /// Thread `tid`'s buffer.
+    pub(crate) fn thread(&self, tid: u16) -> OutputCapture {
+        Arc::clone(&self.threads[usize::from(tid)])
+    }
+
+    /// Write every thread's output to the sink, in thread order.
+    pub(crate) fn write(self) {
+        for buffer in &self.threads {
+            for output in drain_capture(buffer) {
+                deliver(self.sink.as_ref(), output);
+            }
+        }
+    }
 }
 
 /// Render the output of `ECALL proc_id` against the current machine state.

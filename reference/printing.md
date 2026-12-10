@@ -172,6 +172,17 @@ byte, or bytes that are not UTF-8 return `CqamError::TypeMismatch` and terminate
 execution.  The string's cells count, as the format string's do, toward what the
 call owes a mid-circuit outcome (its measurement tag).
 
+### Parallel Regions
+
+Between `hfork` and `hmerge`, what each thread prints waits in a buffer of its own.
+Thread 0 writes them when it reaches `hmerge`, thread 0's first, then thread 1's, and
+so on, so a parallel program prints the same text on every run, its lines never
+interleaved.  When the run ends inside the region (a `halt`, an error, or a worker's
+error at `hmerge`), what the threads printed is written before the run's reports and
+its error.  The region prints nothing until it ends; a long region that should show
+its progress prints it before `hfork` or after `hmerge`.  The debugger's output pane
+follows the same rule.
+
 ### Naming the Register
 
 A specifier can name its register in braces instead of taking a cursor's:
