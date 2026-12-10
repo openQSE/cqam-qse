@@ -11,10 +11,10 @@
     { "include": "#directives" },
     { "include": "#labels" },
     { "include": "#label-refs" },
+    { "include": "#ecall-procs" },
     { "include": "#opcodes" },
     { "include": "#kernels" },
     { "include": "#reduce-fns" },
-    { "include": "#ecall-procs" },
     { "include": "#flags" },
     { "include": "#mode-constants" },
     { "include": "#dist-constants" },
@@ -156,8 +156,12 @@
       "match": "(?i)\\b(?:ROUND|FLOOR|CEILI|TRUNC|ABSOL|NEGAT|MAGNI|PHASE|REALP|IMAGP|MEANT|MODEV|ARGMX|VARNC|CONJZ|NEGTZ|EXPCT)\\b"
     },
     "ecall-procs": {
-      "name": "support.function.builtin.ecall.cqam",
-      "match": "(?i)\\b(?:PRINT_INT|PRINT_FLOAT|PRINT_STR|PRINT_CHAR|DUMP_REGS|PRINT_HIST|PRINT_CMPX|EXIT|EPRINT_STR|DUMP_STATE|PRINT_ARRAY)\\b"
+      "comment": "A procedure's name only after ecall, so a label named exit or print_str is not one; listed before the opcodes, which would take ecall first",
+      "match": "(?i)\\b(ECALL)\\s+(PRINT_INT|PRINT_FLOAT|PRINT_STR|PRINT_CHAR|DUMP_REGS|PRINT_HIST|PRINT_CMPX|EXIT|EPRINT_STR|DUMP_STATE|PRINT_ARRAY)\\b",
+      "captures": {
+        "1": { "name": "keyword.other.opcode.system.cqam" },
+        "2": { "name": "support.function.builtin.ecall.cqam" }
+      }
     },
     "flags": {
       "name": "support.constant.flag.cqam",

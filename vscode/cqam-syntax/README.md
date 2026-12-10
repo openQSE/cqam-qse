@@ -14,7 +14,8 @@ snippets. Nothing activates beyond the language contribution itself.
   conversion, control flow, interrupts, system, quantum, hybrid).
 - Distinct scopes for kernel mnemonics (`qfft`, `grov`, …), reduce
   functions (`realp`, `modev`, `argmx`, …), `ecall` procedures
-  (`print_str`, …), PSW flag names, distributions, modes, traps.
+  (`print_str`, `exit`, …, only after `ecall`, so a label may be named
+  `exit`), PSW flag names, distributions, modes, traps.
 - Register highlighting for `r0..15`, `f0..15`, `z0..15`, `q0..7` and `h0..7`.
 - Label definitions, `.equ` constants and `@label`, `@label.len`,
   `@label.strlen` and `@name` references.
