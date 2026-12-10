@@ -58,7 +58,16 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
     Ok(match proc_id {
         ProcId::PrintInt => stdout(format!("{}\n", ctx.iregs.get(0)?)),
         ProcId::PrintFloat => stdout(format!("{}\n", ctx.fregs.get(0)?)),
-        ProcId::PrintChar => stdout(((ctx.iregs.get(0)? as u8) as char).to_string()),
+        ProcId::PrintChar => {
+            let code = ctx.iregs.get(0)?;
+            let ch = u32::try_from(code).ok().and_then(char::from_u32).ok_or_else(|| {
+                CqamError::TypeMismatch {
+                    instruction: "ECALL PRINT_CHAR".to_string(),
+                    detail: format!("r0 = {} is not a Unicode character", code),
+                }
+            })?;
+            stdout(ch.to_string())
+        }
         ProcId::PrintStr => stdout(render_format_string(ctx)?),
         ProcId::DumpRegs => {
             let mut text = String::new();

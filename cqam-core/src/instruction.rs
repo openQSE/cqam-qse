@@ -1940,7 +1940,7 @@ pub enum ProcId {
     PrintFloat = 1,
     /// Print formatted string from CMEM.
     PrintStr = 2,
-    /// Print `R[0]` as a single ASCII character (no newline).
+    /// Print the Unicode character `R[0]` (no newline).
     PrintChar = 3,
     /// Debug dump: print all non-zero registers to stderr.
     DumpRegs = 4,

@@ -67,3 +67,24 @@ fn a_specifier_past_the_register_file_stops_print_str() {
     assert!(err.contains("r16, past the register file's end"), "{err}");
     assert_eq!(printed(&print_str(&"%d".repeat(14), "")).unwrap(), "0".repeat(14));
 }
+
+/// A program that loads r0 with `setup` and prints it with `print_char`.
+fn print_char(setup: &str) -> Result<String, String> {
+    printed(&format!("{setup}\necall print_char\nhalt\n"))
+}
+
+#[test]
+fn print_char_prints_a_unicode_character() {
+    assert_eq!(print_char("ildi r0, 72").unwrap(), "H");
+    assert_eq!(print_char("ildi r0, 233").unwrap(), "é");
+    assert_eq!(print_char("ildi r0, 968").unwrap(), "ψ");
+}
+
+#[test]
+fn print_char_refuses_what_is_not_a_character() {
+    // -1, and 0x110000, one past the last code point.
+    for (setup, code) in [("ildi r0, -1", -1), ("ildi r0, 17\nishl r0, r0, 16", 0x110000)] {
+        let err = print_char(setup).unwrap_err();
+        assert!(err.contains(&format!("r0 = {code} is not a Unicode character")), "{err}");
+    }
+}

@@ -16,7 +16,7 @@ The full set of `ecall` procedure IDs is:
 |  0 | `print_int`   | Print `r0` as a signed decimal integer, with newline   |
 |  1 | `print_float` | Print `f0` in Rust's `{}` form, with newline           |
 |  2 | `print_str`   | Print a formatted string from CMEM                  |
-|  3 | `print_char`  | Print `r0` as a single ASCII character (no newline)    |
+|  3 | `print_char`  | Print the Unicode character `r0` (no newline); one that is not an error |
 |  4 | `dump_regs`   | Dump the non-zero R and F registers to stderr (debug) |
 |  5 | `print_hist`  | Display the contents of an H register               |
 |  6 | `print_cmpx`  | Print Z[r0] as a complex number in `a + ib` form    |
