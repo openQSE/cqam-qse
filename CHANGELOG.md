@@ -7,9 +7,9 @@ change here; a patch release (0.x.y) changes none of them.
 ## 0.2.0 (2026-12-10)
 
 The first release of this repository: the more than 600 commits since 0.1.0,
-the commit it was forked from. **The ISA is fixed at version 0.2.** `reference/isa.md`,
-`reference/spec.md` and `reference/opcodes.md` describe it, and a later change
-to it will be listed here under *ISA*.
+the commit it was forked from. **The ISA is fixed at version 0.2.**
+`reference/isa.md`, `reference/spec.md` and `reference/opcodes.md` describe
+it, and a later change to it will be listed here under *ISA*.
 
 ### ISA
 
@@ -167,7 +167,8 @@ compared). `dump_regs` includes the Z and H registers and the flags. See
 - New crate cqam-qpu-iqm: IQM Server, alongside IonQ and IBM.
 - One adaptive shot loop for every provider: Jeffreys posteriors, and a
   confidence that holds across all outcomes.
-- Dynamic circuits, on devices that run them.
+- Dynamic circuits: a backend that runs them gets gates conditioned on
+  outcomes. So far only the mock QPU does.
 - cqam-micro:
   - SABRE routing that weighs two-qubit error rates;
   - configurable passes;
@@ -212,7 +213,8 @@ changes:
 
 On a QPU:
 
-- mid-circuit outcomes have no feedback except on dynamic-circuit devices;
+- mid-circuit outcomes have no feedback: no provider's backend runs dynamic
+  circuits yet;
 - `qobserve ..., prob` is estimated from shots;
 - a register's state cannot be read.
 
