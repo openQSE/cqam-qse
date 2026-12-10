@@ -19,6 +19,7 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use cqam_as::loader::load_program;
 use cqam_dbg::app::AppState;
 use cqam_dbg::engine::DebuggerEngine;
+use cqam_dbg::line_editor::LineEditor;
 use cqam_dbg::line_mode::{ScriptEnd, Session};
 use cqam_run::cli::SimArgs;
 
@@ -237,7 +238,11 @@ fn run_line_mode(app: AppState, commands: Vec<String>, batch: bool) -> i32 {
         if session.script(commands)? == ScriptEnd::Quit {
             return Ok(0);
         }
-        session.run(stdin.lock(), prompt)?;
+        if prompt && io::stdout().is_terminal() {
+            session.run_editor(&mut LineEditor::new())?;
+        } else {
+            session.run(stdin.lock(), prompt)?;
+        }
         Ok(0)
     })();
     match result {

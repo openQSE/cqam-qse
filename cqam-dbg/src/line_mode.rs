@@ -21,6 +21,10 @@ use crate::command::Command;
 use crate::command::parse::parse_command;
 use crate::ecall::OutputSource;
 use crate::format::listing::code_line;
+use crate::line_editor::{Input, LineEditor};
+
+/// What asks for a command.
+const PROMPT: &str = "(cqam-dbg) ";
 
 /// How a script ([`Session::script`]) ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,13 +123,12 @@ impl<O: Write, E: Write> Session<O, E> {
 
     /// Read and run commands until `quit` or the end of `input`. With
     /// `prompt` (stdin is a terminal), `(cqam-dbg) ` asks for each line.
-    /// `#` comments are skipped.
     pub fn run(&mut self, mut input: impl BufRead, prompt: bool) -> io::Result<()> {
         self.show_output()?;
         let mut line = String::new();
         loop {
             if prompt {
-                write!(self.out, "(cqam-dbg) ")?;
+                write!(self.out, "{}", PROMPT)?;
                 self.out.flush()?;
             }
             line.clear();
@@ -136,20 +139,43 @@ impl<O: Write, E: Write> Session<O, E> {
                 }
                 return Ok(());
             }
-            // A Ctrl+C typed at the prompt interrupts nothing.
-            self.interrupt.store(false, Ordering::Relaxed);
-            // An empty line repeats a step, a run or a list, as in gdb.
-            let command = match (line.trim(), &self.repeat) {
-                ("", Some(last)) => last.clone(),
-                ("", None) => continue,
-                (text, _) if text.starts_with('#') => continue,
-                (text, _) => text.to_string(),
-            };
-            self.repeat = repeatable(&command);
-            if !self.command(&command)? {
+            if !self.typed(&line)? {
                 return Ok(());
             }
         }
+    }
+
+    /// Read and run commands typed at the terminal, through `editor`, until
+    /// `quit` or Ctrl+D.
+    pub fn run_editor(&mut self, editor: &mut LineEditor) -> io::Result<()> {
+        self.show_output()?;
+        loop {
+            match editor.read_line(PROMPT)? {
+                Input::Line(line) => {
+                    if !self.typed(&line)? {
+                        return Ok(());
+                    }
+                }
+                Input::Cancelled => {}
+                Input::Eof => return Ok(()),
+            }
+        }
+    }
+
+    /// A line typed at the prompt. An empty line repeats a step, a run or
+    /// a list, as in gdb; `#` comments are skipped. `Ok(false)` once the
+    /// session should end.
+    fn typed(&mut self, line: &str) -> io::Result<bool> {
+        // A Ctrl+C typed at the prompt interrupts nothing.
+        self.interrupt.store(false, Ordering::Relaxed);
+        let command = match (line.trim(), &self.repeat) {
+            ("", Some(last)) => last.clone(),
+            ("", None) => return Ok(true),
+            (text, _) if text.starts_with('#') => return Ok(true),
+            (text, _) => text.to_string(),
+        };
+        self.repeat = repeatable(&command);
+        self.command(&command)
     }
 
     /// Run one command line, and the run it starts until that stops.

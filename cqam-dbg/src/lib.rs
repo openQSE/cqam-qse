@@ -9,6 +9,7 @@ pub mod app;
 pub mod command;
 pub mod ecall;
 pub mod engine;
+pub mod line_editor;
 pub mod line_mode;
 pub mod simconfig;
 pub mod ui;

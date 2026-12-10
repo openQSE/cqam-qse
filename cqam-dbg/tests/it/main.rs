@@ -6,6 +6,7 @@
 mod cli;
 mod examples_debugged;
 mod line_breakpoints;
+mod line_editor;
 mod line_mode;
 mod quantum_algorithms;
 mod tui_render;
