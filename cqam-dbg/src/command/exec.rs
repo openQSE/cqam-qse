@@ -4,12 +4,14 @@
 //! mutation. Messages and errors are reported through the output buffer.
 
 use super::{
-    Command, DeleteTarget, FocusTarget, InfoSubcommand, PrintTarget, RunTarget, UnwatchTarget,
+    Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, RunTarget,
+    UnwatchTarget,
 };
 use crate::app::{AppState, ExecState, PaneFocus, RunGoal};
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
 use crate::engine::{BackendInfo, TrapPolicy, format_bytes, worker_state_label};
+use crate::format::listing::code_lines;
 use crate::format::quantum::{format_basis_ket, format_coherence, format_quantum_header};
 use crate::format::register::{format_complex, format_float, format_hybrid, format_int};
 use cqam_core::complex::C64;
@@ -73,6 +75,7 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         Command::Watch(reg) => exec_watch(app, reg),
         Command::Unwatch(target) => exec_unwatch(app, target),
         Command::Print(target) => exec_print(app, target),
+        Command::List(target) => exec_list(app, target.as_ref()),
         Command::Info(sub) => {
             exec_info(sub, app);
             Ok(())
@@ -179,8 +182,8 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
             Ok(())
         }
         Command::Focus(_) if app.line_mode => {
-            Err("There are no panes in line mode: 'info registers' and 'info quantum' \
-                 show what they would"
+            Err("There are no panes in line mode: 'list', 'info registers' and \
+                 'info quantum' show what they would"
                 .into())
         }
         Command::Focus(target) => {
@@ -308,6 +311,63 @@ fn exec_next(app: &mut AppState) {
     } else {
         app.do_step();
     }
+}
+
+/// The address `location` names in the loaded program.
+fn resolve_location(app: &AppState, location: &Location) -> Result<usize, String> {
+    let addr = match location {
+        Location::Addr(addr) => *addr,
+        Location::Label(label) => match app.engine.ctx().labels.get(label) {
+            Some(&addr) => addr,
+            None => return Err(format!("Label '{}' not found", label)),
+        },
+        Location::Line(line) => match app.engine.resolve_line(*line) {
+            Some((addr, _)) => addr,
+            None => return Err(format!("No code at or after line {}", line)),
+        },
+    };
+    let len = app.engine.ctx().program.len();
+    if addr >= len {
+        return Err(format!("Address 0x{:04X} is beyond program length ({})", addr, len));
+    }
+    Ok(addr)
+}
+
+/// Instructions `list` shows, and how many of them come before its
+/// location.
+const LIST_LINES: usize = 10;
+const LIST_BEFORE: usize = 4;
+
+/// `list [LOC]`: the code around LOC or the PC of the shown thread, the PC
+/// marked `=>` and breakpoints `b` (`d` disabled). A second `list` with
+/// nothing done in between goes on where the first stopped.
+fn exec_list(app: &mut AppState, target: Option<&Location>) -> Result<(), String> {
+    let key = (app.engine.state_version(), app.engine.selected_thread());
+    let start = match (target, app.list_next) {
+        (Some(location), _) => resolve_location(app, location)?.saturating_sub(LIST_BEFORE),
+        (None, Some((next, version, thread))) if (version, thread) == key => next,
+        (None, _) => app.engine.view_pc().saturating_sub(LIST_BEFORE),
+    };
+    let len = app.engine.ctx().program.len();
+    if start >= len {
+        return Err(format!("The listing is at the end of the program ({} instructions)", len));
+    }
+    let end = (start + LIST_LINES).min(len);
+    let pc = app.engine.view_pc();
+    let breakpoints = &app.engine.breakpoints;
+    let lines = code_lines(&app.engine, start..end, |addr| {
+        let bp = match breakpoints.has_breakpoint_at(addr) {
+            Some(bp) if bp.enabled => 'b',
+            Some(_) => 'd',
+            None => ' ',
+        };
+        format!("{}{}", bp, if addr == pc { "=>" } else { "  " })
+    });
+    for line in lines {
+        app.add_diagnostic(line);
+    }
+    app.list_next = Some((end, key.0, key.1));
+    Ok(())
 }
 
 fn exec_run_to(app: &mut AppState, target: &RunTarget) -> Result<(), String> {
@@ -996,6 +1056,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  watch REG         Watch register for changes",
                 "  unwatch REG|all   Remove watchpoint(s)",
                 "  print REG|CMEM[]  Print register or memory value",
+                "  list [LOC]        Show the code around the PC, an address, label or line N",
                 "  info SUB          Show info (breakpoints, registers, psw, ...)",
                 "  set KEY VAL       Set display option (threshold, topk, qreg)",
                 "  set backend sv|dm Statevector or density-matrix registers",
@@ -1057,6 +1118,11 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "unwatch" => "unwatch REG  Remove watchpoint.\nunwatch all  Remove all.",
                 "print" | "p" => {
                     "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p"
+                }
+                "list" => {
+                    "list  Show 10 instructions around the PC (=>), breakpoints\n\
+                          marked b (d: disabled). Again: the next 10.\n\
+                          list ADDR|LABEL|line N  Show the code around it."
                 }
                 "info" | "i" => {
                     "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads"

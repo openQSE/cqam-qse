@@ -144,3 +144,42 @@ fn quit_ends_the_session() {
     let (out, _) = transcript(session("count.cqam", COUNT), "quit\ncontinue\n");
     assert!(!out.contains("i = 1"), "{}", out);
 }
+
+#[test]
+fn list_shows_the_code_around_the_pc_and_goes_on() {
+    let (out, err) = transcript(
+        session("count.cqam", COUNT),
+        "break 6\ndisable 1\nbreak 8\nlist\nlist\nlist\nstep 5\nlist\nlist loop\nlist line 22\n",
+    );
+    let first = " => 0000           line  9  ildi r2, 0
+    0001           line 10  ildi r3, 1
+    0002           line 11  ildi r9, 3
+    0003 <loop>    line 12  loop:
+    0004 <loop+1>  line 13  iadd r2, r2, r3
+    0005 <loop+2>  line 14  ildi r0, 0
+d   0006 <loop+3>  line 15  ildi r1, 10
+    0007 <loop+4>  line 16  ecall print_str
+b   0008 <loop+5>  line 17  ilt r4, r2, r9
+    0009 <loop+6>  line 18  jif r4, loop
+";
+    let second = "    000A <loop+7>   line 19  ildi r0, 11
+    000B <loop+8>   line 20  ildi r1, 2
+    000C <loop+9>   line 21  ecall print_str
+    000D <loop+10>  line 22  nop
+    000E <loop+11>  line 23  halt
+";
+    assert!(out.contains(&format!("Breakpoint 2 set at 0x0008\n{}{}", first, second)), "{}", out);
+    assert!(
+        err.starts_with("The listing is at the end of the program (15 instructions)\n"),
+        "{}",
+        err
+    );
+    // After a step, `list` starts again from the PC: 4 instructions before it.
+    let (_, after_step) = out.split_once("\n=> 0005 <loop+2>  line 14  ildi r0, 0\n").unwrap();
+    assert!(after_step.starts_with("    0001           line 10  ildi r3, 1\n"), "{}", after_step);
+    assert!(after_step.contains(" => 0005 <loop+2>  line 14  ildi r0, 0\n"), "{}", after_step);
+    // A label at 3 lists from 0; line 22 (0x000D) from 0x0009.
+    assert_eq!(out.matches("    0000           line  9  ildi r2, 0\n").count(), 1, "{}", out);
+    assert!(out.ends_with("    000E <loop+11>  line 23  halt\n"), "{}", out);
+    assert!(out.contains("    0009 <loop+6>   line 18  jif r4, loop\n    000A"), "{}", out);
+}

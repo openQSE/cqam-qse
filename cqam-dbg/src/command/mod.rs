@@ -36,6 +36,9 @@ pub enum Command {
 
     // Inspection
     Print(PrintTarget),
+    /// The code around a location, or around the PC (`None`; a second
+    /// `list` goes on where the first stopped).
+    List(Option<Location>),
     Info(InfoSubcommand),
 
     // Display settings
@@ -79,6 +82,15 @@ pub enum Command {
 pub enum RunTarget {
     Addr(usize),
     Label(String),
+}
+
+/// A place in the program: an address, a label or a source line.
+#[derive(Debug, Clone)]
+pub enum Location {
+    Addr(usize),
+    Label(String),
+    /// A 1-based source line.
+    Line(usize),
 }
 
 /// Target for `delete`.

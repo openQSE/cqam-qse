@@ -135,6 +135,9 @@ pub struct AppState {
     /// CODE pane cursor, moved with the arrow keys while CODE has focus.
     /// `None` follows the PC. F9 and F4 act on it.
     pub code_cursor: Option<usize>,
+    /// Where a second `list` goes on: the next address, as of this state
+    /// version and thread (a step or a thread change lists the PC again).
+    pub list_next: Option<(usize, u64, u16)>,
     /// Line mode (`--no-tui`): no panes, and program output not ended by a
     /// newline is shown when execution stops.
     pub line_mode: bool,
@@ -168,6 +171,7 @@ impl AppState {
             run_goal: RunGoal::Unbounded,
             waiting: None,
             code_cursor: None,
+            list_next: None,
             line_mode: false,
             state_scroll_max: Cell::new(0),
             quantum_scroll_max: Cell::new(0),

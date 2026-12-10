@@ -4,7 +4,8 @@
 //! See `design/cqam-dbg-architecture.md` Section 3 for the full command spec.
 
 use super::{
-    Command, DeleteTarget, FocusTarget, InfoSubcommand, PrintTarget, RunTarget, UnwatchTarget,
+    Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, RunTarget,
+    UnwatchTarget,
 };
 use crate::engine::TrapPolicy;
 use cqam_sim::noise::NoiseMethod;
@@ -24,6 +25,7 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
     ("watch", &[]),
     ("unwatch", &[]),
     ("print", &["p"]),
+    ("list", &[]),
     ("info", &[]),
     ("set", &[]),
     ("trap", &[]),
@@ -115,6 +117,10 @@ fn dispatch_command(name: &str, args: &[&str], _full_input: &str) -> Result<Comm
         "watch" => parse_watch(args),
         "unwatch" => parse_unwatch(args),
         "print" => parse_print(args),
+        "list" => match args {
+            [] => Ok(Command::List(None)),
+            _ => parse_location(args, "list").map(|loc| Command::List(Some(loc))),
+        },
         "info" => parse_info(args),
         "set" => parse_set(args),
         "trap" => parse_trap(args),
@@ -578,6 +584,23 @@ fn parse_load(args: &[&str]) -> Result<Command, String> {
 /// Parse a numeric address (decimal or 0xHEX). Returns None if not a number.
 /// A CMEM address, below the size of CMEM; a larger one used to wrap
 /// around to its low 16 bits.
+/// `ADDR`, `LABEL` or `line N`, for `command`'s usage message.
+fn parse_location(args: &[&str], command: &str) -> Result<Location, String> {
+    let usage = || format!("Usage: {} ADDR|LABEL|line N", command);
+    match args {
+        [word, n] if word.eq_ignore_ascii_case("line") => match n.parse::<usize>() {
+            Ok(0) => Err("Line numbers start at 1".to_string()),
+            Ok(line) => Ok(Location::Line(line)),
+            Err(_) => Err(format!("Invalid line number: '{}'", n)),
+        },
+        [target] => Ok(match parse_address(target) {
+            Some(addr) => Location::Addr(addr),
+            None => Location::Label(target.to_string()),
+        }),
+        _ => Err(usage()),
+    }
+}
+
 fn cmem_address(s: &str) -> Option<u32> {
     parse_address(s).filter(|&a| a < cqam_core::constants::CMEM_SIZE).map(|a| a as u32)
 }
