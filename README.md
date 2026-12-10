@@ -600,7 +600,7 @@ feedforward_latency = 300e-9  # from a readout to acting on its outcome
 cargo run --bin cqam-run -- program.cqam --noise my_device.toml --shots 1000
 ```
 
-Five annotated example profiles are provided in `examples/noise_profiles/`:
+Six annotated example profiles are provided in `examples/noise_profiles/`:
 
 | File | Modality | Device scenario |
 |------|----------|----------------|
@@ -609,6 +609,7 @@ Five annotated example profiles are provided in `examples/noise_profiles/`:
 | `neutral_atom_rydberg.toml` | `neutral-atom` | Cs-133 Rydberg tweezer array with zoned architecture |
 | `photonic_fusion.toml` | `photonic` | Fusion-based photonic architecture with high-efficiency SNSPDs |
 | `spin_silicon.toml` | `spin` | Silicon quantum dot spin qubits with isotopic purification |
+| `superconducting_erasure.toml` | `superconducting` | Dual-rail erasure qubits: most errors heralded as erasures |
 
 #### Noise channels
 
@@ -1067,17 +1068,42 @@ one as its header says.
 
 | Folder | Programs | Contents |
 |--------|----------|----------|
-| `examples/tour/` | 11 | the machine one area at a time: printing, flags, traps, kernels, gates, complex numbers, mixed states, threads |
-| `examples/protocols/` | 7 | GHZ witness, teleportation, superdense coding, CHSH, BB84, entanglement swapping, a repeater chain |
-| `examples/algorithms/` | 15 | textbook algorithms, each checked against the classical answer: Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the QFT, phase estimation, quantum counting, amplitude estimation, Shor, a quantum walk, the swap test, a reversible adder, state tomography, HHL for a linear system, quantum signal processing and fixed-point search |
-| `examples/hybrid/` | 4 | measurements that steer the computation: iterative phase estimation, search with an unknown number of solutions, minimum finding, repeat-until-success gates |
-| `examples/variational/` | 5 | quantum states in classical optimization and learning: VQE, ADAPT-VQE, QAOA for MaxCut, a quantum kernel, a variational classifier |
-| `examples/simulation/` | 2 | time evolution under a Hamiltonian: product formulas of first and second order, spectroscopy from a time signal |
-| `examples/error_correction/` | 3 | codes that find and undo errors without looking at the state: the three-qubit bit-flip and phase-flip codes, a memory experiment decoded round by round |
-| `examples/noise/` | 3 | noise measured and mitigated: readout error mitigation, zero-noise extrapolation, randomized benchmarking |
-| `examples/parallel/` | 3 | threads in hybrid workflows: shots split over threads and merged, the hydrogen molecule's binding curve scanned in parallel, QAOA optimized from many starts at once |
-| `examples/qpu/` | 2 | programs for hardware: a GHZ smoke test, teleportation with deferred measurement |
-| `examples/noise_profiles/` | 5 | noise models for `--noise` |
+| `examples/tour/` | 11 | the machine, one area at a time |
+| `examples/protocols/` | 11 | entanglement at work |
+| `examples/algorithms/` | 15 | textbook algorithms, each checked against the classical answer |
+| `examples/hybrid/` | 6 | measurements that steer the computation |
+| `examples/variational/` | 5 | quantum states in classical optimization and learning |
+| `examples/simulation/` | 3 | time evolution under a Hamiltonian |
+| `examples/error_correction/` | 5 | codes that find and undo errors without looking at the state |
+| `examples/noise/` | 5 | noise measured and mitigated |
+| `examples/parallel/` | 3 | threads in hybrid workflows |
+| `examples/qpu/` | 2 | programs for hardware |
+| `examples/noise_profiles/` | 6 | noise models for `--noise` |
+
+The tour covers printing, flags, traps, kernels, gates, complex numbers,
+mixed states and threads. The protocols are a GHZ witness, a GHZ state in
+constant depth with feedback, teleportation, superdense coding, CHSH, BB84,
+entanglement swapping, a repeater chain, entanglement distillation, a
+rotation by measurements on a photonic cluster, and a CNOT between two QPUs.
+The algorithms are Deutsch-Jozsa, Bernstein-Vazirani, Simon, Grover, the
+QFT, phase estimation, quantum counting, amplitude estimation, Shor, a
+quantum walk, the swap test, a reversible adder, state tomography, HHL for a
+linear system, and quantum signal processing with fixed-point search.
+
+The hybrid programs are iterative phase estimation, search with an unknown
+number of solutions, minimum finding, repeat-until-success gates, T gates by
+magic-state injection, and Wald's sequential test, which tells two
+preparations apart shot by shot. The variational ones are VQE, ADAPT-VQE, QAOA for MaxCut, a quantum
+kernel and a variational classifier; the simulation ones, product formulas
+of first and second order, spectroscopy from a time signal, and the Trotter
+steps a noisy device affords. Error correction has the three-qubit bit-flip
+and phase-flip codes, a memory experiment decoded round by round, a
+real-time decoder's backlog, and a syndrome read as a decoherence flag;
+noise has readout error mitigation, zero-noise extrapolation, randomized
+benchmarking, three decoherence monitors compared, and what erasure
+detection is worth. The parallel programs split shots, the hydrogen
+molecule's binding curve and QAOA's starting points over threads; the qpu
+ones are a GHZ smoke test and teleportation with deferred measurement.
 
 Run any example:
 
