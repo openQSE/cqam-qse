@@ -27,11 +27,11 @@ The full set of `ecall` procedure IDs is:
 
 ### Purpose
 
-Reads a NUL-terminated format string from classical memory (CMEM) beginning at
-the address in `r0`, processes format specifiers, and writes the result to stdout
-without appending a newline unless `\n` appears in the string itself.  The format
-string is read byte-by-byte as ASCII; the `len` field (`r1`) tells the executor how
-many bytes to consume.
+Reads the `r1` cells of classical memory (CMEM) from the address in `r0` as the
+bytes of a UTF-8 format string, processes format specifiers, and writes the result
+to stdout without appending a newline unless `\n` appears in the string itself.
+The NUL the assembler ends a string with plays no part: `r1` says how many cells
+to read.
 
 ### Register Convention
 
@@ -86,9 +86,10 @@ If a cursor advances beyond its register file boundary (index ≥ 16; each file 
 
 ### String Storage in CMEM
 
-Strings are declared with `.ascii` in the `.data` section.  Each character occupies
-one CMEM cell (one i64 word), stored as its ASCII code value.  The assembler appends a
-NUL byte (value 0) as the final cell.  The `@label` pseudo-expression resolves to the
+Strings are declared with `.ascii` in the `.data` section.  The assembler stores
+the string's UTF-8 encoding a byte to a CMEM cell (one i64 word): an ASCII
+character takes one cell, `é` and `ψ` two, `⟩` three.  It appends a NUL byte
+(value 0) as the final cell.  The `@label` pseudo-expression resolves to the
 base CMEM address of the string.  The `@label.len` pseudo-expression resolves to the
 total number of cells including the NUL terminator, and `@label.strlen` to the
 number of cells before the NUL.
@@ -217,6 +218,11 @@ Best practice is to always use `@label.strlen` rather than loading `r1` by hand.
 silently omits the substitution for any specifier whose cursor has overflowed the
 register file.  The format string continues to be scanned; subsequent specifiers that
 do not overflow will still be substituted.
+
+**A cell that is not a byte, or bytes that are not UTF-8.** A cell of the string
+outside 0–255 (a program can store anything there), or bytes that do not decode as
+UTF-8, return `CqamError::TypeMismatch` and terminate execution.  `.ascii` strings
+always decode; a string a program builds must hold UTF-8 bytes.
 
 **String outside CMEM.** A negative `r0` or `r1`, or a string running past the
 last cell (2^20 - 1), returns `CqamError::TypeMismatch` and terminates execution; addresses are not

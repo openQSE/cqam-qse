@@ -981,7 +981,7 @@ A label and its directive can share a line: `msg: .ascii "Hello\n"`.
 | Directive | Description |
 |-----------|-------------|
 | `.org N` | Advance the allocation pointer to CMEM address N |
-| `.ascii "str"` | Store one ASCII byte per CMEM cell, NUL-terminated (the string's text keeps its case) |
+| `.ascii "str"` | Store the string's UTF-8 bytes, one per CMEM cell, NUL-terminated (the string's text keeps its case) |
 | `.asciiz "str"` | Alias for `.ascii` |
 | `.i64 v1, v2, ...` | Store literal i64 values |
 | `.f64 v1, v2, ...` | Store f64 values as bit-cast i64 |

@@ -1,0 +1,61 @@
+//! What the print `ecall`s write, and the strings they refuse.
+
+use cqam_core::parser::parse_program;
+use cqam_sim::backend::SimulationBackend;
+use cqam_vm::context::ExecutionContext;
+use cqam_vm::ecall::{OutputStream, drain_capture, new_capture};
+use cqam_vm::fork::ForkManager;
+
+/// Run `source`: what it printed to stdout, or the error that stopped it.
+fn printed(source: &str) -> Result<String, String> {
+    let parsed = parse_program(source).map_err(|e| e.to_string())?;
+    let mut ctx = ExecutionContext::new(parsed.instructions);
+    ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section)
+        .map_err(|e| e.to_string())?;
+    let capture = new_capture();
+    ctx.output_capture = Some(capture.clone());
+    let mut backend = SimulationBackend::new();
+    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend)
+        .map_err(|e| e.to_string())?;
+    Ok(drain_capture(&capture)
+        .into_iter()
+        .filter(|o| o.stream == OutputStream::Stdout)
+        .map(|o| o.text)
+        .collect())
+}
+
+/// A program that runs `setup`, then prints the string `text` (as an
+/// `.ascii` directive writes it) with `print_str`.
+fn print_str(text: &str, setup: &str) -> String {
+    format!(
+        ".data\ns:\n    .ascii \"{text}\"\nt:\n    .ascii \"ψ\"\n.code\n{setup}\n\
+         ildi r0, @s\nildi r1, @s.strlen\necall print_str\nhalt\n"
+    )
+}
+
+#[test]
+fn utf8_text_prints_as_written() {
+    assert_eq!(printed(&print_str("ψ: |0⟩, é\\n", "")).unwrap(), "ψ: |0⟩, é\n");
+}
+
+#[test]
+fn a_string_holds_its_utf8_bytes() {
+    // ψ is two bytes, so two cells.
+    let source = print_str(
+        "%d %d %d",
+        "ildi r2, @t.strlen\nildm r3, @t\nildi r9, @t\niinc r9, r9\nildx r4, r9",
+    );
+    assert_eq!(printed(&source).unwrap(), "2 207 136");
+}
+
+#[test]
+fn a_cell_that_is_not_a_byte_stops_print_str() {
+    let err = printed(&print_str("ab", "ildi r2, 968\nistr r2, @s")).unwrap_err();
+    assert!(err.contains("holds 968, not a byte"), "{err}");
+}
+
+#[test]
+fn bytes_that_are_not_utf8_stop_print_str() {
+    let err = printed(&print_str("ab", "ildi r2, 255\nistr r2, @s")).unwrap_err();
+    assert!(err.contains("not UTF-8"), "{err}");
+}

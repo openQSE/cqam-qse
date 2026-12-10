@@ -13,7 +13,8 @@ use crate::error::CqamError;
 ///
 /// Supported directives:
 ///   - `label:` — names the next allocation (must precede a data directive)
-///   - `.ascii "string"` — stores one ASCII byte per cell, NUL-terminated
+///   - `.ascii "string"` — stores the string's UTF-8 bytes, one per cell,
+///     NUL-terminated
 ///   - `.asciiz "string"` — alias for `.ascii`
 ///   - `.i64 val1, val2, ...` — stores literal i64 values
 ///   - `.f64 val1, val2, ...` — stores f64 values bit-cast to i64
@@ -254,7 +255,8 @@ fn parse_data_cells(
     Ok((ds, first_data_addr, declared))
 }
 
-/// Parse `.ascii "..."` — one ASCII byte per cell, auto NUL-terminated.
+/// Parse `.ascii "..."` — the string's UTF-8 bytes, one per cell (an ASCII
+/// character one cell, `ψ` two, `⟩` three), auto NUL-terminated.
 fn parse_ascii_directive(
     rest: &str,
     line_num: usize,
@@ -291,7 +293,8 @@ fn parse_ascii_directive(
                 }
             }
         } else {
-            cells.push(ch as i64);
+            let mut utf8 = [0u8; 4];
+            cells.extend(ch.encode_utf8(&mut utf8).bytes().map(i64::from));
         }
     }
     // NUL terminator (so PRINT_STR can also detect end by zero)

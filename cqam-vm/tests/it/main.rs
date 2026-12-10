@@ -20,6 +20,7 @@ mod measurement_tags;
 mod parity_measurement;
 mod pauli_frame;
 mod predicted_monitor;
+mod printing;
 mod psw_tests;
 mod qop_tests;
 mod qpreps_tests;

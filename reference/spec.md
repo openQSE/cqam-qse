@@ -1361,7 +1361,7 @@ CMEM cells that are available to the program at address 0 onward.
 | Directive | Syntax | Description |
 |-----------|--------|-------------|
 | `.org` | `.org N` | Set allocation pointer to address N |
-| `.ascii` | `.ascii "string"` | One ASCII byte per cell, NUL-terminated |
+| `.ascii` | `.ascii "string"` | The string's UTF-8 bytes, one per cell, NUL-terminated |
 | `.asciiz` | `.asciiz "string"` | Alias for `.ascii` |
 | `.i64` | `.i64 v1, v2, ...` | Literal i64 values |
 | `.f64` | `.f64 v1, v2, ...` | f64 values stored as `to_bits() as i64` |

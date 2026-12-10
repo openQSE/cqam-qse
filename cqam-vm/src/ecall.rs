@@ -118,31 +118,29 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
 ///
 /// The string must lie within CMEM: 0 <= R0 and R0 + R1 <= CMEM size.
 fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
-    let mut output = String::new();
+    let mut output = Vec::new();
     for piece in pieces(&format_bytes(ctx)?) {
         match piece {
-            Piece::Byte(b) => output.push(b as char),
+            Piece::Byte(b) => output.push(b),
             Piece::Int(r) => {
                 if let Ok(v) = ctx.iregs.get(r) {
-                    output.push_str(&format!("{}", v));
+                    output.extend_from_slice(format!("{}", v).as_bytes());
                 }
             }
             Piece::Float(r, precision) => {
                 if let Ok(v) = ctx.fregs.get(r) {
-                    match precision {
-                        Some(_) => output.push_str(&format_float(v, precision)),
-                        None => output.push_str(&format!("{}", v)),
-                    }
+                    output.extend_from_slice(format_float(v, precision).as_bytes());
                 }
             }
             Piece::Cmpx(r, precision) => {
                 if let Ok(C64(re, im)) = ctx.zregs.get(r) {
-                    output.push_str(&format_complex(re, im, precision));
+                    output.extend_from_slice(format_complex(re, im, precision).as_bytes());
                 }
             }
         }
     }
-    Ok(output)
+    // The string is UTF-8 and every specifier ASCII, so the text is too.
+    Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
 /// The registers an `ecall` reads that its instruction does not name: the
@@ -175,21 +173,35 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
     }
 }
 
-/// `print_str`'s string: the R1 cells from CMEM address R0, one byte each.
+/// `print_str`'s string: the R1 cells from CMEM address R0, each a byte
+/// of the string's UTF-8 encoding.
 fn format_bytes(ctx: &ExecutionContext) -> Result<Vec<u8>, CqamError> {
     let base = ctx.iregs.get(0)?;
     let len = ctx.iregs.get(1)?;
     let cmem_size = CMEM_SIZE as i64;
+    let error = |detail: String| CqamError::TypeMismatch {
+        instruction: "ECALL PRINT_STR".to_string(),
+        detail,
+    };
     if !(0..cmem_size).contains(&base) || !(0..=cmem_size - base).contains(&len) {
-        return Err(CqamError::TypeMismatch {
-            instruction: "ECALL PRINT_STR".to_string(),
-            detail: format!(
-                "string at {} of length {} does not fit in CMEM ({} cells)",
-                base, len, CMEM_SIZE
-            ),
-        });
+        return Err(error(format!(
+            "string at {} of length {} does not fit in CMEM ({} cells)",
+            base, len, CMEM_SIZE
+        )));
     }
-    Ok((base..base + len).map(|addr| ctx.cmem.load(addr as u32) as u8).collect())
+    let bytes = (base..base + len)
+        .map(|addr| {
+            let cell = ctx.cmem.load(addr as u32);
+            u8::try_from(cell).map_err(|_| {
+                error(format!("CMEM[{}] holds {}, not a byte of a string", addr, cell))
+            })
+        })
+        .collect::<Result<Vec<u8>, _>>()?;
+    if let Err(e) = std::str::from_utf8(&bytes) {
+        let at = base + e.valid_up_to() as i64;
+        return Err(error(format!("the string at {} is not UTF-8 from CMEM[{}]", base, at)));
+    }
+    Ok(bytes)
 }
 
 /// A piece of a `print_str` string: a byte to print as it is, or a
