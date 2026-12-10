@@ -60,9 +60,13 @@ terminates execution.
 | `%c`      | Next `z` register, from `z0` | Complex number from the Z-file in `a + ib` / `a - ib` form |
 | `%.Nf`    | Next `f` register | The float with N digits after the point (N: one or two digits) |
 | `%.Nc`    | Next `z` register | The complex number, each part with N digits after the point |
+| `%e`      | Next `f` register | The float with an exponent: `2.5e-7` |
+| `%g`      | Next `f` register | Fixed point, or with an exponent when that is shorter |
+| `%.Ne`    | Next `f` register | N digits after the mantissa's point: `%.3e` of 2.5e-7 is `2.500e-7` |
+| `%.Ng`    | Next `f` register | N significant digits |
 | `%{rN}`, `%{fN}`, `%{zN}` | The register named | As `%d`, `%f` and `%c` print it; no cursor moves |
 | `%{fN:.P}`, `%{zN:.P}` | The register named | With P digits after the point |
-| `%{rN:d}`, `%{fN:f}`, `%{zN:c}` | The register named | With the conversion named, which must suit the register's file |
+| `%{rN:d}`, `%{fN:e}`, `%{zN:.3g}` | The register named | With the conversion named, which must suit the register's file |
 | `%%`      | _(none)_         | Literal `%` character                            |
 | Any other `%` | _(none)_   | An error, except a `%` that ends the string, which prints as it is |
 
@@ -72,6 +76,16 @@ computed as 0.125 may print as `0.12499999999999997`. A precision rounds it:
 `%.3f` prints `0.125`. A value that rounds to zero prints without a minus sign
 (`%.2f` of -0.001 is `0.00`, and `%.2c` of 1 - i0.001 is `1.00 + i0.00`). There
 is no width field, and `%.f` (no digits) is an unknown specifier.
+
+`%f` never switches to an exponent: 1e-300 prints as 302 characters, and `%.4f`
+prints 2.5e-7 as `0.0000`.  `%e` writes a mantissa and an exponent as Rust does:
+`2.5e-7`, `1e-300`, and `%.2e` of 12345.678 is `1.23e4` (no `+` and no leading zeros
+in the exponent, unlike C).  `%g` follows C's rule: with a precision P it rounds to P
+significant digits and takes the exponent form when the exponent is below -4 or at
+least P, dropping the zeros that end a fraction (`%.3g` of 0.00012345 is `0.000123`,
+of 1234567 is `1.23e6`); without one it prints the shortest exact digits, with an
+exponent below 1e-4 and from 1e16 up.  Neither prints a minus sign on a value that
+rounds to zero.
 
 An unknown specifier (`%q`, `%.4d`, `50% off`) returns `CqamError::TypeMismatch`
 and terminates execution: write a literal `%` as `%%`.
@@ -96,7 +110,8 @@ A specifier can name its register in braces instead of taking a cursor's:
 `%{r7}` prints `r7` as `%d` would, `%{f3:.4}` prints `f3` with four digits after the
 point, and `%{z0:c}` prints `z0` as `%c`.  After the colon come a precision and a
 conversion letter, both optional; the conversion must suit the register's file (`d`
-for `r`, `f` for `f`, `c` for `z`), and is that one when the string names none.  A
+for `r`; `f`, `e` or `g` for `f`; `c`, `f`, `e` or `g` for `z`, each part printed so),
+and is `d`, `f` or `c` when the string names none.  A
 braced specifier moves no cursor, so one string can use both: `"%d of %{r9}"`
 prints `r2`, then `r9`.  The register's letter may be either case, and its number
 is 0–15.  Anything else in braces is an unknown specifier.

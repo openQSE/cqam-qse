@@ -3,9 +3,11 @@
 //! A specifier takes its register from a cursor, or names it in braces.
 //! `%d` prints the next of r2, r3, ...; `%f` of f1, f2, ...; `%c` of z0,
 //! z1, ...; and `%{r7}`, `%{f3:.4}` or `%{z0:c}` print the register they
-//! name, moving no cursor. `%.Nf` and `%.Nc` print N digits after the
-//! point. `%%` is a `%`, and a `%` that ends the string prints as it is;
-//! any other `%` is an error.
+//! name, moving no cursor. `%e` prints a float with an exponent, and `%g`
+//! in the shorter of the two forms; a braced complex register takes them
+//! too (`%{z0:.3e}`). `%.Nf`, `%.Ne` and `%.Nc` print N digits after the
+//! point, `%.Ng` N significant digits. `%%` is a `%`, and a `%` that ends
+//! the string prints as it is; any other `%` is an error.
 
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
@@ -13,15 +15,26 @@ use cqam_core::register::RegFile;
 
 use crate::context::ExecutionContext;
 
+/// How a float prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Style {
+    /// `f`: fixed point, in its shortest exact form or rounded.
+    Fixed,
+    /// `e`: a mantissa and an exponent, `2.5e-7`.
+    Exp,
+    /// `g`: fixed point, or with an exponent when that is shorter.
+    General,
+}
+
 /// How a specifier prints its register.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Conv {
     /// `d`: a signed decimal integer.
     Int,
-    /// `f`: a float, in its shortest exact form or rounded.
-    Float,
-    /// `c`: a complex number, `a + ib`.
-    Cmpx,
+    /// `f`, `e`, `g`: a float.
+    Float(Style),
+    /// `c`: a complex number, `a + ib`, each part a float.
+    Cmpx(Style),
 }
 
 impl Conv {
@@ -29,8 +42,10 @@ impl Conv {
     fn of(letter: u8) -> Option<Conv> {
         match letter {
             b'd' => Some(Conv::Int),
-            b'f' => Some(Conv::Float),
-            b'c' => Some(Conv::Cmpx),
+            b'f' => Some(Conv::Float(Style::Fixed)),
+            b'e' => Some(Conv::Float(Style::Exp)),
+            b'g' => Some(Conv::Float(Style::General)),
+            b'c' => Some(Conv::Cmpx(Style::Fixed)),
             _ => None,
         }
     }
@@ -39,8 +54,8 @@ impl Conv {
     fn default_for(file: RegFile) -> Option<Conv> {
         match file {
             RegFile::R => Some(Conv::Int),
-            RegFile::F => Some(Conv::Float),
-            RegFile::Z => Some(Conv::Cmpx),
+            RegFile::F => Some(Conv::Float(Style::Fixed)),
+            RegFile::Z => Some(Conv::Cmpx(Style::Fixed)),
             _ => None,
         }
     }
@@ -49,8 +64,8 @@ impl Conv {
     fn file(self) -> RegFile {
         match self {
             Conv::Int => RegFile::R,
-            Conv::Float => RegFile::F,
-            Conv::Cmpx => RegFile::Z,
+            Conv::Float(_) => RegFile::F,
+            Conv::Cmpx(_) => RegFile::Z,
         }
     }
 
@@ -58,8 +73,10 @@ impl Conv {
     fn letter(self) -> char {
         match self {
             Conv::Int => 'd',
-            Conv::Float => 'f',
-            Conv::Cmpx => 'c',
+            Conv::Float(Style::Fixed) => 'f',
+            Conv::Float(Style::Exp) => 'e',
+            Conv::Float(Style::General) => 'g',
+            Conv::Cmpx(_) => 'c',
         }
     }
 
@@ -114,10 +131,12 @@ fn value(ctx: &ExecutionContext, spec: Spec) -> Result<String, CqamError> {
     let past_the_end = |_| past_the_end(spec);
     Ok(match spec.conv {
         Conv::Int => ctx.iregs.get(spec.reg).map_err(past_the_end)?.to_string(),
-        Conv::Float => format_float(ctx.fregs.get(spec.reg).map_err(past_the_end)?, spec.precision),
-        Conv::Cmpx => {
+        Conv::Float(style) => {
+            format_part(ctx.fregs.get(spec.reg).map_err(past_the_end)?, style, spec.precision)
+        }
+        Conv::Cmpx(style) => {
             let C64(re, im) = ctx.zregs.get(spec.reg).map_err(past_the_end)?;
-            format_complex(re, im, spec.precision)
+            complex(re, im, style, spec.precision)
         }
     })
 }
@@ -252,7 +271,11 @@ fn specifier(scan: &mut Scan, cursors: &mut Cursors) -> Option<Spec> {
         if !scan.eat(b'}') {
             return None;
         }
-        let conv = conv.or(Conv::default_for(file))?;
+        // A complex register's parts print as `f`, `e` or `g` would.
+        let conv = match (file, conv) {
+            (RegFile::Z, Some(Conv::Float(style))) => Conv::Cmpx(style),
+            (_, conv) => conv.or(Conv::default_for(file))?,
+        };
         valid(Spec { conv, reg, precision }).filter(|spec| spec.conv.file() == file)
     } else {
         let precision = scan.precision()?;
@@ -294,19 +317,79 @@ fn unknown_specifier(fmt: &[u8], at: usize) -> CqamError {
 /// `v` in its shortest exact form, or with `precision` digits after the
 /// point; a value that rounds to zero has no minus sign.
 pub(crate) fn format_float(v: f64, precision: Option<usize>) -> String {
-    let Some(precision) = precision else { return format!("{}", v) };
-    let text = format!("{:.*}", precision, v);
-    match text.strip_prefix('-') {
-        Some(magnitude) if magnitude.bytes().all(|b| b == b'0' || b == b'.') => {
-            magnitude.to_string()
-        }
-        _ => text,
+    match precision {
+        Some(precision) => unsigned_zero(format!("{:.*}", precision, v)),
+        None => format!("{}", v),
     }
 }
 
 /// `re + i im` or `re - i |im|`, each part as [`format_float`] gives it.
 pub(crate) fn format_complex(re: f64, im: f64, precision: Option<usize>) -> String {
-    let magnitude = format_float(im.abs(), precision);
-    let negative = im < 0.0 && magnitude.bytes().any(|b| (b'1'..=b'9').contains(&b));
-    format!("{} {} i{}", format_float(re, precision), if negative { '-' } else { '+' }, magnitude)
+    complex(re, im, Style::Fixed, precision)
+}
+
+/// `re + i im` or `re - i |im|`, each part in `style`.
+fn complex(re: f64, im: f64, style: Style, precision: Option<usize>) -> String {
+    let magnitude = format_part(im.abs(), style, precision);
+    let mantissa = magnitude.split('e').next().unwrap_or("");
+    let negative = im < 0.0 && mantissa.bytes().any(|b| (b'1'..=b'9').contains(&b));
+    let sign = if negative { '-' } else { '+' };
+    format!("{} {} i{}", format_part(re, style, precision), sign, magnitude)
+}
+
+/// `v` in `style`, to `precision`.
+fn format_part(v: f64, style: Style, precision: Option<usize>) -> String {
+    match style {
+        Style::Fixed => format_float(v, precision),
+        Style::Exp => unsigned_zero(match precision {
+            Some(precision) => format!("{:.*e}", precision, v),
+            None => format!("{:e}", v),
+        }),
+        Style::General => format_general(v, precision),
+    }
+}
+
+/// `v` as C's `%g` prints it: to `precision` significant digits (in its
+/// shortest exact form when there is none), with an exponent when that
+/// is below -4 or at least the precision (16 when there is none), and
+/// without the zeros that end a fraction.
+fn format_general(v: f64, precision: Option<usize>) -> String {
+    if !v.is_finite() {
+        return format!("{}", v);
+    }
+    let digits = precision.map(|p| p.max(1));
+    let scientific = match digits {
+        Some(p) => format!("{:.*e}", p - 1, v),
+        None => format!("{:e}", v),
+    };
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let text = match digits {
+        _ if exponent < -4 || exponent >= digits.map_or(16, |p| p as i32) => {
+            format!("{}e{}", trim_zeros(mantissa), exponent)
+        }
+        Some(p) => {
+            let decimals = (p as i32 - 1 - exponent).max(0) as usize;
+            trim_zeros(&format!("{:.*}", decimals, v)).to_string()
+        }
+        None => format!("{}", v),
+    };
+    unsigned_zero(text)
+}
+
+/// `text` without the zeros that end its fraction, nor a `.` left last.
+fn trim_zeros(text: &str) -> &str {
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { text }
+}
+
+/// `text` without its minus sign when its digits (before any exponent)
+/// are all zeros: a value that rounds to zero is not negative.
+fn unsigned_zero(text: String) -> String {
+    let zero = |magnitude: &str| {
+        magnitude.split('e').next().is_some_and(|m| m.bytes().all(|b| b == b'0' || b == b'.'))
+    };
+    match text.strip_prefix('-') {
+        Some(magnitude) if zero(magnitude) => magnitude.to_string(),
+        _ => text,
+    }
 }

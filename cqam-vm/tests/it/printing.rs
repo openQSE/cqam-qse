@@ -142,3 +142,33 @@ fn a_bad_braced_specifier_is_an_error() {
         assert!(err.contains("unknown format specifier \"%{"), "{fmt}: {err}");
     }
 }
+
+#[test]
+fn e_prints_an_exponent() {
+    let text = rendered("%e %.3e %e %.2e %e", |ctx| {
+        for (r, v) in [(1, 2.5e-7), (2, 2.5e-7), (3, 1e-300), (4, 12345.678), (5, -0.0)] {
+            ctx.fregs.set(r, v).unwrap();
+        }
+    });
+    assert_eq!(text.unwrap(), "2.5e-7 2.500e-7 1e-300 1.23e4 0e0");
+}
+
+#[test]
+fn g_prints_the_shorter_form() {
+    let values = [2.5e-7, 0.0001, 123456.0, 1e20, 0.00012345, 1234567.0, 2.5, 99.9, -0.0];
+    let text = rendered("%g %g %g %g %.3g %.3g %.3g %.2g %g", |ctx| {
+        for (r, v) in values.iter().enumerate() {
+            ctx.fregs.set(r as u8 + 1, *v).unwrap();
+        }
+    });
+    assert_eq!(text.unwrap(), "2.5e-7 0.0001 123456 1e20 0.000123 1.23e6 2.5 1e2 0");
+}
+
+#[test]
+fn a_braced_complex_register_prints_its_parts_as_e_or_g() {
+    // -0.00012 to one decimal is 0.0, which has no sign.
+    let text = rendered("%{z0:.2e} %{z0:g} %{z0:.1f}", |ctx| {
+        ctx.zregs.set(0, C64(1234.5, -0.00012)).unwrap();
+    });
+    assert_eq!(text.unwrap(), "1.23e3 - i1.20e-4 1234.5 - i0.00012 1234.5 + i0.0");
+}
