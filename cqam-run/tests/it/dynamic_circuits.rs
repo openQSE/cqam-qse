@@ -172,3 +172,31 @@ fn the_gap_report_counts_conditioned_gates() {
         "{lines:#?}"
     );
 }
+
+/// A mask kept in CMEM and read back is still exactly the outcome: a
+/// conditioned gate on a dynamic device, a controlled one on a device
+/// without feedback. Through an address an outcome chose, it is not.
+#[test]
+fn a_mask_copied_through_cmem_stays_exact() {
+    let copied = |store: &str, load: &str| {
+        format!(
+            "ildi r0, 0\nildi r5, 300\nqprep q0, bell\nqmeas r1, q0, r0\nishl r1, r1, 1\n\
+             {store}\n{load}\nqflip q0, q0, r2\nqobserve h0, q0\nhalt\n"
+        )
+    };
+    for (store, load) in [("istr r1, 300", "ildm r2, 300"), ("istrx r1, r5", "ildx r2, r5")] {
+        let source = copied(store, load);
+        let result = on_dynamic(&source, 2);
+        let d = dist(&result);
+        assert!(d.iter().all(|&(k, p)| k & 1 == 0 || p < 1e-9), "{store}, {load}: {d:?}");
+        assert_eq!(result.ctx.deferral.conditioned_uses, 1, "{store}, {load}");
+        assert_eq!(result.ctx.postselection.outcomes, 0, "{store}, {load}");
+        let deferred = try_on_mock(&source, 2, None).expect("run");
+        assert_eq!(deferred.ctx.deferral.uses, 1, "{store}, {load}");
+    }
+    // The outcome picks the cell: the value loaded is not the outcome.
+    let chosen = copied("iadd r6, r5, r1\nistrx r1, r6", "ildx r2, r6");
+    let result = on_dynamic(&chosen, 2);
+    assert_eq!(result.ctx.deferral.conditioned_uses, 0);
+    assert!(result.ctx.postselection.outcomes > 0);
+}

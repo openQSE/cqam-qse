@@ -310,8 +310,9 @@ program act on a placeholder.
 **Deferred measurement.** A tag also records when a value is exactly some
 unavailable outcomes, each at a bit position (`MeasTag::exact_bits`): a
 `qmeas` outcome no frame bit flips is, and `imov`, `ishl` by a constant,
-and `ior`, `ixor` or `iadd` of such values at different bits (or with an
-untagged 0) keep it; any other computation forgets it. `qflip`, `qphase`
+`ior`, `ixor` or `iadd` of such values at different bits (or with an
+untagged 0), and a store and load through CMEM at an address no outcome
+chose keep it; any other computation forgets it. `qflip`, `qphase`
 or `qhadm` whose mask is exactly outcomes, on a backend without
 mid-circuit feedback, applies CX, CZ or controlled-H from each measured
 qubit onto the qubit its outcome's bit selects, instead of postselecting:

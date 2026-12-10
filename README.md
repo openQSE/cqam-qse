@@ -699,7 +699,7 @@ everything the simulator does:
   only the shots where it read 0, so the results are those of the path 0
   picks, at the cost of the shots discarded (a note and `--resources` say
   how many were kept). A `qflip`, `qphase` or `qhadm` whose mask is
-  exactly outcomes (one, copied, shifted by `ishl`, or several at
+  exactly outcomes (one, copied or kept in CMEM, shifted by `ishl`, or several at
   different bits joined by `ior`) instead becomes CX, CZ or controlled-H
   from the measured qubits (deferred measurement), which keeps every
   shot, while only gates diagonal on a measured qubit have touched it. On

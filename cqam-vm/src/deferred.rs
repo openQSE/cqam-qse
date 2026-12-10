@@ -17,7 +17,7 @@
 //! is postselected ([`crate::tags::resolve`]).
 //!
 //! A mask is exact when it is an outcome (`qmeas`), a copy of one
-//! (`imov`), one shifted by a constant (`ishl`), or a sum of such whose
+//! (`imov`, or kept in CMEM at an address no outcome chose), one shifted by a constant (`ishl`), or a sum of such whose
 //! bits do not overlap (`ior`, `ixor`, `iadd`; see
 //! [`crate::tags::input_tag`]).
 

@@ -183,15 +183,32 @@ pub fn input_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
 }
 
 /// The tag of what `instr` writes when it keeps an input's exact form
-/// ([`MeasTag::exact_bits`], for [`crate::deferred`]): a copy (`imov`), a
-/// shift by a constant (`ishl`), or a sum whose bits do not overlap (`ior`,
-/// `ixor`, `iadd`), one side possibly an untagged 0. `None` otherwise.
+/// ([`MeasTag::exact_bits`], for [`crate::deferred`]): a copy (`imov`, or
+/// through CMEM by `istr`/`istrx` and `ildm`/`ildx` at an address no
+/// outcome chose), a shift by a constant (`ishl`), or a sum whose bits do
+/// not overlap (`ior`, `ixor`, `iadd`), one side possibly an untagged 0.
+/// `None` otherwise.
 fn exact_tag(ctx: &ExecutionContext, instr: &Instruction) -> Option<MeasTag> {
     let tag = |r: u8| ctx.iregs.tag(r);
     let exact = |r: u8| !ctx.iregs.tag(r).exact_bits().is_empty();
     let zero = |r: u8| tag(r) == MeasTag::NONE && ctx.iregs.get(r).ok() == Some(0);
+    // The cell at an untagged address held in `r`, if its value is exact.
+    let exact_cell = |addr: Option<u32>| {
+        let cell = ctx.cmem_tags.get(&addr?)?;
+        (!cell.exact_bits().is_empty()).then_some(*cell)
+    };
+    let untagged_addr = |r: u8| {
+        (tag(r) == MeasTag::NONE)
+            .then(|| ctx.iregs.get(r).ok().and_then(|a| u32::try_from(a).ok()))?
+    };
     match *instr {
         Instruction::IMov { src, .. } if exact(src) => Some(tag(src)),
+        Instruction::IStr { src, .. } if exact(src) => Some(tag(src)),
+        Instruction::IStrx { src, addr_reg } if exact(src) && tag(addr_reg) == MeasTag::NONE => {
+            Some(tag(src))
+        }
+        Instruction::ILdm { addr, .. } => exact_cell(Some(addr)),
+        Instruction::ILdx { addr_reg, .. } => exact_cell(untagged_addr(addr_reg)),
         Instruction::IShl { src, amt, .. } if exact(src) => Some(tag(src).shifted(u32::from(amt))),
         Instruction::IOr { lhs, rhs, .. }
         | Instruction::IXor { lhs, rhs, .. }
