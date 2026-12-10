@@ -4,7 +4,7 @@
 //! `CompilationPipeline::synthesize()` is the main entry point, transforming
 //! a `circuit_ir::MicroProgram` into a hardware-ready `native_ir::Circuit`.
 
-use crate::cache::{ProgramKey, program_key};
+use crate::cache::{ProgramKey, calibration_bits, program_key};
 use crate::error::MicroError;
 use crate::pass::{OptLevel, PassContext, PassManager};
 use cqam_core::circuit_ir;
@@ -75,8 +75,10 @@ impl CompilationPipeline {
         program: &circuit_ir::MicroProgram,
         calibration: Option<&dyn CalibrationData>,
     ) -> Result<Circuit, MicroError> {
-        // 1. Exact program key: a hit means an identical program was compiled.
-        let key = program_key(program);
+        // 1. Exact program key: a hit means an identical program was
+        // compiled with the same calibration.
+        let calibration_key = calibration_bits(&self.connectivity, calibration);
+        let key = program_key(program, calibration_key.as_deref());
 
         // 2. Check cache
         if let Some(cached) = self.cache.get(&key) {
@@ -206,6 +208,56 @@ mod tests {
         assert_eq!(pipeline.metrics().compilations, 2);
         assert_eq!(pipeline.metrics().cache_hits, 1);
         assert_eq!(format!("{:?}", c1.ops), format!("{:?}", c2.ops));
+    }
+
+    /// Calibration with one two-qubit error rate on every edge.
+    struct TwoQubitError(f64);
+
+    impl CalibrationData for TwoQubitError {
+        fn t1(&self, _: u32) -> f64 {
+            1e-4
+        }
+        fn t2(&self, _: u32) -> f64 {
+            1e-4
+        }
+        fn single_gate_error(&self, _: u32) -> f64 {
+            1e-4
+        }
+        fn two_gate_error(&self, _: u32, _: u32) -> f64 {
+            self.0
+        }
+        fn readout_error(&self, _: u32) -> f64 {
+            0.01
+        }
+        fn single_gate_time(&self) -> f64 {
+            3.5e-8
+        }
+        fn two_gate_time(&self) -> f64 {
+            3e-7
+        }
+        fn estimate_circuit_fidelity(&self, _: &Circuit) -> f64 {
+            1.0
+        }
+    }
+
+    /// A circuit is cached for the calibration it was routed with: a
+    /// different calibration (or none) compiles anew, the same one hits.
+    #[test]
+    fn test_a_different_calibration_misses() {
+        let mut mp = MicroProgram::new(2);
+        mp.push(Op::Gate2q(CApplyGate2q { wire_a: QWire(0), wire_b: QWire(1), gate: Gate2q::Cx }));
+        let conn = ConnectivityGraph::linear(3);
+        let mut pipeline = CompilationPipeline::new(NativeGateSet::Superconducting, conn, 16);
+        let low = TwoQubitError(0.01);
+        let high = TwoQubitError(0.02);
+        pipeline.synthesize(&mp, Some(&low)).unwrap();
+        pipeline.synthesize(&mp, Some(&high)).unwrap();
+        pipeline.synthesize(&mp, None).unwrap();
+        assert_eq!(pipeline.metrics().cache_misses, 3);
+        pipeline.synthesize(&mp, Some(&TwoQubitError(0.02))).unwrap();
+        pipeline.synthesize(&mp, None).unwrap();
+        assert_eq!(pipeline.metrics().cache_hits, 2);
+        assert_eq!(pipeline.metrics().cache_misses, 3);
     }
 
     fn rx_program(theta: f64) -> MicroProgram {

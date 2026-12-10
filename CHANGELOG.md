@@ -13,12 +13,22 @@ change here; a patch release (0.x.y) changes none of them.
 - `cqam-run --verbose` prints what the compiled-circuit cache did: its hits,
   misses and evictions, and the time compiling took.
 
+### Fixed
+
+- A compiled circuit is cached for the calibration it was routed with. The
+  cache was keyed by the program only, so a pipeline given a different
+  calibration could return a circuit routed for the old error rates.
+  `CircuitBackend` now fetches the device's calibration once, for every
+  compile, instead of again for each circuit.
+
 ### Library API
 
 - `cqam_core::lru`: `Lru`, the bounded cache the toolchain's caches share,
   with `CacheLimits` (entries and bytes) and `CacheStats`. It replaces
   `cqam_micro::cache::CircuitCache`, whose byte size was not bounded.
 - `QpuMetrics` adds `cache_misses`, `cache_evictions` and `compile_secs`.
+- `cqam_micro::cache::program_key` takes the calibration's bits
+  (`calibration_bits`) besides the program.
 - `CompilationPipeline::set_cache_limits`, `CircuitBackend::set_cache_limits`
   and `CircuitBackend::compile_metrics`; `RunResult::caches`;
   `SimConfig::no_cache`.

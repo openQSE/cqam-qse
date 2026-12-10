@@ -239,7 +239,8 @@ pub struct CircuitBackend<Q: QpuBackend> {
     /// ([`set_predicted_monitor`](Self::set_predicted_monitor)): absent
     /// for a register means 1.
     esp: Option<HashMap<u64, f64>>,
-    /// The device's calibration, fetched once for the estimates.
+    /// The device's calibration, fetched once: every compile and the
+    /// estimates use it.
     calibration: Option<Arc<dyn CalibrationData>>,
     /// The mid-circuit measurements postselection can fix, by slot.
     slots: Vec<Slot>,
@@ -875,10 +876,12 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         let native_circuit = if dynamic {
             None
         } else {
-            // Obtain calibration (best-effort)
-            let calib_box = self.qpu.calibration().ok();
-            let native =
-                self.pipeline.synthesize(&buffer, calib_box.as_deref()).map_err(CqamError::from)?;
+            // Compile with the calibration, if the device has one.
+            let calibration = self.calibration().ok();
+            let native = self
+                .pipeline
+                .synthesize(&buffer, calibration.as_deref())
+                .map_err(CqamError::from)?;
             Some(native)
         };
 
@@ -1423,8 +1426,9 @@ impl<Q: QpuBackend> CircuitQuantumBackend for CircuitBackend<Q> {
     }
 
     fn force_flush(&mut self) -> Result<(), CqamError> {
-        if let Some(ref buffer) = self.buffer {
-            let calib = self.qpu.calibration().ok();
+        if self.buffer.is_some() {
+            let calib = self.calibration().ok();
+            let buffer = self.buffer.as_ref().expect("checked");
             let _circuit = self.pipeline.synthesize(buffer, calib.as_deref()).map_err(|e| {
                 let ce: CqamError = e.into();
                 ce
@@ -2177,6 +2181,63 @@ mod tests {
         fn calibration(&self) -> Result<Box<dyn CalibrationData>, CqamError> {
             self.inner.calibration()
         }
+    }
+
+    /// A mock QPU that counts its calibration fetches.
+    struct CountingQpu {
+        inner: MockQpuBackend,
+        fetches: Arc<std::sync::atomic::AtomicU32>,
+    }
+
+    impl QpuBackend for CountingQpu {
+        fn gate_set(&self) -> &NativeGateSet {
+            self.inner.gate_set()
+        }
+        fn connectivity(&self) -> &ConnectivityGraph {
+            self.inner.connectivity()
+        }
+        fn max_qubits(&self) -> u32 {
+            self.inner.max_qubits()
+        }
+        fn compile(&self, circuit: &cqam_core::native_ir::Circuit) -> Result<(), CqamError> {
+            self.inner.compile(circuit)
+        }
+        fn submit(
+            &mut self,
+            circuit: &cqam_core::native_ir::Circuit,
+            convergence: &ConvergenceCriterion,
+            shot_budget: u32,
+        ) -> Result<cqam_qpu::traits::RawResults, CqamError> {
+            self.inner.submit(circuit, convergence, shot_budget)
+        }
+        fn poll_results(
+            &self,
+            job_id: &str,
+        ) -> Result<Option<cqam_qpu::traits::RawResults>, CqamError> {
+            self.inner.poll_results(job_id)
+        }
+        fn calibration(&self) -> Result<Box<dyn CalibrationData>, CqamError> {
+            self.fetches.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.inner.calibration()
+        }
+    }
+
+    /// The backend fetches the device's calibration once, for every
+    /// compile.
+    #[test]
+    fn test_calibration_is_fetched_once() {
+        let fetches = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let qpu = CountingQpu { inner: MockQpuBackend::new(), fetches: Arc::clone(&fetches) };
+        let mut cb = CircuitBackend::new(qpu, ConvergenceCriterion::default(), 1000);
+        cb.set_rng_seed(1);
+        for n in 1..=3 {
+            let (h, _) = cb.prep(DistId::Uniform, n, false).unwrap();
+            cb.observe(h, ObserveMode::Dist, 0, 0).unwrap();
+        }
+        let (_h, _) = cb.prep(DistId::Uniform, 2, false).unwrap();
+        cb.force_flush().unwrap();
+        assert_eq!(cb.compile_metrics().cache_misses, 4);
+        assert_eq!(fetches.load(std::sync::atomic::Ordering::Relaxed), 1);
     }
 
     #[test]

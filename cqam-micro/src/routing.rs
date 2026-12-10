@@ -390,6 +390,9 @@ impl<'a> Router<'a> {
         let edges: Vec<(u32, u32)> =
             graph.edges().iter().copied().filter(|&(a, b)| a != b && (b as usize) < size).collect();
         // Log-infidelity of a two-qubit gate on each edge, where known.
+        // The compiler's cache key holds what is read here
+        // (`cache::calibration_bits`): a new read from calibration goes
+        // there too.
         let losses: Vec<Option<f64>> = edges
             .iter()
             .map(|&(a, b)| {

@@ -1,8 +1,10 @@
-//! The key compiled circuits are cached by: the input `MicroProgram`
-//! itself, its wire count and every op with all of its parameter values,
-//! bit for bit ([`ProgramKey`]). A hit compares the whole key, so it
-//! returns a circuit compiled from an identical program, never one whose
-//! hash merely collides. The cache is a [`cqam_core::lru::Lru`].
+//! The key compiled circuits are cached by ([`ProgramKey`]): the input
+//! `MicroProgram` itself, its wire count and every op with all of its
+//! parameter values, bit for bit, and what the passes read from the
+//! device's calibration ([`calibration_bits`]). A hit compares the whole
+//! key, so it returns a circuit compiled from an identical program with
+//! the same calibration, never one whose hash merely collides. The cache
+//! is a [`cqam_core::lru::Lru`].
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -10,6 +12,7 @@ use std::hash::{Hash, Hasher};
 use cqam_core::circuit_ir::{Gate1q, Gate2q, MicroProgram, Op, Param};
 use cqam_core::complex::C64;
 use cqam_core::quantum_backend::KernelParams;
+use cqam_qpu::traits::{CalibrationData, ConnectivityGraph};
 
 /// A program as the cache sees it: its encoding (the wire count and every
 /// op with its parameter values, bit for bit) and a hash of the encoding,
@@ -27,15 +30,38 @@ impl ProgramKey {
     }
 }
 
-/// The key of a program: its wire count and every op with all of its
-/// parameter values, encoded bit for bit, and a hash of that encoding.
-pub fn program_key(program: &MicroProgram) -> ProgramKey {
+/// What the passes read from `calibration`, bit for bit: routing's
+/// two-qubit error on each edge of the device (see the router), in the
+/// graph's order; `None` without calibration. A pass that reads more must
+/// add it here, or a cached circuit could outlive the calibration it was
+/// compiled for.
+pub fn calibration_bits(
+    connectivity: &ConnectivityGraph,
+    calibration: Option<&dyn CalibrationData>,
+) -> Option<Vec<u64>> {
+    let size = connectivity.num_qubits;
+    calibration.map(|calibration| {
+        connectivity
+            .edges()
+            .iter()
+            .filter(|&&(a, b)| a != b && b < size)
+            .map(|&(a, b)| calibration.two_gate_error(a, b).to_bits())
+            .collect()
+    })
+}
+
+/// The key of a program compiled with `calibration` (its
+/// [`calibration_bits`]): the program's wire count and every op with all
+/// of its parameter values, and the calibration, encoded bit for bit,
+/// and a hash of that encoding.
+pub fn program_key(program: &MicroProgram, calibration: Option<&[u64]>) -> ProgramKey {
     let mut record = Recorder(Vec::new());
     program.num_wires.hash(&mut record);
     program.ops.len().hash(&mut record);
     for op in &program.ops {
         hash_op(op, &mut record);
     }
+    calibration.hash(&mut record);
     let mut h = DefaultHasher::new();
     record.0.hash(&mut h);
     ProgramKey { hash: h.finish(), bytes: record.0 }
@@ -196,7 +222,16 @@ mod tests {
 
     #[test]
     fn test_program_key_depends_on_parameter_values() {
-        assert_eq!(program_key(&rz_program(1.0)), program_key(&rz_program(1.0)));
-        assert_ne!(program_key(&rz_program(1.0)), program_key(&rz_program(2.0)));
+        assert_eq!(program_key(&rz_program(1.0), None), program_key(&rz_program(1.0), None));
+        assert_ne!(program_key(&rz_program(1.0), None), program_key(&rz_program(2.0), None));
+    }
+
+    #[test]
+    fn test_program_key_depends_on_the_calibration() {
+        let program = rz_program(1.0);
+        let key = |bits: Option<&[u64]>| program_key(&program, bits);
+        assert_eq!(key(Some(&[1, 2])), key(Some(&[1, 2])));
+        assert_ne!(key(Some(&[1, 2])), key(Some(&[1, 3])));
+        assert_ne!(key(None), key(Some(&[])));
     }
 }

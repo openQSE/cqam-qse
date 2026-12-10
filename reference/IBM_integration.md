@@ -380,7 +380,8 @@ device's calibration when there is any:
 4. **Optimize**: a peephole pass: X X and CX CX cancel, SX SX becomes X, and
    Rz rotations merge (an Rz by a multiple of 2π vanishes).
 5. **Cache**: compiled circuits are cached by the exact program, parameter
-   values included, so running the same program again skips compilation.
+   values included, and by the calibration's two-qubit errors that routing
+   weighed, so running the same program again skips compilation.
 
 **Step 6 — Convert `native_ir::Circuit` to `QkCircuit`.**
 
