@@ -56,9 +56,9 @@ point, as in the protocols.
 
 | Program | What it shows |
 |---------|---------------|
-| `hello.cqam` | registers, `.data`, a loop, `print_str` and `print_char`, complex numbers |
+| `hello.cqam` | registers, `.data`, a loop, `print_str` and `print_char`, complex numbers, an exit status |
 | `qrng.cqam` | the first quantum program: random numbers whose statistics are checked |
-| `printing.cqam` | `qobserve` in dist, prob and sample mode; `print_hist` in each mode; reductions |
+| `printing.cqam` | `qobserve` in dist, prob and sample mode; `print_hist` as tables, bars and side by side; reductions |
 | `flags.cqam` | the program state word after each instruction; branching on flags |
 | `traps.cqam` | arithmetic traps and a handler that lets the program go on |
 | `kernels.cqam` | each kernel on a state that shows what it does |
@@ -66,7 +66,7 @@ point, as in the protocols.
 | `complex.cqam` | a discrete Fourier transform in complex registers against `qift` |
 | `mixed_states.cqam` | ensembles from `qmixed` against superpositions; `qptrace` |
 | `quantum_traps.cqam` | the quantum error trap, fired by a partial trace and by noise |
-| `threads.cqam` | `hfork`, `itid`, `iccfg`, and an atomic section per thread |
+| `threads.cqam` | `hfork`, `itid`, `iccfg`, output in thread order, and an atomic section per thread |
 
 ## protocols/: entanglement at work
 

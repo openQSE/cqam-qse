@@ -55,23 +55,27 @@ expected:                       # Z, X per row
 tolerance:
     .f64 1e-9
 plus_name:
-    .ascii "|+>                     "
+    .ascii "|+>"
 coin_name:
-    .ascii "1/2 |0>, 1/2 |1>        "
+    .ascii "1/2 |0>, 1/2 |1>"
 coin_x_name:
-    .ascii "1/2 |+>, 1/2 |->        "
+    .ascii "1/2 |+>, 1/2 |->"
 bell_name:
-    .ascii "qubit 0 of a bell pair  "
+    .ascii "qubit 0 of a bell pair"
 partial_name:
-    .ascii "3/4 |0>, 1/4 |+>        "
-pure_fmt:
-    .ascii "Z %.4f  X %.4f  pure\n"
-mixed_fmt:
-    .ascii "Z %.4f  X %.4f  mixed\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "3/4 |0>, 1/4 |+>"
+row_fmt:                        # name, P(0) in Z and in X, pure or mixed
+    .ascii "%-24sZ %.4f  X %.4f  %s\n"
+pure_word:
+    .ascii "pure"
+mixed_word:
+    .ascii "mixed"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, accept_mixed
@@ -82,24 +86,19 @@ fail_msg:
 
     ildi r6, @plus
     ildi r7, 1
-    ildi r0, @plus_name
-    ildi r1, @plus_name.strlen
+    ildi r2, @plus_name
     call ensemble_row
     ildi r6, @coin
     ildi r7, 2
-    ildi r0, @coin_name
-    ildi r1, @coin_name.strlen
+    ildi r2, @coin_name
     call ensemble_row
     ildi r6, @coin_x
     ildi r7, 2
-    ildi r0, @coin_x_name
-    ildi r1, @coin_x_name.strlen
+    ildi r2, @coin_x_name
     call ensemble_row
 
 # qubit 0 of a bell pair: qptrace keeps the first r_count qubits
-    ildi r0, @bell_name
-    ildi r1, @bell_name.strlen
-    ecall print_str
+    ildi r2, @bell_name
     ildi r6, 2
     qprepn q0, bell, r6
     qptrace q0, q0, r11
@@ -115,29 +114,29 @@ fail_msg:
 
     ildi r6, @partial
     ildi r7, 2
-    ildi r0, @partial_name
-    ildi r1, @partial_name.strlen
+    ildi r2, @partial_name
     call ensemble_row
 
     ildi r9, 10
     ieq r9, r12, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # accept_mixed: these states are mixed on purpose
 accept_mixed:
     reti
 
-# ensemble_row: print the name at r0 (length r1); prepare the ensemble of
-# r7 states at r6 twice, and measure P(0) in the Z and the X basis
+# ensemble_row: prepare the ensemble of r7 states at r6 twice, measure
+# P(0) in the Z and the X basis, and print the row named at r2
 ensemble_row:
-    ecall print_str
     qmixed q0, r6, r7
     call capture_df
     qobserve h0, q0, prob, r10
@@ -157,17 +156,16 @@ capture_df:
 df_done:
     ret
 
-# print_row: Z probability f1, X probability f2, mixed or pure by r5;
-# count each probability that matches the next expected value
+# print_row: the name at r2, Z probability f1, X probability f2, mixed
+# or pure by r5; count each probability that matches the next expected
+# value
 print_row:
-    ildi r0, @pure_fmt
-    ildi r1, @pure_fmt.strlen
-    jif r5, row_mixed
-    jmp row_print
-row_mixed:
-    ildi r0, @mixed_fmt
-    ildi r1, @mixed_fmt.strlen
+    ildi r3, @mixed_word
+    jif r5, row_print
+    ildi r3, @pure_word
 row_print:
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
     ecall print_str
     fmov f3, f1
     call match

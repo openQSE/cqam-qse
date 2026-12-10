@@ -5,7 +5,8 @@
 # so a measurement gives each n-bit number with probability 1/2^n. The
 # program draws samples, prints the first few, and compares their
 # statistics with those of the uniform distribution on 0 .. 2^n - 1:
-#   mean (2^n - 1)/2;  variance (4^n - 1)/12;  each qubit 1 half the time.
+#   mean (2^n - 1)/2;  variance (4^n - 1)/12;  each qubit 1 half the time
+# (print_array prints how many times each qubit read 1).
 # The check: each statistic lies within 4 standard errors of its exact
 # value (for the variance, 4 sqrt(0.8/N) of it, a bound for any uniform
 # distribution).
@@ -14,7 +15,7 @@
 # expect: 256 samples of 8 bits
 # expect: mean     129.738 (exact 127.500)
 # expect: variance 5417.6 (exact 5461.2)
-# expect: qubit 7: ones
+# expect: ones per qubit, of 256: [136, 127, 119, 128, 120, 124, 115, 135]
 # expect: check: ok
 # also: --qubits 3
 # also: --backend mock
@@ -25,24 +26,23 @@
 
 .data
 head_fmt:
-    .ascii "%d samples of %d bits; the first ones:\n"
-mean_fmt:
-    .ascii "mean     %.3f (exact %.3f)\n"
-var_fmt:
-    .ascii "variance %.1f (exact %.1f)\n"
-bit_fmt:
-    .ascii "qubit %d: ones %.3f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "%d samples of %{r12} bits; the first ones:\n"
+stats_fmt:
+    .ascii "mean     %{f9:.3} (exact %{f13:.3})\nvariance %{f1:.1} (exact %{f14:.1})\n"
+ones_fmt:
+    .ascii "ones per qubit, of %d: "
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 ones:                           # ones[i]: the samples in which qubit i was 1
     .i64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 
 .code
     iqcfg r12                  # r12 = n, the qubit count
     ildi r2, @samples
-    imov r3, r12
     ildi r0, @head_fmt
     ildi r1, @head_fmt.strlen
     ecall print_str
@@ -106,21 +106,15 @@ power:
 # --- Measured values: mean S1/N, variance (S2 - N mean^2)/(N - 1) ---
     ildi r5, @samples
     cvtif f15, r5              # f15 = N
-    fdiv f1, f10, f15          # f1 = mean
-    fmov f2, f13
-    ildi r0, @mean_fmt
-    ildi r1, @mean_fmt.strlen
-    ecall print_str
-    fmov f9, f1                # f9 = mean, kept for the check
-    fmul f4, f1, f1
+    fdiv f9, f10, f15          # f9 = mean
+    fmul f4, f9, f9
     fmul f4, f4, f15
     fsub f4, f11, f4
     fldi f3, 1
     fsub f5, f15, f3
     fdiv f1, f4, f5            # f1 = variance
-    fmov f2, f14
-    ildi r0, @var_fmt
-    ildi r1, @var_fmt.strlen
+    ildi r0, @stats_fmt
+    ildi r1, @stats_fmt.strlen
     ecall print_str
 
 # --- The check; r10 = 1 while every statistic passes ---
@@ -152,28 +146,37 @@ power:
     fldi f7, 2
     fdiv f7, f3, f7            # f7 = 1/2
     ildi r2, 0                 # r2 = i
-report_bits:
+check_bits:
     ildi r9, @ones
     iadd r9, r9, r2
     ildx r5, r9
     cvtif f1, r5
     fdiv f1, f1, f15
-    ildi r0, @bit_fmt
-    ildi r1, @bit_fmt.strlen
-    ecall print_str
     fsub f4, f1, f7
     fmul f4, f4, f4
     flt r11, f4, f6
     iand r10, r10, r11
     iinc r2
     icmp r2, r12
-    jlt report_bits
+    jlt check_bits
 
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
-    jif r10, report
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
-report:
+# The n counts of ones, qubit 0 first
+    ildi r2, @samples
+    ildi r0, @ones_fmt
+    ildi r1, @ones_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, @ones
+    imov r1, r12
+    ildi r2, 0                 # integers
+    ecall print_array
+
+    ildi r2, @ok_word
+    jif r10, report
+    ildi r2, @failed_word
+report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
+    ecall print_str
+    ildi r0, 1
+    isub r0, r0, r10           # exit status 1 when the check failed
+    ecall exit

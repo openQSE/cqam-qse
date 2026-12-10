@@ -21,17 +21,18 @@
 #                |+>; the target |01> gives the control a phase (phase
 #                kickback), so after H, P(|001>) = cos^2(pi/3) = 0.25
 # Each line gives the measured value and the exact one; qubit 0 is the
-# most significant bit.
+# most significant bit, and the outcomes of entg and diag, which act on
+# bits, print in binary (%b).
 #
 # qubits: 3 (fixed); runs on: simulator, qpu
 # expect: unit: P(|5>) = 0.12500 (exact 0.12500)
 # expect: perm: |0> -> |5>
-# expect: entg: |5> -> |7>
+# expect: entg: |101> -> |111> (exact |111>)
 # expect: drot, qift: |3>
 # expect: qfft: P(|4>) = 0.50000 (exact 0.50000)
 # expect: diff: P(|0>) = 0.56250 (exact 0.56250)
 # expect: grov: P(|6>) = 0.78125 (exact 0.78125)
-# expect: diag: |6>
+# expect: diag: |110> (exact |110>)
 # expect: phsh: P(|0>) = 1.00000 (exact 1.00000)
 # expect: ctlu: P(|1>) = 0.25000 (exact 0.25000)
 # expect: check: ok
@@ -55,7 +56,7 @@ unit_fmt:
 perm_fmt:
     .ascii "perm: |0> -> |%d> (exact |%d>)\n"
 entg_fmt:
-    .ascii "entg: |5> -> |%d> (exact |%d>)\n"
+    .ascii "entg: |101> -> |%b> (exact |%b>)\n"
 qift_fmt:
     .ascii "drot, qift: |%d> (exact |%d>)\n"
 qfft_fmt:
@@ -65,15 +66,17 @@ diff_fmt:
 grov_fmt:
     .ascii "grov: P(|6>) = %.5f (exact %.5f)\n"
 diag_fmt:
-    .ascii "diag: |%d> (exact |%d>)\n"
+    .ascii "diag: |%b> (exact |%b>)\n"
 phsh_fmt:
     .ascii "phsh: P(|0>) = %.5f (exact %.5f)\n"
 ctlu_fmt:
     .ascii "ctlu: P(|1>) = %.5f (exact %.5f)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -267,14 +270,16 @@ store_sign:
     call report_float
 
     ieq r9, r12, r13
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # make_shift: shift[k] = (k + r8) mod 8
 make_shift:

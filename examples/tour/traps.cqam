@@ -37,11 +37,13 @@ root_fmt:
 undefined_root_fmt:
     .ascii "sqrt(%f) = undefined\n"
 faults_fmt:
-    .ascii "%d faults\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "%{r12} faults\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv arithmetic, on_fault
@@ -63,13 +65,11 @@ divide:
 divisor_counted:
     ildi r15, 0
     idiv r4, r2, r3
-    ildi r0, @quotient_fmt
-    ildi r1, @quotient_fmt.strlen
-    jif r15, no_quotient
-    jmp print_quotient
-no_quotient:
     ildi r0, @undefined_fmt
     ildi r1, @undefined_fmt.strlen
+    jif r15, print_quotient
+    ildi r0, @quotient_fmt
+    ildi r1, @quotient_fmt.strlen
 print_quotient:
     ecall print_str
     iinc r8
@@ -87,32 +87,31 @@ root:
     iadd r13, r13, r10
     ildi r15, 0
     fsqrt f2, f1
-    ildi r0, @root_fmt
-    ildi r1, @root_fmt.strlen
-    jif r15, no_root
-    jmp print_root
-no_root:
     ildi r0, @undefined_root_fmt
     ildi r1, @undefined_root_fmt.strlen
+    jif r15, print_root
+    ildi r0, @root_fmt
+    ildi r1, @root_fmt.strlen
 print_root:
     ecall print_str
     iinc r8
     icmpi r8, @roots_of.len
     jlt root
 
-    imov r2, r12
     ildi r0, @faults_fmt
     ildi r1, @faults_fmt.strlen
     ecall print_str
     ieq r10, r12, r13
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r10, report
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r10           # exit status 1 when the check failed
+    ecall exit
 
 # The handler: record the fault and return after the faulting instruction.
 on_fault:

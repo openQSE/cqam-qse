@@ -7,9 +7,11 @@
 # of its share of 1..N. Memory in .shared is read-only outside an atomic
 # section; inside, between hatms and hatme, each thread runs in its turn,
 # in thread-ID order, and sees what the threads before it wrote. Here
-# each thread, in its turn, prints its share and adds it to the total.
-# After hmerge only thread 0 runs, and it checks the total against
-# N(N+1)(2N+1)/6.
+# each thread prints its share and, in its turn, adds it to the total.
+# What a thread prints between hfork and hmerge waits in a buffer of its
+# own, and appears at hmerge in thread order, so the lines need no
+# atomic section. After hmerge only thread 0 runs, and it checks the
+# total against N(N+1)(2N+1)/6.
 #
 # threads: any (iccfg); runs on: simulator, qpu (no quantum instructions)
 # expect: thread 0 of 4: 1..250, sum of squares 5239625
@@ -33,10 +35,12 @@ share_fmt:
     .ascii "thread %d of %d: %d..%d, sum of squares %d\n"
 total_fmt:
     .ascii "total %d (exact %d)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     hfork
@@ -60,10 +64,10 @@ squares:
     icmp r7, r5
     jle squares
 
-    hatms                      # each thread in turn, thread 0 first
     ildi r0, @share_fmt
     ildi r1, @share_fmt.strlen
     ecall print_str
+    hatms                      # each thread in turn, thread 0 first
     ildm r8, @total
     iadd r8, r8, r6
     istr r8, @total
@@ -84,11 +88,13 @@ squares:
     ildi r1, @total_fmt.strlen
     ecall print_str
     ieq r9, r2, r3
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit

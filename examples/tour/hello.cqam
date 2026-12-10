@@ -3,16 +3,18 @@
 # print calls.
 #
 # The program greets, prints the powers of two up to 2^10 from a loop,
-# spells a word one character at a time from memory, computes pi as
-# 4 atan(1), and checks that (e^(i pi/4))^8 = 1 in complex arithmetic,
-# printed exactly (%c) and rounded to three digits (%.3c).
+# in columns, spells a word one character at a time from memory, computes
+# pi as 4 atan(1), and checks that (e^(i pi/4))^8 = 1 in complex
+# arithmetic, printed exactly (%g, which takes an exponent for the tiny
+# imaginary part that rounding leaves) and to three digits (%.3c).
+# It prints its verdict, and exits with status 1 if the check failed.
 #
 # runs on: simulator, qpu (no quantum instructions)
 # expect: hello, cqam
 # expect: 2^10 = 1024
 # expect: c-q-a-m
 # expect: pi = 3.141592653589793
-# expect: (e^(i pi/4))^8 = 1 - i0.00000000000000088
+# expect: (e^(i pi/4))^8 = 1 - i8.881784197001252e-16
 # expect: rounded: 1.000 + i0.000
 # expect: check: ok
 # also: --backend mock
@@ -23,24 +25,27 @@
 greeting:
     .ascii "hello, cqam\n"
 power_fmt:
-    .ascii "2^%d = %d\n"
+    .ascii "2^%-2d = %4d\n"
 word:
     .ascii "cqam"
 pi_fmt:
     .ascii "pi = %f\n"
 z_fmt:
-    .ascii "e^(i pi/4) = %c\n(e^(i pi/4))^8 = %c\nrounded: %.3c\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "e^(i pi/4) = %{z0}\n(e^(i pi/4))^8 = %{z1:g}\nrounded: %{z1:.3}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 tolerance:
     .f64 1.0e-12
 
 .code
 # print_str prints the string at CMEM[r0] of length r1; each %d takes
 # the next integer register from r2, each %f the next float from f1,
-# each %c the next complex from z0.
+# each %c the next complex from z0, and %{z1} names its register. A
+# width pads a value to a column: %4d.
     ildi r0, @greeting
     ildi r1, @greeting.strlen
     ecall print_str
@@ -95,7 +100,6 @@ spelled:
     zmul z1, z0, z0
     zmul z1, z1, z1
     zmul z1, z1, z1
-    zmov z2, z1                # %.3c: three digits after the point
     ildi r0, @z_fmt
     ildi r1, @z_fmt.strlen
     ecall print_str
@@ -112,11 +116,16 @@ spelled:
     fadd f7, f7, f8
     fldm f9, @tolerance
     flt r7, f7, f9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+
+# %s prints the string at the address in its register: the verdict word.
+# ecall exit ends the program with the status in r0, for a script to read.
+    ildi r2, @ok_word
     jif r7, report
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r7            # exit status 1 when the check failed
+    ecall exit

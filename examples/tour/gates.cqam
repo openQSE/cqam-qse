@@ -22,14 +22,14 @@
 # outcomes while the circuit runs, which a QPU without mid-circuit
 # feedback cannot do: there they read 0, fixed by postselection, and the
 # rows after it estimate from shots)
-# expect: qflip 0b011 = perm k xor 6: echo 1.00000
-# expect: qflip 0b011 = perm k xor 3: echo 0.
-# expect: qcnot 0 -> 2 = perm: echo 1.00000
-# expect: qswap 0, 2 = perm: echo 1.00000
-# expect: qcz 0, 1 = diag: echo 1.00000
-# expect: qphase 0b101 = diag: echo 1.00000
-# expect: qrot z(pi/2) on 1 = diag: echo 1.00000
-# expect: qcustom shift = perm shift: echo 1.00000
+# expect: qflip 0b011 = perm k xor 6  echo 1.00000
+# expect: qflip 0b011 = perm k xor 3  echo 0.
+# expect: qcnot 0 -> 2 = perm         echo 1.00000
+# expect: qswap 0, 2 = perm           echo 1.00000
+# expect: qcz 0, 1 = diag             echo 1.00000
+# expect: qphase 0b101 = diag         echo 1.00000
+# expect: qrot z(pi/2) on 1 = diag    echo 1.00000
+# expect: qcustom shift = perm shift  echo 1.00000
 # expect: qrot y(2 pi/3) on 2: P(qubit 2 = 1) = 0.75000 (exact 0.75000)
 # expect: qmeas of a ghz state:
 # expect: qreset: P(|000>) = 1.00000
@@ -63,8 +63,8 @@ plus:                           # one qubit (|0> + |1>)/sqrt(2), for qprepsm
     .qstate 0.7071067811865476, 0.0, 0.7071067811865476, 0.0
 tolerance:
     .f64 0.03
-echo_fmt:
-    .ascii ": echo %.5f\n"
+echo_fmt:                       # the gate and kernel, then P(|000>)
+    .ascii "%-26s  echo %.5f\n"
 xor6_name:
     .ascii "qflip 0b011 = perm k xor 6"
 xor3_name:
@@ -93,10 +93,12 @@ xch_fmt:
     .ascii "qxch: q1 reads |%d>\n"
 prepr_fmt:
     .ascii "qprepr ghzs: P(|111>) = %.5f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -113,8 +115,7 @@ fail_msg:
     qflip q0, q0, r6
     ildi r6, @xor6
     qkernel perm, q0, q0, r6, r10
-    ildi r0, @xor6_name
-    ildi r1, @xor6_name.strlen
+    ildi r2, @xor6_name
     call echo_end
     call check_one
 
@@ -123,8 +124,7 @@ fail_msg:
     qflip q0, q0, r6
     ildi r6, @xor3
     qkernel perm, q0, q0, r6, r10
-    ildi r0, @xor3_name
-    ildi r1, @xor3_name.strlen
+    ildi r2, @xor3_name
     call echo_end              # not counted: it should fail
 
     call echo_start
@@ -132,8 +132,7 @@ fail_msg:
     qcnot q0, q0, r10, r6      # control qubit 0, target qubit 2
     ildi r6, @cnot02
     qkernel perm, q0, q0, r6, r10
-    ildi r0, @cnot_name
-    ildi r1, @cnot_name.strlen
+    ildi r2, @cnot_name
     call echo_end
     call check_one
 
@@ -142,8 +141,7 @@ fail_msg:
     qswap q0, q0, r10, r6
     ildi r6, @swap02
     qkernel perm, q0, q0, r6, r10
-    ildi r0, @swap_name
-    ildi r1, @swap_name.strlen
+    ildi r2, @swap_name
     call echo_end
     call check_one
 
@@ -153,8 +151,7 @@ fail_msg:
     ildi r6, @cz01
     ildi r7, @cz01.len
     qkernel diag, q0, q0, r6, r7
-    ildi r0, @cz_name
-    ildi r1, @cz_name.strlen
+    ildi r2, @cz_name
     call echo_end
     call check_one
 
@@ -164,8 +161,7 @@ fail_msg:
     ildi r6, @z02
     ildi r7, @z02.len
     qkernel diag, q0, q0, r6, r7
-    ildi r0, @z_name
-    ildi r1, @z_name.strlen
+    ildi r2, @z_name
     call echo_end
     call check_one
 
@@ -199,8 +195,7 @@ rz_next:
     ildi r6, @rz_inverse
     ildi r7, @rz_inverse.len
     qkernel diag, q0, q0, r6, r7
-    ildi r0, @rz_name
-    ildi r1, @rz_name.strlen
+    ildi r2, @rz_name
     call echo_end
     call check_one
 
@@ -226,8 +221,7 @@ custom_loop:
     qcustom q0, q0, r6, r7
     ildi r6, @back1
     qkernel perm, q0, q0, r6, r10
-    ildi r0, @custom_name
-    ildi r1, @custom_name.strlen
+    ildi r2, @custom_name
     call echo_end
     call check_one
 
@@ -329,14 +323,16 @@ custom_loop:
     call check_float
 
     ieq r9, r12, r13
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # echo_start: q0 = H on every qubit, then drot(1): phase e^(i k) on |k>
 echo_start:
@@ -347,10 +343,9 @@ echo_start:
     qkernelf drot, q0, q0, f8, f9
     ret
 
-# echo_end: undo echo_start, print the name at r0 (length r1) and P(|000>)
-# in f1, which is 1 when the gate and the kernel undid each other
+# echo_end: undo echo_start, print the name at r2 and P(|000>) in f1,
+# which is 1 when the gate and the kernel undid each other
 echo_end:
-    ecall print_str
     fldi f8, -1
     qkernelf drot, q0, q0, f8, f9
     qhadm q0, q0, r14

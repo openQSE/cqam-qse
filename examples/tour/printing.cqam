@@ -5,7 +5,10 @@
 # probability p_i = 0.4, 0.2, 0.1, so the eight outcomes have different
 # probabilities. Then:
 #   qobserve dist    h0 = the distribution: print_hist by probability,
-#                    as bars, by state, and its top 3;
+#                    as bars, by state, and its top 3; mode 5 sets it
+#                    beside h3, a second observation of the same state:
+#                    the two agree exactly, or with --shots differ by
+#                    the shot noise, their total variation distance;
 #   qobserve prob    h1 = P(|000>), a float;
 #   qobserve sample  h2 = one outcome, an integer;
 #   hreduce          the mode, mean and variance of h0, against their
@@ -19,6 +22,8 @@
 # expect: |000> : 0.432000
 # expect: |100> : 0.288000
 # expect: H0 (exact, top 3 of 8):
+# expect: H0 (exact) vs H3 (exact), 8 outcomes:
+# expect: total variation distance: 0.000000
 # expect: P(|000>) = 0.4320
 # expect: H2: |
 # expect: mode 0
@@ -35,9 +40,9 @@ p_one:                          # P(qubit i = 1)
 amplitudes:                     # per qubit: re, im of the |0> and |1> amplitudes
     .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 title_fmt:
-    .ascii "-- print_hist mode %d --\n"
+    .ascii "-- print_hist mode %{r9} --\n"
 prob_fmt:
-    .ascii "P(|000>) = %.4f\n"
+    .ascii "P(|000>) = %{f12:.4}\n"
 stats_fmt:
     .ascii "mode %d\nmean %.4f\nvariance %.4f\n"
 exact_p000:
@@ -48,10 +53,12 @@ exact_mean:
     .f64 2.1
 tolerance_mean:
     .f64 0.3
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
 # --- Qubit i gets amplitudes (sqrt(1 - p_i), sqrt(p_i)) ---
@@ -83,7 +90,6 @@ amp_loop:
     qobserve h0, q0, dist
     ildi r9, 0                 # r9 = mode
 show:
-    imov r2, r9
     ildi r0, @title_fmt
     ildi r1, @title_fmt.strlen
     ecall print_str
@@ -95,16 +101,28 @@ show:
     icmpi r9, 4
     jlt show
 
+# --- Mode 5: h0 beside h3 (r2), a second observation of the state ---
+    qprep q0, zero
+    qprepsm q0, r7, r8
+    qobserve h3, q0, dist
+    ildi r9, 5
+    ildi r0, @title_fmt
+    ildi r1, @title_fmt.strlen
+    ecall print_str
+    ildi r0, 0
+    ildi r1, 5
+    ildi r2, 3
+    ecall print_hist
+
 # --- One probability, and one sample ---
     ildi r10, 0                # basis state |000>
     qprep q0, zero
     qprepsm q0, r7, r8
     qobserve h1, q0, prob, r10
-    hreduce realp, h1, f1
+    hreduce realp, h1, f12     # f12 = P(|000>)
     ildi r0, @prob_fmt
     ildi r1, @prob_fmt.strlen
     ecall print_str
-    fmov f12, f1               # f12 = P(|000>), for the check
 
     qprep q0, zero
     qprepsm q0, r7, r8
@@ -135,14 +153,16 @@ show:
     fldm f15, @tolerance_mean
     call within
     iand r10, r10, r11
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r10, report
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r10           # exit status 1 when the check failed
+    ecall exit
 
 # within: r11 = 1 if |f13 - f14| < f15, else 0
 within:

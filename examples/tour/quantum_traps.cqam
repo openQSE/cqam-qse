@@ -29,19 +29,21 @@
 
 .data
 trace_fmt:
-    .ascii "qptrace: the trap fired; purity below the threshold (traps %d)\n"
+    .ascii "qptrace: the trap fired; purity below the threshold (traps %{r12})\n"
 no_trace_fmt:
     .ascii "qptrace: no trap\n"
 noise_fmt:
-    .ascii "noise: the trap fired in layer %d (two CNOTs per layer)\n"
+    .ascii "noise: the trap fired in layer %{r14} (two CNOTs per layer)\n"
 no_noise_fmt:
     .ascii "noise: no trap in %d layers (run with --noise trapped-ion)\n"
 bell_fmt:
-    .ascii "rerun with %d layers: P(|00>) + P(|11>) = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "rerun with %{r14} layers: P(|00>) + P(|11>) = %{f9:.4}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, on_decay
@@ -54,7 +56,6 @@ fail_msg:
     qprep q0, bell
     qptrace q1, q0, r11        # keep 1 qubit: q1 = I/2 (q0 is consumed)
     qobserve h0, q1
-    imov r2, r12
     ildi r0, @trace_fmt
     ildi r1, @trace_fmt.strlen
     jif r15, report_trace
@@ -83,7 +84,6 @@ layer:
     jmp finish
 decayed:
     qobserve h0, q0
-    imov r2, r14
     ildi r0, @noise_fmt
     ildi r1, @noise_fmt.strlen
     ecall print_str
@@ -104,26 +104,26 @@ rerun_done:
     qobserve h0, q0
     ildi r9, @parity
     hreduce expct, h0, f9      # sum_k parity[k] p_k, the table at CMEM[r9]
-    fmov f1, f9
-    imov r2, r14
     ildi r0, @bell_fmt
     ildi r1, @bell_fmt.strlen
     ecall print_str
     fldi f2, 9
     fldi f3, 10
     fdiv f2, f2, f3
-    fgt r9, f1, f2             # still above 0.9
+    fgt r9, f9, f2             # still above 0.9
     iand r13, r13, r9
 
 finish:
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r13, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r13           # exit status 1 when the check failed
+    ecall exit
 
 # on_decay: the purity of the register just left fell below the threshold
 on_decay:

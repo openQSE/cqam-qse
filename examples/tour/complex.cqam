@@ -3,7 +3,8 @@
 # amplitudes.
 #
 # The signal x_k = e^(i w k) + 0.5 e^(i 5 w k), w = 2 pi/8, k = 0..7, has
-# two frequencies. The program computes its discrete Fourier transform
+# two frequencies. The program prints it (print_array, kind 2: complex
+# numbers), then computes its discrete Fourier transform
 #   X_j = sum_k x_k e^(-i w j k)
 # classically, in complex registers, and its power spectrum
 # |X_j|^2 / sum |X|^2: 0.8 at j = 1, 0.2 at j = 5, 0 elsewhere.
@@ -18,7 +19,7 @@
 # magni |x|, phase its argument (0 for x >= 0) and imagp 0.
 #
 # qubits: 3 (fixed); runs on: simulator (a QPU cannot load arbitrary amplitudes)
-# expect: x_1 = 0.354 + i0.354
+# expect: x = [1.50 + i0.00, 0.35 + i0.35, 0.00 + i1.50, -0.35 + i0.35, -1.50 + i0.00, -0.35 - i0.35, 0.00 - i1.50, 0.35 - i0.35]
 # expect: j = 1: classical 0.8000, quantum 0.8000
 # expect: j = 5: classical 0.2000, quantum 0.2000
 # expect: P(|1>) as x + 0i: conjz 0.80 + i0.00, negtz -0.80 + i0.00, magni 0.80, phase 0.00, imagp 0.00
@@ -33,15 +34,17 @@ power:                          # |X_j|^2 / sum |X|^2
 tolerance:
     .f64 0.03
 x_fmt:
-    .ascii "x_%d = %.3c\n"
+    .ascii "x = "
 row_fmt:
     .ascii "j = %d: classical %.4f, quantum %.4f\n"
 reduce_fmt:
     .ascii "P(|1>) as x + 0i: conjz %.2c, negtz %.2c, magni %.2f, phase %.2f, imagp %.2f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     fldi f10, 1
@@ -67,18 +70,19 @@ make_signal:
     zmul z1, z1, z13
     zadd z0, z0, z1
     zstrx z0, r5
-    icmpi r4, 1
-    jne next_sample
-    imov r2, r4                # print x_1
-    ildi r0, @x_fmt
-    ildi r1, @x_fmt.strlen
-    ecall print_str
-next_sample:
     iinc r5
     iinc r5
     iinc r4
     icmpi r4, 8
     jlt make_signal
+    ildi r0, @x_fmt
+    ildi r1, @x_fmt.strlen
+    ecall print_str
+    ildi r0, @signal
+    ildi r1, @signal.len
+    ildi r2, 2                 # complex numbers
+    ildi r3, 2                 # two digits after the point
+    ecall print_array
 
 # --- Classical DFT: X_j = sum_k x_k cis(-w j k); f13 = sum |X_j|^2 ---
     fldi f13, 0
@@ -178,14 +182,16 @@ compare:
 
     ildi r9, 8
     ieq r9, r12, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # cis: z13 = e^(i f1) = cos f1 + i sin f1
 cis:
