@@ -1,7 +1,8 @@
 # CQAM example programs
 
 Each program here does one thing a reader can name, prints what it found
-next to the exact value, and ends with `check: ok` or `check: failed`.
+next to the exact value, and ends with `check: ok`, or with `check: failed`
+and exit status 1 (`ecall exit`).
 The folders are in reading order: the tour introduces the machine, the
 protocols put a few qubits to work, the algorithms solve problems, the
 hybrid programs let measurements steer the computation, the variational

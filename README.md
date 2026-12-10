@@ -1062,7 +1062,8 @@ CLI flags override pragmas; pragmas override the config file default.
 [`examples/README.md`](examples/README.md) is the guide to the example
 programs, in reading order. Each program in its topic folders explains its
 idea in its header, prints what it found next to the exact value, and ends
-with `check: ok`; the tests run each one as its header says.
+with `check: ok` (or `check: failed` and exit status 1); the tests run each
+one as its header says.
 
 | Folder | Programs | Contents |
 |--------|----------|----------|
