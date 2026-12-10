@@ -11,14 +11,15 @@
 # 4000 shots in all, split as evenly as the thread count allows (iccfg).
 # Each thread prepares and samples its own register (qobserve in sample
 # mode, a fresh register per shot) and counts the ones in its private
-# memory. In its turn of the atomic section it prints its estimate of the
-# mean and adds its counts to the shared histogram. Each thread's mean
+# memory. It prints its estimate of the mean (what the threads print
+# comes out at hmerge, in thread order), and in its turn of the atomic
+# section adds its counts to the shared histogram. Each thread's mean
 # misses np by about its standard error, sqrt(np(1 - p)/shots); merged,
 # the shots of all the threads give an error sqrt(threads) times
 # smaller. After hmerge thread 0 prints the histogram against the
-# binomial and tests it: the mean within 4 standard errors, and
-# chi-square over the bins expected to hold 5 or more shots below its
-# mean plus 5 standard deviations.
+# binomial, a bar of percent for each bin, and tests it: the mean within
+# 4 standard errors, and chi-square over the bins expected to hold 5 or
+# more shots below its mean plus 5 standard deviations.
 #
 # threads: any (iccfg); qubits: 2..10 (iqcfg); runs on: simulator, qpu
 # expect: thread 0: 1000 shots, mean number of ones 1.7940 (exact 1.8000, standard error 0.0355)
@@ -51,19 +52,23 @@ amps:                           # qprepsm: sqrt(1 - p)|0> + sqrt(p)|1> per qubit
 counts:                         # this thread's shots with k ones
     .i64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 size_fmt:
-    .ascii "n = %d qubits, each 1 with p = 0.3; %d shots over %d threads\n"
+    .ascii "n = %{r12} qubits, each 1 with p = 0.3; %d shots over %d threads\n"
 thread_fmt:
-    .ascii "thread %d: %d shots, mean number of ones %.4f (exact %.4f, standard error %.4f)\n"
+    .ascii "thread %{r13}: %{r15} shots, mean number of ones %.4f (exact %.4f, standard error %.4f)\n"
 merged_fmt:
-    .ascii "merged, %d shots: mean %.4f (exact %.4f, standard error %.4f)\n"
+    .ascii "merged, %{r15} shots: mean %.4f (exact %.4f, standard error %.4f)\n"
 bin_fmt:
-    .ascii "  %d ones: %d shots, expected %.1f  "
+    .ascii "%{r4:3} ones: %{r3:4} shots, expected %6.1f  %{r5:.*s}\n"
+bar:                            # a bin's bar: r2 of these, its percent (under 60)
+    .ascii "############################################################"
 chi_fmt:
-    .ascii "chi-square %.2f over %d bins (about %d expected; bound %.2f)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "chi-square %{f14:.2} over %{r7} bins (about %{r7} expected; bound %{f2:.2})\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -88,6 +93,11 @@ amplitudes:
     iinc r1
     idec r2
     jnz amplitudes
+    ildi r2, @total_shots
+    iccfg r3
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
 
     hfork
     itid r13                   # k
@@ -120,13 +130,11 @@ ones:
     idec r7
     jnz shot
     call moments               # f1 = the mean, f2 = np, f3 = the standard error
-
-    hatms                      # each thread in its turn
-    imov r2, r13
-    imov r3, r15
     ildi r0, @thread_fmt
     ildi r1, @thread_fmt.strlen
     ecall print_str
+
+    hatms                      # each thread in its turn
     ildi r4, 0
 merge:
     ildi r1, @counts
@@ -149,12 +157,6 @@ merge:
 # === thread 0: the merged histogram ===
     ildi r6, 0                 # r6 = checks failed
     ildm r15, @merged_shots
-    imov r2, r12
-    imov r3, r15
-    iccfg r4
-    ildi r0, @size_fmt
-    ildi r1, @size_fmt.strlen
-    ecall print_str
     ildi r4, 0
 copy:
     ildi r1, @merged           # the merged counts into this thread's own
@@ -167,7 +169,6 @@ copy:
     icmp r4, r12
     jle copy
     call moments
-    imov r2, r15
     ildi r0, @merged_fmt
     ildi r1, @merged_fmt.strlen
     ecall print_str
@@ -201,23 +202,13 @@ bins:
     iadd r1, r1, r4
     ildx r3, r1
     fmul f1, f13, f10          # expected shots
-    imov r2, r4
+    ildi r9, 100
+    imul r2, r3, r9
+    idiv r2, r2, r15           # a bar of percent
+    ildi r5, @bar
     ildi r0, @bin_fmt
     ildi r1, @bin_fmt.strlen
     ecall print_str
-    imul r5, r3, r11
-    ildi r9, 100
-    imul r5, r5, r9
-    idiv r5, r5, r15           # a bar of percent
-bar:
-    jz bar_done
-    ildi r0, 35                # '#'
-    ecall print_char
-    idec r5
-    jmp bar
-bar_done:
-    ildi r0, 10
-    ecall print_char
     fldi f4, 5
     flt r9, f1, f4
     jif r9, bins_next          # too few expected for chi-square
@@ -245,24 +236,23 @@ bins_next:
     fldi f5, 5
     fmul f2, f2, f5
     fadd f2, f2, f4
-    fmov f1, f14
-    imov r2, r7
-    imov r3, r7
     ildi r0, @chi_fmt
     ildi r1, @chi_fmt.strlen
     ecall print_str
-    fgt r9, f1, f2
+    fgt r9, f14, f2
     iadd r6, r6, r9
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # moments: from counts[] of r15 shots: f1 = the mean number of ones,
 # f2 = np, f3 = the standard error sqrt(np(1 - p)/shots)

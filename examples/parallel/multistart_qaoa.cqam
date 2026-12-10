@@ -27,8 +27,9 @@
 # The threads split the starts (iccfg). The angles come from one
 # Park-Miller sequence, 4 numbers per start, and a thread skips ahead to
 # its starts' numbers, so the starts and their maxima are the same
-# however they are split. In its turn of the atomic section a thread
-# prints its starts and adds their maxima to the shared table; thread 0
+# however they are split. A thread prints each start as it ends (what
+# the threads print comes out at hmerge, in thread order), and in its turn
+# of the atomic section adds their maxima to the shared table; thread 0
 # then groups them. A start reaches the best maximum found with some
 # probability q, so k starts in parallel all miss it with probability
 # (1 - q)^k: the number of starts to run follows from the landscape.
@@ -48,8 +49,8 @@
 # qubits: 4..8 (iqcfg); threads: any (iccfg) up to 6 qubits; runs on: simulator
 # expect: a graph on 5 vertices with 6 edges: (0,2) (0,3) (1,2) (1,3) (2,3) (3,4)
 # expect: maximum cut, over all 32 partitions: 5 edges; a random partition cuts 3.00 on average
-# expect: start 0 (thread 0): <C> = 2.9957, climbed to 4.264467 in 12 steps
-# expect: start 4 (thread 1): <C> = 2.8384, climbed to 3.670655 in 17 steps
+# expect: start  0 (thread 0): <C> = 2.9957, climbed to 4.264467 in 12 steps
+# expect: start  4 (thread 1): <C> = 2.8384, climbed to 3.670655 in 17 steps
 # expect: <C> = 4.264467 (starts reaching it: 4)
 # expect: <C> = 3.670655 (starts reaching it: 2)
 # expect: a start reaches the best with probability about 4/12; k starts all miss it with probability 0.6667 for k = 1, 0.1975 for 4, 0.0077 for 12
@@ -177,31 +178,33 @@ best_count:                     # the starts that reached the best
 sorted:                         # the maxima, highest first
     .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 graph_fmt:
-    .ascii "a graph on %d vertices with %d edges:"
+    .ascii "a graph on %{r12} vertices with %d edges:"
 edge_fmt:
     .ascii " (%d,%d)"
 cut_fmt:
-    .ascii "maximum cut, over all %d partitions: %d edges; a random partition cuts %.2f on average\n"
+    .ascii "maximum cut, over all %{r14} partitions: %d edges; a random partition cuts %.2f on average\n"
 starts_fmt:
     .ascii "%d starts at depth 2, split over %d threads:\n"
 start_fmt:
-    .ascii "  start %d (thread %d): <C> = %.4f, climbed to %.6f in %d steps\n"
+    .ascii "  start %2d (thread %d): <C> = %.4f, climbed to %.6f in %d steps\n"
 nomax_fmt:
-    .ascii "  start %d stopped short of a maximum\n"
+    .ascii "start %{r6} stopped short of a maximum\n"
 maxima_fmt:
     .ascii "the maxima the starts reached:\n"
 group_fmt:
     .ascii "  <C> = %.6f (starts reaching it: %d)\n"
 odds_fmt:
-    .ascii "a start reaches the best with probability about %d/%d; k starts all miss it with probability %.4f for k = 1, %.4f for 4, %.4f for 12\n"
+    .ascii "a start reaches the best with probability about %d/%d; k starts all miss it with probability %{f4:.4} for k = 1, %{f2:.4} for 4, %{f3:.4} for 12\n"
 best_fmt:
-    .ascii "the best, from start %d: <C> = %.6f, %.4f of the maximum cut; measured again: %.6f\n"
+    .ascii "the best, from start %d: <C> = %{f3:.6}, %{f2:.4} of the maximum cut; measured again: %{f1:.6}\n"
 angles_fmt:
     .ascii "  at g1 = %.4f, b1 = %.4f, g2 = %.4f, b2 = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -220,8 +223,7 @@ size:
     call graph
     call values
     call setup
-    imov r2, r14
-    ildm r3, @max_cut
+    ildm r2, @max_cut
     ildm r9, @edge_count
     cvtif f1, r9
     fldi f2, 2
@@ -241,11 +243,13 @@ size:
     call report
     hatme
     hmerge
-    call summary
-    halt
+    call summary                # r9 = 1 when every check passed
+    ildi r0, 1
+    isub r0, r0, r9             # exit status 1 when the check failed
+    ecall exit
 
 # climb_share: starts k S/T to (k + 1) S/T - 1 of thread k of T, after
-# skipping the numbers of the starts before them
+# skipping the numbers of the starts before them, each printed as it ends
 climb_share:
     itid r2
     iccfg r3
@@ -275,9 +279,16 @@ climb_start:
     call start_angles
     call climb
     call record
-    ildm r9, @cur
-    iinc r9
-    istr r9, @cur
+    ildm r2, @cur
+    itid r3
+    fldm f1, @e_start
+    fldm f2, @e_cur
+    ildm r4, @steps
+    ildi r0, @start_fmt
+    ildi r1, @start_fmt.strlen
+    ecall print_str
+    iinc r2
+    istr r2, @cur
     jmp climb_start
 climb_share_done:
     ret
@@ -740,21 +751,15 @@ phases_k:
     jlt phases_k
     ret
 
-# record: the start's <C> before and after, its steps, whether it reached
-# a maximum, and its angles, at results + 8 cur
+# record: the start's <C> at its end, whether it reached a maximum, and
+# its angles, at results + 8 cur
 record:
     ildm r1, @cur
     ishl r1, r1, 3
     ildi r9, @results
     iadd r1, r1, r9
-    fldm f1, @e_start
-    fstrx f1, r1
-    iinc r1
     fldm f1, @e_cur
     fstrx f1, r1
-    iinc r1
-    ildm r9, @steps
-    istrx r9, r1
     iinc r1
     ildm r9, @converged
     istrx r9, r1
@@ -770,7 +775,7 @@ record_angle:
     jnz record_angle
     ret
 
-# report, in this thread's turn: its starts, their maxima into the shared
+# report, in this thread's turn: its starts' maxima into the shared
 # table, the best into the shared best (where higher: the threads come in
 # start order, so a tie keeps the first start)
 report:
@@ -782,28 +787,16 @@ report_start:
     ishl r7, r6, 3
     ildi r9, @results
     iadd r7, r7, r9             # r7 = the start's record
-    fldx f1, r7
-    iinc r9, r7
-    fldx f2, r9
-    iinc r9
-    ildx r4, r9
-    imov r2, r6
-    itid r3
-    ildi r0, @start_fmt
-    ildi r1, @start_fmt.strlen
-    ecall print_str
+    fldx f2, r7
     ildi r9, @finals
     iadd r9, r9, r6
     fstrx f2, r9
     iinc r9, r7
-    iinc r9
-    iinc r9
     ildx r5, r9                 # reached a maximum?
     jif r5, report_best
-    imov r2, r6
     ildi r0, @nomax_fmt
     ildi r1, @nomax_fmt.strlen
-    ecall print_str
+    ecall eprint_str
     ildm r9, @bad
     iinc r9
     istr r9, @bad
@@ -816,8 +809,6 @@ report_best:
     fstr f2, @best
     istr r6, @best_start
     iinc r1, r7
-    iinc r1
-    iinc r1
     iinc r1                     # the angles
     ildi r2, @best_angles
     ildi r3, 4
@@ -835,7 +826,7 @@ report_done:
     ret
 
 # summary, thread 0: the maxima grouped, the odds of missing the best,
-# the best measured again, and the checks
+# the best measured again, and the verdict: r9 = 1 when every check passed
 summary:
     ildi r6, 0                  # r6 = checks failed
     ildm r9, @bad
@@ -940,7 +931,6 @@ summary_odds:
     cvtif f5, r3
     fdiv f4, f4, f5
     fsub f4, f15, f4            # one start misses: 1 - m/S
-    fmov f1, f4
     fmul f2, f4, f4
     fmul f2, f2, f2             # 4 starts
     fmul f3, f2, f2
@@ -962,17 +952,16 @@ summary_angles:
     call unshift
     ildi r1, @theta
     call build
-    call energy
-    fmov f3, f1
-    fldm f1, @best
+    call energy                 # f1 = <C> measured again
+    fldm f3, @best
     ildm r9, @max_cut
     cvtif f2, r9
-    fdiv f2, f1, f2
+    fdiv f2, f3, f2
     ildm r2, @best_start
     ildi r0, @best_fmt
     ildi r1, @best_fmt.strlen
     ecall print_str
-    fsub f4, f3, f1
+    fsub f4, f1, f3
     fmul f4, f4, f4
     fsqrt f4, f4
     fldi f5, 1
@@ -997,12 +986,12 @@ tolerance:
     ecall print_str
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, summary_done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 summary_done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
     ret
 
@@ -1043,8 +1032,7 @@ graph_next_i:
     iinc r2
     icmp r2, r12
     jlt graph_i
-    imov r2, r12
-    ildm r3, @edge_count
+    ildm r2, @edge_count
     ildi r0, @graph_fmt
     ildi r1, @graph_fmt.strlen
     ecall print_str

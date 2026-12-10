@@ -210,40 +210,34 @@ e_plus:
     .f64 0
 theta:
     .f64 0
-re_hf:                          # the bond lengths and energies at the minima
-    .f64 0
-emin_hf:
-    .f64 0
-re:
-    .f64 0
-emin:
-    .f64 0
 atom_fmt:
     .ascii "H2 in STO-3G; a hydrogen atom: E_H = %.6f hartree, two: %.6f\n"
 coarse_fmt:
     .ascii "coarse scan: %d bond lengths from 0.25 to 4.00 A; threads: %d\n"
 fine_fmt:
-    .ascii "fine scan: %d bond lengths from %.2f to %.2f A\n"
+    .ascii "fine scan: %d bond lengths from %{f2:.2} to %{f1:.2} A\n"
 thread_fmt:
-    .ascii "  thread %d: %.2f to %.2f A, lowest E = %.6f at %.2f A\n"
+    .ascii "  thread %d: %{f5:.2} to %{f6:.2} A, lowest E = %{f3:.6} at %{f1:.2} A\n"
 head_fmt:
     .ascii "  R (A)  E_HF       E          E - E_HF   P(u^2)\n"
 row_fmt:
     .ascii "  %.2f   %.6f  %.6f  %.6f  %.4f\n"
 hf_fmt:
-    .ascii "Hartree-Fock: bond length %.4f A = %.4f bohr (Szabo and Ostlund: 1.346), E = %.6f\n"
+    .ascii "Hartree-Fock: bond length %{f1:.4} A = %{f3:.4} bohr (Szabo and Ostlund: 1.346), E = %{f2:.6}\n"
 ci_fmt:
-    .ascii "correlated:   bond length %.4f A = %.4f bohr (1.389; experiment 1.401), E = %.6f\n"
+    .ascii "correlated:   bond length %{f1:.4} A = %{f3:.4} bohr (1.389; experiment 1.401), E = %{f2:.6}\n"
 de_fmt:
     .ascii "dissociation energy 2 E_H - E = %.6f hartree = %.3f eV (experiment 4.75)\n"
 far_fmt:
-    .ascii "at 4.00 A: E - 2 E_H = %.6f, E_HF - 2 E_H = %.6f, P(u^2) = %.4f\n"
+    .ascii "at 4.00 A: E - 2 E_H = %.2e, E_HF - 2 E_H = %.6f, P(u^2) = %.4f\n"
 err_fmt:
-    .ascii "largest |measured minimum - exact eigenvalue|: %.12f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "largest |measured minimum - exact eigenvalue|: %.2e\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -298,10 +292,8 @@ fail_msg:
     istr r9, @shared_rows
     istr r11, @scan
     idec r1, r2
-    call length
-    fmov f2, f1
-    fldm f1, @first
-    ildi r2, @fine_count
+    call length                 # f1 = the last R
+    fldm f2, @first
     ildi r0, @fine_fmt
     ildi r1, @fine_fmt.strlen
     ecall print_str
@@ -316,27 +308,19 @@ fail_msg:
     ildi r6, 0                  # r6 = checks failed
     ildm r1, @best_hi1
     ildi r2, 0                  # column E_HF
-    call vertex
-    fstr f1, @re_hf
-    fstr f2, @emin_hf
-    ildm r1, @best_i1
-    ildi r2, 1                  # column E
-    call vertex
-    fstr f1, @re
-    fstr f2, @emin
-    fldm f1, @re_hf
+    call vertex                 # f1 = R (A), f2 = E
     fldm f3, @bohr
-    fdiv f2, f1, f3
-    fldm f3, @emin_hf
+    fdiv f3, f1, f3             # R in bohr
     ildi r0, @hf_fmt
     ildi r1, @hf_fmt.strlen
     ecall print_str
     fldm f4, @lit_hf
     call near                   # within 0.002 bohr
-    fldm f1, @re
+    ildm r1, @best_i1
+    ildi r2, 1                  # column E
+    call vertex
     fldm f3, @bohr
-    fdiv f2, f1, f3
-    fldm f3, @emin
+    fdiv f3, f1, f3
     ildi r0, @ci_fmt
     ildi r1, @ci_fmt.strlen
     ecall print_str
@@ -344,7 +328,6 @@ fail_msg:
     call near
     fldm f1, @e_h
     fadd f1, f1, f1
-    fldm f2, @emin
     fsub f1, f1, f2             # 2 E_H - E
     fldm f2, @hartree_ev
     fmul f2, f2, f1
@@ -401,18 +384,20 @@ tolerance:
     iadd r6, r6, r9             # every minimum exact to 1e-9
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9             # exit status 1 when the check failed
+    ecall exit
 
-# near: a failure unless |R_e (bohr, f2) - f4| < 0.002
+# near: a failure unless |R_e (bohr, f3) - f4| < 0.002
 near:
-    fsub f4, f2, f4
+    fsub f4, f3, f4
     fmul f4, f4, f4
     fsqrt f4, f4
     fldi f5, 2
@@ -505,9 +490,6 @@ merge:
     fmov f6, f1
     ildm r1, @my_i
     call length
-    fmov f4, f1
-    fmov f1, f5
-    fmov f2, f6
     fldm f3, @my_e
     itid r2
     ildi r0, @thread_fmt
