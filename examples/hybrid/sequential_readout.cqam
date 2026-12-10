@@ -33,7 +33,7 @@
 # expect: P(1) = 0.3 (H0) or 0.5 (H1); with the readout errors, q0 = 0.3010, q1 = 0.4950; bounds A = 19, B = 1/19
 # expect: batch 1: mean shots 36.7, mean round trips 36.7; P(H1 | H0) = 0.060, P(H0 | H1) = 0.040
 # expect: batch 4: mean shots 41.1, mean round trips 10.3; P(H1 | H0) = 0.035, P(H0 | H1) = 0.030
-# expect: batch 8: mean shots 43.9, mean round trips 5.5; P(H1 | H0) = 0.020, P(H0 | H1) = 0.020
+# expect: batch 8: mean shots 43.9, mean round trips  5.5; P(H1 | H0) = 0.020, P(H0 | H1) = 0.020
 # expect: check: ok
 # args: --noise superconducting --noise-method trajectory
 #! qubits 8
@@ -52,13 +52,15 @@ alpha:
 batches:
     .i64 1, 4, 8
 head_fmt:
-    .ascii "P(1) = 0.3 (H0) or 0.5 (H1); with the readout errors, q0 = %.4f, q1 = %.4f; bounds A = 19, B = 1/19\n"
+    .ascii "P(1) = 0.3 (H0) or 0.5 (H1); with the readout errors, q0 = %{f10:.4}, q1 = %{f11:.4}; bounds A = 19, B = 1/19\n"
 row_fmt:
-    .ascii "batch %d: mean shots %.1f, mean round trips %.1f; P(H1 | H0) = %.3f, P(H0 | H1) = %.3f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "batch %{r12}: mean shots %4.1f, mean round trips %4.1f; P(H1 | H0) = %{f5:.3}, P(H0 | H1) = %{f6:.3}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, noisy
@@ -77,8 +79,6 @@ fail_msg:
     fsub f1, f0, f11
     fsub f2, f0, f10
     fdiv f13, f1, f2           # for a 0
-    fmov f1, f10
-    fmov f2, f11
     ildi r0, @head_fmt
     ildi r1, @head_fmt.strlen
     ecall print_str
@@ -127,9 +127,6 @@ tested:
     cvtif f0, r9
     fdiv f1, f7, f0
     fdiv f2, f8, f0
-    fmov f3, f5
-    fmov f4, f6
-    imov r2, r12
     ildi r0, @row_fmt
     ildi r1, @row_fmt.strlen
     ecall print_str
@@ -139,14 +136,16 @@ tested:
 
     ildi r9, 6                 # two error rates for each of three designs
     ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # observed: f1 = q = p (1 - e10) + (1 - p) e01 for p = f0.
 observed:

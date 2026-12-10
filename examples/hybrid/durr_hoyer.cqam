@@ -51,21 +51,23 @@ trace:                          # 1: print each improvement
 left:                           # runs to go
     .i64 0
 size_fmt:
-    .ascii "N = %d (%d qubits), f(x) = 40503 (x + 1) mod 65536; classically, %d evaluations find the minimum f(%d) = %d\n"
+    .ascii "N = %{r14} (%{r12} qubits), f(x) = 40503 (x + 1) mod 65536; classically, %{r14} evaluations find the minimum f(%{r13}) = %d\n"
 start_fmt:
-    .ascii "one run: start at x = %d, y = f(x) = %d\n"
+    .ascii "one run: start at x = %{r8}, y = f(x) = %d\n"
 step_fmt:
-    .ascii "  improvement %d: f(%d) = %d, found after %d iterations\n"
+    .ascii "  improvement %{r15}: f(%{r8}) = %{r3}, found after %{r2} iterations\n"
 end_fmt:
-    .ascii "  nothing smaller after %d more iterations: f(%d) = %d is the minimum, after %d iterations in all\n"
+    .ascii "  nothing smaller after %d more iterations: f(%{r8}) = %d is the minimum, after %d iterations in all\n"
 runs_fmt:
     .ascii "%d runs: %d found the minimum\n"
 mean_fmt:
     .ascii "  on average %.2f improvements (H(N-1) - 1 + 1/N = %.2f) and %.2f iterations = %.2f sqrt(N)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -103,17 +105,12 @@ values_next:
     iinc r4
     icmp r4, r14
     jlt values_x
-    imov r2, r14
-    imov r3, r12
-    imov r4, r14
-    imov r5, r13
     ildi r9, @values
     iadd r9, r9, r13
-    ildx r6, r9
+    ildx r2, r9                # the minimum
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
-    ildi r6, 0
 
 # === one run, traced ===
     call minimum
@@ -189,14 +186,16 @@ harmonic_done:
     iadd r6, r6, r9
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # minimum: Durr-Hoyer from a random start; r8 = the x found, r15 = the
 # improvements, f12 = the iterations
@@ -210,10 +209,9 @@ minimum:
     jif r9, minimum_start
     jmp minimum_round
 minimum_start:
-    imov r2, r8
-    ildi r3, @values
-    iadd r3, r3, r8
-    ildx r3, r3
+    ildi r2, @values
+    iadd r2, r2, r8
+    ildx r2, r2
     ildi r0, @start_fmt
     ildi r1, @start_fmt.strlen
     ecall print_str
@@ -229,9 +227,8 @@ minimum_round:
 minimum_end:
     ildi r3, @values
     iadd r3, r3, r8
-    ildx r4, r3
-    imov r3, r8
-    cvtfi r5, f12
+    ildx r3, r3
+    cvtfi r4, f12
     ildi r0, @end_fmt
     ildi r1, @end_fmt.strlen
     ecall print_str
@@ -243,12 +240,9 @@ minimum_better:
     jif r9, minimum_step
     jmp minimum_round
 minimum_step:
-    imov r5, r2
-    imov r3, r8
-    ildi r4, @values
-    iadd r4, r4, r8
-    ildx r4, r4
-    imov r2, r15
+    ildi r3, @values
+    iadd r3, r3, r8
+    ildx r3, r3
     ildi r0, @step_fmt
     ildi r1, @step_fmt.strlen
     ecall print_str

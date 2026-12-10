@@ -58,18 +58,20 @@ tolerance:
     .f64 1e-9
 kept_tolerance:                 # on the kept fraction: on a QPU it is a shot estimate
     .f64 1e-3                   #   (squared: 0.03, three standard errors at 1000 shots)
-head_fmt:
-    .ascii "t = %d T gates in U = (T H)^%d; reaction depth %d\n"
+head_fmt:                       # reaction depth t: one per T, H between them
+    .ascii "t = %{r13} T gates in U = (T H)^%{r13}; reaction depth %{r13}\n"
 feedback_fmt:
-    .ascii "feedback: 2 qubits, %d two-qubit gates, %d reactions, %d of them an S; P(data reads 0) = %.4f\n"
+    .ascii "feedback: 2 qubits, %{r13} two-qubit gates, %{r13} reactions, %{r8} of them an S; P(data reads 0) = %.4f\n"
 deferred_fmt:
-    .ascii "deferred: %d qubits, %d two-qubit gates (%d controlled-S); P(data reads 0) = %.4f\n"
+    .ascii "deferred: %{r12} qubits, %d two-qubit gates (%{r13} controlled-S); P(data reads 0) = %.4f\n"
 post_fmt:
-    .ascii "postselection: %d qubits, %d two-qubit gates; kept %.4f (2^-%d = %.4f); P(data reads 0 | kept) = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "postselection: %{r12} qubits, %{r13} two-qubit gates; kept %{f5:.4} (2^-%{r13} = %{f2:.4}); P(data reads 0 | kept) = %{f1:.4}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 factory:                        # the t ancillas' magic states (filled in)
     .f64 0
 
@@ -87,9 +89,6 @@ factory:                        # the t ancillas' magic states (filled in)
     ildi r9, 0                 # r9 = tiers that passed
 
     call fill_factory          # r15 = the data qubit's mask
-    imov r2, r13
-    imov r3, r13
-    imov r4, r13               # reaction depth: one per T, H between them
     ildi r0, @head_fmt
     ildi r1, @head_fmt.strlen
     ecall print_str
@@ -121,9 +120,6 @@ fb_reset:
     qobserve h0, q0, prob, r10 # P(ancilla 0, data 0); the ancilla is reset
     hreduce realp, h0, f1
     call passed
-    imov r2, r13
-    imov r3, r13
-    imov r4, r8
     ildi r0, @feedback_fmt
     ildi r1, @feedback_fmt.strlen
     ecall print_str
@@ -133,9 +129,7 @@ fb_reset:
     call circuit
     call data_zero
     call passed
-    imov r2, r12
-    iadd r3, r13, r13
-    imov r4, r13
+    iadd r2, r13, r13          # 2t two-qubit gates
     ildi r0, @deferred_fmt
     ildi r1, @deferred_fmt.strlen
     ecall print_str
@@ -151,8 +145,7 @@ fb_reset:
     qobserve h0, q0, prob, r11
     hreduce realp, h0, f5      # P(every ancilla reads 0, data reads 1)
     fadd f5, f5, f6            # kept: P(every ancilla reads 0)
-    fdiv f3, f6, f5            # P(data reads 0 | kept)
-    fmov f1, f3
+    fdiv f1, f6, f5            # P(data reads 0 | kept)
     call passed
     fldi f2, 1                 # 2^-t
     fldi f4, 2
@@ -167,24 +160,22 @@ halve:
     fldm f7, @kept_tolerance
     flt r7, f4, f7
     iadd r9, r9, r7
-    fmov f1, f5
-    imov r2, r12
-    imov r3, r13
-    imov r4, r13
     ildi r0, @post_fmt
     ildi r1, @post_fmt.strlen
     ecall print_str
 
     ildi r7, 4                 # three tiers and the kept fraction
     ieq r7, r9, r7
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r7, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r7            # exit status 1 when the check failed
+    ecall exit
 
 # fill_factory: t copies of the magic state at @factory; r15 = 1 << t,
 # the data qubit's mask.

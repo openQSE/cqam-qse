@@ -48,17 +48,19 @@ counts:                         # the numbers of solutions searched for
 growth:                         # m grows by 6/5 a round
     .f64 1.2
 size_fmt:
-    .ascii "N = %d (%d qubits); x is marked if (37 x + 11) mod N < M; %d searches for each M\n"
+    .ascii "N = %{r14} (%{r12} qubits); x is marked if (37 x + 11) mod N < M; %d searches for each M\n"
 found_fmt:
-    .ascii "M = %d: %d of %d searches found a solution, after %.2f iterations and %.2f measurements on average\n"
+    .ascii "M = %{r15}: %d of %d searches found a solution, after %.2f iterations and %.2f measurements on average\n"
 compare_fmt:
-    .ascii "       bound 9 sqrt(N/M) = %.2f; knowing M, Grover needs %d iterations; guessing, %.2f tries on average\n"
+    .ascii "       bound 9 sqrt(N/M) = %{f11:.2}; knowing M, Grover needs %d iterations; guessing, %{f2:.2} tries on average\n"
 none_fmt:
     .ascii "M = 0: no solution found after %d iterations in %d rounds, the last 16 at m = sqrt(N)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -73,9 +75,7 @@ size:
     jnz size                   # N = 2^n
     cvtif f14, r14
     fsqrt f14, f14             # the cap on m, sqrt(N)
-    imov r2, r14
-    imov r3, r12
-    ildi r4, @searches
+    ildi r2, @searches
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -107,25 +107,23 @@ each_search:
     cvtif f4, r9
     fdiv f1, f12, f4
     fdiv f2, f10, f4
-    imov r2, r15
-    cvtfi r3, f15
-    ildi r4, @searches
+    cvtfi r2, f15
+    ildi r3, @searches
     ildi r0, @found_fmt
     ildi r1, @found_fmt.strlen
     ecall print_str
-    ieq r9, r3, r4
+    ieq r9, r2, r3
     ieq r9, r9, r10
     iadd r6, r6, r9            # every search found one
-    fmov f11, f1               # the average cost
 
     cvtif f4, r14
     cvtif f5, r15
-    fdiv f1, f4, f5
-    fsqrt f1, f1
+    fdiv f11, f4, f5
+    fsqrt f11, f11
     fldi f6, 9
-    fmul f1, f1, f6            # 9 sqrt(N/M)
-    fgt r9, f11, f1
-    iadd r6, r6, r9            # the average within it
+    fmul f11, f11, f6          # 9 sqrt(N/M)
+    fgt r9, f1, f11
+    iadd r6, r6, r9            # the average cost within it
     fsub f6, f4, f5
     fsqrt f6, f6
     fsqrt f7, f5
@@ -158,14 +156,16 @@ next_m:
     jlt each_m
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # tables: the oracle's diagonal and the marked flags for M = r15
 tables:

@@ -32,7 +32,7 @@
 # qubits: 3 (fixed: two ancillas and the target); runs on: simulator
 # expect: attempt 1: ancillas 00: Rz(theta) applied, cos theta = 3/5
 # expect: <X> = 0.6000; cos theta = 0.6000
-# expect: k = 6 (attempts: 8): k theta = 318.78 degrees (mod 360); P(|0>) = 1.0000
+# expect: k = 6 (attempts:  8): k theta = 318.78 degrees (mod 360); P(|0>) = 1.0000
 # expect: 1000 gates in 1585 attempts, 1.5850 a gate; 8/5 = 1.6
 # expect: a = 1 attempts: 630 gates, 0.6300; (5/8)(3/8)^(a-1) = 0.6250
 # expect: a >= 5: 19 gates, 0.0190; (3/8)^4 = 0.0198
@@ -62,17 +62,19 @@ x_fmt:
 undo_msg:
     .ascii "k gates on |+>, then Rz(-k theta) and H; |0> if the gates were exact:\n"
 undo_fmt:
-    .ascii "  k = %d (attempts: %d): k theta = %.2f degrees (mod 360); P(|0>) = %.4f\n"
+    .ascii "  k = %{r7} (attempts: %{r12:2}): k theta = %6.2f degrees (mod 360); P(|0>) = %.4f\n"
 stats_fmt:
-    .ascii "%d gates in %d attempts, %.4f a gate; 8/5 = 1.6\n"
+    .ascii "%d gates in %{r12} attempts, %.4f a gate; 8/5 = 1.6\n"
 bin_fmt:
-    .ascii "  a = %d attempts: %d gates, %.4f; (5/8)(3/8)^(a-1) = %.4f\n"
+    .ascii "  a = %d attempts: %3d gates, %.4f; (5/8)(3/8)^(a-1) = %.4f\n"
 tail_fmt:
     .ascii "  a >= 5: %d gates, %.4f; (3/8)^4 = %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -141,8 +143,6 @@ undo_apply:
     fldi f6, 360
     fmul f4, f4, f6
     fdiv f1, f4, f5            # in degrees
-    imov r2, r7
-    imov r3, r12
     ildi r0, @undo_fmt
     ildi r1, @undo_fmt.strlen
     ecall print_str
@@ -174,8 +174,7 @@ gates_bin:
     idec r7
     jnz gates_loop
     ildi r2, @gates
-    imov r3, r12
-    cvtif f4, r3
+    cvtif f4, r12
     cvtif f5, r2
     fdiv f1, f4, f5
     ildi r0, @stats_fmt
@@ -230,14 +229,16 @@ bins:
     call within
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # plus: q0 = |00>|+>
 plus:

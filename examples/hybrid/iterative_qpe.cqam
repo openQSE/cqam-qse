@@ -55,26 +55,26 @@ power:                          # the power k - 1,
     .i64 0
     .i64 @phases, 0             # U's diagonal, (unused),
     .i64 2                      # and the two target qubits
-bits:                           # the bits measured, b1 .. bm
-    .i64 0, 0, 0, 0, 0, 0, 0, 0
 tolerance:                      # on a frequency from 200 runs (sigma at most 0.025)
     .f64 0.1
 exact_msg:
     .ascii "phi = 0.6875, |u> = |10>, m = 4, the last bit first:\n"
 round_fmt:
-    .ascii "  b%d: correction omega = %.4f from the bits after it; measured %d (without the correction, right with P = %.4f)\n"
+    .ascii "  b%{r4}: correction omega = %{f12:.4} from the bits after it; measured %{r5} (without the correction, right with P = %{f2:.4})\n"
 exact_fmt:
-    .ascii "phi = 0.%d%d%d%d in binary = %.4f\n"
+    .ascii "phi = 0.%.4b in binary = %.4f\n"
 feedback_fmt:
-    .ascii "%d runs: %d read phi exactly with the corrections, %d without (%.4f; P = %.4f)\n"
+    .ascii "%d runs: %{r14} read phi exactly with the corrections, %{r15} without (%.4f; P = %{f14:.4})\n"
 runs_fmt:
     .ascii "phi = 0.3, |u> = |01>, m = 8, %d runs:\n"
 b_fmt:
-    .ascii "  b = %d (%.6f): %d runs, %.4f; textbook phase estimation: %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "  b = %d (%.6f): %3d runs, %.4f; textbook phase estimation: %.4f\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -112,15 +112,10 @@ make_u:
     ildi r13, 1                # print the rounds
     fldi f13, 1                # with the corrections
     fldi f14, 1                # P(all bits right) without them
-    call estimate              # f1 = the estimate, bits[]
-    ildm r2, @bits
-    ildi r9, @bits
-    iinc r9
-    ildx r3, r9
-    iinc r9
-    ildx r4, r9
-    iinc r9
-    ildx r5, r9
+    call estimate              # f1 = the estimate
+    fldi f4, 16
+    fmul f4, f1, f4
+    cvtfi r2, f4               # 16 phi: the bits b1 .. b4
     ildi r0, @exact_fmt
     ildi r1, @exact_fmt.strlen
     ecall print_str
@@ -149,19 +144,16 @@ feedback_run:
     idec r3
     jnz feedback_run
     ildi r2, @runs
-    imov r3, r14
-    imov r4, r15
     cvtif f1, r15
     cvtif f3, r2
     fdiv f1, f1, f3
-    fmov f2, f14
     ildi r0, @feedback_fmt
     ildi r1, @feedback_fmt.strlen
     ecall print_str
     ieq r9, r14, r2
     ieq r9, r9, r10
     iadd r6, r6, r9            # with them: every run
-    fsub f4, f1, f2
+    fsub f4, f1, f14
     call within                # without: P(all right)
 
 # === 3. phi = 0.3 to 8 bits, 200 times ===
@@ -203,18 +195,20 @@ run:
     call report
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # estimate: m = r12 bits of the phase of |u>, u = r8 (|01> or |10>), one
 # ancilla, with the corrections if f13 = 1, without if 0; f1 = 0.b1 ...
-# bm, the bits in bits[]; rounds printed if r13
+# bm; rounds printed if r13
 estimate:
     ildi r9, 3
     qprepn q0, zero, r9
@@ -242,10 +236,6 @@ est_round:
     qrot q0, q0, r10, z, f4    # Rz(-2 pi omega)
     qhadm q0, q0, r11
     qmeas r5, q0, r10          # bk
-    ildi r9, @bits
-    iadd r9, r9, r4
-    idec r9
-    istrx r5, r9
     cvtif f4, r5
     fadd f11, f11, f4
     fldi f4, 2
@@ -253,9 +243,6 @@ est_round:
     jif r13, est_print
     jmp est_next
 est_print:
-    imov r2, r4
-    imov r3, r5
-    fmov f1, f12
     fldi f4, 2
     fdiv f4, f10, f4
     fmul f4, f4, f12
