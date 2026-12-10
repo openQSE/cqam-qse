@@ -11,8 +11,9 @@ change here; a patch release (0.x.y) changes none of them.
 - `cqam-run` and `cqam-dbg` take `--no-cache`, which turns every cache off.
   No cache changes a result, so a seeded run's output is the same either way.
 - `cqam-run --verbose` prints what the caches did: the compiled-circuit
-  cache's hits, misses and evictions and the time compiling took, and the
-  mock QPU's.
+  cache's hits, misses and evictions and the time compiling took, the mock
+  QPU's, the simulator's `qcustom` checks' and shot mode's section
+  checkpoints'; it prints only the caches a run looked anything up in.
 
 ### Simulation
 
@@ -24,6 +25,11 @@ change here; a patch release (0.x.y) changes none of them.
   under trajectory noise, which draws at every gate, replay from their
   start. A 12-qubit section with a 200-round prefix took 42 s at 2000
   shots, and takes 0.4 s; all 66 examples give the same output either way.
+- The simulator keeps the `qcustom` matrices it found unitary, up to 16 in
+  64 MiB, and does not check a repeated one again: the check is O(dim³),
+  against the O(dim²) of comparing the matrix. A matrix that is not
+  unitary fails every time. A 9-qubit `qcustom` applied 20 times took 6.0 s
+  and takes 0.45 s.
 
 ### QPU
 
@@ -61,6 +67,10 @@ change here; a patch release (0.x.y) changes none of them.
 - `CompilationPipeline::set_cache_limits`, `CircuitBackend::set_cache_limits`
   and `CircuitBackend::compile_metrics`; `RunResult::caches`;
   `SimConfig::no_cache`.
+- `SimulationBackend::set_cache_limits` and `SimulationBackend::cache_stats`,
+  for its cache of `qcustom` matrices found unitary
+  (`backend::UNITARY_CHECK_CACHE`); `configure_sim_backend` turns it off
+  under `SimConfig::no_cache`.
 
 ## 0.2.0 (2026-12-10)
 

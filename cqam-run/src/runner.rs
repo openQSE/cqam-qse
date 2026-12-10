@@ -218,7 +218,14 @@ where
     configure_sim_backend(&mut backend, config, noise, seed);
     backend.set_calibration(sim_calibration(config)?);
     let run = SimRun { seed, trajectory_noise };
-    run_sim_with_backend(program, config, metadata, data, shared, backend, run)
+    let mut result =
+        run_sim_with_backend(program, config, metadata, data, shared, &mut backend, run)?;
+    result.caches.push(CacheUse {
+        name: "qcustom matrices found unitary",
+        stats: backend.cache_stats(),
+        detail: Some("a hit is a unitarity check skipped".to_string()),
+    });
+    Ok(result)
 }
 
 /// Run with a `SimulationBackend`, handling shots mode if configured.
@@ -233,7 +240,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     metadata: &ProgramMetadata,
     data: Option<&DataSection>,
     shared: &SharedSection,
-    mut backend: B,
+    backend: &mut B,
     run: SimRun,
 ) -> Result<RunResult, CqamError> {
     if let Some(shots) = config.shots {
@@ -243,7 +250,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
 
         let stop = run_with_shots(
             &mut ctx,
-            &mut backend,
+            backend,
             &mut fork_mgr,
             shots,
             run.seed,
@@ -271,7 +278,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     }
 
     // Non-shots path: delegate to the generic helper
-    run_with_backend(program, config, metadata, data, shared, &mut backend)
+    run_with_backend(program, config, metadata, data, shared, backend)
 }
 
 /// The context a run starts from: `program`, with its `.data` and
@@ -370,6 +377,9 @@ pub fn configure_sim_backend<E: StateEngine>(
         backend.set_idle_noise(config.idle_noise);
     }
     backend.set_rng_seed(seed);
+    if config.no_cache {
+        backend.set_cache_limits(CacheLimits::OFF);
+    }
 }
 
 /// Build a `MockQpuBackend` with sensible defaults.

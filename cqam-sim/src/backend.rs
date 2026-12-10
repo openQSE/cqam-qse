@@ -11,12 +11,14 @@ use rand::SeedableRng;
 use rand::{Rng, RngCore};
 use rand_chacha::ChaCha8Rng;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::hash::Hash;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use cqam_core::circuit_ir::{Gate1q, Gate2q};
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{DistId, KernelId, ObserveMode};
 use cqam_core::kernel_spec::KernelSpec;
+use cqam_core::lru::{CacheLimits, CacheStats, ExactKey, Lru, MIB};
 use cqam_core::quantum_backend::{
     DIST_FLOOR, KernelParams, MeasResult, MonitorReadings, ObserveResult, QOpResult, QRegHandle,
     QuantumBackend, RegisterOp, check_basis_index, parity_qubits,
@@ -151,7 +153,16 @@ pub struct SimulationBackend<E: StateEngine = CpuEngine> {
     /// The model the predicted monitor's estimates come from, when it is
     /// not the noise model: a calibration that has drifted from the device.
     calibration: Option<Arc<dyn NoiseModel>>,
+    /// The `qcustom` matrices found unitary, by their exact entries,
+    /// shared with copies (shot replays' and `hfork` workers' backends):
+    /// the check is O(dim^3), against the O(dim^2) of comparing a matrix.
+    unitary_checks: Arc<Mutex<Lru<ExactKey, ()>>>,
 }
+
+/// How many `qcustom` matrices found unitary the backend keeps, and in how
+/// many bytes: a matrix past the byte limit (12 qubits and more) is
+/// checked every time.
+pub const UNITARY_CHECK_CACHE: CacheLimits = CacheLimits::new(16, 64 * MIB);
 
 impl SimulationBackend {
     /// Create a new SimulationBackend on the CPU engine, with default
@@ -180,7 +191,27 @@ impl<E: StateEngine> SimulationBackend<E> {
             clock: 0.0,
             stored: HashMap::new(),
             calibration: None,
+            unitary_checks: Arc::new(Mutex::new(Lru::new(UNITARY_CHECK_CACHE))),
         }
+    }
+
+    /// Bound the cache of `qcustom` matrices found unitary by `limits`
+    /// from now on ([`CacheLimits::OFF`]: check every matrix every time).
+    /// Copies of the backend share the cache, and the limits.
+    pub fn set_cache_limits(&mut self, limits: CacheLimits) {
+        self.unitary_checks().set_limits(limits);
+    }
+
+    /// What the cache of `qcustom` matrices found unitary did: a hit is a
+    /// check skipped.
+    pub fn cache_stats(&self) -> CacheStats {
+        self.unitary_checks().stats()
+    }
+
+    /// The cache of matrices found unitary. A panic elsewhere leaves it
+    /// consistent: every change to it is a single call.
+    fn unitary_checks(&self) -> MutexGuard<'_, Lru<ExactKey, ()>> {
+        self.unitary_checks.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// The engine holding the states.
@@ -497,7 +528,7 @@ impl<E: StateEngine> SimulationBackend<E> {
                 record = self.inject_two_qubit_gate_noise(state, *qubit_a, *qubit_b)?;
             }
             RegisterOp::CustomUnitary { unitary, dim } => {
-                Self::check_custom_unitary(1 << n, unitary, *dim)?;
+                self.check_custom_unitary_once(1 << n, unitary, *dim)?;
                 self.engine.apply(state, &[mat((0..n).collect(), unitary.to_vec())])?;
             }
             // The simulator feeds outcomes back: the VM never conditions a
@@ -510,6 +541,32 @@ impl<E: StateEngine> SimulationBackend<E> {
             }
         }
         Ok((after, record))
+    }
+
+    /// [`Self::check_custom_unitary`], unless the same matrix, on a space
+    /// of the same dimension, passed it before.
+    fn check_custom_unitary_once(
+        &self,
+        qr_dim: usize,
+        unitary: &[C64],
+        dim: usize,
+    ) -> Result<(), CqamError> {
+        let key = ExactKey::of(|e| {
+            qr_dim.hash(e);
+            dim.hash(e);
+            unitary.len().hash(e);
+            for c in unitary {
+                c.0.to_bits().hash(e);
+                c.1.to_bits().hash(e);
+            }
+        });
+        if self.unitary_checks().get(&key).is_some() {
+            return Ok(());
+        }
+        Self::check_custom_unitary(qr_dim, unitary, dim)?;
+        let size = key.size();
+        self.unitary_checks().insert(key, (), size);
+        Ok(())
     }
 
     /// Fail unless `unitary` is a `dim` x `dim` unitary on a space of
@@ -771,6 +828,7 @@ impl<E: StateEngine> SimulationBackend<E> {
             clock: self.clock,
             stored: HashMap::new(),
             calibration: self.calibration.clone(),
+            unitary_checks: Arc::clone(&self.unitary_checks),
         }
     }
 }

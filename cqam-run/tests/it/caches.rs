@@ -121,3 +121,55 @@ fn trajectory_noise_takes_no_checkpoint() {
     assert_eq!(status, Some(0), "{stderr}");
     assert!(stderr.contains("Cache of section checkpoints: 0 hits, 49 misses"), "{stderr}");
 }
+
+/// The 2-qubit shift k -> k + 1 mod 4 built in CMEM, applied three times:
+/// |0> -> |3>.
+const SHIFT_THRICE: &str = "\
+#! qubits 2
+.equ matrix, 4096
+.code
+    fldi f2, 1
+    ildi r14, 3
+    ildi r4, 0
+fill:
+    iinc r5, r4
+    iand r5, r5, r14
+    ishl r5, r5, 2
+    iadd r5, r5, r4
+    iadd r5, r5, r5
+    ildi r6, @matrix
+    iadd r5, r5, r6
+    fstrx f2, r5
+    iinc r4
+    icmpi r4, 4
+    jlt fill
+    qprep q0, zero
+    ildi r7, 4
+    ildi r8, 0
+apply:
+    qcustom q0, q0, r6, r7
+    iinc r8
+    icmpi r8, 3
+    jlt apply
+    qobserve h0, q0
+    ildi r0, 0
+    ildi r1, 0
+    ecall print_hist
+    halt
+";
+
+/// A repeated qcustom matrix is checked for unitarity once; with
+/// `--no-cache` every time, with the same output. A run that looks
+/// nothing up in a cache prints no line for it.
+#[test]
+fn a_repeated_qcustom_matrix_is_checked_once() {
+    let (status, cached, stderr) = run(SHIFT_THRICE, &["--verbose"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("Cache of qcustom matrices found unitary: 2 hits, 1 miss"), "{stderr}");
+    assert!(!stderr.contains("section checkpoints"), "{stderr}");
+    let (status, uncached, stderr) = run(SHIFT_THRICE, &["--verbose", "--no-cache"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("(off: --no-cache): 0 hits, 3 misses"), "{stderr}");
+    assert_eq!(cached, uncached);
+    assert!(cached.contains("|11>"), "{cached}");
+}
