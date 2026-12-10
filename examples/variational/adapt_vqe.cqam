@@ -42,10 +42,10 @@
 # qubits: 3..5 (iqcfg); runs on: simulator
 # expect: n = 4 qubits in a ring, h = 0.5; exact E0 = -4.271558
 # expect: pool: Y_i Z_i+1 and Z_i Y_i+1 on each bond, 8 operators; reference |+..+>, E = -2.000000
-# expect: + Y0 Z1, gradient 2.0000: E = -2.414214, E - E0 = 1.857345 with 1 in the ansatz (2 sweeps)
-# expect: + Z1 Y2, gradient 2.5928: E = -4.143390, E - E0 = 0.128168 with 4 in the ansatz (10 sweeps)
-# expect: + Y0 Z1, gradient 0.9572: E = -4.271558, E - E0 = 0.000000 with 6 in the ansatz (6 sweeps)
-# expect: every gradient below 1e-4 (the largest 0.000001): 6 operators, E - E0 = 0.000000000, 407 energies measured
+# expect: + Y0 Z1, gradient 2.0000: E = -2.414214, E - E0 = 1.86 with 1 in the ansatz (2 sweeps)
+# expect: + Z1 Y2, gradient 2.5928: E = -4.143390, E - E0 = 0.128 with 4 in the ansatz (10 sweeps)
+# expect: + Y0 Z1, gradient 0.9572: E = -4.271558, E - E0 =
+# expect: every gradient below 1e-4 (the largest 1.41e-6): 6 operators, E - E0 =
 # expect: check: ok
 # also: --qubits 3
 # also: --qubits 5 --max-cycles 6000000
@@ -105,25 +105,27 @@ best:                           # the pool operator with the largest gradient
 below:                          # 1 if an energy fell below E0
     .i64 0
 start_fmt:
-    .ascii "n = %d qubits in a ring, h = 0.5; exact E0 = %.6f\n"
+    .ascii "n = %{r12} qubits in a ring, h = 0.5; exact E0 = %.6f\n"
 pool_fmt:
     .ascii "pool: Y_i Z_i+1 and Z_i Y_i+1 on each bond, %d operators; reference |+..+>, E = %.6f\n"
 yz_fmt:
-    .ascii "  + Y%d Z%d"
+    .ascii "  + Y%{r3} Z%{r4}"
 zy_fmt:
-    .ascii "  + Z%d Y%d"
+    .ascii "  + Z%{r4} Y%{r3}"
 step_fmt:
-    .ascii ", gradient %.4f: E = %.6f, E - E0 = %.6f with %d in the ansatz (%d sweeps)\n"
+    .ascii ", gradient %{f8:.4}: E = %.6f, E - E0 = %.3g with %d in the ansatz (%d sweeps)\n"
 stop_fmt:
-    .ascii "every gradient below 1e-4 (the largest %.6f): %d operators, E - E0 = %.9f, %d energies measured\n"
+    .ascii "every gradient below 1e-4 (the largest %{f8:.3g}): %d operators, E - E0 = %.3g, %d energies measured\n"
 cap_msg:
     .ascii "the ansatz reached its 24 operators before the gradients fell\n"
 size_msg:
     .ascii "adapt_vqe here takes 3 to 5 qubits\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -141,13 +143,12 @@ fail_msg:
 size_bad:
     ildi r0, @size_msg
     ildi r1, @size_msg.strlen
-    ecall print_str
+    ecall eprint_str
     iinc r6
     jmp verdict
 size_ok:
     call setup
     call exact
-    imov r2, r12
     fldm f1, @e0
     ildi r0, @start_fmt
     ildi r1, @start_fmt.strlen
@@ -171,7 +172,7 @@ grow:
     jlt grow_append
     ildi r0, @cap_msg
     ildi r1, @cap_msg.strlen
-    ecall print_str
+    ecall eprint_str
     iinc r6
     jmp verdict
 grow_append:
@@ -194,27 +195,19 @@ grow_append:
     call rebuild                # the identity, at angle 0
     call optimize
     ildm r2, @best              # the operator's name
-    imov r9, r2
     call pool_op
-    icmp r9, r12
-    jge grow_zy
-    imov r2, r3
-    imov r3, r4
     ildi r0, @yz_fmt
     ildi r1, @yz_fmt.strlen
-    ecall print_str
-    jmp grow_line
-grow_zy:
-    imov r2, r4
+    icmp r2, r12
+    jlt grow_line
     ildi r0, @zy_fmt
     ildi r1, @zy_fmt.strlen
-    ecall print_str
 grow_line:
-    fmov f1, f8
+    ecall print_str
+    fldm f1, @e_cur
+    fldm f2, @e0
+    fsub f2, f1, f2
     ildm r2, @count
-    fldm f2, @e_cur
-    fldm f3, @e0
-    fsub f3, f2, f3
     ildm r3, @sweeps
     ildi r0, @step_fmt
     ildi r1, @step_fmt.strlen
@@ -222,16 +215,15 @@ grow_line:
     jmp grow
 
 grown:
-    fmov f1, f8
     ildm r2, @count
-    fldm f2, @e_cur
+    fldm f1, @e_cur
     fldm f3, @e0
-    fsub f2, f2, f3
+    fsub f1, f1, f3
     ildm r3, @energies
     ildi r0, @stop_fmt
     ildi r1, @stop_fmt.strlen
     ecall print_str
-    fmul f2, f2, f2             # within 1e-6 of E0
+    fmul f2, f1, f1             # within 1e-6 of E0
     fldi f3, 1000
     fdiv f3, f15, f3
     fmul f3, f3, f3
@@ -246,17 +238,17 @@ grown_close:
     iinc r6
 
 verdict:
-    icmp r6, r10
-    jne failed
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10             # r9 = 1 when every check passed
+    ildi r2, @ok_word
+    jif r9, report
+    ildi r2, @failed_word
+report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
-failed:
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
-    ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9             # exit status 1 when the check failed
+    ecall exit
 
 # exact: E0 = -sum_m sqrt(1 + h^2 - 2h cos((2m + 1) pi/n))
 exact:

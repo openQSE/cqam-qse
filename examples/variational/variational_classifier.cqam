@@ -28,11 +28,11 @@
 #
 # qubits: 2 (fixed: two features); runs on: simulator, qpu
 # expect: with the CZ:
-# expect: epoch 0: loss 1.8783, train 6/16, test 4/16
+# expect: epoch  0: loss 1.8783, train  6/16, test  4/16
 # expect: epoch 30: loss 0.1895, train 16/16, test 16/16
 # expect: angles (-1.7234, 0.0258, 1.5261)
 # expect: without it:
-# expect: epoch 30: loss 1.3156, train 8/16, test 9/16
+# expect: epoch 30: loss 1.3156, train  8/16, test  9/16
 # expect: check: ok
 # also: --shots 1000
 # also: --backend mock
@@ -67,13 +67,15 @@ with_msg:
 without_msg:
     .ascii "without it:\n"
 epoch_fmt:
-    .ascii "  epoch %d: loss %.4f, train %d/16, test %d/16\n"
+    .ascii "  epoch %{r8:2}: loss %.4f, train %{r3:2}/16, test %{r4:2}/16\n"
 angles_fmt:
     .ascii "  angles (%.4f, %.4f, %.4f)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -145,15 +147,17 @@ data_label:
     iinc r6                    # without it, no better than 12/16
 without_fails:
 
-    ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # train: gradient descent from the start, the CZ if r13; r3 and r4 = the
 # training and test points classified right at the end
@@ -290,7 +294,6 @@ assess_next:
     jlt assess_point
     fldi f4, 16
     fdiv f1, f12, f4
-    imov r2, r8
     ildi r0, @epoch_fmt
     ildi r1, @epoch_fmt.strlen
     ecall print_str

@@ -35,11 +35,11 @@
 #
 # qubits: 2..6 (iqcfg); runs on: simulator, qpu
 # expect: kernel matrix of the training points (A1..A4, B1..B4):
-# expect: 1.000 0.839 0.410 0.731  0.014 0.011 0.010 0.016
-# expect: 0.016 0.008 0.132 0.010  0.833 0.774 0.773 1.000
+# expect: [1.000, 0.839, 0.410, 0.731, 0.014, 0.011, 0.010, 0.016]
+# expect: [0.016, 0.008, 0.132, 0.010, 0.833, 0.774, 0.773, 1.000]
 # expect: test point 1: mean kernel with A 0.8009, with B 0.0150: from A, classified A
 # expect: test point 8: mean kernel with A 0.0425, with B 0.8893: from B, classified B
-# expect: along the line from A1 to B1, k(A1, A1 + t (B1 - A1)), t = 0, 1/4, .., 1: 1.0000 0.1339 0.3179 0.4372 0.0136
+# expect: along the line from A1 to B1, k(A1, A1 + t (B1 - A1)), t = 0, 1/4, .., 1: [1.0000, 0.1339, 0.3179, 0.4372, 0.0136]
 # expect: check: ok
 # also: --qubits 2
 # also: --qubits 6
@@ -63,25 +63,25 @@ lcg_m:
 tolerance:                      # on a kernel value (a QPU estimates it from shots)
     .f64 0.05
 size_fmt:
-    .ascii "n = %d features and qubits; clusters A around 2, B around 4, each coordinate off by up to 0.15\n"
+    .ascii "n = %{r12} features and qubits; clusters A around 2, B around 4, each coordinate off by up to 0.15\n"
 matrix_msg:
     .ascii "kernel matrix of the training points (A1..A4, B1..B4):\n"
-row_fmt:
-    .ascii "  %.3f %.3f %.3f %.3f  %.3f %.3f %.3f %.3f\n"
 test_fmt:
-    .ascii "  test point %d: mean kernel with A %.4f, with B %.4f: "
+    .ascii "  test point %d: mean kernel with A %.4f, with B %.4f: %s\n"
 from_a:
-    .ascii "from A, classified A\n"
+    .ascii "from A, classified A"
 from_b:
-    .ascii "from B, classified B\n"
+    .ascii "from B, classified B"
 wrong:
-    .ascii "misclassified\n"
-line_fmt:
-    .ascii "along the line from A1 to B1, k(A1, A1 + t (B1 - A1)), t = 0, 1/4, .., 1: %.4f %.4f %.4f %.4f %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "misclassified"
+line_msg:
+    .ascii "along the line from A1 to B1, k(A1, A1 + t (B1 - A1)), t = 0, 1/4, .., 1: "
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -98,7 +98,6 @@ size:
     fatan2 f14, f14, f14
     fldi f4, 4
     fmul f14, f14, f4          # pi
-    imov r2, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -174,25 +173,11 @@ matrix_next:
     iinc r8
     icmpi r8, 8
     jlt matrix_col
-    ildi r9, @row
-    fldx f1, r9
-    iinc r9
-    fldx f2, r9
-    iinc r9
-    fldx f3, r9
-    iinc r9
-    fldx f4, r9
-    iinc r9
-    fldx f5, r9
-    iinc r9
-    fldx f6, r9
-    iinc r9
-    fldx f7, r9
-    iinc r9
-    fldx f8, r9
-    ildi r0, @row_fmt
-    ildi r1, @row_fmt.strlen
-    ecall print_str
+    ildi r0, @row
+    ildi r1, 8
+    ildi r2, 1                 # floats,
+    ildi r3, 3                 # to three digits
+    ecall print_array
     iinc r13
     icmpi r13, 8
     jlt matrix_row
@@ -234,29 +219,23 @@ test_next:
     fldi f4, 4
     fdiv f1, f2, f4
     fdiv f2, f3, f4
-    iinc r2, r13
-    ildi r0, @test_fmt
-    ildi r1, @test_fmt.strlen
-    ecall print_str
     fgt r9, f1, f2             # classified A
+    ildi r3, @from_a
     icmpi r13, 4
     jge test_from_b
-    jif r9, test_right_a
+    jif r9, test_print
     jmp test_wrong
 test_from_b:
+    ildi r3, @from_b
     jif r9, test_wrong
-    ildi r0, @from_b
-    ildi r1, @from_b.strlen
-    jmp test_print
-test_right_a:
-    ildi r0, @from_a
-    ildi r1, @from_a.strlen
     jmp test_print
 test_wrong:
     iinc r6
-    ildi r0, @wrong
-    ildi r1, @wrong.strlen
+    ildi r3, @wrong
 test_print:
+    iinc r2, r13
+    ildi r0, @test_fmt
+    ildi r1, @test_fmt.strlen
     ecall print_str
     iinc r13
     icmpi r13, 8
@@ -300,29 +279,26 @@ line_coord:
     iinc r13
     icmpi r13, 5
     jlt line_t
-    ildi r9, @row
-    fldx f1, r9
-    iinc r9
-    fldx f2, r9
-    iinc r9
-    fldx f3, r9
-    iinc r9
-    fldx f4, r9
-    iinc r9
-    fldx f5, r9
-    ildi r0, @line_fmt
-    ildi r1, @line_fmt.strlen
+    ildi r0, @line_msg
+    ildi r1, @line_msg.strlen
     ecall print_str
+    ildi r0, @row
+    ildi r1, 5
+    ildi r2, 1                 # floats,
+    ildi r3, 4                 # to four digits
+    ecall print_array
 
-    ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # train_index: r1 = the training point of row r13 (0-3: A, 4-7: B)
 train_index:

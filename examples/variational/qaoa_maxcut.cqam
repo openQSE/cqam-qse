@@ -69,27 +69,29 @@ lcg_m:
 edge_count:
     .i64 0
 graph_fmt:
-    .ascii "a graph on %d vertices with %d edges:"
+    .ascii "a graph on %{r12} vertices with %d edges:"
 edge_fmt:
     .ascii " (%d,%d)"
 newline:
     .ascii "\n"
 max_fmt:
-    .ascii "maximum cut, over all %d partitions: %d edges, by %d of them; a random partition cuts %.2f on average\n"
+    .ascii "maximum cut, over all %{r14} partitions: %{r7} edges, by %{r8} of them; a random partition cuts %{f11:.2} on average\n"
 grid_fmt:
-    .ascii "16 x 16 grid: <C> = %.4f at gamma = %.4f, beta = %.4f\n"
+    .ascii "16 x 16 grid: <C> = %{f12:.4} at gamma = %{f13:.4}, beta = %{f15:.4}\n"
 fine_fmt:
-    .ascii "9 x 9 grid around it: <C> = %.4f at gamma = %.4f, beta = %.4f\n"
+    .ascii "9 x 9 grid around it: <C> = %{f12:.4} at gamma = %{f13:.4}, beta = %{f15:.4}\n"
 ratio_fmt:
     .ascii "  <C>/max = %.4f (random: %.4f); P(a maximum cut) = %.4f (random: %.4f)\n"
 closed_fmt:
-    .ascii "<C> at those angles: %.6f from the closed form, %.6f from the state\n"
+    .ascii "<C> at those angles: %.6f from the closed form, %{f9:.6} from the state\n"
 samples_fmt:
-    .ascii "%d samples: %d maximum cuts; the best cuts %d edges\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "%d samples: %{r15} maximum cuts; the best cuts %{r3} edges\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -120,14 +122,10 @@ mask_v:
     jlt mask_v
     call graph
     call tables                # C(k), its maximum r7 and count r8
-    imov r2, r14
-    imov r3, r7
-    imov r4, r8
     ildm r9, @edge_count
-    cvtif f1, r9
+    cvtif f11, r9
     fldi f4, 2
-    fdiv f1, f1, f4            # |E|/2
-    fmov f11, f1
+    fdiv f11, f11, f4          # |E|/2
     ildi r0, @max_fmt
     ildi r1, @max_fmt.strlen
     ecall print_str
@@ -140,9 +138,6 @@ mask_v:
     fldi f13, 0                # the gammas from 0
     fldi f15, 0                # the betas from 0
     call search
-    fmov f1, f12
-    fmov f2, f13
-    fmov f3, f15
     ildi r0, @grid_fmt
     ildi r1, @grid_fmt.strlen
     ecall print_str
@@ -155,9 +150,6 @@ mask_v:
     fmul f5, f10, f4
     fsub f15, f15, f5
     call search
-    fmov f1, f12
-    fmov f2, f13
-    fmov f3, f15
     ildi r0, @fine_fmt
     ildi r1, @fine_fmt.strlen
     ecall print_str
@@ -287,11 +279,10 @@ closed_edge:
     fldi f12, 4
     fdiv f7, f7, f12
     fadd f1, f11, f7           # |E|/2 plus the sum: the closed form's <C>
-    fmov f2, f9
     ildi r0, @closed_fmt
     ildi r1, @closed_fmt.strlen
     ecall print_str
-    fsub f4, f1, f2
+    fsub f4, f1, f9
     fmul f4, f4, f4
     fldi f5, 100
     fldi f12, 1
@@ -321,30 +312,27 @@ sample_tally:
     idec r13
     jnz sample
     ildi r2, @samples
-    imov r4, r3
-    imov r3, r15
     ildi r0, @samples_fmt
     ildi r1, @samples_fmt.strlen
     ecall print_str
-    ieq r9, r4, r7
+    ieq r9, r3, r7
     ieq r9, r9, r10
     iadd r6, r6, r9            # a sample found a maximum cut
 
-    ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # graph: each pair i < j an edge with probability 1/2, printed
 graph:
-    imov r2, r12
-    ildi r0, @graph_fmt
-    ildi r1, @graph_fmt.strlen
     ildi r3, 0
     istr r3, @edge_count
     ildi r13, @edges
@@ -381,8 +369,7 @@ graph_next_i:
     iinc r2
     icmp r2, r12
     jlt graph_i
-    imov r2, r12
-    ildm r3, @edge_count
+    ildm r2, @edge_count
     ildi r0, @graph_fmt
     ildi r1, @graph_fmt.strlen
     ecall print_str

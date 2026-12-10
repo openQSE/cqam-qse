@@ -29,17 +29,20 @@
 # The exact E0 = -sum_m sqrt(1 + h^2 - 2h cos((2m + 1) pi/n)), m = 0..n-1,
 # comes from mapping the spins to free fermions (Jordan-Wigner).
 #
-# The program runs on the simulator, whose energies are exact. On a QPU
-# each energy comes from shots, a difference of two noisy energies over
-# 0.002 is mostly noise, and a noisy energy can fall below E0: hardware
-# needs wider differences, many shots, or a stochastic optimizer, and a
+# The program runs on the simulator, whose energies are exact: E - E0
+# falls to rounding's scale, below 1e-14, where its sign is chance (a
+# step counts as below E0 only by more than 1e-9). On a QPU each energy
+# comes from shots, a difference of two noisy energies over 0.002 is
+# mostly noise, and a noisy energy can fall below E0: hardware needs
+# wider differences, many shots, or a stochastic optimizer, and a
 # tolerance on the result.
 #
 # qubits: 3..6 (iqcfg); runs on: simulator
 # expect: n = 4 qubits in a ring, h = 0.5; 2 layers, 4 parameters; exact E0 = -4.271558
-# expect: iteration 0: E = -3.762381, E - E0 = 0.509177
-# expect: iteration 5: E = -4.271331, E - E0 = 0.000227
-# expect: after 23 iterations: E = -4.271558, relative error 0.000000; steps with E < E0: 0
+# expect: iteration  0: E = -3.762381, E - E0 = 0.509
+# expect: iteration  5: E = -4.271331, E - E0 = 0.000227
+# expect: iteration 10: E = -4.271558, E - E0 = 2.24e-8
+# expect: after 23 iterations: E = -4.271558, relative error
 # expect: check: ok
 # also: --qubits 3
 # also: --qubits 6
@@ -69,15 +72,17 @@ grad:
 addr:                           # the diagonal each parameter's kernel reads
     .i64 0, 0, 0, 0, 0, 0
 size_fmt:
-    .ascii "n = %d qubits in a ring, h = 0.5; %d layers, %d parameters; exact E0 = %.6f\n"
+    .ascii "n = %{r12} qubits in a ring, h = 0.5; %d layers, %{r15} parameters; exact E0 = %{f13:.6}\n"
 iter_fmt:
-    .ascii "  iteration %d: E = %.6f, E - E0 = %.6f\n"
+    .ascii "  iteration %{r8:2}: E = %{f12:.6}, E - E0 = %.3g\n"
 final_fmt:
-    .ascii "after %d iterations: E = %.6f, relative error %.6f; steps with E < E0: %d\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "after %{r8} iterations: E = %{f12:.6}, relative error %.3g; steps with E < E0: %{r7}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -94,10 +99,7 @@ size:
     iadd r15, r15, r15         # 2p parameters, p = n/2
     call observables
     call exact_energy          # f13 = E0
-    ishr r3, r15, 1
-    imov r2, r12
-    imov r4, r15
-    fmov f1, f13
+    ishr r2, r15, 1            # p
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -215,13 +217,10 @@ no_report:
     jlt iterate
 
 finish:
-    imov r2, r8
-    fmov f1, f12
-    fsub f2, f12, f13
-    fdiv f2, f2, f13
+    fsub f1, f12, f13
+    fdiv f1, f1, f13
     fldi f4, 0
-    fsub f2, f4, f2            # (E - E0)/|E0|
-    imov r3, r7
+    fsub f1, f4, f1            # (E - E0)/|E0|
     ildi r0, @final_fmt
     ildi r1, @final_fmt.strlen
     ecall print_str
@@ -229,24 +228,24 @@ finish:
     fldi f4, 1
     fldi f5, 1000
     fdiv f4, f4, f5
-    fgt r9, f2, f4
+    fgt r9, f1, f4
     iadd r6, r6, r9            # within 0.1% of E0
 
-    ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10            # r9 = 1 when every check passed
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # report: iteration r8, E = f12
 report:
-    imov r2, r8
-    fmov f1, f12
-    fsub f2, f12, f13
+    fsub f1, f12, f13
     ildi r0, @iter_fmt
     ildi r1, @iter_fmt.strlen
     ecall print_str
