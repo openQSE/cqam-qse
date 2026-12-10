@@ -131,7 +131,8 @@ fn exit_status_help() -> String {
     format!(
         "Exit status: 0 on success, 1 on errors, 2 for a bad command line, {} when a\n\
          trap with no handler (QuantumError, Arithmetic, SyncFailure) halted the\n\
-         program, {} when the cycle limit (--max-cycles) stopped it.",
+         program, {} when the cycle limit (--max-cycles) stopped it. A program that\n\
+         ended with `ecall exit` exits with the status it set (0-255) otherwise.",
         EXIT_UNHANDLED_TRAP, EXIT_CYCLE_LIMIT
     )
 }
@@ -389,5 +390,10 @@ fn main() {
             eprintln!("note: {}", describe_early_stop(stop));
         }
         _ => {}
+    }
+
+    // The status the program set with `ecall exit`, after its reports.
+    if let Some(status) = ctx.exit_status.filter(|&s| s != 0) {
+        process::exit(i32::from(status));
     }
 }

@@ -414,3 +414,11 @@ fn a_breakpoint_at_a_barrier_stops_each_thread_once() {
         assert_eq!(out.matches(&format!("hit by thread {} at PC 0x0002", t)).count(), 1, "{}", out);
     }
 }
+
+#[test]
+fn an_exit_names_its_status() {
+    let mut app = app_for("exit", "ildi r0, 3\necall exit\n", SimConfig::default());
+    app.run_command("continue");
+    app.finish_run();
+    assert!(output(&app).contains("** Program exited with status 3 **"), "{}", output(&app));
+}

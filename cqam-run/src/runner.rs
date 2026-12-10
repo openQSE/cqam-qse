@@ -22,7 +22,7 @@ use crate::simconfig::{BackendChoice, SimConfig};
 use cqam_circuit::CircuitBackend;
 use cqam_core::config::DecoherenceMonitor;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{Instruction, ObserveMode};
+use cqam_core::instruction::{Instruction, ObserveMode, ProcId};
 use cqam_core::native_ir::NativeGateSet;
 use cqam_core::parser::{DataSection, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::{Precision, QuantumBackend};
@@ -777,8 +777,10 @@ fn replay_section<B: QuantumBackend + Clone + Send + 'static>(
     let program = Arc::clone(&ctx.program);
     let halted = |pc, trap| Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap });
     loop {
-        // An ECALL the thread could execute is skipped, without a cycle.
-        if step::cannot_step(ctx).is_none() && matches!(program[ctx.pc], Instruction::Ecall { .. })
+        // An ECALL the thread could execute is skipped, without a cycle;
+        // but `exit` ends the shot, as HALT would.
+        if step::cannot_step(ctx).is_none()
+            && matches!(program[ctx.pc], Instruction::Ecall { proc_id } if proc_id != ProcId::Exit)
         {
             ctx.pc += 1;
             continue;

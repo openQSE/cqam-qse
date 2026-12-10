@@ -147,7 +147,7 @@ consecutive CMEM cells (addr and addr+1 for re and im respectively).
 | `call` | target | push PC+1; PC = address_of(target) | J |
 | `ret` | — | pop call stack; PC = saved address (`halt` if empty) | N |
 | `halt` | — | Sets trap_halt in PSW; terminates execution | N |
-| `ecall` | proc | Host procedure: `print_int` (R0), `print_float` (F0), `print_str`, `print_char` (R0), `dump_regs`, `print_hist`, `print_cmpx`, or its number 0-6 (see [printing.md](printing.md)) | RR (proc in the dst field) |
+| `ecall` | proc | Host procedure: `print_int` (R0), `print_float` (F0), `print_str`, `print_char` (R0), `dump_regs`, `print_hist`, `print_cmpx`, `exit` (R0), or its number 0-7 (see [printing.md](printing.md)) | RR (proc in the dst field) |
 
 Note: `jgt` and `jle` test the compound signed-comparison condition produced by `icmp` or `icmpi`. They differ from single-flag branches (`jmpf`/`jmpfn`) in that they inspect the NF==OF relationship, which handles signed overflow correctly.
 

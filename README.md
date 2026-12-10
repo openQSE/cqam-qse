@@ -344,6 +344,7 @@ cargo run --bin cqam-run -- examples/protocols/ghz_witness.cqam --shots 2000 --n
 | 2 | A bad command line: an unknown option or a bad value (see `--help`) |
 | 3 | An unhandled trap halted the program (see Traps and the fidelity check) |
 | 4 | A thread reached the cycle limit (`--max-cycles`) |
+| `r0` | The program ended with `ecall exit`, which sets the status (0–255) |
 
 When a trap with no handler halts the program, `cqam-run` prints the trap, the
 PC and thread where it was raised, and how to handle it, then exits with status

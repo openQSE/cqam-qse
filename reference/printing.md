@@ -2,7 +2,7 @@
 
 ## Overview
 
-This reference covers three of the seven environment calls in detail:
+This reference covers three of the eight environment calls in detail:
 `ecall print_str` for formatted text output from classical memory,
 `ecall print_hist` for structured display of hybrid register contents, and
 `ecall print_cmpx` for printing a complex number held in a Z-register.  All three are
@@ -20,6 +20,25 @@ The full set of `ecall` procedure IDs is:
 |  4 | `dump_regs`   | Dump the non-zero R and F registers to stderr (debug) |
 |  5 | `print_hist`  | Display the contents of an H register               |
 |  6 | `print_cmpx`  | Print Z[r0] as a complex number in `a + ib` form    |
+|  7 | `exit`        | End the program as `halt` does, with exit status `r0` (0–255) |
+
+`ecall exit` ends the thread that calls it, as `halt` does, and sets its exit status;
+`r0` outside 0–255 is an error.  `cqam-run` prints its reports, then exits with the
+status, unless an unhandled trap (3) or the cycle limit (4) stopped the run.  A
+self-checking program can report its verdict to a script:
+
+```
+    ieq r9, r6, r10            # every check passed?
+    ildi r0, 0
+    jif r9, done
+    ildi r0, 1
+done:
+    ecall exit
+```
+
+In a parallel region, `ecall exit` ends that thread; the program's status is the
+largest any thread set, its workers' joining thread 0's at `hmerge`.  In shot
+mode a shot replay that reaches it ends, as one that reaches `halt` does.
 
 ---
 

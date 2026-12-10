@@ -115,6 +115,11 @@ pub struct ExecutionContext {
     /// parallel region's output reaches it when the region ends.
     pub output_capture: Option<OutputCapture>,
 
+    /// The exit status an `ecall exit` set: this thread's, and from HMERGE
+    /// on the largest of its and its workers'. `None` when no thread set
+    /// one.
+    pub exit_status: Option<u8>,
+
     /// Between HFORK and HMERGE, the buffer this thread's ECALL output waits
     /// in: thread 0 writes every thread's to `output_capture` (or stdout),
     /// in thread order, when the region ends. `None` outside a region.
@@ -200,6 +205,7 @@ impl ExecutionContext {
             shared_memory: None,
             bell_pair_budget: VmConfig::default().bell_pair_budget,
             output_capture: None,
+            exit_status: None,
             thread_output: None,
             unhandled_traps: Vec::new(),
             cycle_count: 0,

@@ -677,7 +677,10 @@ impl AppState {
                 self.execution_state = ExecState::Stopped;
             }
             StopReason::Halted => {
-                self.add_diagnostic("** Program halted **".to_string());
+                self.add_diagnostic(match self.engine.ctx().exit_status {
+                    Some(status) => format!("** Program exited with status {} **", status),
+                    None => "** Program halted **".to_string(),
+                });
                 self.execution_state = ExecState::Halted;
                 self.report_divergence();
             }

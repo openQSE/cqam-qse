@@ -17,6 +17,13 @@ fn printed(source: &str) -> Result<String, String> {
 /// Run `source` with `threads` threads: what it printed to stdout, and
 /// whether it ran to its end or the error that stopped it.
 fn printed_by(source: &str, threads: u16) -> (String, Result<(), String>) {
+    let (_, text, result) = run_by(source, threads);
+    (text, result)
+}
+
+/// Run `source` with `threads` threads: the context it ended with, what
+/// it printed to stdout, and whether it ran to its end.
+fn run_by(source: &str, threads: u16) -> (ExecutionContext, String, Result<(), String>) {
     let parsed = parse_program(source).expect("parse");
     let mut ctx = ExecutionContext::new(parsed.instructions);
     ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section).expect("sections");
@@ -33,7 +40,7 @@ fn printed_by(source: &str, threads: u16) -> (String, Result<(), String>) {
         .filter(|o| o.stream == OutputStream::Stdout)
         .map(|o| o.text)
         .collect();
-    (text, result.map(|_| ()).map_err(|e| e.to_string()))
+    (ctx, text, result.map(|_| ()).map_err(|e| e.to_string()))
 }
 
 /// A program that runs `setup`, then prints the string `text` (as an
@@ -372,4 +379,33 @@ fn a_worker_s_output_comes_before_its_error() {
     let err = result.unwrap_err();
     assert!(err.contains("r0 = -1 is not a Unicode character"), "{err}");
     assert_eq!(text, "t0\nt1\n");
+}
+
+#[test]
+fn exit_ends_the_program_with_a_status() {
+    let (ctx, text, result) =
+        run_by("ildi r0, 7\necall exit\nildi r0, 1\necall print_int\nhalt\n", 1);
+    result.unwrap();
+    assert_eq!((ctx.exit_status, text.as_str()), (Some(7), ""), "nothing runs after it");
+    let (ctx, _, _) = run_by("ildi r0, 1\necall print_int\nhalt\n", 1);
+    assert_eq!(ctx.exit_status, None, "halt sets no status");
+}
+
+#[test]
+fn exit_refuses_a_status_outside_0_to_255() {
+    for v in [256, -1] {
+        let (_, _, result) = run_by(&format!("ildi r0, {v}\necall exit\nhalt\n"), 1);
+        let err = result.unwrap_err();
+        assert!(err.contains(&format!("r0 = {v} is not an exit status (0-255)")), "{err}");
+    }
+}
+
+#[test]
+fn a_program_s_status_is_the_largest_any_thread_set() {
+    // Thread t > 0 exits with 3t; thread 0 with 5, after hmerge.
+    let source = "hfork\nitid r2\njif r2, worker\nhmerge\nildi r0, 5\necall exit\nworker:\n\
+                  ildi r3, 3\nimul r0, r2, r3\necall exit\n";
+    let (ctx, _, result) = run_by(source, 3);
+    result.unwrap();
+    assert_eq!(ctx.exit_status, Some(6));
 }

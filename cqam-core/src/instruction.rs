@@ -774,7 +774,9 @@ impl Instruction {
             Instruction::CvtZF { dst_f, src_z } => vec![(F, *dst_f), (Z, *src_z)],
 
             Instruction::Ecall { proc_id } => match proc_id {
-                ProcId::PrintInt | ProcId::PrintChar | ProcId::PrintCmpx => vec![(R, 0)],
+                ProcId::PrintInt | ProcId::PrintChar | ProcId::PrintCmpx | ProcId::Exit => {
+                    vec![(R, 0)]
+                }
                 ProcId::PrintFloat => vec![(F, 0)],
                 ProcId::PrintStr => vec![(R, 0), (R, 1)],
                 ProcId::PrintHist => vec![(R, 0), (R, 1), (R, 2)],
@@ -975,7 +977,9 @@ impl Instruction {
             Instruction::CvtIF { src_i, .. } => run(R, *src_i, 1),
 
             Instruction::Ecall { proc_id } => match proc_id {
-                ProcId::PrintInt | ProcId::PrintChar | ProcId::PrintCmpx => run(R, 0, 1),
+                ProcId::PrintInt | ProcId::PrintChar | ProcId::PrintCmpx | ProcId::Exit => {
+                    run(R, 0, 1)
+                }
                 ProcId::PrintFloat => run(F, 0, 1),
                 ProcId::PrintStr => run(R, 0, 2),
                 ProcId::PrintHist => run(R, 0, 3),
@@ -1948,6 +1952,8 @@ pub enum ProcId {
     PrintHist = 5,
     /// Print `Z[R[0]]` as `a + ib` or `a - ib` to stdout.
     PrintCmpx = 6,
+    /// End the thread as HALT does, with exit status `R[0]` (0-255).
+    Exit = 7,
 }
 
 impl TryFrom<u8> for ProcId {
@@ -1961,6 +1967,7 @@ impl TryFrom<u8> for ProcId {
             4 => Ok(ProcId::DumpRegs),
             5 => Ok(ProcId::PrintHist),
             6 => Ok(ProcId::PrintCmpx),
+            7 => Ok(ProcId::Exit),
             _ => Err(CqamError::InvalidId { domain: "ProcId", value: v }),
         }
     }
@@ -1989,6 +1996,7 @@ impl ProcId {
             ProcId::DumpRegs => "DUMP_REGS",
             ProcId::PrintHist => "PRINT_HIST",
             ProcId::PrintCmpx => "PRINT_CMPX",
+            ProcId::Exit => "EXIT",
         }
     }
 
@@ -2002,6 +2010,7 @@ impl ProcId {
             "DUMP_REGS" => Some(ProcId::DumpRegs),
             "PRINT_HIST" => Some(ProcId::PrintHist),
             "PRINT_CMPX" => Some(ProcId::PrintCmpx),
+            "EXIT" => Some(ProcId::Exit),
             _ => None,
         }
     }

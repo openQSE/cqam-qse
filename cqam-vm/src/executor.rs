@@ -15,7 +15,7 @@ use crate::isr::{MaskableTrap, Trap};
 use crate::qop::execute_qop;
 use crate::resource::resource_cost;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::{InstrClass, Instruction};
+use cqam_core::instruction::{InstrClass, Instruction, ProcId};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::register::RegFile;
 
@@ -485,6 +485,16 @@ pub fn execute_instruction<B: QuantumBackend + Clone + Send + 'static>(
         // =====================================================================
         // Environment call
         // =====================================================================
+        Instruction::Ecall { proc_id: ProcId::Exit } => {
+            let code = ctx.iregs.get(0)?;
+            let status = u8::try_from(code).map_err(|_| CqamError::TypeMismatch {
+                instruction: "ECALL EXIT".to_string(),
+                detail: format!("r0 = {} is not an exit status (0-255)", code),
+            })?;
+            ctx.exit_status = ctx.exit_status.max(Some(status));
+            ctx.psw.trap_halt = true;
+            return Ok(()); // Do NOT advance PC, as HALT
+        }
         Instruction::Ecall { proc_id } => {
             let output = crate::ecall::render(ctx, *proc_id)?;
             ctx.emit(output);

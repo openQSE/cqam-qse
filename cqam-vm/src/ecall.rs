@@ -160,6 +160,8 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             let C64(re, im) = ctx.zregs.get(z_idx)?;
             stdout(crate::format::format_complex(re, im, None))
         }
+        // `exit` ends the thread (see the executor) and prints nothing.
+        ProcId::Exit => stdout(String::new()),
     })
 }
 
@@ -190,6 +192,7 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
             format_bytes(ctx).map(|fmt| crate::format::registers(&fmt)).unwrap_or_default()
         }
         ProcId::PrintCmpx => indexed(RegFile::Z),
+        ProcId::Exit => Vec::new(),
         ProcId::PrintHist => indexed(RegFile::H),
         ProcId::DumpRegs => (0..16).flat_map(|r| [(RegFile::R, r), (RegFile::F, r)]).collect(),
         ProcId::PrintInt | ProcId::PrintFloat | ProcId::PrintChar => vec![],

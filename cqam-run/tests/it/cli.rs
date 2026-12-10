@@ -578,3 +578,13 @@ fn a_closed_pipe_ends_the_run_quietly() {
     assert!(!stderr.contains("panicked"), "{stderr}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A program that ends with `ecall exit` sets cqam-run's exit status.
+#[test]
+fn ecall_exit_sets_the_exit_status() {
+    let (status, stdout, stderr) = cli_on("ildi r0, 9\necall exit\necall print_int\nhalt\n", &[]);
+    assert_eq!(status, Some(9), "{stderr}");
+    assert!(!stdout.contains('9'), "nothing runs after it: {stdout}");
+    let (status, _, stderr) = cli_on("ildi r0, 0\necall exit\n", &[]);
+    assert_eq!(status, Some(0), "{stderr}");
+}

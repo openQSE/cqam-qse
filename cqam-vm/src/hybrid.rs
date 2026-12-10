@@ -241,6 +241,7 @@ pub fn execute_hybrid<B: QuantumBackend + Clone + Send + 'static>(
                     ctx.postselection.add(&worker.postselection);
                     ctx.deferral.add(&worker.deferral);
                     ctx.bell_pairs.add(&worker.bell_pairs);
+                    ctx.exit_status = ctx.exit_status.max(worker.exit_status);
                 }
                 // The region's output, in thread order, even when a worker
                 // failed: what it printed comes before its error.
