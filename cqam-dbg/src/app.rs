@@ -79,6 +79,16 @@ struct ViewRequest {
     answer: Option<Receiver<ViewData>>,
 }
 
+/// An expression `display` prints after every stop.
+#[derive(Debug, Clone)]
+pub struct Display {
+    /// Its number, for `undisplay`.
+    pub id: usize,
+    /// As typed: `r2`, `cmem[100..104]`, `q0`.
+    pub text: String,
+    pub target: crate::command::PrintTarget,
+}
+
 /// Display settings for the QUANTUM pane.
 #[derive(Debug, Clone)]
 pub struct DisplaySettings {
@@ -135,6 +145,9 @@ pub struct AppState {
     /// CODE pane cursor, moved with the arrow keys while CODE has focus.
     /// `None` follows the PC. F9 and F4 act on it.
     pub code_cursor: Option<usize>,
+    /// What `display` prints after every stop, and the next one's number.
+    pub displays: Vec<Display>,
+    pub next_display: usize,
     /// Where a second `list` goes on: the next address, as of this state
     /// version and thread (a step or a thread change lists the PC again).
     pub list_next: Option<(usize, u64, u16)>,
@@ -171,6 +184,8 @@ impl AppState {
             run_goal: RunGoal::Unbounded,
             waiting: None,
             code_cursor: None,
+            displays: Vec::new(),
+            next_display: 1,
             list_next: None,
             line_mode: false,
             state_scroll_max: Cell::new(0),
@@ -592,6 +607,18 @@ impl AppState {
     fn run_stopped(&mut self) {
         self.engine.set_workers_running(false);
         self.engine.refresh_worker_view();
+        // Line mode shows them after its location line.
+        if !self.line_mode {
+            self.show_displays();
+        }
+    }
+
+    /// Print every `display` expression, while execution is stopped (not
+    /// once the program has ended).
+    pub fn show_displays(&mut self) {
+        if matches!(self.execution_state, ExecState::Stopped) {
+            crate::command::exec::show_displays(self);
+        }
     }
 
     /// Run until the current run stops (for scripted use and tests; the

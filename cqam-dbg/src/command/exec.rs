@@ -7,7 +7,7 @@ use super::{
     Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, RunTarget,
     UnwatchTarget,
 };
-use crate::app::{AppState, ExecState, PaneFocus, RunGoal};
+use crate::app::{AppState, Display, ExecState, PaneFocus, RunGoal};
 use crate::engine::condition::Condition;
 use crate::engine::watchpoint::Watchpoint;
 use crate::engine::{BackendInfo, TrapPolicy, format_bytes, worker_state_label};
@@ -76,6 +76,35 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         Command::Unwatch(target) => exec_unwatch(app, target),
         Command::Print(target) => exec_print(app, target),
         Command::List(target) => exec_list(app, target.as_ref()),
+        Command::Display(None) => {
+            if app.displays.is_empty() {
+                app.add_diagnostic("No displays: 'display REG|CMEM[..]|QN' adds one".into());
+            }
+            show_displays(app);
+            Ok(())
+        }
+        Command::Display(Some((text, target))) => {
+            let display =
+                Display { id: app.next_display, text: text.clone(), target: target.clone() };
+            show_display(app, &display)?;
+            app.next_display += 1;
+            app.displays.push(display);
+            Ok(())
+        }
+        Command::Undisplay(DeleteTarget::All) => {
+            app.add_diagnostic(format!("Deleted {} display(s)", app.displays.len()));
+            app.displays.clear();
+            Ok(())
+        }
+        Command::Undisplay(DeleteTarget::Id(id)) => {
+            let before = app.displays.len();
+            app.displays.retain(|d| d.id != *id);
+            if app.displays.len() == before {
+                return Err(format!("No display number {}", id));
+            }
+            app.add_diagnostic(format!("Display {} deleted", id));
+            Ok(())
+        }
         Command::Info(sub) => {
             exec_info(sub, app);
             Ok(())
@@ -536,6 +565,26 @@ fn exec_unwatch(app: &mut AppState, target: &UnwatchTarget) -> Result<(), String
     }
 }
 
+/// Print `display`, its number first: `1: R2 = 5 (0x...)`.
+fn show_display(app: &mut AppState, display: &Display) -> Result<(), String> {
+    let from = app.output_buffer.len();
+    exec_print(app, &display.target)?;
+    if let Some(first) = app.output_buffer.get_mut(from) {
+        first.text = format!("{}: {}", display.id, first.text);
+    }
+    Ok(())
+}
+
+/// Print every `display` expression; one that cannot be printed now (a
+/// worker's Q register while it runs) says why.
+pub(crate) fn show_displays(app: &mut AppState) {
+    for display in app.displays.clone() {
+        if let Err(e) = show_display(app, &display) {
+            app.add_error(format!("{}: {}: {}", display.id, display.text, e));
+        }
+    }
+}
+
 fn exec_print(app: &mut AppState, target: &PrintTarget) -> Result<(), String> {
     if let PrintTarget::Register(name) = target
         && let Some(idx) = name.strip_prefix('Q').and_then(|i| i.parse::<usize>().ok())
@@ -671,6 +720,18 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
         InfoSubcommand::Status => {
             for line in status_report(app) {
                 app.add_diagnostic(line);
+            }
+        }
+        InfoSubcommand::Display => {
+            if app.displays.is_empty() {
+                app.add_diagnostic("No displays".into());
+            } else {
+                let lines: Vec<String> =
+                    app.displays.iter().map(|d| format!("  {}: {}", d.id, d.text)).collect();
+                app.add_diagnostic("Displayed after every stop:".into());
+                for line in lines {
+                    app.add_diagnostic(line);
+                }
             }
         }
         InfoSubcommand::Psw => {
@@ -1106,6 +1167,8 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  unwatch REG|all   Remove watchpoint(s)",
                 "  print REG|CMEM[]  Print register or memory value",
                 "  list [LOC]        Show the code around the PC, an address, label or line N",
+                "  display [EXPR]    Print EXPR (as print does) after every stop",
+                "  undisplay N|all   Remove display(s); info display lists them",
                 "  info SUB          Show info (breakpoints, registers, psw, ...)",
                 "  set KEY VAL       Set display option (threshold, topk, qreg)",
                 "  set backend sv|dm Statevector or density-matrix registers",
@@ -1168,13 +1231,18 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "print" | "p" => {
                     "print REG  Print register.\nprint CMEM[ADDR]  Print memory.\nprint CMEM[LO..HI]  Print range. Aliases: p"
                 }
+                "display" | "undisplay" => {
+                    "display REG|CMEM[ADDR]|CMEM[LO..HI]|QN  Print it now and after\n\
+                          every stop, numbered. display  Print them all now.\n\
+                          undisplay N|all  Remove display(s). info display  List them."
+                }
                 "list" => {
                     "list  Show 10 instructions around the PC (=>), breakpoints\n\
                           marked b (d: disabled). Again: the next 10.\n\
                           list ADDR|LABEL|line N  Show the code around it."
                 }
                 "info" | "i" => {
-                    "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads|status"
+                    "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads|status|display"
                 }
                 "thread" => {
                     "thread N  Show thread N of the parallel region (HFORK..HMERGE)\n\

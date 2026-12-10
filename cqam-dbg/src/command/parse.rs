@@ -20,8 +20,10 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
     ("finish", &["fin"]),
     ("break", &["b"]),
     ("delete", &["del"]),
+    ("display", &[]),
+    ("undisplay", &[]),
     ("enable", &[]),
-    ("disable", &[]),
+    ("disable", &["dis"]),
     ("watch", &[]),
     ("unwatch", &[]),
     ("print", &["p"]),
@@ -117,6 +119,21 @@ fn dispatch_command(name: &str, args: &[&str], _full_input: &str) -> Result<Comm
         "watch" => parse_watch(args),
         "unwatch" => parse_unwatch(args),
         "print" => parse_print(args),
+        "display" => match args {
+            [] => Ok(Command::Display(None)),
+            _ => match parse_print(args)? {
+                Command::Print(target) => Ok(Command::Display(Some((args.join(" "), target)))),
+                _ => unreachable!("parse_print gives a Print"),
+            },
+        },
+        "undisplay" => match args {
+            [all] if all.eq_ignore_ascii_case("all") => Ok(Command::Undisplay(DeleteTarget::All)),
+            [n] => n
+                .parse::<usize>()
+                .map(|id| Command::Undisplay(DeleteTarget::Id(id)))
+                .map_err(|_| format!("Invalid display number: '{}'", n)),
+            _ => Err("Usage: undisplay N|all".to_string()),
+        },
         "list" => match args {
             [] => Ok(Command::List(None)),
             _ => parse_location(args, "list").map(|loc| Command::List(Some(loc))),
@@ -324,7 +341,7 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
 fn parse_info(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err(
-            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps|threads|status"
+            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps|threads|status|display"
                 .to_string(),
         );
     }
@@ -347,6 +364,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "traps",
         "threads",
         "status",
+        "display",
     ];
 
     // `info b` stays `info breakpoints` and `info s` `info stack`, as in
@@ -392,6 +410,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "traps" => Ok(Command::Info(InfoSubcommand::Traps)),
         "threads" => Ok(Command::Info(InfoSubcommand::Threads)),
         "status" => Ok(Command::Info(InfoSubcommand::Status)),
+        "display" => Ok(Command::Info(InfoSubcommand::Display)),
         _ => Err(format!("Unknown info subcommand: '{}'", sub)),
     }
 }

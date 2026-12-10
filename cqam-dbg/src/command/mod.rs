@@ -39,6 +39,10 @@ pub enum Command {
     /// The code around a location, or around the PC (`None`; a second
     /// `list` goes on where the first stopped).
     List(Option<Location>),
+    /// Print this after every stop (its text and what to print), or, with
+    /// `None`, every display now.
+    Display(Option<(String, PrintTarget)>),
+    Undisplay(DeleteTarget),
     Info(InfoSubcommand),
 
     // Display settings
@@ -132,6 +136,7 @@ pub enum InfoSubcommand {
     Threads,
     /// What the TUI's status bar shows, as text.
     Status,
+    Display,
 }
 
 /// Target for `focus`.

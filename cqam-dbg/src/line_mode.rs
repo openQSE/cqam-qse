@@ -104,6 +104,8 @@ impl<O: Write, E: Write> Session<O, E> {
             self.app.end_output_line();
             self.show_output()?;
             self.show_location()?;
+            self.app.show_displays();
+            self.show_output()?;
         }
         Ok(!self.app.should_quit)
     }

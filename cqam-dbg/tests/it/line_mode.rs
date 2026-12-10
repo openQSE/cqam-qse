@@ -221,3 +221,50 @@ fn info_status_says_what_the_status_bar_shows() {
     let status = out.split_once("Stopped at PC").unwrap().1;
     assert!(status.contains("\nThreads: ") && status.contains("; showing thread 1\n"), "{}", out);
 }
+
+#[test]
+fn displays_print_after_every_stop() {
+    let (out, err) = transcript(
+        session("count.cqam", COUNT),
+        "display r2\ndisplay bogus\nbreak loop\ncontinue\ncontinue\ninfo display\n\
+         undisplay 1\ncontinue\n",
+    );
+    assert!(
+        out.starts_with("=> 0000  line 9  ildi r2, 0\n1: R2 = 0 (0x0000000000000000)\n"),
+        "{}",
+        out
+    );
+    assert!(
+        out.contains(
+            "i = 1\n** Breakpoint 1 hit at PC 0x0003 **\n=> 0003 <loop>  line 12  loop:\n\
+             1: R2 = 1 (0x0000000000000001)\n"
+        ),
+        "{}",
+        out
+    );
+    assert!(out.contains("Displayed after every stop:\n  1: r2\nDisplay 1 deleted\n"), "{}", out);
+    assert!(!out.contains("1: R2 = 2"), "undisplay removed it: {}", out);
+    assert_eq!(err, "Unknown register name: BOGUS\n", "a bad expression is not added");
+}
+
+/// The TUI shows displays in OUTPUT when a run stops.
+#[test]
+fn displays_show_in_the_tui_output_too() {
+    let mut app = AppState::new({
+        let dir = std::env::temp_dir().join(format!("cqam-dbg-line-mode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("count-tui.cqam");
+        std::fs::write(&path, COUNT).unwrap();
+        let parsed = load_program(path.to_str().unwrap()).unwrap();
+        DebuggerEngine::from_parsed(parsed, path, SimConfig::default()).unwrap()
+    });
+    app.run_command("display r2");
+    app.run_command("break loop");
+    app.run_command("continue");
+    app.finish_run();
+    app.run_command("continue");
+    app.finish_run();
+    let text: Vec<&str> = app.output_buffer.iter().map(|l| l.text.as_str()).collect();
+    let at = text.iter().rposition(|t| t.starts_with("** Breakpoint 1 hit")).unwrap();
+    assert_eq!(text[at + 1], "1: R2 = 1 (0x0000000000000001)", "{:?}", text);
+}
