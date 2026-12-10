@@ -173,6 +173,35 @@ fn the_gap_report_counts_conditioned_gates() {
     );
 }
 
+/// What the tracker knows after a correction the device conditions on an
+/// outcome does not depend on the outcome: a Z changes nothing it reads,
+/// and an X forgets its target either way. So qinfo's result does not owe
+/// the outcome, and a branch on it is not postselected. A rotation of the
+/// qubit an outcome chose does depend on it.
+#[test]
+fn qinfo_owes_nothing_to_a_conditioned_correction() {
+    let corrected = |correction: &str| {
+        format!(
+            "ildi r0, 0\nildi r3, 3\nfldi f0, 1\nqprep q0, zero\nqhadm q0, q0, r3\n\
+             qmeas r1, q0, r0\n{correction}\nqinfo r5, q0, known, r0\nqinfo r6, q0, values, r0\n\
+             jif r6, out\nqobserve h0, q0\nout:\nhalt\n"
+        )
+    };
+    // Z on qubit 2 (known), X on qubit 1 (not known), X on qubit 2 (known).
+    for correction in ["ishl r2, r1, 2\nqphase q0, q0, r2", "ishl r2, r1, 1\nqflip q0, q0, r2"] {
+        let result = on_dynamic(&corrected(correction), 3);
+        assert_eq!(result.ctx.deferral.conditioned_uses, 1, "{correction}");
+        assert!(!result.ctx.iregs.tag(5).is_measured(), "{correction}");
+        assert_eq!(result.ctx.postselection.outcomes, 0, "{correction}");
+    }
+    let result = on_dynamic(&corrected("ishl r2, r1, 2\nqflip q0, q0, r2"), 3);
+    assert!(!result.ctx.iregs.tag(6).is_measured());
+    assert_eq!(result.ctx.iregs.get(5).unwrap() & 4, 0, "qubit 2 forgotten");
+    // A rotation of the qubit the outcome chose: qubit 0 or 1 forgotten.
+    let result = on_dynamic(&corrected("qrot q0, q0, r1, x, f0"), 3);
+    assert!(result.ctx.iregs.tag(5).is_measured());
+}
+
 /// A mask kept in CMEM and read back is still exactly the outcome: a
 /// conditioned gate on a dynamic device, a controlled one on a device
 /// without feedback. Through an address an outcome chose, it is not.

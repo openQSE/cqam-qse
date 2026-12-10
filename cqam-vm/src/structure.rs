@@ -23,7 +23,9 @@
 //! `qinfo` reads them ([`Structure::block_mask`], [`Structure::known`],
 //! [`Structure::values`]); a value computed from a mid-circuit outcome
 //! (a mask, a qubit index) taints the register's structure with the
-//! outcome's tag, which `qinfo`'s result carries.
+//! outcome's tag, which `qinfo`'s result carries, unless the change does
+//! not depend on it: a Z (`qphase`) changes no structure, and a gate the
+//! device conditions on outcomes forgets its targets whatever they are.
 //!
 //! `qptrace` uses the blocks: a trace whose kept and dropped qubits share
 //! no block is certified lossless (a pure register stays pure). The
@@ -590,11 +592,13 @@ pub fn before<B: QuantumBackend + ?Sized>(
         // program does not know. The controls are classical bits or basis
         // states, so no block joins; the frame on the targets of H was
         // flushed first.
+        // Which qubits it may touch is known, and they are forgotten
+        // whatever the outcome: the structure owes the outcome nothing.
         Instruction::QHadM { dst, src, .. } | Instruction::QFlip { dst, src, .. }
             if deferred::plan(ctx, instr, backend).is_some() =>
         {
             let targets = deferred::plan(ctx, instr, backend)?.targets();
-            on(src, dst, Change::Local(targets))
+            Some(Pending { tag: MeasTag::NONE, ..on(src, dst, Change::Local(targets))? })
         }
         Instruction::QHadM { dst, src, mask_reg } => {
             on(src, dst, Change::Hadamard(r(mask_reg)? as u64))
@@ -602,8 +606,11 @@ pub fn before<B: QuantumBackend + ?Sized>(
         Instruction::QFlip { dst, src, mask_reg } => {
             on(src, dst, Change::Flip(r(mask_reg)? as u64))
         }
-        // Z is diagonal: it changes no structure, but the register moves.
-        Instruction::QPhase { dst, src, .. } => on(src, dst, Change::Keep),
+        // Z is diagonal: it changes no structure, but the register moves;
+        // the structure owes its mask nothing.
+        Instruction::QPhase { dst, src, .. } => {
+            Some(Pending { tag: MeasTag::NONE, ..on(src, dst, Change::Keep)? })
+        }
         Instruction::QRot { dst, src, qubit_reg, axis, .. } => {
             on(src, dst, Change::Rot(q(qubit_reg)?, axis))
         }

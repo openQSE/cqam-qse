@@ -580,7 +580,10 @@ backend that reports none. ZF and NF are set from the result, as by
 `imov`. A value computed from a mid-circuit
 outcome that shapes a register's structure (a mask, a qubit index) taints
 it: `qinfo`'s result carries the outcome's measurement tag, so a use of it
-while the outcome's circuit runs is a use of the outcome. `qinfo` is not a
+while the outcome's circuit runs is a use of the outcome. A `qphase`
+changes no structure, and a `qflip` or `qhadm` the device conditions on
+outcomes (or controls by measured qubits) forgets its targets whatever the
+outcomes are: neither taints. `qinfo` is not a
 quantum operation for the outcome-use count or the decoherence monitor, and
 emits no QASM.
 
