@@ -4,8 +4,7 @@
 //! See `design/cqam-dbg-architecture.md` Section 3 for the full command spec.
 
 use super::{
-    Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, RunTarget,
-    UnwatchTarget,
+    Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, UnwatchTarget,
 };
 use crate::engine::TrapPolicy;
 use cqam_sim::noise::NoiseMethod;
@@ -13,13 +12,15 @@ use cqam_vm::isr::MaskableTrap;
 
 /// All known top-level command names for prefix matching.
 const COMMAND_NAMES: &[(&str, &[&str])] = &[
-    ("step", &["s"]),
-    ("next", &["n"]),
+    ("step", &["s", "si", "stepi"]),
+    ("next", &["n", "ni", "nexti"]),
     ("continue", &["c"]),
-    ("run", &[]),
+    ("run", &["r"]),
+    ("until", &["u"]),
+    ("advance", &[]),
     ("finish", &["fin"]),
     ("break", &["b"]),
-    ("delete", &["del"]),
+    ("delete", &["del", "d"]),
     ("display", &[]),
     ("undisplay", &[]),
     ("enable", &[]),
@@ -27,7 +28,7 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
     ("watch", &[]),
     ("unwatch", &[]),
     ("print", &["p"]),
-    ("list", &[]),
+    ("list", &["l"]),
     ("info", &[]),
     ("set", &[]),
     ("trap", &[]),
@@ -54,6 +55,11 @@ pub fn parse_command(input: &str) -> Result<Command, String> {
     let cmd_token = tokens[0].to_lowercase();
     let rest = &tokens[1..];
 
+    // gdb's names for the call stack.
+    if matches!(cmd_token.as_str(), "bt" | "backtrace" | "where") {
+        return Ok(Command::Info(InfoSubcommand::Stack));
+    }
+
     // First try exact alias match.
     if let Some(resolved) = resolve_exact_alias(&cmd_token) {
         return dispatch_command(resolved, rest, input);
@@ -64,7 +70,7 @@ pub fn parse_command(input: &str) -> Result<Command, String> {
     dispatch_command(resolved, rest, input)
 }
 
-/// Check for exact alias matches (s, n, c, fin, b, del, p, q, h, exit).
+/// Check for exact alias matches (s, n, c, r, u, l, fin, b, d, p, q, h, ...).
 fn resolve_exact_alias(token: &str) -> Option<&'static str> {
     for &(name, aliases) in COMMAND_NAMES {
         if token == name {
@@ -111,6 +117,8 @@ fn dispatch_command(name: &str, args: &[&str], _full_input: &str) -> Result<Comm
         "next" => Ok(Command::Next),
         "continue" => Ok(Command::Continue),
         "run" => parse_run(args),
+        // gdb's: run to a place, as 'run to' does.
+        "until" | "advance" => parse_location(args, name).map(Command::RunTo),
         "finish" => Ok(Command::Finish),
         "break" => parse_break(args),
         "delete" => parse_delete(args),
@@ -183,19 +191,9 @@ fn parse_run(args: &[&str]) -> Result<Command, String> {
         return Ok(Command::Run);
     }
     if args.len() >= 2 && args[0].to_lowercase() == "to" {
-        let target = parse_run_target(args[1])?;
-        return Ok(Command::RunTo(target));
+        return parse_location(&args[1..], "run to").map(Command::RunTo);
     }
-    Err("Usage: run [to ADDR|LABEL]".to_string())
-}
-
-fn parse_run_target(s: &str) -> Result<RunTarget, String> {
-    if let Some(addr) = parse_address(s) {
-        Ok(RunTarget::Addr(addr))
-    } else {
-        // Treat as label name.
-        Ok(RunTarget::Label(s.to_string()))
-    }
+    Err("Usage: run [to ADDR|LABEL|line N]".to_string())
 }
 
 fn parse_break(args: &[&str]) -> Result<Command, String> {
@@ -689,7 +687,7 @@ mod tests {
     #[test]
     fn test_run_to_addr() {
         match parse_command("run to 0x0064").unwrap() {
-            Command::RunTo(RunTarget::Addr(addr)) => assert_eq!(addr, 0x0064),
+            Command::RunTo(Location::Addr(addr)) => assert_eq!(addr, 0x0064),
             other => panic!("Expected RunTo(Addr), got {:?}", other),
         }
     }
@@ -697,9 +695,32 @@ mod tests {
     #[test]
     fn test_run_to_label() {
         match parse_command("run to loop").unwrap() {
-            Command::RunTo(RunTarget::Label(name)) => assert_eq!(name, "loop"),
+            Command::RunTo(Location::Label(name)) => assert_eq!(name, "loop"),
             other => panic!("Expected RunTo(Label), got {:?}", other),
         }
+    }
+
+    #[test]
+    fn gdb_names() {
+        let parsed = |s: &str| format!("{:?}", parse_command(s).unwrap());
+        for (gdb, ours) in [
+            ("si", "step"),
+            ("stepi 3", "step 3"),
+            ("ni", "next"),
+            ("nexti", "next"),
+            ("r", "run"),
+            ("l", "list"),
+            ("d 2", "delete 2"),
+            ("bt", "info stack"),
+            ("backtrace", "info stack"),
+            ("where", "info stack"),
+            ("until loop", "run to loop"),
+            ("u 0x10", "run to 0x10"),
+            ("advance line 12", "run to line 12"),
+        ] {
+            assert_eq!(parsed(gdb), parsed(ours), "{}", gdb);
+        }
+        assert!(parse_command("until").is_err(), "until needs a place");
     }
 
     #[test]

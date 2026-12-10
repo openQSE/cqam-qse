@@ -124,7 +124,7 @@ fn main() {
     app.note_synthetic_lines();
     app.report_backend();
     if line_mode {
-        app.add_diagnostic("Type 'help' for commands.".to_string());
+        app.add_diagnostic("Type 'help' for commands; an empty line repeats a step.".to_string());
         run_line_mode(app);
         return;
     }

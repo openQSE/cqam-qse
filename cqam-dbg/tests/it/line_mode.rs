@@ -274,3 +274,28 @@ fn displays_show_in_the_tui_output_too() {
     let at = text.iter().rposition(|t| t.starts_with("** Breakpoint 1 hit")).unwrap();
     assert_eq!(text[at + 1], "1: R2 = 1 (0x0000000000000001)", "{:?}", text);
 }
+
+#[test]
+fn an_empty_line_repeats_a_step_or_a_list() {
+    let (out, err) =
+        transcript(session("count.cqam", COUNT), "\nsi\n\n\nprint r2\n\nl\n\nuntil line 17\n");
+    assert!(
+        out.starts_with(
+            "=> 0000  line 9  ildi r2, 0\n\
+             => 0001  line 10  ildi r3, 1\n\
+             => 0002  line 11  ildi r9, 3\n\
+             => 0003 <loop>  line 12  loop:\n\
+             R2 = 0 (0x0000000000000000)\n    0000"
+        ),
+        "nothing before the first command; nothing after print: {}",
+        out
+    );
+    // The second list goes on from the first: 0x0000-0x0009, then 0x000A.
+    assert!(out.contains("jif r4, loop\n    000A <loop+7>"), "{}", out);
+    assert!(
+        out.ends_with("Reached target PC 0x0008\n=> 0008 <loop+5>  line 17  ilt r4, r2, r9\n"),
+        "{}",
+        out
+    );
+    assert_eq!(err, "");
+}

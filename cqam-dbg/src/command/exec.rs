@@ -4,8 +4,7 @@
 //! mutation. Messages and errors are reported through the output buffer.
 
 use super::{
-    Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, RunTarget,
-    UnwatchTarget,
+    Command, DeleteTarget, FocusTarget, InfoSubcommand, Location, PrintTarget, UnwatchTarget,
 };
 use crate::app::{AppState, Display, ExecState, PaneFocus, RunGoal};
 use crate::engine::condition::Condition;
@@ -399,26 +398,11 @@ fn exec_list(app: &mut AppState, target: Option<&Location>) -> Result<(), String
     Ok(())
 }
 
-fn exec_run_to(app: &mut AppState, target: &RunTarget) -> Result<(), String> {
+fn exec_run_to(app: &mut AppState, target: &Location) -> Result<(), String> {
     if is_terminated(&app.execution_state) {
         return Err("Program has terminated. Use 'restart' to reset.".into());
     }
-
-    let target_pc = match target {
-        RunTarget::Addr(addr) => *addr,
-        RunTarget::Label(label) => match app.engine.ctx().labels.get(label) {
-            Some(&addr) => addr,
-            None => return Err(format!("Label '{}' not found", label)),
-        },
-    };
-
-    if target_pc >= app.engine.ctx().program.len() {
-        return Err(format!(
-            "Address 0x{:04X} is beyond program length ({})",
-            target_pc,
-            app.engine.ctx().program.len()
-        ));
-    }
+    let target_pc = resolve_location(app, target)?;
 
     // Run until execution reaches the target, which may lie behind the PC
     // (e.g. the top of a loop). At least one instruction runs, so `run to`
@@ -1154,7 +1138,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  step [N]          Step N instructions (default 1)",
                 "  next              Step over CALL (execute until return)",
                 "  continue          Run until breakpoint or halt",
-                "  run [to ADDR|LBL] Synonym for continue / run to target",
+                "  run [to LOC]      Synonym for continue / run to an address, label or line N",
                 "  finish            Run until current call returns",
                 "  thread [N]        Show thread N (HFORK); step then steps it alone",
                 "  break ADDR [if C] Set breakpoint at address",
@@ -1185,12 +1169,18 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  quit              Exit debugger",
                 "  help [CMD]        Show help",
                 "",
+                "gdb's names work too: si/stepi, ni/nexti, r, l, d, bt/backtrace/where",
+                "(info stack), until/advance LOC (run to LOC).",
+                "",
                 "Backend changes restart the program. Defaults match cqam-run; settings",
                 "that make a run differ from it (trap ... ignore) are flagged.",
                 "",
             ];
             let keys: &[&str] = if app.line_mode {
-                &["Ctrl+C interrupts a run; Ctrl+D or 'quit' ends the session."]
+                &[
+                    "An empty line repeats step, next, finish, continue or list.",
+                    "Ctrl+C interrupts a run; Ctrl+D or 'quit' ends the session.",
+                ]
             } else {
                 &[
                     "Keys: F5=continue F10/Space=step F9=breakpoint at cursor/PC",
@@ -1211,18 +1201,20 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
         }
         Some(cmd) => {
             let help_text = match cmd.to_lowercase().as_str() {
-                "step" | "s" => "step [N]  Execute N instructions (default 1). Aliases: s",
-                "next" | "n" => "next  Step over CALL. Aliases: n",
+                "step" | "s" | "si" | "stepi" => {
+                    "step [N]  Execute N instructions (default 1). Aliases: s, si, stepi"
+                }
+                "next" | "n" | "ni" | "nexti" => "next  Step over CALL. Aliases: n, ni, nexti",
                 "continue" | "c" => "continue  Run until breakpoint/halt. Aliases: c",
-                "run" => {
-                    "run  Synonym for continue.\nrun to ADDR|LABEL  Run until the PC reaches the target\n  (which may be behind the PC, e.g. a loop head)."
+                "run" | "r" | "until" | "u" | "advance" => {
+                    "run  Synonym for continue. Aliases: r\nrun to ADDR|LABEL|line N  Run until the PC reaches the target\n  (which may be behind the PC, e.g. a loop head).\n  Aliases: until, u, advance (gdb's)."
                 }
                 "finish" | "fin" => "finish  Run until current call returns. Aliases: fin",
                 "break" | "b" => {
                     "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak line N [if COND]  Breakpoint at source line N\n  (moves to the next line with code). Without source (.cqb),\n  N is the listing line shown in the CODE pane.\nbreak class NAME  Break on class. Aliases: b"
                 }
-                "delete" | "del" => {
-                    "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del"
+                "delete" | "del" | "d" => {
+                    "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del, d"
                 }
                 "enable" => "enable N  Enable breakpoint N.",
                 "disable" => "disable N  Disable breakpoint N.",
@@ -1236,7 +1228,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                           every stop, numbered. display  Print them all now.\n\
                           undisplay N|all  Remove display(s). info display  List them."
                 }
-                "list" => {
+                "list" | "l" => {
                     "list  Show 10 instructions around the PC (=>), breakpoints\n\
                           marked b (d: disabled). Again: the next 10.\n\
                           list ADDR|LABEL|line N  Show the code around it."

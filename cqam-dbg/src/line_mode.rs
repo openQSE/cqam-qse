@@ -17,6 +17,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::app::{AppState, ExecState};
+use crate::command::Command;
+use crate::command::parse::parse_command;
 use crate::ecall::OutputSource;
 use crate::format::listing::code_line;
 
@@ -29,13 +31,16 @@ pub struct Session<O: Write, E: Write> {
     shown: usize,
     /// Set to interrupt a run (by SIGINT, in the binary).
     interrupt: Arc<AtomicBool>,
+    /// What an empty line runs: the last command, if it steps, runs or
+    /// lists.
+    repeat: Option<String>,
 }
 
 impl<O: Write, E: Write> Session<O, E> {
     /// A session over `app`, printing to `out` and `err`.
     pub fn new(mut app: AppState, out: O, err: E) -> Self {
         app.line_mode = true;
-        Self { app, out, err, shown: 0, interrupt: Arc::new(AtomicBool::new(false)) }
+        Self { app, out, err, shown: 0, interrupt: Arc::new(AtomicBool::new(false)), repeat: None }
     }
 
     /// The debugger's state.
@@ -80,7 +85,14 @@ impl<O: Write, E: Write> Session<O, E> {
             }
             // A Ctrl+C typed at the prompt interrupts nothing.
             self.interrupt.store(false, Ordering::Relaxed);
-            if !self.command(line.trim())? {
+            // An empty line repeats a step, a run or a list, as in gdb.
+            let command = match (line.trim(), &self.repeat) {
+                ("", Some(last)) => last.clone(),
+                ("", None) => continue,
+                (text, _) => text.to_string(),
+            };
+            self.repeat = repeatable(&command);
+            if !self.command(&command)? {
                 return Ok(());
             }
         }
@@ -151,5 +163,17 @@ impl<O: Write, E: Write> Session<O, E> {
             }
         }
         self.out.flush()
+    }
+}
+
+/// What an empty line after `command` runs: `command` again if it steps
+/// or runs, `list` (the next lines) after a list; nothing after others.
+fn repeatable(command: &str) -> Option<String> {
+    match parse_command(command) {
+        Ok(Command::Step(_) | Command::Next | Command::Finish | Command::Continue) => {
+            Some(command.to_string())
+        }
+        Ok(Command::List(_)) => Some("list".to_string()),
+        _ => None,
     }
 }

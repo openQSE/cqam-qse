@@ -13,7 +13,8 @@ pub enum Command {
     Next,
     Continue,
     Run,
-    RunTo(RunTarget),
+    /// `run to`, `until`, `advance`.
+    RunTo(Location),
     Finish,
 
     // HFORK worker threads
@@ -79,13 +80,6 @@ pub enum Command {
 
     // Internal
     Empty,
-}
-
-/// Target for `run to`.
-#[derive(Debug, Clone)]
-pub enum RunTarget {
-    Addr(usize),
-    Label(String),
 }
 
 /// A place in the program: an address, a label or a source line.
