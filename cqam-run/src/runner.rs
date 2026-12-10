@@ -616,6 +616,7 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
     backend.set_predicted_monitor(monitor == DecoherenceMonitor::Predicted);
     if config.no_cache {
         backend.set_cache_limits(CacheLimits::OFF);
+        backend.set_op_cache_limits(CacheLimits::OFF);
         backend.set_qpu_cache_limits(CacheLimits::OFF);
     }
     let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
@@ -625,6 +626,11 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
         name: "compiled circuits",
         stats,
         detail: Some(format!("{compile_secs:.3} s compiling")),
+    });
+    result.caches.push(CacheUse {
+        name: "compiled ops",
+        stats: backend.op_cache_stats(),
+        detail: Some("an op's decomposition, or the predicted monitor's circuit of it".to_string()),
     });
     if let Some((name, stats)) = backend.qpu_cache_stats() {
         result.caches.push(CacheUse { name, stats, detail: None });

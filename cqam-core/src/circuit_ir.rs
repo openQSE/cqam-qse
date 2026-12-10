@@ -410,6 +410,14 @@ impl MicroProgram {
     }
 }
 
+impl Op {
+    /// Write the op to `h`, as [`MicroProgram::encode`] does: equal
+    /// writes mean equal ops, wires and parameter values included.
+    pub fn encode<H: Hasher>(&self, h: &mut H) {
+        encode_op(self, h);
+    }
+}
+
 fn encode_c64<H: Hasher>(c: &C64, h: &mut H) {
     c.0.to_bits().hash(h);
     c.1.to_bits().hash(h);

@@ -4,7 +4,7 @@
 //! `CompilationPipeline::synthesize()` is the main entry point, transforming
 //! a `circuit_ir::MicroProgram` into a hardware-ready `native_ir::Circuit`.
 
-use crate::cache::{ProgramKey, calibration_bits, program_key};
+use crate::cache::{OP_CACHE, OpCache, ProgramKey, calibration_bits, circuit_size, program_key};
 use crate::error::MicroError;
 use crate::pass::{OptLevel, PassContext, PassManager};
 use cqam_core::circuit_ir;
@@ -23,6 +23,9 @@ pub struct CompilationPipeline {
     passes: PassManager,
     /// Shared with the pipeline's clones (`hfork` workers' backends').
     cache: Arc<Mutex<SharedCache>>,
+    /// Shared with the pipeline's clones, and kept by `set_passes`: what
+    /// it holds does not depend on the passes.
+    ops: Arc<OpCache>,
     metrics: QpuMetrics,
 }
 
@@ -60,8 +63,21 @@ impl CompilationPipeline {
             connectivity,
             passes: PassManager::default(),
             cache: SharedCache::new(CacheLimits::new(cache_capacity, CIRCUIT_CACHE_BYTES)),
+            ops: Arc::new(OpCache::new(OP_CACHE)),
             metrics: QpuMetrics::default(),
         }
+    }
+
+    /// Bound the op cache by `limits` from now on ([`OP_CACHE`] to start;
+    /// [`CacheLimits::OFF`]: compile every op anew). The clones sharing
+    /// the cache share the limits.
+    pub fn set_op_cache_limits(&self, limits: CacheLimits) {
+        self.ops.set_limits(limits);
+    }
+
+    /// What the op cache did, for this pipeline and every clone sharing it.
+    pub fn op_cache_stats(&self) -> CacheStats {
+        self.ops.stats()
     }
 
     /// Bound the circuit cache by `limits` from now on
@@ -125,23 +141,10 @@ impl CompilationPipeline {
         }
         self.metrics.cache_misses += 1;
 
-        // 3. Run the passes, and check that the circuit fits the device:
-        // the passes are configurable, and may not route.
-        let start = Instant::now();
-        let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
-        let native = self.passes.run(program, &mut ctx);
-        let secs = start.elapsed().as_secs_f64();
-        self.metrics.compile_secs += secs;
-        lock(&self.cache).compile_secs += secs;
-        let mut native = native?;
-        check_fits(&native, &self.connectivity)?;
+        // 3. Compile.
+        let native = self.compile(program, calibration)?;
 
         // 4. Update metrics
-        if let Some(routing) = ctx.routing {
-            native.swap_count = routing.swaps_inserted;
-            native.qubit_map =
-                routing.virtual_to_physical.iter().map(|&p| native_ir::PhysicalQubit(p)).collect();
-        }
         self.metrics.swap_count += native.swap_count;
         self.metrics.circuit_depth = native.depth;
         self.metrics.physical_qubits_used = native.num_physical_qubits;
@@ -157,16 +160,49 @@ impl CompilationPipeline {
         Ok(native)
     }
 
+    /// Compile `program`, an op on its own (the predicted monitor compiles
+    /// each op so), through the op cache rather than the circuit cache, so
+    /// that the ops of a long program do not crowd its circuits out. The
+    /// metrics count the time compiling took, and nothing else: they
+    /// describe the circuits the device runs.
+    pub fn synthesize_op(
+        &mut self,
+        program: &circuit_ir::MicroProgram,
+        calibration: Option<&dyn CalibrationData>,
+    ) -> Result<Circuit, MicroError> {
+        let calibration_key = calibration_bits(&self.connectivity, calibration);
+        let ops = Arc::clone(&self.ops);
+        ops.circuit(program, calibration_key.as_deref(), || self.compile(program, calibration))
+    }
+
+    /// Run the passes on `program`, its decompositions through the op
+    /// cache, and check that the circuit fits the device: the passes are
+    /// configurable, and may not route.
+    fn compile(
+        &mut self,
+        program: &circuit_ir::MicroProgram,
+        calibration: Option<&dyn CalibrationData>,
+    ) -> Result<Circuit, MicroError> {
+        let start = Instant::now();
+        let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
+        ctx.op_cache = Some(&self.ops);
+        let native = self.passes.run(program, &mut ctx);
+        let secs = start.elapsed().as_secs_f64();
+        self.metrics.compile_secs += secs;
+        lock(&self.cache).compile_secs += secs;
+        let mut native = native?;
+        check_fits(&native, &self.connectivity)?;
+        if let Some(routing) = ctx.routing {
+            native.swap_count = routing.swaps_inserted;
+            native.qubit_map =
+                routing.virtual_to_physical.iter().map(|&p| native_ir::PhysicalQubit(p)).collect();
+        }
+        Ok(native)
+    }
+
     pub fn metrics(&self) -> &QpuMetrics {
         &self.metrics
     }
-}
-
-/// The bytes a compiled circuit holds, for the cache's byte limit.
-fn circuit_size(circuit: &Circuit) -> usize {
-    size_of::<Circuit>()
-        + circuit.ops.len() * size_of::<native_ir::Op>()
-        + circuit.qubit_map.len() * size_of::<native_ir::PhysicalQubit>()
 }
 
 /// Check that `circuit` fits on the device: no wider than it, and every
@@ -203,6 +239,7 @@ impl Clone for CompilationPipeline {
             connectivity: self.connectivity.clone(),
             passes: self.passes.clone(),
             cache: Arc::clone(&self.cache),
+            ops: Arc::clone(&self.ops),
             metrics: self.metrics.clone(),
         }
     }
@@ -469,6 +506,62 @@ mod tests {
         pipeline.set_opt_level(OptLevel::Minimal);
         assert_eq!(pipeline.synthesize(&mp, None).unwrap().ops.len(), 2);
         assert_eq!(pipeline.metrics().cache_hits, 0);
+    }
+
+    /// A kernel's decomposition is kept in the op cache: a program that
+    /// differs elsewhere misses the circuit cache but finds it, and
+    /// compiles to what it compiles to without the cache.
+    #[test]
+    fn test_a_kernel_is_decomposed_once() {
+        let fourier = Op::Kernel(ApplyKernel {
+            wires: vec![QWire(0), QWire(1), QWire(2)],
+            kernel: KernelId::Fourier,
+            params: KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
+        });
+        let rz = |angle| {
+            Op::Gate1q(CApplyGate1q { wire: QWire(0), gate: Gate1q::Rz(Param::Resolved(angle)) })
+        };
+        let new = || {
+            CompilationPipeline::new(
+                NativeGateSet::Superconducting,
+                ConnectivityGraph::all_to_all(3),
+                16,
+            )
+        };
+        let mut pipeline = new();
+        let mut uncached = new();
+        uncached.set_cache_limits(CacheLimits::OFF);
+        uncached.set_op_cache_limits(CacheLimits::OFF);
+        for angle in [0.1, 0.2, 0.3] {
+            let mp = program(3, vec![fourier.clone(), rz(angle)]);
+            let circuit = pipeline.synthesize(&mp, None).unwrap();
+            let fresh = uncached.synthesize(&mp, None).unwrap();
+            assert_eq!(format!("{circuit:?}"), format!("{fresh:?}"));
+        }
+        let ops = pipeline.op_cache_stats();
+        assert_eq!((ops.hits, ops.misses), (2, 1));
+        assert_eq!(pipeline.shared_cache_stats().misses, 3);
+        assert_eq!(uncached.op_cache_stats().hits, 0);
+    }
+
+    /// The predicted monitor's programs of one op go through the op cache:
+    /// the circuit cache does not see them.
+    #[test]
+    fn test_one_op_programs_skip_the_circuit_cache() {
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::all_to_all(1),
+            16,
+        );
+        let mp = program(1, vec![x(0)]);
+        let first = pipeline.synthesize_op(&mp, None).unwrap();
+        let again = pipeline.synthesize_op(&mp, None).unwrap();
+        assert_eq!(format!("{first:?}"), format!("{again:?}"));
+        let ops = pipeline.op_cache_stats();
+        assert_eq!((ops.hits, ops.misses), (1, 1));
+        let circuits = pipeline.shared_cache_stats();
+        assert_eq!((circuits.hits, circuits.misses), (0, 0));
+        assert_eq!(pipeline.metrics().compilations, 0);
     }
 
     /// Clones (hfork workers' backends) share the cache, and its counts; a

@@ -15,6 +15,7 @@ mod permutation;
 mod rotation;
 mod unitary;
 
+use crate::cache::OpCache;
 use crate::error::MicroError;
 use cqam_core::circuit_ir::{self, ApplyGate1q, ApplyGate2q, Gate1q, Gate2q, Op, Param, QWire};
 use cqam_core::complex::C64;
@@ -44,6 +45,25 @@ use cqam_core::quantum_backend::KernelParams;
 pub fn decompose_to_standard(
     program: &circuit_ir::MicroProgram,
 ) -> Result<circuit_ir::MicroProgram, MicroError> {
+    decompose_to_standard_cached(program, None)
+}
+
+/// [`decompose_to_standard`], taking each kernel's and custom unitary's
+/// decomposition from `cache` if it holds it, and keeping it there if not.
+/// A decomposition is a function of the op and the ancillas offered to it,
+/// which its key holds, so the program is the one compiled without.
+pub fn decompose_to_standard_cached(
+    program: &circuit_ir::MicroProgram,
+    cache: Option<&OpCache>,
+) -> Result<circuit_ir::MicroProgram, MicroError> {
+    type Decompose<'a> = &'a dyn Fn() -> Result<Vec<Op>, MicroError>;
+    let through = |op: &Op, ancillas: Option<Ancillas>, decompose: Decompose<'_>| match cache {
+        Some(cache) => {
+            let offered = ancillas.map(|a| [a.clean.map(|w| w.0), a.dirty.map(|w| w.0)]);
+            cache.gates(op, offered, decompose)
+        }
+        None => decompose(),
+    };
     let mut out = circuit_ir::MicroProgram::new(program.num_wires);
     out.wire_map = program.wire_map.clone();
 
@@ -83,7 +103,8 @@ pub fn decompose_to_standard(
             Op::Kernel(k) => {
                 let spec = spec.as_ref().expect("kernel ops are decoded above");
                 let ancillas = Ancillas { clean: Some(ancilla), dirty: idle(&k.wires) };
-                let gates = decompose_spec(&k.wires, spec, ancillas)?;
+                let gates =
+                    through(op, Some(ancillas), &|| decompose_spec(&k.wires, spec, ancillas))?;
                 ancilla_used |= gates.iter().any(|g| match g {
                     Op::Gate1q(g) => g.wire == ancilla,
                     Op::Gate2q(g) => g.wire_a == ancilla || g.wire_b == ancilla,
@@ -94,12 +115,12 @@ pub fn decompose_to_standard(
                 }
             }
             Op::CustomUnitary { wires, matrix } => {
-                for g in unitary::decompose_unitary(wires, matrix)? {
+                for g in through(op, None, &|| unitary::decompose_unitary(wires, matrix))? {
                     out.push(g);
                 }
             }
             Op::Gate2q(ApplyGate2q { wire_a, wire_b, gate: Gate2q::Custom(m) }) => {
-                for g in unitary::decompose_two_qubit(*wire_a, *wire_b, m)? {
+                for g in through(op, None, &|| unitary::decompose_two_qubit(*wire_a, *wire_b, m))? {
                     out.push(g);
                 }
             }

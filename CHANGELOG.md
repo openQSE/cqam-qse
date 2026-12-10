@@ -12,8 +12,9 @@ change here; a patch release (0.x.y) changes none of them.
   No cache changes a result, so a seeded run's output is the same either way.
 - `cqam-run --verbose` prints what the caches did: the compiled-circuit
   cache's hits, misses and evictions and the time compiling took, the mock
-  QPU's, the simulator's `qcustom` checks' and shot mode's section
-  checkpoints'; it prints only the caches a run looked anything up in.
+  QPU's, the compiler's op cache's, the simulator's `qcustom` checks' and
+  shot mode's section checkpoints'; it prints only the caches a run looked
+  anything up in.
 
 ### Simulation
 
@@ -45,6 +46,12 @@ change here; a patch release (0.x.y) changes none of them.
   with an empty cache. `parallel_shots` on four threads compiles 4
   circuits instead of 4000. `--verbose` counts every thread's lookups
   (it counted thread 0's).
+- The compiler keeps each op's decomposition into standard gates, up to
+  256 ops in 64 MiB, so an expensive one is done once for programs that
+  differ elsewhere: a sweep of 50 programs around one 8-qubit permutation
+  compiles in 3.9 s instead of 5.4 s. The predicted monitor's circuits of
+  one op are kept there too, rather than in the circuit cache, which they
+  crowded programs out of.
 
 ### Fixed
 
@@ -80,6 +87,11 @@ change here; a patch release (0.x.y) changes none of them.
   `set_passes` gives the pipeline a cache of its own.
   `CompilationPipeline::shared_cache_stats` and `shared_compile_secs`,
   and `CircuitBackend::shared_compile_stats`, count every sharer's.
+- `cqam_micro::cache::OpCache` (`OP_CACHE`), `PassContext::op_cache`,
+  `decompose_to_standard_cached`, `CompilationPipeline::synthesize_op`,
+  `set_op_cache_limits` and `op_cache_stats`;
+  `CircuitBackend::set_op_cache_limits` and `op_cache_stats`;
+  `circuit_ir::Op::encode`.
 
 ## 0.2.0 (2026-12-10)
 

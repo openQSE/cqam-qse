@@ -5,12 +5,20 @@
 //! key, so it returns a circuit compiled from an identical program with
 //! the same calibration, never one whose hash merely collides. The cache
 //! is a [`cqam_core::lru::Lru`].
+//!
+//! The op cache ([`OpCache`]) holds what compiling one op gives: its
+//! standard-gate decomposition, and the native circuit of a program of
+//! that op alone (the predicted monitor's).
 
 use std::hash::Hash;
+use std::sync::{Mutex, MutexGuard};
 
-use cqam_core::circuit_ir::MicroProgram;
-use cqam_core::lru::ExactKey;
+use cqam_core::circuit_ir::{MicroProgram, Op};
+use cqam_core::lru::{CacheLimits, CacheStats, ExactKey, Lru, MIB};
+use cqam_core::native_ir::{self, Circuit};
 use cqam_qpu::traits::{CalibrationData, ConnectivityGraph};
+
+use crate::error::MicroError;
 
 /// A program as the cache sees it: its encoding, with the calibration's,
 /// compared in full.
@@ -44,6 +52,107 @@ pub fn program_key(program: &MicroProgram, calibration: Option<&[u64]>) -> Progr
         program.encode(e);
         calibration.hash(e);
     })
+}
+
+/// The bytes a compiled circuit holds, for a cache's byte limit.
+pub(crate) fn circuit_size(circuit: &Circuit) -> usize {
+    size_of::<Circuit>()
+        + circuit.ops.len() * size_of::<native_ir::Op>()
+        + circuit.qubit_map.len() * size_of::<native_ir::PhysicalQubit>()
+}
+
+/// The op cache's limits: 256 entries in 64 MiB.
+pub const OP_CACHE: CacheLimits = CacheLimits::new(256, 64 * MIB);
+
+/// What compiling one op gave, by the op: its standard-gate decomposition
+/// (an expensive one, a unitary's synthesis or a large permutation's, is
+/// then done once for programs that differ elsewhere), and the native
+/// circuit of a program of that op alone (the predicted monitor compiles
+/// each op so, and its circuits would otherwise crowd programs out of the
+/// circuit cache). Shared by a pipeline's clones. It is not locked while
+/// compiling: a compile looks its decompositions up in it.
+pub struct OpCache(Mutex<Lru<ExactKey, OpEntry>>);
+
+/// An entry of the op cache. A key's first byte says which kind it holds.
+#[derive(Clone)]
+enum OpEntry {
+    Gates(Vec<Op>),
+    Circuit(Circuit),
+}
+
+impl OpCache {
+    /// An empty cache, bounded by `limits` ([`OP_CACHE`] by default).
+    pub fn new(limits: CacheLimits) -> Self {
+        Self(Mutex::new(Lru::new(limits)))
+    }
+
+    /// Bound the cache by `limits` from now on ([`CacheLimits::OFF`]:
+    /// compile every op anew).
+    pub fn set_limits(&self, limits: CacheLimits) {
+        self.lock().set_limits(limits);
+    }
+
+    /// The cache's limits.
+    pub fn limits(&self) -> CacheLimits {
+        self.lock().limits()
+    }
+
+    /// What the cache did.
+    pub fn stats(&self) -> CacheStats {
+        self.lock().stats()
+    }
+
+    /// The decomposition of `op`, offered `ancillas` (as their wires; an
+    /// op that is offered none, `None`): the one kept, or `decompose()`'s,
+    /// which is kept if it succeeds.
+    pub(crate) fn gates(
+        &self,
+        op: &Op,
+        ancillas: Option<[Option<u32>; 2]>,
+        decompose: impl FnOnce() -> Result<Vec<Op>, MicroError>,
+    ) -> Result<Vec<Op>, MicroError> {
+        let key = ExactKey::of(|e| {
+            0u8.hash(e);
+            op.encode(e);
+            ancillas.hash(e);
+        });
+        if let Some(OpEntry::Gates(gates)) = self.lock().get(&key) {
+            return Ok(gates.clone());
+        }
+        let gates = decompose()?;
+        let size = key.size() + gates.len() * size_of::<Op>();
+        self.lock().insert(key, OpEntry::Gates(gates.clone()), size);
+        Ok(gates)
+    }
+
+    /// The native circuit of `program`, one op on its own, compiled with
+    /// `calibration` (its [`calibration_bits`]): the one kept, or
+    /// `compile()`'s, which is kept if it succeeds.
+    pub(crate) fn circuit(
+        &self,
+        program: &MicroProgram,
+        calibration: Option<&[u64]>,
+        compile: impl FnOnce() -> Result<Circuit, MicroError>,
+    ) -> Result<Circuit, MicroError> {
+        let key = ExactKey::of(|e| {
+            1u8.hash(e);
+            program.encode(e);
+            calibration.hash(e);
+        });
+        if let Some(OpEntry::Circuit(circuit)) = self.lock().get(&key) {
+            return Ok(circuit.clone());
+        }
+        let circuit = compile()?;
+        let size = key.size() + circuit_size(&circuit);
+        self.lock().insert(key, OpEntry::Circuit(circuit.clone()), size);
+        Ok(circuit)
+    }
+
+    /// The entries. A panic elsewhere leaves them consistent: every change
+    /// is a single call.
+    fn lock(&self) -> MutexGuard<'_, Lru<ExactKey, OpEntry>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 #[cfg(test)]

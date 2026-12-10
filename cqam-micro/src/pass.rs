@@ -15,7 +15,8 @@ use cqam_core::circuit_ir::MicroProgram;
 use cqam_core::native_ir::{Circuit, NativeGateSet};
 use cqam_qpu::traits::{CalibrationData, ConnectivityGraph};
 
-use crate::decompose::decompose_to_standard;
+use crate::cache::OpCache;
+use crate::decompose::decompose_to_standard_cached;
 use crate::error::MicroError;
 use crate::native_map::map_to_native;
 use crate::optimize::optimize;
@@ -33,6 +34,8 @@ pub struct PassContext<'a> {
     pub calibration: Option<&'a dyn CalibrationData>,
     /// Where routing put the program's qubits; `None` until a pass routes.
     pub routing: Option<RoutingResult>,
+    /// The cache of op decompositions the decompose pass uses, if any.
+    pub op_cache: Option<&'a OpCache>,
 }
 
 impl<'a> PassContext<'a> {
@@ -42,7 +45,7 @@ impl<'a> PassContext<'a> {
         connectivity: &'a ConnectivityGraph,
         calibration: Option<&'a dyn CalibrationData>,
     ) -> Self {
-        Self { gate_set, connectivity, calibration, routing: None }
+        Self { gate_set, connectivity, calibration, routing: None, op_cache: None }
     }
 }
 
@@ -64,7 +67,8 @@ pub trait Pass<Ir>: Send + Sync {
 }
 
 /// Decomposes kernels, preparations and custom unitaries into standard
-/// gates ([`decompose_to_standard`]).
+/// gates ([`crate::decompose::decompose_to_standard`]), through the
+/// context's op cache if it has one.
 pub struct Decompose;
 
 impl Pass<MicroProgram> for Decompose {
@@ -72,8 +76,8 @@ impl Pass<MicroProgram> for Decompose {
         "decompose"
     }
 
-    fn run(&self, ir: &mut MicroProgram, _ctx: &mut PassContext<'_>) -> Result<(), MicroError> {
-        *ir = decompose_to_standard(ir)?;
+    fn run(&self, ir: &mut MicroProgram, ctx: &mut PassContext<'_>) -> Result<(), MicroError> {
+        *ir = decompose_to_standard_cached(ir, ctx.op_cache)?;
         Ok(())
     }
 }

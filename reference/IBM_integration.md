@@ -383,7 +383,10 @@ device's calibration when there is any:
    values included, and by the calibration's two-qubit errors that routing
    weighed, so running the same program again skips compilation. The
    threads `hfork` starts share the cache: a circuit one compiled, the
-   others find.
+   others find. A second cache keeps each op's decomposition, so an
+   expensive one (a unitary's synthesis, a large permutation) is done once
+   for programs that differ elsewhere, and the predicted monitor's
+   circuits of one op.
 
 **Step 6 — Convert `native_ir::Circuit` to `QkCircuit`.**
 

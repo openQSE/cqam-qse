@@ -390,6 +390,18 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         (self.pipeline.shared_cache_stats(), self.pipeline.shared_compile_secs())
     }
 
+    /// Bound the compiler's op cache by `limits` from now on: each op's
+    /// decomposition, and the predicted monitor's circuits of one op
+    /// ([`cqam_micro::cache::OpCache`]).
+    pub fn set_op_cache_limits(&mut self, limits: cqam_core::lru::CacheLimits) {
+        self.pipeline.set_op_cache_limits(limits);
+    }
+
+    /// What the op cache did, for this backend and every copy sharing it.
+    pub fn op_cache_stats(&self) -> cqam_core::lru::CacheStats {
+        self.pipeline.op_cache_stats()
+    }
+
     /// Bound the device's own cache, if it has one (the mock QPU's
     /// distributions), by `limits` from now on
     /// ([`QpuBackend::set_cache_limits`]).
@@ -437,7 +449,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         let calibration = self.calibration()?;
         let native = self
             .pipeline
-            .synthesize(&program, Some(calibration.as_ref()))
+            .synthesize_op(&program, Some(calibration.as_ref()))
             .map_err(CqamError::from)?;
         Ok(calibration.estimate_circuit_fidelity(&native))
     }

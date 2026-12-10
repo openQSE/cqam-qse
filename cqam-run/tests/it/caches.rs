@@ -222,3 +222,19 @@ fn threads_share_the_compiled_circuits() {
     assert_eq!(status, Some(0), "{stderr}");
     assert_eq!(cached, uncached);
 }
+
+/// The predicted monitor compiles each op on its own, through the op
+/// cache: the circuit cache counts the program's circuits alone, as
+/// without the monitor. The output is the same without the caches.
+#[test]
+fn the_monitors_compiles_go_through_the_op_cache() {
+    let args = ["--backend", "mock", "--seed", "1", "--verbose", "--monitor", "predicted"];
+    let (status, cached, stderr) = run(THRICE, &args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(counts(&stderr, "compiled circuits"), (2, 1), "{stderr}");
+    let (hits, misses) = counts(&stderr, "compiled ops");
+    assert!(hits > 0 && misses > 0, "{stderr}");
+    let (status, uncached, stderr) = run(THRICE, &[&args[..], &["--no-cache"]].concat());
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(cached, uncached);
+}
