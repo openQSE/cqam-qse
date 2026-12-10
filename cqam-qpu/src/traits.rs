@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::fmt;
 
 use cqam_core::error::CqamError;
+use cqam_core::lru::{CacheLimits, CacheStats};
 use cqam_core::quantum_backend::QuantumBackend;
 use cqam_core::{circuit_ir, native_ir};
 
@@ -459,6 +460,16 @@ pub trait QpuBackend: Send {
             operation: "submit_dynamic".to_string(),
             detail: "this device runs no dynamic circuits".to_string(),
         })
+    }
+
+    /// Bound the backend's own cache, if it has one (a simulator's), by
+    /// `limits` from now on ([`CacheLimits::OFF`]: none). A device runs
+    /// every submission, so by default there is none.
+    fn set_cache_limits(&mut self, _limits: CacheLimits) {}
+
+    /// What the backend's own cache holds and what it did, if it has one.
+    fn cache_stats(&self) -> Option<(&'static str, CacheStats)> {
+        None
     }
 }
 

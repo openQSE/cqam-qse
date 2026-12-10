@@ -5,6 +5,7 @@
 //! Produced by `cqam-micro`'s synthesis pipeline, consumed by `QpuBackend`.
 
 use crate::complex::C64;
+use std::hash::{Hash, Hasher};
 
 // =============================================================================
 // Physical qubit
@@ -154,6 +155,55 @@ pub struct Circuit {
 }
 
 impl Circuit {
+    /// Write the circuit to `h`: every field, angles bit for bit. Equal
+    /// writes mean equal circuits, so a [`crate::lru::Encoder`] makes a
+    /// cache key of them.
+    pub fn encode<H: Hasher>(&self, h: &mut H) {
+        self.num_physical_qubits.hash(h);
+        self.qubit_map.hash(h);
+        self.depth.hash(h);
+        self.swap_count.hash(h);
+        self.ops.len().hash(h);
+        for op in &self.ops {
+            match op {
+                Op::Gate1q(g) => {
+                    0u8.hash(h);
+                    g.qubit.hash(h);
+                    match g.gate {
+                        NativeGate1::Sx => 0u8.hash(h),
+                        NativeGate1::X => 1u8.hash(h),
+                        NativeGate1::Rz(theta) => {
+                            2u8.hash(h);
+                            theta.to_bits().hash(h);
+                        }
+                        NativeGate1::Id => 3u8.hash(h),
+                    }
+                }
+                Op::Gate2q(g) => {
+                    1u8.hash(h);
+                    g.qubit_a.hash(h);
+                    g.qubit_b.hash(h);
+                    match g.gate {
+                        NativeGate2::Cx => 0u8.hash(h),
+                    }
+                }
+                Op::Measure(m) => {
+                    2u8.hash(h);
+                    m.qubit.hash(h);
+                    m.clbit.hash(h);
+                }
+                Op::Reset(r) => {
+                    3u8.hash(h);
+                    r.qubit.hash(h);
+                }
+                Op::Barrier(b) => {
+                    4u8.hash(h);
+                    b.qubits.hash(h);
+                }
+            }
+        }
+    }
+
     /// Create a new empty native circuit.
     pub fn new(num_physical_qubits: u32) -> Self {
         Self {

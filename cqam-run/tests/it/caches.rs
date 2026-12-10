@@ -35,14 +35,18 @@ again:
     halt
 ";
 
-/// The mock QPU compiles a repeated circuit once; `--verbose` counts the
-/// compiled-circuit cache's hits and misses.
+/// The mock QPU compiles and simulates a repeated circuit once;
+/// `--verbose` counts the caches' hits and misses.
 #[test]
-fn a_repeated_circuit_is_compiled_once() {
+fn a_repeated_circuit_is_compiled_and_simulated_once() {
     let (status, _, stderr) = run(THRICE, &["--backend", "mock", "--seed", "1", "--verbose"]);
     assert_eq!(status, Some(0), "{stderr}");
     assert!(
         stderr.contains("Cache of compiled circuits: 2 hits, 1 miss, 0 evictions; "),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Cache of the mock QPU's distributions: 2 hits, 1 miss, 0 evictions\n"),
         "{stderr}"
     );
 }
@@ -57,6 +61,11 @@ fn no_cache_compiles_anew_with_the_same_output() {
     assert_eq!(status, Some(0), "{stderr}");
     assert!(
         stderr.contains("Cache of compiled circuits (off: --no-cache): 0 hits, 3 misses, "),
+        "{stderr}"
+    );
+    assert!(
+        stderr
+            .contains("Cache of the mock QPU's distributions (off: --no-cache): 0 hits, 3 misses"),
         "{stderr}"
     );
     assert_eq!(cached, uncached);

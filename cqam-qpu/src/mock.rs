@@ -10,12 +10,15 @@ use rand::Rng as _;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use std::collections::BTreeMap;
+use std::hash::Hash;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use cqam_core::circuit_ir::{self, MicroProgram, QWire};
 use cqam_core::complex::C64;
 use cqam_core::error::CqamError;
 use cqam_core::gate_sim::{apply_1q, apply_2q, qubit_mask};
 use cqam_core::instruction::DistId;
+use cqam_core::lru::{CacheLimits, CacheStats, ExactKey, Lru, MIB};
 use cqam_core::native_ir::{self, NativeGateSet, Op};
 use cqam_core::sampling::Cdf;
 
@@ -110,6 +113,33 @@ pub struct MockQpuBackend {
     rng: ChaCha8Rng,
     /// It runs dynamic circuits ([`QpuBackend::submit_dynamic`]).
     dynamic: bool,
+    /// The outcome distributions of circuits and dynamic programs run so
+    /// far, by the exact circuit or program, shared with clones (`hfork`
+    /// workers' backends). A distribution is computed deterministically,
+    /// and every submission draws its own shots from it, so running a
+    /// circuit again from here gives what simulating it anew would.
+    distributions: Arc<Mutex<Lru<ExactKey, Arc<Distribution>>>>,
+}
+
+/// How many outcome distributions the mock keeps, and in how many bytes.
+pub const DISTRIBUTION_CACHE: CacheLimits = CacheLimits::new(16, 64 * MIB);
+
+/// An outcome distribution, ready to sample: its CDF, and for a dynamic
+/// program the outcome each index of the CDF stands for (a circuit's
+/// index is its outcome).
+#[derive(Debug)]
+struct Distribution {
+    cdf: Cdf,
+    outcomes: Option<Vec<u64>>,
+}
+
+impl Distribution {
+    /// The bytes it holds, for the cache's byte limit, with `entries`
+    /// weights.
+    fn size(&self, entries: usize) -> usize {
+        let outcomes = self.outcomes.as_ref().map_or(0, |o| o.len() * size_of::<u64>());
+        size_of::<Self>() + entries * size_of::<f64>() + outcomes
+    }
 }
 
 impl MockQpuBackend {
@@ -136,7 +166,15 @@ impl MockQpuBackend {
             Some(s) => ChaCha8Rng::seed_from_u64(s),
             None => ChaCha8Rng::from_entropy(),
         };
-        Self { connectivity, gate_set, max_qubits, calibration, rng, dynamic: false }
+        Self {
+            connectivity,
+            gate_set,
+            max_qubits,
+            calibration,
+            rng,
+            dynamic: false,
+            distributions: Arc::new(Mutex::new(Lru::new(DISTRIBUTION_CACHE))),
+        }
     }
 
     /// Let the mock run dynamic circuits (gates conditioned on mid-circuit
@@ -144,6 +182,32 @@ impl MockQpuBackend {
     /// default: a device without it is the common case.
     pub fn set_dynamic_circuits(&mut self, on: bool) {
         self.dynamic = on;
+    }
+
+    /// The distribution cache. A panic elsewhere leaves it consistent:
+    /// every change to it is a single call.
+    fn distributions(&self) -> MutexGuard<'_, Lru<ExactKey, Arc<Distribution>>> {
+        self.distributions.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The distribution of what `key` stands for: cached, or computed by
+    /// `compute` (its CDF's weights, and the outcomes they stand for if
+    /// not their indices) and cached. The lock is not held while
+    /// computing, so workers simulate in parallel.
+    fn distribution(
+        &self,
+        key: ExactKey,
+        compute: impl FnOnce() -> Result<(Vec<f64>, Option<Vec<u64>>), CqamError>,
+    ) -> Result<Arc<Distribution>, CqamError> {
+        if let Some(found) = self.distributions().get(&key) {
+            return Ok(Arc::clone(found));
+        }
+        let (weights, outcomes) = compute()?;
+        let cdf = Cdf::new(weights.iter().copied());
+        let distribution = Arc::new(Distribution { cdf, outcomes });
+        let size = key.size() + distribution.size(weights.len());
+        self.distributions().insert(key, Arc::clone(&distribution), size);
+        Ok(distribution)
     }
 }
 
@@ -162,6 +226,7 @@ impl Clone for MockQpuBackend {
             calibration: self.calibration.clone(),
             rng: self.rng.clone(),
             dynamic: self.dynamic,
+            distributions: Arc::clone(&self.distributions),
         }
     }
 }
@@ -217,14 +282,18 @@ impl QpuBackend for MockQpuBackend {
         // 1. Validate
         self.compile(circuit)?;
 
-        // 2-4. Evolve |0...0> and get the distribution of classical outcomes.
-        let probs = outcome_distribution(circuit)?;
-        let cdf = Cdf::new(probs.iter().copied());
+        // 2-4. Evolve |0...0> and get the distribution of classical
+        // outcomes, unless this circuit ran before.
+        let key = ExactKey::of(|e| {
+            0u8.hash(e);
+            circuit.encode(e);
+        });
+        let distribution = self.distribution(key, || Ok((outcome_distribution(circuit)?, None)))?;
 
         // 5. Adaptive shot sampling: each job is a draw of its shots.
         let rng = &mut self.rng;
         let run = adaptive::run(convergence, shot_budget, |shots| {
-            Ok(Batch { counts: sample_bitstrings(&cdf, shots, rng), shots })
+            Ok(Batch { counts: sample_bitstrings(&distribution.cdf, shots, rng), shots })
         })?;
         let (counts, shots_used) = (run.counts, run.shots);
 
@@ -268,6 +337,14 @@ impl QpuBackend for MockQpuBackend {
         self.dynamic
     }
 
+    fn set_cache_limits(&mut self, limits: CacheLimits) {
+        self.distributions().set_limits(limits);
+    }
+
+    fn cache_stats(&self) -> Option<(&'static str, CacheStats)> {
+        Some(("the mock QPU's distributions", self.distributions().stats()))
+    }
+
     fn submit_dynamic(
         &mut self,
         program: &MicroProgram,
@@ -286,12 +363,20 @@ impl QpuBackend for MockQpuBackend {
                 available: self.max_qubits,
             });
         }
-        let outcomes = dynamic_outcome_distribution(program)?;
-        let cdf = Cdf::new(outcomes.iter().map(|&(_, p)| p));
+        let key = ExactKey::of(|e| {
+            1u8.hash(e);
+            program.encode(e);
+        });
+        let distribution = self.distribution(key, || {
+            let outcomes = dynamic_outcome_distribution(program)?;
+            let weights = outcomes.iter().map(|&(_, p)| p).collect();
+            Ok((weights, Some(outcomes.into_iter().map(|(k, _)| k).collect())))
+        })?;
+        let outcomes = distribution.outcomes.as_deref().unwrap_or_default();
         let rng = &mut self.rng;
         let run = adaptive::run(convergence, shot_budget, |shots| {
-            let drawn = sample_bitstrings(&cdf, shots, rng);
-            let counts = drawn.into_iter().map(|(k, c)| (outcomes[k as usize].0, c)).collect();
+            let drawn = sample_bitstrings(&distribution.cdf, shots, rng);
+            let counts = drawn.into_iter().map(|(k, c)| (outcomes[k as usize], c)).collect();
             Ok(Batch { counts, shots })
         })?;
         Ok(RawResults {
@@ -854,6 +939,30 @@ mod tests {
         );
         let result = backend.submit(&c, &convergence(), 500).unwrap();
         assert_eq!(result.counts.get(&0).copied().unwrap_or(0), result.total_shots);
+    }
+
+    /// A circuit submitted again is drawn from the distribution kept the
+    /// first time: the same counts as simulating it anew, from the same
+    /// stream, and a clone (a worker's backend) shares the cache.
+    #[test]
+    fn test_a_repeated_circuit_is_simulated_once() {
+        let mut cached = make_backend_seeded(5);
+        let mut fresh = make_backend_seeded(5);
+        fresh.set_cache_limits(CacheLimits::OFF);
+        for _ in 0..3 {
+            let a = cached.submit(&make_circuit_bell(), &convergence(), 1000).unwrap();
+            let b = fresh.submit(&make_circuit_bell(), &convergence(), 1000).unwrap();
+            assert_eq!(a.counts, b.counts);
+        }
+        let stats = |b: &MockQpuBackend| b.cache_stats().unwrap().1;
+        assert_eq!((stats(&cached).hits, stats(&cached).misses), (2, 1));
+        assert_eq!((stats(&fresh).hits, stats(&fresh).misses), (0, 3));
+        let mut worker = cached.clone();
+        worker.submit(&make_circuit_bell(), &convergence(), 1000).unwrap();
+        assert_eq!(stats(&cached).hits, 3);
+        // Another circuit misses.
+        cached.submit(&make_circuit_x(), &convergence(), 1000).unwrap();
+        assert_eq!(stats(&cached).misses, 2);
     }
 
     /// The metrics say how many jobs ran and whether the estimates

@@ -10,8 +10,19 @@ change here; a patch release (0.x.y) changes none of them.
 
 - `cqam-run` and `cqam-dbg` take `--no-cache`, which turns every cache off.
   No cache changes a result, so a seeded run's output is the same either way.
-- `cqam-run --verbose` prints what the compiled-circuit cache did: its hits,
-  misses and evictions, and the time compiling took.
+- `cqam-run --verbose` prints what the caches did: the compiled-circuit
+  cache's hits, misses and evictions and the time compiling took, and the
+  mock QPU's.
+
+### QPU
+
+- The mock QPU keeps the outcome distribution of each circuit (and dynamic
+  program) it ran, up to 16 of them in 64 MiB, and draws a repeated
+  circuit's shots from it instead of simulating the circuit again. A
+  distribution is computed deterministically, so the shots are those a new
+  simulation would give. `hfork` workers share the cache. A program that
+  runs a circuit shot by shot gains most: `amplitude_estimation` at 6
+  qubits took 28 s and takes 1.8 s; `simon`, 38 s and 7.6 s.
 
 ### Fixed
 
@@ -27,6 +38,13 @@ change here; a patch release (0.x.y) changes none of them.
   with `CacheLimits` (entries and bytes) and `CacheStats`. It replaces
   `cqam_micro::cache::CircuitCache`, whose byte size was not bounded.
 - `QpuMetrics` adds `cache_misses`, `cache_evictions` and `compile_secs`.
+- `cqam_core::lru::ExactKey`, a key compared bit for bit, and its
+  `Encoder`; `MicroProgram::encode` (moved from `cqam_micro::cache`) and
+  `native_ir::Circuit::encode` write one. `cqam_micro::cache::ProgramKey`
+  is an `ExactKey`.
+- `QpuBackend::set_cache_limits` and `QpuBackend::cache_stats`, for a
+  backend's own cache (by default it has none);
+  `CircuitBackend::set_qpu_cache_limits` and `qpu_cache_stats`.
 - `cqam_micro::cache::program_key` takes the calibration's bits
   (`calibration_bits`) besides the program.
 - `CompilationPipeline::set_cache_limits`, `CircuitBackend::set_cache_limits`

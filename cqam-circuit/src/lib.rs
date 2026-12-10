@@ -383,6 +383,18 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         self.pipeline.metrics()
     }
 
+    /// Bound the device's own cache, if it has one (the mock QPU's
+    /// distributions), by `limits` from now on
+    /// ([`QpuBackend::set_cache_limits`]).
+    pub fn set_qpu_cache_limits(&mut self, limits: cqam_core::lru::CacheLimits) {
+        self.qpu.set_cache_limits(limits);
+    }
+
+    /// What the device's own cache holds and what it did, if it has one.
+    pub fn qpu_cache_stats(&self) -> Option<(&'static str, cqam_core::lru::CacheStats)> {
+        self.qpu.cache_stats()
+    }
+
     /// Keep each register's estimated success probability from the
     /// device's calibration (the predicted decoherence monitor), or stop.
     /// Each operation is compiled on its own, as the register's circuit

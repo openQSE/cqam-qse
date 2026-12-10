@@ -595,6 +595,7 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
     backend.set_predicted_monitor(monitor == DecoherenceMonitor::Predicted);
     if config.no_cache {
         backend.set_cache_limits(CacheLimits::OFF);
+        backend.set_qpu_cache_limits(CacheLimits::OFF);
     }
     let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
     let compiled = backend.compile_metrics();
@@ -607,6 +608,9 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
         },
         detail: Some(format!("{:.3} s compiling", compiled.compile_secs)),
     });
+    if let Some((name, stats)) = backend.qpu_cache_stats() {
+        result.caches.push(CacheUse { name, stats, detail: None });
+    }
     let post = &result.ctx.postselection;
     if post.outcomes > 0 {
         let shots = if post.shots_run > 0 {

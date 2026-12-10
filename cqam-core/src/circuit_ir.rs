@@ -7,6 +7,7 @@
 use crate::complex::C64;
 use crate::instruction::{DistId, KernelId, ObserveMode};
 use crate::quantum_backend::{KernelParams, QRegHandle};
+use std::hash::{Hash, Hasher};
 
 // =============================================================================
 // Wire and parameter types
@@ -391,6 +392,138 @@ impl MicroProgram {
 // =============================================================================
 // Tests
 // =============================================================================
+
+// =============================================================================
+// Exact encoding
+// =============================================================================
+
+impl MicroProgram {
+    /// Write the program to `h`: its wire count and every op with all of
+    /// its parameter values, bit for bit. Equal writes mean equal programs,
+    /// so a [`crate::lru::Encoder`] makes a cache key of them.
+    pub fn encode<H: Hasher>(&self, h: &mut H) {
+        self.num_wires.hash(h);
+        self.ops.len().hash(h);
+        for op in &self.ops {
+            encode_op(op, h);
+        }
+    }
+}
+
+fn encode_c64<H: Hasher>(c: &C64, h: &mut H) {
+    c.0.to_bits().hash(h);
+    c.1.to_bits().hash(h);
+}
+
+fn encode_param<H: Hasher>(p: &Param, h: &mut H) {
+    match p {
+        Param::Resolved(v) => {
+            0u8.hash(h);
+            v.to_bits().hash(h);
+        }
+        Param::Symbolic { name, tier } => {
+            1u8.hash(h);
+            name.hash(h);
+            tier.hash(h);
+        }
+    }
+}
+
+fn encode_kernel_params<H: Hasher>(p: &KernelParams, h: &mut H) {
+    match p {
+        KernelParams::Int { param0, param1, param2, cmem_data } => {
+            0u8.hash(h);
+            param0.hash(h);
+            param1.hash(h);
+            param2.hash(h);
+            cmem_data.hash(h);
+        }
+        KernelParams::Float { param0, param1 } => {
+            1u8.hash(h);
+            param0.to_bits().hash(h);
+            param1.to_bits().hash(h);
+        }
+        KernelParams::Complex { param0, param1 } => {
+            2u8.hash(h);
+            encode_c64(param0, h);
+            encode_c64(param1, h);
+        }
+    }
+}
+
+fn encode_gate1q<H: Hasher>(g: &Gate1q, h: &mut H) {
+    std::mem::discriminant(g).hash(h);
+    match g {
+        Gate1q::Rx(p) | Gate1q::Ry(p) | Gate1q::Rz(p) => encode_param(p, h),
+        Gate1q::U3(a, b, c) => {
+            encode_param(a, h);
+            encode_param(b, h);
+            encode_param(c, h);
+        }
+        Gate1q::Custom(m) => m.iter().for_each(|c| encode_c64(c, h)),
+        _ => {}
+    }
+}
+
+fn encode_gate2q<H: Hasher>(g: &Gate2q, h: &mut H) {
+    std::mem::discriminant(g).hash(h);
+    if let Gate2q::Custom(m) = g {
+        m.iter().for_each(|c| encode_c64(c, h));
+    }
+}
+
+fn encode_op<H: Hasher>(op: &Op, h: &mut H) {
+    std::mem::discriminant(op).hash(h);
+    match op {
+        Op::Prep(p) => {
+            p.wires.hash(h);
+            (p.dist as u8).hash(h);
+        }
+        Op::Kernel(k) => {
+            k.wires.hash(h);
+            (k.kernel as u8).hash(h);
+            encode_kernel_params(&k.params, h);
+        }
+        Op::Gate1q(g) => {
+            g.wire.hash(h);
+            encode_gate1q(&g.gate, h);
+        }
+        Op::Gate2q(g) => {
+            g.wire_a.hash(h);
+            g.wire_b.hash(h);
+            encode_gate2q(&g.gate, h);
+        }
+        Op::CustomUnitary { wires, matrix } => {
+            wires.hash(h);
+            matrix.len().hash(h);
+            matrix.iter().for_each(|c| encode_c64(c, h));
+        }
+        Op::Measure(o) => {
+            o.wires.hash(h);
+            (o.mode as u8).hash(h);
+            o.ctx0.hash(h);
+            o.ctx1.hash(h);
+        }
+        Op::Barrier(b) => b.wires.hash(h),
+        Op::MeasQubit { wire } => wire.hash(h),
+        Op::Reset(r) => r.wire.hash(h),
+        Op::GlobalPhase(phi) => phi.to_bits().hash(h),
+        Op::Conditioned(c) => {
+            c.control.hash(h);
+            c.nth.hash(h);
+            c.target.hash(h);
+            encode_gate1q(&c.gate, h);
+        }
+        Op::PrepProduct(pp) => {
+            pp.wires.hash(h);
+            pp.amplitudes.len().hash(h);
+            for (a, b) in &pp.amplitudes {
+                encode_c64(a, h);
+                encode_c64(b, h);
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

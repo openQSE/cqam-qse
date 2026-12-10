@@ -12,7 +12,9 @@
 //! No cache may change a result: whatever it returns is what computing
 //! anew would give. [`CacheLimits::OFF`] keeps nothing (`--no-cache`).
 
+use std::collections::hash_map::DefaultHasher;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 
 /// A mebibyte, for byte limits.
 pub const MIB: usize = 1 << 20;
@@ -39,6 +41,47 @@ impl CacheLimits {
     /// Whether the cache keeps nothing.
     pub fn is_off(&self) -> bool {
         self.entries == 0 || self.bytes == 0
+    }
+}
+
+/// A key compared in full: an encoding of what it stands for, bit for
+/// bit, and a hash of the encoding, compared first so that unequal keys
+/// mostly differ at once. Equal keys mean equal encodings, never merely
+/// equal hashes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExactKey {
+    hash: u64,
+    bytes: Vec<u8>,
+}
+
+impl ExactKey {
+    /// The key of what `encode` writes to an [`Encoder`].
+    pub fn of(encode: impl FnOnce(&mut Encoder)) -> Self {
+        let mut encoder = Encoder(Vec::new());
+        encode(&mut encoder);
+        let mut h = DefaultHasher::new();
+        encoder.0.hash(&mut h);
+        ExactKey { hash: h.finish(), bytes: encoder.0 }
+    }
+
+    /// The bytes the key holds, for a cache's byte limit.
+    pub fn size(&self) -> usize {
+        size_of::<Self>() + self.bytes.len()
+    }
+}
+
+/// A `Hasher` that keeps every byte written to it: a value fed to it
+/// through `Hash`, or an `encode` method taking any `Hasher`, is encoded.
+/// It cannot hash: [`ExactKey::of`] hashes what it keeps.
+pub struct Encoder(Vec<u8>);
+
+impl Hasher for Encoder {
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+    }
+
+    fn finish(&self) -> u64 {
+        unreachable!("an Encoder encodes; ExactKey::of hashes what it keeps")
     }
 }
 
