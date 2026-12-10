@@ -43,13 +43,18 @@ type Buffers = Session<Vec<u8>, Vec<u8>>;
 /// A session on `src`, written to `name` in a directory of this test
 /// process's own.
 fn session(name: &str, src: &str) -> Buffers {
+    let config =
+        SimConfig { max_cycles: Some(usize::MAX), rng_seed: Some(1), ..SimConfig::default() };
+    session_with(name, src, config)
+}
+
+/// [`session`] with `config`.
+fn session_with(name: &str, src: &str, config: SimConfig) -> Buffers {
     let dir = std::env::temp_dir().join(format!("cqam-dbg-line-mode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, src).unwrap();
     let parsed = load_program(path.to_str().unwrap()).unwrap();
-    let config =
-        SimConfig { max_cycles: Some(usize::MAX), rng_seed: Some(1), ..SimConfig::default() };
     let engine = DebuggerEngine::from_parsed(parsed, PathBuf::from(&path), config).unwrap();
     Session::new(AppState::new(engine), Vec::new(), Vec::new())
 }
@@ -182,4 +187,37 @@ b   0008 <loop+5>  line 17  ilt r4, r2, r9
     assert_eq!(out.matches("    0000           line  9  ildi r2, 0\n").count(), 1, "{}", out);
     assert!(out.ends_with("    000E <loop+11>  line 23  halt\n"), "{}", out);
     assert!(out.contains("    0009 <loop+6>   line 18  jif r4, loop\n    000A"), "{}", out);
+}
+
+#[test]
+fn info_status_says_what_the_status_bar_shows() {
+    let (out, _) = transcript(session("count.cqam", COUNT), "info status\n");
+    assert!(
+        out.ends_with(
+            "Stopped at PC 0x0000, cycle 0\n\
+             Backend: statevector, no noise, seed 1\n\
+             Breakpoints: 0 enabled; watchpoints: 0\n\
+             This run matches cqam-run with the same settings\n"
+        ),
+        "{}",
+        out
+    );
+
+    let (out, _) = transcript(
+        session("exit.cqam", ".code\n    ildi r0, 3\n    ecall exit\n"),
+        "continue\ninfo status\n",
+    );
+    assert!(
+        out.contains("** Program exited with status 3 **\nExited with status 3 at PC"),
+        "{}",
+        out
+    );
+
+    let config = SimConfig { default_threads: Some(2), rng_seed: Some(1), ..SimConfig::default() };
+    let src = ".code\n    hfork\n    ildi r1, 1\n    hmerge\n    halt\n";
+    let (out, _) =
+        transcript(session_with("fork.cqam", src, config), "step\nthread 1\ninfo status\n");
+    assert!(out.contains("\n[thread 1] => 0001  line 3  ildi r1, 1\n"), "{}", out);
+    let status = out.split_once("Stopped at PC").unwrap().1;
+    assert!(status.contains("\nThreads: ") && status.contains("; showing thread 1\n"), "{}", out);
 }

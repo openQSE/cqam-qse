@@ -324,7 +324,7 @@ fn parse_print(args: &[&str]) -> Result<Command, String> {
 fn parse_info(args: &[&str]) -> Result<Command, String> {
     if args.is_empty() {
         return Err(
-            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps|threads"
+            "Usage: info breakpoints|watchpoints|registers|quantum|psw|resources|stack|labels|program|backend|traps|threads|status"
                 .to_string(),
         );
     }
@@ -346,10 +346,17 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "noise",
         "traps",
         "threads",
+        "status",
     ];
 
-    // `info b` stays `info breakpoints`, as in gdb.
-    let resolved = if sub == "b" { "breakpoints" } else { resolve_info_sub(&sub, &sub_names)? };
+    // `info b` stays `info breakpoints` and `info s` `info stack`, as in
+    // gdb; so do `info st` and `info sta`, which `status` would make
+    // ambiguous.
+    let resolved = match sub.as_str() {
+        "b" => "breakpoints",
+        "s" | "st" | "sta" => "stack",
+        _ => resolve_info_sub(&sub, &sub_names)?,
+    };
 
     match resolved {
         "breakpoints" => Ok(Command::Info(InfoSubcommand::Breakpoints)),
@@ -384,6 +391,7 @@ fn parse_info(args: &[&str]) -> Result<Command, String> {
         "backend" | "noise" => Ok(Command::Info(InfoSubcommand::Backend)),
         "traps" => Ok(Command::Info(InfoSubcommand::Traps)),
         "threads" => Ok(Command::Info(InfoSubcommand::Threads)),
+        "status" => Ok(Command::Info(InfoSubcommand::Status)),
         _ => Err(format!("Unknown info subcommand: '{}'", sub)),
     }
 }
@@ -846,6 +854,15 @@ mod tests {
             parse_command("info program").unwrap(),
             Command::Info(InfoSubcommand::Program)
         ));
+        // `info s`, `st` and `sta` stay `info stack`, as in gdb.
+        for short in ["s", "st", "sta"] {
+            let cmd = parse_command(&format!("info {}", short)).unwrap();
+            assert!(matches!(cmd, Command::Info(InfoSubcommand::Stack)), "info {}", short);
+        }
+        for status in ["stat", "status"] {
+            let cmd = parse_command(&format!("info {}", status)).unwrap();
+            assert!(matches!(cmd, Command::Info(InfoSubcommand::Status)), "info {}", status);
+        }
     }
 
     #[test]

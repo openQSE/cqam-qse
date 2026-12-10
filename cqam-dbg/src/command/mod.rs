@@ -130,6 +130,8 @@ pub enum InfoSubcommand {
     Backend,
     Traps,
     Threads,
+    /// What the TUI's status bar shows, as text.
+    Status,
 }
 
 /// Target for `focus`.

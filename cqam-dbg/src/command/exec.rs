@@ -668,6 +668,11 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
                 app.add_diagnostic(line);
             }
         }
+        InfoSubcommand::Status => {
+            for line in status_report(app) {
+                app.add_diagnostic(line);
+            }
+        }
         InfoSubcommand::Psw => {
             let (psw_line, trap_line) = match view_ctx(app) {
                 Ok(ctx) => {
@@ -763,6 +768,50 @@ fn exec_info(sub: &InfoSubcommand, app: &mut AppState) {
             app.add_diagnostic(prog_line);
         }
     }
+}
+
+/// `info status`: what the status bar shows, a line a part: the state,
+/// PC and cycle, the threads, a pending trap, the backend, breakpoints and
+/// watchpoints, and how the run departs from cqam-run.
+fn status_report(app: &AppState) -> Vec<String> {
+    let engine = &app.engine;
+    let state = match &app.execution_state {
+        ExecState::Stopped => "Stopped".to_string(),
+        ExecState::Running => "Running".to_string(),
+        ExecState::Halted => match engine.ctx().exit_status {
+            Some(status) => format!("Exited with status {}", status),
+            None => "Halted".to_string(),
+        },
+        ExecState::Error(msg) => format!("Stopped by an error ({})", msg),
+    };
+    let mut lines =
+        vec![format!("{} at PC 0x{:04X}, cycle {}", state, engine.view_pc(), engine.cycle_count())];
+    if let Some(summary) = engine.threads_summary() {
+        let shown = match engine.selected_thread() {
+            0 => String::new(),
+            thread => format!("; showing thread {}", thread),
+        };
+        lines.push(format!("Threads: {}{}", summary, shown));
+    }
+    if let Some(waiting) = &app.waiting {
+        lines.push(format!("Thread 0 waits: {}", waiting));
+    }
+    if let Some(trap) = engine.pending_trap() {
+        lines.push(format!("Paused at a {} trap (see info traps)", trap.trap));
+    }
+    lines.push(format!("Backend: {}", engine.backend_info().summary()));
+    lines.push(format!(
+        "Breakpoints: {} enabled; watchpoints: {}",
+        engine.breakpoints.enabled_count(),
+        engine.watchpoints.len()
+    ));
+    if engine.divergence().is_empty() {
+        lines.push("This run matches cqam-run with the same settings".to_string());
+    } else {
+        lines.push("This run differs from cqam-run:".to_string());
+        lines.extend(engine.divergence().describe().into_iter().map(|d| format!("  - {}", d)));
+    }
+    lines
 }
 
 /// Describe a quantum register: representation, purity, and the most
@@ -1125,7 +1174,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                           list ADDR|LABEL|line N  Show the code around it."
                 }
                 "info" | "i" => {
-                    "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads"
+                    "info breakpoints|watchpoints|registers [R|F|Z|H|Q]|quantum [QN]|psw|resources|stack|labels|program|backend|traps|threads|status"
                 }
                 "thread" => {
                     "thread N  Show thread N of the parallel region (HFORK..HMERGE)\n\
