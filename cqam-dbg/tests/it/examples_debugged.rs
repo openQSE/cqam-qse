@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use cqam_as::loader::load_program;
+use cqam_core::config::DecoherenceMonitor;
 use cqam_dbg::engine::{DebuggerEngine, StopReason};
 use cqam_dbg::simconfig::SimConfig;
 
@@ -32,16 +33,23 @@ fn run_args(source: &str) -> Vec<String> {
 }
 
 /// Run `path` to its end in the debugger, as cqam-run does with
-/// `--seed 1` and the program's arguments; what it printed, or why it
-/// stopped.
+/// `--seed 1` and the program's arguments (`--noise`, `--noise-method`,
+/// `--monitor` and `--calibration`, each with its value); what it
+/// printed, or why it stopped.
 fn debug_run(path: &Path) -> Result<String, String> {
     let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let parsed = load_program(path.to_str().unwrap()).map_err(|e| e.to_string())?;
     let mut config = SimConfig { rng_seed: Some(1), ..SimConfig::default() };
-    match run_args(&source).as_slice() {
-        [] => {}
-        [flag, model] if flag == "--noise" => config.noise_model = Some(model.clone()),
-        other => return Err(format!("arguments the test does not apply: {:?}", other)),
+    for pair in run_args(&source).chunks(2) {
+        match pair {
+            [flag, value] if flag == "--noise" => config.noise_model = Some(value.clone()),
+            [flag, value] if flag == "--noise-method" => config.noise_method = Some(value.clone()),
+            [flag, value] if flag == "--calibration" => config.calibration = Some(value.clone()),
+            [flag, value] if flag == "--monitor" => {
+                config.monitor = Some(DecoherenceMonitor::parse(value)?);
+            }
+            other => return Err(format!("arguments the test does not apply: {:?}", other)),
+        }
     }
     let mut engine = DebuggerEngine::from_parsed(parsed, path.to_path_buf(), config)?;
     let mut output = String::new();
