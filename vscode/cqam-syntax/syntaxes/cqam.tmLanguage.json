@@ -43,8 +43,19 @@
           "match": "\\\\[nt\"\\\\0]"
         },
         {
+          "comment": "print_str's %%",
           "name": "constant.other.placeholder.cqam",
-          "match": "%(\\.[0-9]{1,2})?[fc]|%[d%]"
+          "match": "%%"
+        },
+        {
+          "comment": "A cursor specifier: %[flags][width][.precision|.*]conversion",
+          "name": "constant.other.placeholder.cqam",
+          "match": "%[-+0#]*[0-9]{0,2}(?:\\.(?:[0-9]{1,2}|\\*))?[dbxsfegcz]"
+        },
+        {
+          "comment": "A braced specifier: %{reg[:[flags][width][.precision][conversion]]}, the conversion one the register's file takes",
+          "name": "constant.other.placeholder.cqam",
+          "match": "%\\{(?:[rR](?:1[0-5]|0?[0-9])(?::[-+0#]*[0-9]{0,2}(?:\\.(?:[0-9]{1,2}|\\*))?[dbxs]?)?|[fF](?:1[0-5]|0?[0-9])(?::[-+0#]*[0-9]{0,2}(?:\\.(?:[0-9]{1,2}|\\*))?[feg]?)?|[zZ](?:1[0-5]|0?[0-9])(?::[-+0#]*[0-9]{0,2}(?:\\.(?:[0-9]{1,2}|\\*))?[czfeg]?)?)\\}"
         }
       ]
     },
@@ -146,7 +157,7 @@
     },
     "ecall-procs": {
       "name": "support.function.builtin.ecall.cqam",
-      "match": "(?i)\\b(?:PRINT_INT|PRINT_FLOAT|PRINT_STR|PRINT_CHAR|PRINT_HIST|PRINT_CMPX|DUMP_REGS)\\b"
+      "match": "(?i)\\b(?:PRINT_INT|PRINT_FLOAT|PRINT_STR|PRINT_CHAR|DUMP_REGS|PRINT_HIST|PRINT_CMPX|EXIT|EPRINT_STR|DUMP_STATE|PRINT_ARRAY)\\b"
     },
     "flags": {
       "name": "support.constant.flag.cqam",

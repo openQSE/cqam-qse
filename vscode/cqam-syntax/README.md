@@ -22,7 +22,9 @@ snippets. Nothing activates beyond the language contribution itself.
 - Integer, hex (`0x`, in instruction operands), float and complex (`ajb`)
   numeric literals.
 - String literals with `\n \t \\ \" \0` escapes and the `print_str`
-  placeholders `%d %f %c %.Nf %.Nc %%`.
+  format specifiers: `%%`, `%[flags][width][.precision]conversion`
+  (`%-8d`, `%+.4f`, `%.*b`, `%#s`) and the braced `%{r7}`, `%{f3:.4}`,
+  `%{z0:.3e}`.
 - `#` and `//` line comments (with `#!` pragma lines preserved).
 - Starter snippets: program skeleton, quantum pipeline, observe-|0⟩,
   `hfork`/`hmerge` block, `print_str` boilerplate, `jmpf`.
@@ -61,9 +63,9 @@ Suggested smoke-test files, under `../../examples/`:
 | File | Exercises |
 |---|---|
 | `algorithms/deutsch_jozsa.cqam` | comments, pragmas, `.equ`, sections, `.ascii`, labels, `@label.strlen`, `ecall print_str`, quantum+classical opcodes, `qkernel diag`, `hreduce realp` |
-| `algorithms/bernstein_vazirani.cqam` | `#! qubits N`, `%d` placeholders, `iqcfg`, `ecall print_char`, subroutines |
-| `algorithms/qft.cqam` | `qkernelf drot`, `qkernel qift`, `.f64`/`.i64` tables, `%.1f` |
-| `tour/hello.cqam` | `.equ`, `.ascii`, a loop, `ecall print_str`/`print_char`, `%.3c` |
+| `algorithms/bernstein_vazirani.cqam` | `#! qubits N`, `iqcfg`, `qkernel diag`, `%{r12}`, `%{r8:b}`, `%s` |
+| `algorithms/qft.cqam` | `qkernelf drot`, `qkernel qift`, `.f64`/`.i64` tables, subroutines, `%.4f`, `%{f12:.1}` |
+| `tour/hello.cqam` | `.equ`, a loop, `print_str`/`print_char`, `%-2d`, `%{z1:g}`, `%{z1:.3}`, `ecall exit` |
 | `algorithms/grover.cqam` | `grov`, `diag` and `diff` kernels, `hreduce expct/modev/realp`, `.equ`, subroutines |
 
 ## Out of scope
@@ -76,7 +78,8 @@ source of syntactic validation — this extension just colors tokens.
 
 Grammar scopes are derived from the lexer/parser in
 `cqam-core/src/parser/text.rs` (instructions) and
-`cqam-core/src/parser/sections.rs` (sections and directives), and the
+`cqam-core/src/parser/sections.rs` (sections and directives), the
 `Instruction`, `KernelId`, `ReduceFn`, and `ProcId` enums in
-`cqam-core/src/instruction.rs`.
+`cqam-core/src/instruction.rs`, and `cqam-vm/src/format.rs` (the
+`print_str` format specifiers).
 Keep this extension in sync with those files when the ISA changes.
