@@ -113,6 +113,7 @@ classically, and checks that the two agree.
 | `durr_hoyer.cqam` | the minimum of N values by searches for something smaller: about ln N improvements, about 11 sqrt(N) queries |
 | `repeat_until_success.cqam` | an exact rotation by arccos(3/5) from a circuit that fails 3 times in 8, knows it, and undoes the failure |
 | `magic_state_t.cqam` | T gates by magic-state injection, in the three tiers a device offers: feedback (a chain of reactions), deferred (a controlled-S per T, itself non-Clifford) and postselection (2^-t of the runs kept) |
+| `sequential_readout.cqam` | Wald's sequential test with the readout errors in its likelihoods, shot by shot or in batches: fewer round trips for a few more shots |
 
 ## variational/: quantum states in classical optimization and learning
 

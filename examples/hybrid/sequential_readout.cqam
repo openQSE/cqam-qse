@@ -1,0 +1,257 @@
+# examples/hybrid/sequential_readout.cqam
+# Which of two preparations is it? Wald's sequential test, shot by shot
+# or in batches, with the device's readout errors in its likelihoods.
+#
+# A qubit is prepared with P(1) = 0.3 (hypothesis H0) or 0.5 (H1), and
+# read. The readout errs, asymmetrically: on the superconducting profile
+# a 0 reads 1 with probability e01 = 0.01, a 1 reads 0 with e10 = 0.02,
+# so a reading is 1 with probability q = p (1 - e10) + (1 - p) e01, and
+# the test's likelihoods use q, not p. Wald's sequential probability
+# ratio test (SPRT) multiplies the likelihood ratio by q1/q0 for each 1
+# and (1 - q1)/(1 - q0) for each 0, and stops at the first ratio above
+# A = (1 - beta)/alpha (decide H1) or below B = beta/(1 - alpha) (H0),
+# here alpha = beta = 0.05. Among tests with these error rates it needs
+# the fewest shots on average (Wald and Wolfowitz).
+#
+# But each look at the data is a round trip to the device: a QPU returns
+# shots in batches. The program runs the test three ways:
+#   batch 1: one shot a round trip, the SPRT as Wald wrote it;
+#   batch 4 and 8: the same bounds, checked after each batch (a group
+#     sequential test, as Pocock's and O'Brien and Fleming's designs
+#     are), each batch one register of B qubits prepared alike (one
+#     qprepsm) and read at once.
+# A batch overshoots the bound, so it spends more shots, and errs less
+# often, for fewer round trips. A test still undecided after 400 shots
+# decides by the ratio's side of 1. Each runs 200 times under each
+# hypothesis. Under the trajectory method a jump in the preparation's
+# noise raises the quantum_error trap; the handler lets the test read on.
+#
+# The check: each error rate is at most alpha (or beta) plus three
+# standard errors of its estimate from 200 runs.
+#
+# qubits: 8 (the largest batch); runs on: simulator (with the noise model's readout errors)
+# expect: P(1) = 0.3 (H0) or 0.5 (H1); with the readout errors, q0 = 0.3010, q1 = 0.4950; bounds A = 19, B = 1/19
+# expect: batch 1: mean shots 36.7, mean round trips 36.7; P(H1 | H0) = 0.060, P(H0 | H1) = 0.040
+# expect: batch 4: mean shots 41.1, mean round trips 10.3; P(H1 | H0) = 0.035, P(H0 | H1) = 0.030
+# expect: batch 8: mean shots 43.9, mean round trips 5.5; P(H1 | H0) = 0.020, P(H0 | H1) = 0.020
+# expect: check: ok
+# args: --noise superconducting --noise-method trajectory
+#! qubits 8
+
+.equ trials, 200
+.equ cap, 400                   # shots before the test decides anyway
+.equ amps, 4096                 # qprepsm's table: B qubits alike
+
+.data
+probs:                          # P(1) under H0 and H1
+    .f64 0.3, 0.5
+readout:                        # e01, e10: the superconducting profile's
+    .f64 0.01, 0.02
+alpha:
+    .f64 0.05
+batches:
+    .i64 1, 4, 8
+head_fmt:
+    .ascii "P(1) = 0.3 (H0) or 0.5 (H1); with the readout errors, q0 = %.4f, q1 = %.4f; bounds A = 19, B = 1/19\n"
+row_fmt:
+    .ascii "batch %d: mean shots %.1f, mean round trips %.1f; P(H1 | H0) = %.3f, P(H0 | H1) = %.3f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, noisy
+    ildi r15, 0                # checks passed
+    ildi r9, @probs
+    fldx f0, r9
+    call observed
+    fmov f10, f1               # q0
+    ildi r9, @probs
+    iinc r9
+    fldx f0, r9
+    call observed
+    fmov f11, f1               # q1
+    fdiv f12, f11, f10         # the ratio for a 1
+    fldi f0, 1
+    fsub f1, f0, f11
+    fsub f2, f0, f10
+    fdiv f13, f1, f2           # for a 0
+    fmov f1, f10
+    fmov f2, f11
+    ildi r0, @head_fmt
+    ildi r1, @head_fmt.strlen
+    ecall print_str
+    fldm f0, @alpha
+    fldi f1, 1
+    fsub f1, f1, f0
+    fdiv f14, f1, f0           # A = (1 - beta)/alpha
+    fdiv f15, f0, f1           # B = beta/(1 - alpha)
+    ildi r14, 0                # the design
+design:
+    ildi r9, @batches
+    iadd r9, r9, r14
+    ildx r12, r9               # B: the batch
+    fldi f7, 0                 # shots, all runs
+    fldi f8, 0                 # round trips, all runs
+    ildi r13, 0                # the hypothesis
+hypothesis:
+    call fill
+    ildi r11, 0                # wrong decisions
+    ildi r10, 0                # the run
+trial:
+    call test
+    ieq r9, r8, r13            # right
+    ildi r7, 1
+    isub r9, r7, r9
+    iadd r11, r11, r9
+    iinc r10
+    icmpi r10, @trials
+    jlt trial
+    ildi r9, @trials
+    cvtif f0, r9
+    cvtif f1, r11
+    fdiv f1, f1, f0            # the error rate
+    jif r13, second
+    fmov f5, f1
+    jmp tested
+second:
+    fmov f6, f1
+tested:
+    call bound_check
+    iinc r13
+    icmpi r13, 2
+    jlt hypothesis
+    ildi r9, @trials
+    iadd r9, r9, r9
+    cvtif f0, r9
+    fdiv f1, f7, f0
+    fdiv f2, f8, f0
+    fmov f3, f5
+    fmov f4, f6
+    imov r2, r12
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
+    ecall print_str
+    iinc r14
+    icmpi r14, @batches.len
+    jlt design
+
+    ildi r9, 6                 # two error rates for each of three designs
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# observed: f1 = q = p (1 - e10) + (1 - p) e01 for p = f0.
+observed:
+    ildi r9, @readout
+    fldx f2, r9                # e01
+    iinc r9
+    fldx f3, r9                # e10
+    fldi f4, 1
+    fsub f3, f4, f3
+    fmul f1, f0, f3
+    fsub f4, f4, f0
+    fmul f4, f4, f2
+    fadd f1, f1, f4
+    ret
+
+# fill: the qprepsm table for B = r12 qubits, each 1 with probability
+# probs[r13]: sqrt(1 - p)|0> + sqrt(p)|1>.
+fill:
+    ildi r9, @probs
+    iadd r9, r9, r13
+    fldx f0, r9
+    fldi f1, 1
+    fsub f1, f1, f0
+    fsqrt f1, f1
+    fsqrt f0, f0
+    fldi f2, 0
+    ildi r9, @amps
+    ildi r7, 0
+cells:
+    fstrx f1, r9
+    iinc r9
+    fstrx f2, r9
+    iinc r9
+    fstrx f0, r9
+    iinc r9
+    fstrx f2, r9
+    iinc r9
+    iinc r7
+    icmp r7, r12
+    jlt cells
+    ret
+
+# test: one sequential test in batches of r12 shots; r8 = its decision
+# (0 or 1). Adds its shots to f7 and its round trips to f8.
+test:
+    fldi f9, 1                 # the likelihood ratio
+    ildi r6, 0                 # shots
+look:
+    qprepn q0, zero, r12
+    ildi r1, @amps
+    qprepsm q0, r1, r12
+    qobserve h0, q0, sample
+    hreduce round, h0, r5      # B readings at once
+    ildi r7, 0
+    ildi r2, 1
+shot:
+    iand r3, r5, r2
+    jif r3, one
+    fmul f9, f9, f13
+    jmp read
+one:
+    fmul f9, f9, f12
+read:
+    ishr r5, r5, 1
+    iinc r7
+    icmp r7, r12
+    jlt shot
+    iadd r6, r6, r12
+    fldi f0, 1
+    fadd f8, f8, f0            # a round trip
+    ildi r8, 1
+    fgt r9, f9, f14
+    jif r9, decided            # above A: H1
+    ildi r8, 0
+    flt r9, f9, f15
+    jif r9, decided            # below B: H0
+    icmpi r6, @cap
+    jlt look
+    fldi f0, 1                 # out of shots: the ratio's side of 1
+    fgt r8, f9, f0
+decided:
+    cvtif f0, r6
+    fadd f7, f7, f0
+    ret
+
+# bound_check: r15 += 1 if the error rate f1 is at most alpha plus three
+# standard errors, sqrt(alpha (1 - alpha) / trials).
+bound_check:
+    fldm f0, @alpha
+    fldi f2, 1
+    fsub f2, f2, f0
+    fmul f2, f2, f0
+    ildi r9, @trials
+    cvtif f3, r9
+    fdiv f2, f2, f3
+    fsqrt f2, f2
+    fldi f3, 3
+    fmul f2, f2, f3
+    fadd f2, f2, f0
+    fgt r9, f1, f2
+    ildi r7, 1
+    isub r9, r7, r9
+    iadd r15, r15, r9
+    ret
+
+# noisy: the preparation's noise made a trajectory jump; the test reads on.
+noisy:
+    reti
