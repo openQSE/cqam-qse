@@ -1,0 +1,343 @@
+# examples/error_correction/realtime_decoding.cqam
+# The decoder backlog: a quantum computer must decode its syndromes as
+# fast as it makes them, or its T gates wait longer and longer.
+#
+# A code measures its syndrome every round, every tau = 1 us here. A
+# decoder turns the rounds into the Pauli frame: the errors it believes
+# happened. Clifford gates need no decoding (the frame passes through
+# them), but a T gate does: its correction (an S, see
+# hybrid/magic_state_t.cqam) depends on the frame, so the computation
+# waits at each T until every round before it is decoded. Rounds keep
+# coming while it waits. With rho = (decoding time a round) / tau below
+# 1, the backlog stays bounded and each wait is a few rounds; above 1, it
+# grows by rho - 1 rounds a round, and each wait, and the rounds that
+# pile up during it, add to the next: Terhal's backlog argument (2015),
+# an exponential slowdown in the number of T gates.
+#
+# The syndromes are real: a repetition code of d data qubits (one
+# register; d = qubits), each flipping with probability p a round (a
+# sample of d qubits, each 1 with probability p, by one qprepsm), its
+# d - 1 neighbour parities measured by qmeasp. A defect is a parity that
+# changed since the last round. The decoder's time grows with its work:
+# 0.1 us plus 1 us a defect, a software decoder's order of magnitude.
+# Each parity changes with probability 2p(1 - p), so p sets rho: the
+# program picks the p that gives rho = 0.5 and 1.5 on average, measures
+# the defects of 200 rounds, and then decodes them (again and again, as
+# long as the computation runs) with 1, 2 and 4 decoders, each taking
+# whole rounds in turn (a decoder of windows, as hardware runs several;
+# the windows' overlaps are left out). A T gate comes after every 20
+# rounds of computation; the program prints the wait at each of 4.
+#
+# The check: the waits stay below 10 rounds when rho/k < 1, and not
+# when rho/k > 1, for k decoders.
+#
+# qubits: 4..12 (iqcfg: d; d = 3 cannot reach rho = 1.5); runs on: simulator
+# expect: d = 5: 4 parities a round, tau = 1 us; the decoder takes 0.1 us + 1 us a defect
+# expect: p = 0.053: 0.39 defects a round, rho = 0.48
+# expect: 1 decoder(s), rho/k = 0.48: waits at the T gates 4.4, 1.8, 2.0, 1.9 us: bounded
+# expect: 2 decoder(s), rho/k = 0.24: waits at the T gates 2.2, 0.0, 0.0, 0.0 us: bounded
+# expect: 4 decoder(s), rho/k = 0.12: waits at the T gates 1.1, 1.0, 0.0, 0.0 us: bounded
+# expect: p = 0.226: 1.48 defects a round, rho = 1.57
+# expect: 1 decoder(s), rho/k = 1.57: waits at the T gates 19.9, 43.9, 74.4, 132.5 us: growing
+# expect: 2 decoder(s), rho/k = 0.79: waits at the T gates 3.9, 1.2, 2.1, 4.0 us: bounded
+# expect: 4 decoder(s), rho/k = 0.39: waits at the T gates 2.1, 1.0, 2.0, 4.0 us: bounded
+# expect: check: ok
+# also: --qubits 7
+#! qubits 5
+
+.equ rounds, 200
+.equ gap, 20                    # rounds of computation between T gates
+.equ tgates, 4
+.equ cap, 20000                 # rounds the queue runs at most
+.equ amps, 4096                 # qprepsm's table: d qubits, each 1 with probability p
+.equ defects, 8192              # the defects of each round
+
+.data
+tau:
+    .f64 1000                   # ns
+cost:
+    .f64 100, 1000              # the decoder: ns a round, ns a defect
+targets:                        # rho
+    .f64 0.5, 1.5
+decoders:
+    .i64 1, 2, 4
+bound:                          # a wait below 10 rounds is bounded
+    .f64 10
+never:                          # the wait the queue did not reach (ns)
+    .f64 1e9
+free:                           # when each decoder is free (ns)
+    .f64 0, 0, 0, 0
+waits:                          # the wait at each T gate (ns)
+    .f64 0, 0, 0, 0
+size_fmt:
+    .ascii "d = %d: %d parities a round, tau = 1 us; the decoder takes 0.1 us + 1 us a defect\n"
+rate_fmt:
+    .ascii "p = %.3f: %.2f defects a round, rho = %.2f\n"
+bounded_fmt:
+    .ascii "  %d decoder(s), rho/k = %.2f: waits at the T gates %.1f, %.1f, %.1f, %.1f us: bounded\n"
+growing_fmt:
+    .ascii "  %d decoder(s), rho/k = %.2f: waits at the T gates %.1f, %.1f, %.1f, %.1f us: growing\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    iqcfg r12                  # d
+    idec r13, r12              # d - 1 parities
+    ildi r15, 0                # checks passed
+    imov r2, r12
+    imov r3, r13
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    fldm f10, @tau
+    ildi r9, @cost
+    fldx f11, r9               # ns a round
+    iinc r9
+    fldx f12, r9               # ns a defect
+    ildi r9, @gap
+    cvtif f15, r9
+    fmul f15, f15, f10         # the time between T gates
+    ildi r11, 0                # the target rho
+target:
+    call pick_p
+    call syndromes
+    ildi r14, 0                # the decoder count
+decoder:
+    call queue
+    iinc r14
+    icmpi r14, @decoders.len
+    jlt decoder
+    iinc r11
+    icmpi r11, @targets.len
+    jlt target
+
+    ildi r9, 6
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# pick_p: f7 = the p whose expected rho is targets[r11]: the expected
+# defects a round are E = (rho tau - cost a round) / cost a defect, and
+# E = (d - 1) 2p(1 - p), so p = (1 - sqrt(1 - 2E/(d - 1)))/2. Fill the
+# qprepsm table: sqrt(1 - p)|0> + sqrt(p)|1> on each qubit.
+pick_p:
+    ildi r9, @targets
+    iadd r9, r9, r11
+    fldx f0, r9
+    fmul f0, f0, f10
+    fsub f0, f0, f11
+    fdiv f0, f0, f12           # E
+    fadd f0, f0, f0
+    cvtif f1, r13
+    fdiv f0, f0, f1            # 2E/(d - 1)
+    fldi f1, 1
+    fsub f0, f1, f0
+    fsqrt f0, f0
+    fsub f0, f1, f0
+    fldi f2, 2
+    fdiv f7, f0, f2            # p
+    fsub f0, f1, f7
+    fsqrt f0, f0               # sqrt(1 - p)
+    fsqrt f1, f7               # sqrt(p)
+    fldi f2, 0
+    ildi r9, @amps
+    ildi r8, 0
+fill:
+    fstrx f0, r9
+    iinc r9
+    fstrx f2, r9
+    iinc r9
+    fstrx f1, r9
+    iinc r9
+    fstrx f2, r9
+    iinc r9
+    iinc r8
+    icmp r8, r12
+    jlt fill
+    ret
+
+# syndromes: the defects of each of the rounds, at @defects; f8 = their
+# mean, f6 = rho. Prints p, the mean and rho.
+syndromes:
+    qprep q0, zero             # the code's d data qubits
+    ildi r4, 0                 # the last syndrome
+    ildi r5, 0                 # the round
+    ildi r6, 0                 # the defects in all
+round:
+    qprep q1, zero
+    ildi r1, @amps
+    qprepsm q1, r1, r12
+    qobserve h0, q1, sample
+    hreduce round, h0, r2      # the qubits that flip this round
+    qflip q0, q0, r2
+    ildi r3, 0                 # the syndrome
+    ildi r7, 3                 # qubits i and i + 1
+    ildi r8, 1                 # bit i
+    ildi r9, 0
+parity:
+    qmeasp r10, q0, r7
+    jif r10, odd
+    jmp parity_next
+odd:
+    ior r3, r3, r8
+parity_next:
+    ishl r7, r7, 1
+    ishl r8, r8, 1
+    iinc r9
+    icmp r9, r13
+    jlt parity
+    ixor r10, r3, r4           # the parities that changed
+    imov r4, r3
+    ildi r9, 0
+    ildi r1, 1
+count:
+    icmpi r10, 0
+    jle counted
+    iand r2, r10, r1
+    iadd r9, r9, r2
+    ishr r10, r10, 1
+    jmp count
+counted:
+    ildi r1, @defects
+    iadd r1, r1, r5
+    istrx r9, r1
+    iadd r6, r6, r9
+    iinc r5
+    icmpi r5, @rounds
+    jlt round
+    qobserve h0, q0            # the code's register is done
+    cvtif f8, r6
+    ildi r9, @rounds
+    cvtif f0, r9
+    fdiv f8, f8, f0            # the mean defects a round
+    fmul f6, f8, f12
+    fadd f6, f6, f11
+    fdiv f6, f6, f10           # rho
+    fmov f1, f7
+    fmov f2, f8
+    fmov f3, f6
+    ildi r0, @rate_fmt
+    ildi r1, @rate_fmt.strlen
+    ecall print_str
+    ret
+
+# queue: decoders[r14] = k decoders take the rounds in turn; round r
+# arrives at (r + 1) tau and takes cost a round + cost a defect x its
+# defects once its decoder is free. The T gate at time t needs every round
+# that arrived by t decoded: it waits until the last of them is done,
+# then the computation runs gap rounds to the next. Prints the waits and
+# counts the check.
+queue:
+    ildi r9, @decoders
+    iadd r9, r9, r14
+    ildx r7, r9                # k
+    fldi f0, 0
+    ildi r9, @free
+    ildi r8, 0
+clear:
+    fstrx f0, r9               # free, then waits
+    iinc r9
+    iinc r8
+    icmpi r8, 8
+    jlt clear
+    ildi r5, 0                 # the round
+    ildi r8, 0                 # T gates done
+    fldi f14, 0                # every round so far decoded by then
+    fmov f13, f15              # the next T gate's time
+arrive:
+    iinc r9, r5
+    cvtif f9, r9
+    fmul f9, f9, f10           # round r's arrival
+t_gate:
+    flt r9, f13, f9            # the T gate comes before round r
+    jif r9, wait
+    jmp assign
+wait:
+    fsub f0, f14, f13          # its wait: until its rounds are decoded
+    fldi f1, 0
+    fgt r9, f0, f1
+    jif r9, waited
+    fldi f0, 0
+waited:
+    ildi r9, @waits
+    iadd r9, r9, r8
+    fstrx f0, r9
+    fadd f13, f13, f0
+    fadd f13, f13, f15         # the next T gate
+    iinc r8
+    icmpi r8, @tgates
+    jlt t_gate
+    jmp report
+assign:
+    imod r9, r5, r7            # round r's decoder
+    ildi r10, @free
+    iadd r10, r10, r9
+    fldx f1, r10
+    flt r9, f1, f9
+    jif r9, idle
+    jmp decode
+idle:
+    fmov f1, f9                # the decoder waits for the round
+decode:
+    ildi r9, @rounds
+    imod r9, r5, r9
+    ildi r6, @defects
+    iadd r6, r6, r9
+    ildx r9, r6
+    cvtif f2, r9
+    fmul f2, f2, f12
+    fadd f2, f2, f11
+    fadd f1, f1, f2            # done
+    fstrx f1, r10
+    fgt r9, f1, f14
+    jif r9, later
+    jmp next_round
+later:
+    fmov f14, f1
+next_round:
+    iinc r5
+    icmpi r5, @cap
+    jlt arrive
+    ildi r9, @waits            # out of rounds: the last wait is unbounded
+    iadd r9, r9, r8
+    fldm f0, @never
+    fstrx f0, r9
+report:
+    cvtif f0, r7
+    fdiv f1, f6, f0            # rho/k
+    ildi r9, @waits
+    fldi f0, 1000
+    fldx f2, r9
+    fdiv f2, f2, f0
+    iinc r9
+    fldx f3, r9
+    fdiv f3, f3, f0
+    iinc r9
+    fldx f4, r9
+    fdiv f4, f4, f0
+    iinc r9
+    fldx f5, r9
+    fdiv f5, f5, f0            # the last wait, in us
+    fldm f0, @bound
+    flt r9, f5, f0             # bounded
+    fldi f0, 1
+    flt r10, f1, f0            # rho/k < 1
+    ieq r10, r9, r10
+    iadd r15, r15, r10
+    imov r2, r7
+    ildi r0, @bounded_fmt
+    ildi r1, @bounded_fmt.strlen
+    jif r9, print
+    ildi r0, @growing_fmt
+    ildi r1, @growing_fmt.strlen
+print:
+    ecall print_str
+    ret

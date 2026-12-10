@@ -138,6 +138,7 @@ classically, and checks that the two agree.
 | `bitflip_code.cqam` | a qubit spread over three: parity checks find a flip without reading the state, and undo it; two flips defeat the code |
 | `phaseflip_code.cqam` | the bit-flip code through Hadamards corrects phase flips; a small rotation is digitized and corrected; an X slips through as a logical Z |
 | `syndrome_rounds.cqam` | a logical bit kept through rounds of flips and misread syndromes: a decoder that waits for a syndrome to repeat beats one that trusts each round, and gains from a larger code |
+| `realtime_decoding.cqam` | the decoder backlog: rounds every microsecond, a decoder whose time grows with the defects, and T gates that wait; bounded when rho/k < 1, growing at every T gate when not |
 
 ## noise/: errors measured and mitigated
 
