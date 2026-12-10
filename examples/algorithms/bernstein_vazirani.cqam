@@ -31,13 +31,15 @@
 secrets:                        # taken mod 2^n
     .i64 52, 19, 1
 size_fmt:
-    .ascii "%d qubits: one query, against %d classically\n"
+    .ascii "%{r12} qubits: one query, against %{r12} classically\n"
 pair_fmt:
     .ascii "secret %{r8:b}, read %{r3:b}\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -50,8 +52,6 @@ size:
     idec r9
     jnz size                   # r14 = N = 2^n
     idec r15, r14              # r15 = N - 1: every qubit, as a mask
-    imov r2, r12
-    imov r3, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -111,11 +111,13 @@ store:
 
     ildi r9, @secrets.len
     ieq r9, r6, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit

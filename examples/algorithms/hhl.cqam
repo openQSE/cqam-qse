@@ -45,18 +45,18 @@
 # all N entries of u takes about N shots, as many as solving classically.
 #
 # qubits: 8..12 (iqcfg; m = n - 4 clock qubits); runs on: simulator
-# expect: A's eigenvalues 2.5 - 2 cos(2 pi k/8): 0.5000 1.0858 2.5000 3.9142 4.5000 3.9142 2.5000 1.0858
+# expect: A's eigenvalues 2.5 - 2 cos(2 pi k/8): [0.5000, 1.0858, 2.5000, 3.9142, 4.5000, 3.9142, 2.5000, 1.0858]
 # expect: condition number lambda_max/lambda_min = 9.00
-# expect: Gauss-Seidel, 61 sweeps: u = 0.6719 0.3399 0.1778 0.1046 0.0837 0.1046 0.1778 0.3399
+# expect: Gauss-Seidel, 61 sweeps: u = [0.6719, 0.3399, 0.1778, 0.1046, 0.0837, 0.1046, 0.1778, 0.3399]
 # expect: |u|^2 = 0.774547
 # expect: m = 2: P(success) = 0.0229, so |u|^2 ~ P/C^2 = 0.0918; distance from u_j^2/|u|^2: 0.3096
 # expect: m = 3: P(success) = 0.0835, so |u|^2 ~ P/C^2 = 0.3342; distance from u_j^2/|u|^2: 0.2311
 # expect: m = 4: P(success) = 0.2008, so |u|^2 ~ P/C^2 = 0.8034; distance from u_j^2/|u|^2: 0.0125
 # expect: m = 5: P(success) = 0.1976, so |u|^2 ~ P/C^2 = 0.7903; distance from u_j^2/|u|^2: 0.0068
-# expect: HHL                 0.5869 0.1505 0.0400 0.0125 0.0070 0.0125 0.0400 0.1505
-# expect: u_j^2/|u|^2         0.5828 0.1491 0.0408 0.0141 0.0090 0.0141 0.0408 0.1491
-# expect: HHL                 0.6327 0.1438 0.0253 0.0107 0.0078 0.0107 0.0253 0.1438
-# expect: (1/lambda_k^2)/sum  0.6455 0.1369 0.0258 0.0105 0.0080 0.0105 0.0258 0.1369
+# expect: HHL                 [0.5869, 0.1505, 0.0400, 0.0125, 0.0070, 0.0125, 0.0400, 0.1505]
+# expect: u_j^2/|u|^2         [0.5828, 0.1491, 0.0408, 0.0141, 0.0090, 0.0141, 0.0408, 0.1491]
+# expect: HHL                 [0.6327, 0.1438, 0.0253, 0.0107, 0.0078, 0.0107, 0.0253, 0.1438]
+# expect: (1/lambda_k^2)/sum  [0.6455, 0.1369, 0.0258, 0.0105, 0.0080, 0.0105, 0.0258, 0.1369]
 # expect: distance 0.0141
 # expect: check: ok
 # also: --qubits 8
@@ -97,44 +97,36 @@ width:                          # m + 4
     .i64 0
 previous:                       # the distance at m - 1
     .f64 0
-gap:                            # a distance kept for printing
-    .f64 0
 success:                        # P(success) of the last run
     .f64 0
 system_msg:
-    .ascii "the screened Poisson equation on a ring of 8 sites: 2.5 u_j - u_(j-1) - u_(j+1) = b_j, b a unit source at site 0\n"
-lam_msg:
-    .ascii "A's eigenvalues 2.5 - 2 cos(2 pi k/8): "
+    .ascii "the screened Poisson equation on a ring of 8 sites: 2.5 u_j - u_(j-1) - u_(j+1) = b_j, b a unit source at site 0\nA's eigenvalues 2.5 - 2 cos(2 pi k/8): "
 kappa_fmt:
-    .ascii "  condition number lambda_max/lambda_min = %.2f\n"
-gs_fmt:
-    .ascii "Gauss-Seidel, %d sweeps: u = "
+    .ascii "  condition number lambda_max/lambda_min = %.2f\nGauss-Seidel, %{r8} sweeps: u = "
 norm_fmt:
     .ascii "  |u|^2 = %.6f\n"
 hhl_msg:
     .ascii "HHL with t = 2 pi/8, C = 0.5, and m clock qubits:\n"
 row_fmt:
-    .ascii "  m = %d: P(success) = %.4f, so |u|^2 ~ P/C^2 = %.4f; distance from u_j^2/|u|^2: %.4f\n"
+    .ascii "  m = %{r7}: P(success) = %{f8:.4}, so |u|^2 ~ P/C^2 = %{f2:.4}; distance from u_j^2/|u|^2: %{f9:.4}\n"
 sites_fmt:
-    .ascii "at m = %d, each site's probability:\n"
+    .ascii "at m = %{r7}, each site's probability:\n  HHL                 "
 eigen_msg:
-    .ascii "in A's eigenbasis, each component of |b> divided by its eigenvalue:\n"
-hhl_label:
-    .ascii "  HHL                 "
+    .ascii "in A's eigenbasis, each component of |b> divided by its eigenvalue:\n  HHL                 "
 exact_label:
     .ascii "  u_j^2/|u|^2         "
 weight_label:
     .ascii "  (1/lambda_k^2)/sum  "
 dist_fmt:
-    .ascii "  distance %.4f\n"
-row8_fmt:
-    .ascii "%.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f\n"
+    .ascii "  distance %{f9:.4}\n"
 small_msg:
     .ascii "HHL here takes 4 to 8 clock qubits: run with --qubits 8 to 12\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -151,10 +143,7 @@ fail_msg:
     ildi r0, @system_msg
     ildi r1, @system_msg.strlen
     ecall print_str
-    ildi r0, @lam_msg
-    ildi r1, @lam_msg.strlen
-    ecall print_str
-    ildi r1, @lam
+    ildi r0, @lam
     call show8
     fldm f1, @lam               # lambda_0 = mu, the least
     ildi r9, @lam
@@ -162,14 +151,10 @@ fail_msg:
     iadd r9, r9, r1
     fldx f2, r9                 # lambda_4 = mu + 4, the greatest
     fdiv f1, f2, f1
-    ildi r0, @kappa_fmt
+    ildi r0, @kappa_fmt         # r8: the sweeps, from solve
     ildi r1, @kappa_fmt.strlen
     ecall print_str
-    imov r2, r8                 # sweeps, from solve
-    ildi r0, @gs_fmt
-    ildi r1, @gs_fmt.strlen
-    ecall print_str
-    ildi r1, @u
+    ildi r0, @u
     call show8
     fldm f1, @norm2
     ildi r0, @norm_fmt
@@ -185,7 +170,7 @@ fail_msg:
 size_bad:
     ildi r0, @small_msg
     ildi r1, @small_msg.strlen
-    ecall print_str
+    ecall eprint_str
     iinc r6
     jmp verdict
 enough:
@@ -201,12 +186,9 @@ sweep:
     call read                   # probs; f8 = P(success)
     ildi r1, @target
     call distance               # f9
-    fmov f1, f8
     fldm f4, @c_rot
     fmul f4, f4, f4
     fdiv f2, f8, f4             # |u|^2 = P/C^2
-    fmov f3, f9
-    imov r2, r7
     ildi r0, @row_fmt
     ildi r1, @row_fmt.strlen
     ecall print_str
@@ -231,25 +213,18 @@ sweep_next:
     iinc r7
     icmp r7, r13
     jle sweep
-    fstr f9, @gap
 
     idec r7                     # the largest m
-    imov r2, r7
     ildi r0, @sites_fmt
     ildi r1, @sites_fmt.strlen
     ecall print_str
-    ildi r0, @hhl_label
-    ildi r1, @hhl_label.strlen
-    ecall print_str
-    ildi r1, @probs
+    ildi r0, @probs
     call show8
     ildi r0, @exact_label
     ildi r1, @exact_label.strlen
     ecall print_str
-    ildi r1, @target
+    ildi r0, @target
     call show8
-    fldm f9, @gap
-    fmov f1, f9
     ildi r0, @dist_fmt
     ildi r1, @dist_fmt.strlen
     ecall print_str
@@ -281,22 +256,16 @@ norm_ok:
     call read
     ildi r1, @weights
     call distance
-    fstr f9, @gap
     ildi r0, @eigen_msg
     ildi r1, @eigen_msg.strlen
     ecall print_str
-    ildi r0, @hhl_label
-    ildi r1, @hhl_label.strlen
-    ecall print_str
-    ildi r1, @probs
+    ildi r0, @probs
     call show8
     ildi r0, @weight_label
     ildi r1, @weight_label.strlen
     ecall print_str
-    ildi r1, @weights
+    ildi r0, @weights
     call show8
-    fldm f9, @gap
-    fmov f1, f9
     ildi r0, @dist_fmt
     ildi r1, @dist_fmt.strlen
     ecall print_str
@@ -307,17 +276,17 @@ norm_ok:
     iinc r6
 
 verdict:
-    icmp r6, r10
-    jne failed
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10
+    ildi r2, @ok_word
+    jif r9, report
+    ildi r2, @failed_word
+report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
-failed:
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
-    ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9             # exit status 1 when the check failed
+    ecall exit
 
 # eigen: lambda_k = mu + 2 - 2 cos(2 pi k/8), and the weights
 # (1/lambda_k^2)/sum
@@ -620,24 +589,10 @@ distance_add:
     fdiv f9, f9, f2
     ret
 
-# show8: the 8 values at r1, on one line
+# show8: the 8 values at r0, each to 4 digits
 show8:
-    fldx f1, r1
-    iinc r1
-    fldx f2, r1
-    iinc r1
-    fldx f3, r1
-    iinc r1
-    fldx f4, r1
-    iinc r1
-    fldx f5, r1
-    iinc r1
-    fldx f6, r1
-    iinc r1
-    fldx f7, r1
-    iinc r1
-    fldx f8, r1
-    ildi r0, @row8_fmt
-    ildi r1, @row8_fmt.strlen
-    ecall print_str
+    ildi r1, 8
+    ildi r2, 1                  # floats
+    ildi r3, 4
+    ecall print_array
     ret

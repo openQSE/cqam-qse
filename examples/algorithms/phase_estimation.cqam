@@ -24,7 +24,7 @@
 #
 # qubits: 4..14 (iqcfg; m up to n - 2 counting qubits); runs on: simulator, qpu
 # expect: phi = 0.3, |u> = |01>
-# expect: m = 2: b = 1, estimate 0.250000, error 0.050000 <= 1/2^(m+1) = 0.125000; P(b) = 0.8824 (exact 0.8824)
+# expect: m = 2: b =  1, estimate 0.250000, error 0.050000 <= 1/2^(m+1) = 0.125000; P(b) = 0.8824 (exact 0.8824)
 # expect: m = 8: b = 77, estimate 0.300781, error 0.000781 <= 1/2^(m+1) = 0.001953; P(b) = 0.8751 (exact 0.8751)
 # expect: phi = 0.75, |u> = |10>, m = 8: b = 192, estimate 0.750000; P(b) = 1.0000
 # expect: P(found 0.3) = 0.5000, P(found 0.75) = 0.5000
@@ -54,19 +54,17 @@ tolerance:                      # on a probability (a QPU estimates it from shot
 sweep_msg:
     .ascii "phi = 0.3, |u> = |01>\n"
 m_fmt:
-    .ascii "  m = %d: b = %d, estimate %.6f, error %.6f <= 1/2^(m+1) = %.6f; "
-p_fmt:
-    .ascii "P(b) = %.4f (exact %.4f)\n"
+    .ascii "  m = %{r3}: b = %{r2:2}, estimate %{f1:.6}, error %{f14:.6} <= 1/2^(m+1) = %{f3:.6}; P(b) = %{f13:.4} (exact %{f2:.4})\n"
 exact_fmt:
-    .ascii "phi = 0.75, |u> = |10>, m = %d: b = %d, estimate %.6f; P(b) = %.4f\n"
-mixed_msg:
-    .ascii "|u> = (|01> + |10>)/sqrt(2), not an eigenstate:\n"
+    .ascii "phi = 0.75, |u> = |10>, m = %{r3}: b = %{r2}, estimate %.6f; P(b) = %.4f\n"
 mixed_fmt:
-    .ascii "  P(found 0.3) = %.4f, P(found 0.75) = %.4f; the most frequent outcomes:\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "|u> = (|01> + |10>)/sqrt(2), not an eigenstate:\n  P(found 0.3) = %.4f, P(found 0.75) = %.4f; the most frequent outcomes:\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -118,24 +116,15 @@ sweep:
 # the estimate, its error, the bound, and the exact P(b)
     cvtif f1, r2
     fdiv f1, f1, f11           # b/2^m
-    fsub f2, f1, f12
-    fmul f2, f2, f2
-    fsqrt f2, f2               # |b/2^m - phi|
+    fsub f14, f1, f12
+    fmul f14, f14, f14
+    fsqrt f14, f14             # |b/2^m - phi|
     fldi f3, 1
     fdiv f3, f3, f11
     fldi f4, 2
     fdiv f3, f3, f4            # 1/2^(m+1)
-    fgt r9, f2, f3
+    fgt r9, f14, f3
     iadd r6, r6, r9
-    imov r9, r2
-    imov r2, r3
-    imov r3, r9
-    ildi r0, @m_fmt
-    ildi r1, @m_fmt.strlen
-    ecall print_str
-    imov r9, r2                # back: r3 = m, r2 = b
-    imov r2, r3
-    imov r3, r9
     fsub f4, f12, f1           # d = phi - b/2^m
     fldi f5, 2
     fdiv f5, f10, f5           # pi
@@ -147,10 +136,10 @@ sweep:
     fmul f4, f4, f11
     fmul f4, f4, f4
     fdiv f2, f5, f4            # exact P(b)
-    fmov f1, f13
-    ildi r0, @p_fmt
-    ildi r1, @p_fmt.strlen
+    ildi r0, @m_fmt
+    ildi r1, @m_fmt.strlen
     ecall print_str
+    fmov f1, f13
     call compare
     iinc r3
     icmp r3, r12
@@ -168,22 +157,14 @@ sweep:
     hreduce realp, h0, f2      # P(b)
     cvtif f1, r2
     fdiv f1, f1, f11
-    fmov f13, f2
-    imov r9, r2
-    imov r2, r3
-    imov r3, r9
     ildi r0, @exact_fmt
     ildi r1, @exact_fmt.strlen
     ecall print_str
-    imov r3, r12
-    fmov f1, f13
+    fmov f1, f2
     fldi f2, 1
     call compare
 
 # === 3. A superposition of the two eigenstates ===
-    ildi r0, @mixed_msg
-    ildi r1, @mixed_msg.strlen
-    ecall print_str
     imov r4, r3
     iinc r4
     iinc r4
@@ -232,14 +213,16 @@ make_tables:
     call compare
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # nearest: for m = r3 and phi_j, j = r8: f11 = 2^m, f12 = phi,
 # r2 = b = round(phi 2^m) mod 2^m

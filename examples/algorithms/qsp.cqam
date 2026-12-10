@@ -45,14 +45,14 @@
 #
 # qubits: 6..10 (iqcfg); runs on: simulator
 # expect: T_11(1/gamma) = 1/delta = 10: 1/gamma = 1.037251 (Newton, 16 steps); w = 1 - gamma^2 = 0.0705
-# expect: alpha_j = 2 arccot(tan(2 pi j/11) sqrt(1 - gamma^2)): 2.8035 2.0881 5.2908 3.7364 3.2972
+# expect: alpha_j = 2 arccot(tan(2 pi j/11) sqrt(1 - gamma^2)): [2.8035, 2.0881, 5.2908, 3.7364, 3.2972]
 # expect: L = 11 rotations on the signal qubit, 128 values of lambda in one run of each sequence:
 # expect: lambda = 0.0312: Grover 0.8596, fixed point 0.7718
 # expect: lambda = 0.0625: Grover 0.1255, fixed point 0.9754
 # expect: lambda = 0.2500: Grover 0.2500, fixed point 0.9992
 # expect: each within 1e-12 of 1 - T_11(a)^2 and 1 - delta^2 T_11(a/gamma)^2, a = sqrt(1 - lambda)
 # expect: for lambda >= w: Grover from 0.0001 to 0.9999, the fixed point from 0.9900
-# expect: M = 32: Grover 0.5480, fixed point 0.9919
+# expect: M =  32: Grover 0.5480, fixed point 0.9919
 # expect: each within 1e-12 of the signal qubit's at lambda = M/2^n
 # expect: check: ok
 # also: --qubits 6
@@ -95,37 +95,33 @@ rows:                           # the lambdas printed
 marks:                          # M/2^n for the search
     .f64 0.03125, 0.125, 0.25, 0.5, 0.75
 gamma_fmt:
-    .ascii "T_11(1/gamma) = 1/delta = 10: 1/gamma = %.6f (Newton, %d steps); w = 1 - gamma^2 = %.4f\n"
-alpha_msg:
-    .ascii "alpha_j = 2 arccot(tan(2 pi j/11) sqrt(1 - gamma^2)):"
-value_fmt:
-    .ascii " %.4f"
-newline:
-    .ascii "\n"
+    .ascii "T_11(1/gamma) = 1/delta = 10: 1/gamma = %.6f (Newton, %d steps); w = 1 - gamma^2 = %.4f\nalpha_j = 2 arccot(tan(2 pi j/11) sqrt(1 - gamma^2)): "
 part1_fmt:
-    .ascii "L = 11 rotations on the signal qubit, %d values of lambda in one run of each sequence:\n"
+    .ascii "L = 11 rotations on the signal qubit, %{r14} values of lambda in one run of each sequence:\n"
 row_fmt:
     .ascii "  lambda = %.4f: Grover %.4f, fixed point %.4f\n"
 agree_msg:
     .ascii "  each within 1e-12 of 1 - T_11(a)^2 and 1 - delta^2 T_11(a/gamma)^2, a = sqrt(1 - lambda)\n"
 disagree_fmt:
-    .ascii "  off the closed forms by %.6f\n"
+    .ascii "  off the closed forms by %{f10:.2e}\n"
 range_fmt:
-    .ascii "  for lambda >= w: Grover from %.4f to %.4f, the fixed point from %.4f\n"
+    .ascii "  for lambda >= w: Grover from %{f11:.4} to %{f12:.4}, the fixed point from %{f13:.4}\n"
 part2_fmt:
-    .ascii "the %d-qubit search, M of %d items marked, l = 5 steps G = -S_s(alpha_j) S_t(beta_j):\n"
+    .ascii "the %{r12}-qubit search, M of %{r13} items marked, l = 5 steps G = -S_s(alpha_j) S_t(beta_j):\n"
 search_fmt:
-    .ascii "  M = %d: Grover %.4f, fixed point %.4f\n"
+    .ascii "  M = %{r4:3}: Grover %{f11:.4}, fixed point %{f12:.4}\n"
 same_msg:
     .ascii "  each within 1e-12 of the signal qubit's at lambda = M/2^n\n"
-differ_msg:
-    .ascii "  not the signal qubit's at lambda = M/2^n\n"
+differ_fmt:
+    .ascii "  off the signal qubit's at lambda = M/2^n by %{f10:.2e}\n"
 size_msg:
     .ascii "qsp here takes 6 to 10 qubits\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -143,7 +139,7 @@ fail_msg:
 size_bad:
     ildi r0, @size_msg
     ildi r1, @size_msg.strlen
-    ecall print_str
+    ecall eprint_str
     iinc r6
     jmp verdict
 size_ok:
@@ -165,12 +161,11 @@ pow2:
     ildi r0, @gamma_fmt
     ildi r1, @gamma_fmt.strlen
     ecall print_str
-    ildi r0, @alpha_msg
-    ildi r1, @alpha_msg.strlen
-    ecall print_str
-    ildi r1, @alpha
-    ildm r3, @steps
-    call show
+    ildi r0, @alpha
+    ildi r1, @alpha.len
+    ildi r2, 1                  # floats
+    ildi r3, 4                  # 4 digits
+    ecall print_array
 
     call build_w
     call build_phases
@@ -186,7 +181,6 @@ pow2:
     call read_index
     call compare                # f10 the largest difference; f11, f12, f13 the ranges
 
-    imov r2, r14
     ildi r0, @part1_fmt
     ildi r1, @part1_fmt.strlen
     ecall print_str
@@ -215,19 +209,15 @@ rows_i:
     flt r9, f10, f1
     jif r9, part1_agree
     iinc r6
-    fmov f1, f10
     ildi r0, @disagree_fmt
     ildi r1, @disagree_fmt.strlen
-    ecall print_str
+    ecall eprint_str
     jmp part1_range
 part1_agree:
     ildi r0, @agree_msg
     ildi r1, @agree_msg.strlen
     ecall print_str
 part1_range:
-    fmov f1, f11
-    fmov f2, f12
-    fmov f3, f13
     ildi r0, @range_fmt
     ildi r1, @range_fmt.strlen
     ecall print_str
@@ -246,8 +236,6 @@ part1_bad:
     iinc r6
 
 part2:
-    imov r2, r12
-    imov r3, r13
     ildi r0, @part2_fmt
     ildi r1, @part2_fmt.strlen
     ecall print_str
@@ -278,9 +266,6 @@ part2_m:
     fldx f1, r1
     fsub f1, f1, f12
     call widen
-    imov r2, r4
-    fmov f1, f11
-    fmov f2, f12
     ildi r0, @search_fmt
     ildi r1, @search_fmt.strlen
     ecall print_str
@@ -292,9 +277,9 @@ part2_m:
     flt r9, f10, f1
     jif r9, part2_same
     iinc r6
-    ildi r0, @differ_msg
-    ildi r1, @differ_msg.strlen
-    ecall print_str
+    ildi r0, @differ_fmt
+    ildi r1, @differ_fmt.strlen
+    ecall eprint_str
     jmp verdict
 part2_same:
     ildi r0, @same_msg
@@ -302,17 +287,17 @@ part2_same:
     ecall print_str
 
 verdict:
-    icmp r6, r10
-    jne failed
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ieq r9, r6, r10
+    ildi r2, @ok_word
+    jif r9, report
+    ildi r2, @failed_word
+report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
-failed:
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
-    ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9             # exit status 1 when the check failed
+    ecall exit
 
 # cheb: f2 = T_L(f1), f3 = U_(L-1)(f1), by the recurrence
 # T_(k+1) = 2z T_k - T_(k-1), the same for U
@@ -735,19 +720,4 @@ search_unpick:
     iinc r1
     icmp r1, r4
     jlt search_unpick
-    ret
-
-# show: the r3 values at r1, each after a space, then a newline
-show:
-    fldx f1, r1
-    ildi r0, @value_fmt
-    imov r9, r1
-    ildi r1, @value_fmt.strlen
-    ecall print_str
-    iinc r1, r9
-    idec r3
-    jnz show
-    ildi r0, @newline
-    ildi r1, @newline.strlen
-    ecall print_str
     ret

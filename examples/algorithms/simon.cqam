@@ -39,21 +39,21 @@ secrets:                        # s = each, mod 2^n
 basis:                          # basis[p]: the equation whose top bit is p, or 0
     .i64 0, 0, 0, 0, 0, 0, 0
 size_fmt:
-    .ascii "n = %d: f(x) = 5 min(x, x xor s) + 3 mod %d, so f(x) = f(y) exactly when y = x or y = x xor s\n"
+    .ascii "n = %{r12}: f(x) = 5 min(x, x xor s) + 3 mod %{r14}, so f(x) = f(y) exactly when y = x or y = x xor s\n"
 secret_msg:
     .ascii "the oracle hides a new s:\n"
 z_fmt:
     .ascii "  z = %{r4:.*b}"
 rank_fmt:
-    .ascii ": z.s = %d, rank %d\n"
+    .ascii ": z.s = %d, rank %{r7}\n"
 found_fmt:
-    .ascii "  rank n - 1: s = %{r4:.*b}"
-queries_fmt:
-    .ascii "; quantum queries: %d; f(0) = %d, f(s) = %d; the oracle hid %{r15:.*b}\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "  rank n - 1: s = %{r4:.*b}; quantum queries: %{r8}; f(0) = %{r5}, f(s) = %{r7}; the oracle hid %{r15:.*b}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -67,8 +67,6 @@ pow2:
     iadd r14, r14, r14
     idec r9
     jnz pow2                   # r14 = N = 2^n
-    imov r2, r12
-    imov r3, r14
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -118,7 +116,6 @@ query:
     iadd r6, r6, r9            # z.s must be 0
     imov r2, r9
     call insert
-    imov r3, r7
     ildi r0, @rank_fmt
     ildi r1, @rank_fmt.strlen
     ecall print_str
@@ -129,40 +126,37 @@ query:
 
 # n - 1 independent equations: solve for s, and check it with f
     call solve                 # r4 = s
-    imov r2, r12               # n digits
-    ildi r0, @found_fmt
-    ildi r1, @found_fmt.strlen
-    ecall print_str
     ieq r9, r4, r15
     ieq r9, r9, r10
     iadd r6, r6, r9            # the hidden s
     imov r3, r4
     call f
-    imov r4, r5                # f(s)
+    imov r7, r5                # f(s)
     ildi r3, 0
     call f                     # f(0)
-    ieq r9, r4, r5
+    ieq r9, r7, r5
     ieq r9, r9, r10
     iadd r6, r6, r9
-    imov r2, r8
-    imov r3, r5
-    imov r5, r12               # n digits for s
-    ildi r0, @queries_fmt
-    ildi r1, @queries_fmt.strlen
+    imov r2, r12               # n digits for s
+    imov r3, r12               # and for the hidden s
+    ildi r0, @found_fmt
+    ildi r1, @found_fmt.strlen
     ecall print_str
     iinc r13
     icmpi r13, @secrets.len
     jlt secret
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # f: r5 = f(r3) = 5 min(x, x xor s) + 3 mod 2^n
 f:

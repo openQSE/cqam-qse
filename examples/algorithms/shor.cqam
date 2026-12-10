@@ -61,27 +61,27 @@ y_one:                          # the mask of the last qubit, y's lowest bit
 failed:                         # checks failed
     .i64 0
 n_fmt:
-    .ascii "N = %d: %d work qubits hold y < %d, and %d counting qubits\n"
+    .ascii "N = %{r12}: %d work qubits hold y < %d, and %d counting qubits\n"
 gcd_fmt:
-    .ascii "  a = %d: gcd(a, N) = %d is a factor already; the next a\n"
+    .ascii "  a = %{r13}: gcd(a, N) = %{r4} is a factor already; the next a\n"
 a_fmt:
-    .ascii "  a = %d:\n"
+    .ascii "  a = %{r13}:\n"
 c_fmt:
-    .ascii "    c = %d: c/2^m is about %d/%d, and a^%d mod N = %d\n"
+    .ascii "    c = %{r7}: c/2^m is about %{r6}/%{r8}, and a^%{r8} mod N = %{r3}\n"
 none_fmt:
     .ascii "    no order in %d measurements; the next a\n"
 odd_fmt:
-    .ascii "    r = %d is odd; the next a\n"
+    .ascii "    r = %{r8} is odd; the next a\n"
 minus_fmt:
-    .ascii "    r = %d, but a^(r/2) mod N = %d = -1 mod N; the next a\n"
-gcds_fmt:
-    .ascii "    r = %d, a^(r/2) mod N = %d: gcd(%d, N) = %d, gcd(%d, N) = %d\n"
+    .ascii "    r = %{r8}, but a^(r/2) mod N = %{r7} = -1 mod N; the next a\n"
 factors_fmt:
-    .ascii "  %d = %d x %d\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "    r = %{r8}, a^(r/2) mod N = %{r7}: gcd(%d, N) = %{r6}, gcd(%d, N) = %{r4}\n  %{r12} = %{r6} x %{r4}\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -111,10 +111,9 @@ bits_done:
     idec r4
     call pow2
     istr r5, @y_one
-    imov r2, r12
-    ildm r3, @work
-    ildm r4, @w_size
-    ildm r5, @counting
+    ildm r2, @work
+    ildm r3, @w_size
+    ildm r4, @counting
     ildi r0, @n_fmt
     ildi r1, @n_fmt.strlen
     ecall print_str
@@ -127,15 +126,12 @@ try_a:
     call gcd
     ieq r9, r4, r11
     jif r9, coprime
-    imov r2, r13
-    imov r3, r4
     ildi r0, @gcd_fmt
     ildi r1, @gcd_fmt.strlen
     ecall print_str
     jmp next_a
 coprime:
     call make_table
-    imov r2, r13
     ildi r0, @a_fmt
     ildi r1, @a_fmt.strlen
     ecall print_str
@@ -147,16 +143,10 @@ measure:
     imov r4, r13
     imov r5, r8
     call modpow                # r3 = a^q mod N
-    imov r5, r3
-    imov r2, r7
-    imov r3, r6
-    imov r4, r8
-    imov r6, r5
-    imov r5, r8
     ildi r0, @c_fmt
     ildi r1, @c_fmt.strlen
     ecall print_str
-    ieq r9, r6, r11
+    ieq r9, r3, r11
     jif r9, order              # a^q = 1: q is the order
     iinc r14
     icmpi r14, @tries
@@ -169,7 +159,6 @@ measure:
 
 # r = q: even, and a^(r/2) != -1, gives the factors
 order:
-    imov r2, r8
     iand r9, r8, r11
     jif r9, odd
     imov r4, r13
@@ -180,38 +169,21 @@ order:
     idec r9
     ieq r9, r7, r9
     jif r9, minus_one
-    imov r4, r7
-    idec r4
+    isub r2, r7, r11           # x - 1
+    iadd r3, r7, r11           # x + 1
+    imov r4, r2
     imov r5, r12
     call gcd
     imov r6, r4                # gcd(x - 1, N)
-    imov r4, r7
-    iinc r4
+    imov r4, r3
     imov r5, r12
-    call gcd
-    imov r1, r4                # gcd(x + 1, N)
-    imov r2, r8
-    imov r3, r7
-    imov r4, r7
-    idec r4
-    imov r5, r6
-    imov r8, r1
-    imov r6, r7
-    iinc r6
-    imov r7, r8
-    imov r14, r5               # keep gcd(x - 1, N)
-    ildi r0, @gcds_fmt
-    ildi r1, @gcds_fmt.strlen
-    ecall print_str
-    imov r2, r12
-    imov r3, r14
-    imov r4, r8
+    call gcd                   # r4 = gcd(x + 1, N)
     ildi r0, @factors_fmt
     ildi r1, @factors_fmt.strlen
     ecall print_str
-    imul r9, r3, r4            # the check: two factors > 1 whose product is N
+    imul r9, r6, r4            # the check: two factors > 1 whose product is N
     ieq r9, r9, r12
-    igt r5, r3, r11
+    igt r5, r6, r11
     iand r9, r9, r5
     igt r5, r4, r11
     iand r9, r9, r5
@@ -224,7 +196,6 @@ odd:
     ecall print_str
     jmp next_a
 minus_one:
-    imov r3, r7
     ildi r0, @minus_fmt
     ildi r1, @minus_fmt.strlen
     ecall print_str
@@ -251,14 +222,16 @@ next_modulus:
     jlt modulus
     ildm r9, @failed
     ieq r9, r9, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # order_finding: r4 = c, the counting register's reading
 order_finding:

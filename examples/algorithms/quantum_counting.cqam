@@ -28,8 +28,8 @@
 #
 # qubits: 7..12 (iqcfg; m = n - 4 counting qubits); runs on: simulator, qpu
 # expect: 6 counting qubits, N = 16
-# expect: x = 11:          b = 5, M = 0.9446 (M = 1, bound 0.4188)
-# expect: two bits set:    b = 13, M = 5.6777 (M = 6, bound 0.7990)
+# expect: x = 11:          b =  5, M =  0.9446 (M =  1, bound 0.4188)
+# expect: two bits set:    b = 13, M =  5.6777 (M =  6, bound 0.7990)
 # expect: check: ok
 # also: --qubits 7
 # also: --qubits 12
@@ -49,13 +49,15 @@ names:                          # 16 characters per predicate
 predicates:
     .i64 4
 size_fmt:
-    .ascii "%d counting qubits, N = %d\n"
+    .ascii "%{r12} counting qubits, N = %{r14}\n"
 row_fmt:
-    .ascii " b = %d, M = %.4f (M = %d, bound %.4f)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "%{r9:.16s} b = %2d, M = %7.4f (M = %{r8:2}, bound %.4f)\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, accept_mixed
@@ -65,8 +67,6 @@ fail_msg:
     ildi r9, @search
     isub r12, r12, r9          # r12 = m
     ildi r14, 16               # r14 = N
-    imov r2, r12
-    imov r3, r14
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -165,12 +165,9 @@ repeat:
     fmul f4, f2, f2
     fgt r9, f3, f4
     iadd r6, r6, r9
-    ildi r0, @names
-    ishl r9, r13, 4
-    iadd r0, r0, r9
-    ildi r1, 16
-    ecall print_str
-    imov r3, r8
+    ildi r9, @names            # the name: 16 characters from names + 16k
+    ishl r4, r13, 4
+    iadd r9, r9, r4
     ildi r0, @row_fmt
     ildi r1, @row_fmt.strlen
     ecall print_str
@@ -180,14 +177,16 @@ repeat:
     jlt predicate
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # f: r5 = predicate r13 of x = r4
 f:

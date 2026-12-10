@@ -23,9 +23,9 @@
 #
 # qubits: 2..12 (iqcfg); runs on: simulator, qpu
 # expect: 4 qubits; each Bloch vector from three settings: Z as measured, X after H, Y after S-dagger and H
-# expect: qubit 1: (x, y, z) = (0.3553, 0.6981, 0.6216), exact (0.3553, 0.6981, 0.6216); purity 1.0000
+# expect: qubit 1: (x, y, z) = ( 0.3553,  0.6981,  0.6216), exact ( 0.3553,  0.6981,  0.6216); purity 1.0000
 # expect: the GHZ state (|0..0> + |1..1>)/sqrt(2):
-# expect: qubit 0: (x, y, z) = (0.0000, 0.0000, 0.0000), exact (0.0000, 0.0000, 0.0000); purity 0.5000
+# expect: qubit 0: (x, y, z) = ( 0.0000,  0.0000,  0.0000), exact ( 0.0000,  0.0000,  0.0000); purity 0.5000
 # expect: check: ok
 # also: --qubits 2
 # also: --qubits 12
@@ -50,17 +50,17 @@ amplitudes:                     # qprepsm's table: 4 cells per qubit, 12 qubits
     .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     .f64 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 size_fmt:
-    .ascii "%d qubits; each Bloch vector from three settings: Z as measured, X after H, Y after S-dagger and H\n"
-product_msg:
-    .ascii "a product state, qubit i at theta = 0.4 + 0.5 i, phi = 1.1 i:\n"
+    .ascii "%{r12} qubits; each Bloch vector from three settings: Z as measured, X after H, Y after S-dagger and H\na product state, qubit i at theta = 0.4 + 0.5 i, phi = 1.1 i:\n"
 ghz_msg:
     .ascii "the GHZ state (|0..0> + |1..1>)/sqrt(2):\n"
 qubit_fmt:
-    .ascii "  qubit %d: (x, y, z) = (%.4f, %.4f, %.4f), exact (%.4f, %.4f, %.4f); purity %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "  qubit %{r7}: (x, y, z) = (%7.4f, %7.4f, %7.4f), exact (%7.4f, %7.4f, %7.4f); purity %.4f\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -122,12 +122,8 @@ s_store:
     jlt tables
     call product_table
 
-    imov r2, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
-    ecall print_str
-    ildi r0, @product_msg
-    ildi r1, @product_msg.strlen
     ecall print_str
     ildi r13, 0                # the product state
     call tomography
@@ -138,14 +134,16 @@ s_store:
     call tomography
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # tomography: the state r13 (0: product, 1: GHZ) in each setting, each
 # qubit's vector printed next to the exact one
@@ -211,7 +209,6 @@ report:
     fadd f7, f7, f8
     fldi f8, 2
     fdiv f7, f7, f8            # purity (1 + |r|^2)/2
-    imov r2, r7
     ildi r0, @qubit_fmt
     ildi r1, @qubit_fmt.strlen
     ecall print_str

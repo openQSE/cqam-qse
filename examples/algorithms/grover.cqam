@@ -21,7 +21,7 @@
 # qubits: 2..12 (iqcfg; the tables have 3 2^n cells); runs on: simulator, qpu
 # expect: 8 qubits, N = 256
 # expect: one target t = 10110111; the best k is 12
-# expect: k = 0: P(t) = 0.0039 (exact 0.0039)
+# expect: k =  0: P(t) = 0.0039 (exact 0.0039)
 # expect: k = 12: P(t) = 0.9999 (exact 0.9999)
 # expect: k = 24: P(t) = 0.0059 (exact 0.0059)
 # expect: try 1: measured 10110111, which is t
@@ -44,33 +44,33 @@ target:                         # taken mod 2^n
 tolerance:                      # on a probability (a QPU estimates it from shots)
     .f64 0.05
 size_fmt:
-    .ascii "%d qubits, N = %d\n"
+    .ascii "%{r12} qubits, N = %{r14}\n"
 one_fmt:
-    .ascii "one target t = %{r13:b}"
-best_fmt:
-    .ascii "; the best k is %d\n"
+    .ascii "one target t = %{r13:b}; the best k is %{r7}\n"
 k_fmt:
-    .ascii "  k = %d: P(t) = %.4f (exact %.4f)\n"
+    .ascii "  k = %2d: P(t) = %.4f (exact %.4f)\n"
 try_fmt:
-    .ascii "  try %d: measured %{r4:b}"
-is_t_msg:
-    .ascii ", which is t\n"
-not_t_msg:
-    .ascii ", which is not t\n"
+    .ascii "  try %{r3}: measured %{r4:b}, which is %s\n"
+t_word:
+    .ascii "t"
+not_t_word:
+    .ascii "not t"
 classical_fmt:
     .ascii "  (grov queried %d times; classically %d on average)\n"
 many_fmt:
-    .ascii "%d targets, the x with two bits set; the best k is %d\n"
+    .ascii "%{r8} targets, the x with two bits set; the best k is %{r7}\n"
 many_p_fmt:
-    .ascii "  P(a target) = %.4f (exact %.4f); a sample: "
-two_msg:
-    .ascii "%{r4:b}, which has two bits set\n"
-not_two_msg:
-    .ascii "%{r4:b}, which does not have two bits set\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "  P(a target) = %.4f (exact %.4f); a sample: %{r4:b}, which %s two bits set\n"
+has_word:
+    .ascii "has"
+has_not_word:
+    .ascii "does not have"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -83,8 +83,6 @@ size:
     idec r9
     jnz size                   # r14 = N = 2^n
     idec r15, r14              # r15 = N - 1
-    imov r2, r12
-    imov r3, r14
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -95,14 +93,10 @@ size:
 # === 1. One target, by grov ===
     ildm r13, @target
     iand r13, r13, r15         # r13 = t
-    ildi r0, @one_fmt
-    ildi r1, @one_fmt.strlen
-    ecall print_str
     imov r8, r11               # M = 1
     call best_k                # r7 = best k, f11 = theta
-    imov r2, r7
-    ildi r0, @best_fmt
-    ildi r1, @best_fmt.strlen
+    ildi r0, @one_fmt
+    ildi r1, @one_fmt.strlen
     ecall print_str
 
 # P(t) for k = best_k * j / 3, j = 0..6, each k once
@@ -138,23 +132,18 @@ measure_t:
     call grover_one
     qobserve h0, q0, sample
     hreduce modev, h0, r4      # one outcome (the most frequent, with shots)
-    imov r2, r3
+    ieq r9, r4, r13            # f(x): is x the target?
+    ildi r2, @t_word
+    jif r9, tried
+    ildi r2, @not_t_word
+tried:
     ildi r0, @try_fmt
     ildi r1, @try_fmt.strlen
     ecall print_str
-    ieq r9, r4, r13            # f(x): is x the target?
-    ildi r0, @is_t_msg
-    ildi r1, @is_t_msg.strlen
-    jif r9, found_t
-    ildi r0, @not_t_msg
-    ildi r1, @not_t_msg.strlen
-    ecall print_str
+    jif r9, classical
     icmpi r3, @tries
     jlt measure_t
     iinc r6                    # not found in any try
-    jmp classical
-found_t:
-    ecall print_str
 classical:
     ildm r2, 0
     ishr r3, r14, 1
@@ -187,8 +176,6 @@ mark:
     icmp r4, r14
     jlt mark
     call best_k                # r7 = best k for M = r8
-    imov r2, r8
-    imov r3, r7
     ildi r0, @many_fmt
     ildi r1, @many_fmt.strlen
     ecall print_str
@@ -199,9 +186,6 @@ mark:
     ildi r1, @marked
     hreduce expct, h0, f1      # P(a target) = sum of p_x over the targets
     call exact
-    ildi r0, @many_p_fmt
-    ildi r1, @many_p_fmt.strlen
-    ecall print_str
     call compare
     ildm r2, 0
     call grover_many
@@ -210,24 +194,26 @@ mark:
     call popcount
     ildi r9, 2
     ieq r9, r5, r9
-    ildi r0, @two_msg
-    ildi r1, @two_msg.strlen
+    ildi r2, @has_word
     jif r9, two_bits
     iinc r6
-    ildi r0, @not_two_msg
-    ildi r1, @not_two_msg.strlen
+    ildi r2, @has_not_word
 two_bits:
+    ildi r0, @many_p_fmt
+    ildi r1, @many_p_fmt.strlen
     ecall print_str
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # best_k: for M = r8 targets, f11 = theta = asin(sqrt(M/N)) and
 # r7 = round(pi/(4 theta) - 1/2) = trunc(pi/(4 theta))

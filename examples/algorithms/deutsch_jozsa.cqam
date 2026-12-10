@@ -38,17 +38,19 @@ constant:                       # 1 if function k is constant
 names:                          # 16 characters per name
     .ascii "constant 0      constant 1      first qubit 0   parity          scattered half  "
 size_fmt:
-    .ascii "%d qubits: one query, against %d classically\n"
+    .ascii "%{r12} qubits: one query, against %{r3} classically\n"
 row_fmt:
-    .ascii "P(|0...0>) = %.4f: "
-constant_msg:
-    .ascii "constant\n"
-balanced_msg:
-    .ascii "balanced\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "%{r7:.16s}P(|0...0>) = %.4f: %s\n"
+constant_word:
+    .ascii "constant"
+balanced_word:
+    .ascii "balanced"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -63,7 +65,6 @@ size:
     idec r15, r14              # r15 = N - 1: every qubit, as a mask
     ishr r8, r14, 1            # r8 = N/2
     iinc r3, r8                # worst-case classical queries: N/2 + 1
-    imov r2, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -101,24 +102,19 @@ store:
     qobserve h0, q0, prob, r10
     hreduce realp, h0, f1
 
-    ildi r0, @names            # the name: 16 characters from names + 16k
-    ishl r9, r13, 4
-    iadd r0, r0, r9
-    ildi r1, 16
-    ecall print_str
-    ildi r0, @row_fmt
-    ildi r1, @row_fmt.strlen
-    ecall print_str
     fldi f2, 1
     fldi f3, 2
     fdiv f2, f2, f3
     fgt r9, f1, f2             # r9 = 1: constant
-    ildi r0, @constant_msg
-    ildi r1, @constant_msg.strlen
+    ildi r2, @constant_word
     jif r9, verdict
-    ildi r0, @balanced_msg
-    ildi r1, @balanced_msg.strlen
+    ildi r2, @balanced_word
 verdict:
+    ildi r7, @names            # the name: 16 characters from names + 16k
+    ishl r4, r13, 4
+    iadd r7, r7, r4
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
     ecall print_str
     ildi r7, @constant
     iadd r7, r7, r13
@@ -131,14 +127,16 @@ verdict:
 
     ildi r9, @functions
     ieq r9, r6, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # f: r5 = f_k(x) for k = r13, x = r4 (N = r14, N/2 = r8, N - 1 = r15)
 f:

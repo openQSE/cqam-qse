@@ -22,10 +22,10 @@
 #
 # qubits: 3..14 (iqcfg; k = (n - 1)/2 qubits per state); runs on: simulator, qpu
 # expect: k = 4 qubits per state, 9 in all; A and B differ only in the phases of their qubits' |1>
-# expect: delta = 0.00 pi: P(ancilla 0) = 1.0000, overlap 2P - 1 = 1.0000 (exact 1.0000)
+# expect: delta = 0.00 pi: P(ancilla 0) = 1.0000, overlap 2P - 1 = 1 (exact 1)
 # expect: delta = 0.25 pi: P(ancilla 0) = 0.8302, overlap 2P - 1 = 0.6604 (exact 0.6604)
 # expect: delta = 0.50 pi: P(ancilla 0) = 0.5899, overlap 2P - 1 = 0.1798 (exact 0.1798)
-# expect: delta = 1.00 pi: P(ancilla 0) = 0.5000, overlap 2P - 1 = 0.0000 (exact 0.0000)
+# expect: delta = 1.00 pi: P(ancilla 0) = 0.5000, overlap 2P - 1 = 1.905e-5 (exact 1.905e-5)
 # expect: check: ok
 # also: --qubits 3
 # also: --qubits 14
@@ -46,13 +46,15 @@ theta_step:
 phi_step:                       # phi_i = 0.8 i
     .f64 0.8
 size_fmt:
-    .ascii "k = %d qubits per state, %d in all; A and B differ only in the phases of their qubits' |1>\n"
+    .ascii "k = %{r12} qubits per state, %{r13} in all; A and B differ only in the phases of their qubits' |1>\n"
 delta_fmt:
-    .ascii "  delta = %.2f pi: P(ancilla 0) = %.4f, overlap 2P - 1 = %.4f (exact %.4f)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "  delta = %{f11:.2} pi: P(ancilla 0) = %{f9:.4}, overlap 2P - 1 = %{f3:.4g} (exact %{f13:.4g})\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     ildi r10, 0
@@ -102,8 +104,6 @@ cswap_store:
     icmp r4, r15
     jlt cswap_table
 
-    imov r2, r12
-    imov r3, r13
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -126,13 +126,9 @@ sweep:
     qobserve h0, q0
     ildi r9, @ancilla_zero
     hreduce expct, h0, f9      # P(ancilla 0)
-    fmov f2, f9
-    fadd f3, f2, f2
+    fadd f3, f9, f9
     fldi f4, 1
     fsub f3, f3, f4            # 2P - 1
-    fmov f1, f11
-    fmov f4, f13
-    fmov f14, f2
     ildi r0, @delta_fmt
     ildi r1, @delta_fmt.strlen
     ecall print_str
@@ -140,7 +136,7 @@ sweep:
     fadd f5, f5, f13
     fldi f4, 2
     fdiv f5, f5, f4            # (1 + overlap)/2
-    fsub f5, f5, f14
+    fsub f5, f5, f9
     fmul f5, f5, f5
     fldm f4, @tolerance
     fmul f4, f4, f4
@@ -151,14 +147,16 @@ sweep:
     jle sweep
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # states: the amplitude table for delta = f12, and f13 = the exact
 # overlap. Qubit i of A: theta_i = 0.5 + 0.35 i, phi_i = 0.8 i; B adds
