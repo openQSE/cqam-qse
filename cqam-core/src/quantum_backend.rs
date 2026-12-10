@@ -679,6 +679,15 @@ pub trait QuantumBackend: Send {
         (0, 0)
     }
 
+    /// The shots behind the latest observation's result, when its
+    /// probabilities are the frequencies of shots a device ran (those
+    /// postselection kept): `print_hist` divides by them for standard
+    /// errors. `None` for exact probabilities, the default. The VM reads
+    /// it after each observation.
+    fn observed_shots(&self) -> Option<u32> {
+        None
+    }
+
     /// Seconds of device time this backend's operations have taken: gates
     /// and mid-circuit readouts, one after another, and waits. Default: 0,
     /// no clock.

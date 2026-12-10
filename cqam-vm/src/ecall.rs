@@ -149,7 +149,9 @@ pub fn render<B: QuantumBackend + ?Sized>(
             let value = ctx.hregs.get(h_index)?.to_host()?;
             let output = match mode {
                 4 => {
-                    let shots = u32::try_from(r2).ok().filter(|&n| n > 0);
+                    // r2 > 0 overrides the shots the QPU ran.
+                    let given = (r2 > 0).then(|| u32::try_from(r2).unwrap_or(u32::MAX));
+                    let shots = given.or(ctx.hreg_shots[usize::from(h_index)]);
                     format_errors(h_index, &value, qubits, exact, shots).map_err(error)?
                 }
                 5 => {

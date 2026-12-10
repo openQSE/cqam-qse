@@ -5,7 +5,8 @@
 //! An object holds the call's `cycle` (counting from 1, as measurement tags
 //! do), its `thread`, its `proc` (`print_str`, ...), the `stream` its text
 //! is for, and the `text`. `print_hist` adds `hist`: what each register it
-//! prints holds, as data.
+//! prints holds, as data, with the shots behind a distribution measured on
+//! a QPU.
 
 use cqam_core::error::CqamError;
 use cqam_core::instruction::ProcId;
@@ -49,7 +50,8 @@ pub(crate) fn record(
         for r in regs {
             let h = u8::try_from(r).unwrap_or(u8::MAX);
             let value = ctx.hregs.get(h)?.to_host()?;
-            hist.push(register(h, &value, !ctx.config.measured));
+            let shots = ctx.hreg_shots.get(usize::from(h)).copied().flatten();
+            hist.push(register(h, &value, !ctx.config.measured, shots));
         }
         line.push_str(&format!(",\"hist\":[{}]", hist.join(",")));
     }
@@ -58,9 +60,10 @@ pub(crate) fn record(
 }
 
 /// What H register `h` holds, as a JSON object: a distribution's
-/// probabilities (`exact` unless measured on a QPU) or a histogram's
-/// counts, each `[state, value]` in state order; a sample; a float.
-fn register(h: u8, value: &HybridValue, exact: bool) -> String {
+/// probabilities (`exact` unless measured on a QPU, then with the `shots`
+/// behind them when they are known) or a histogram's counts, each
+/// `[state, value]` in state order; a sample; a float.
+fn register(h: u8, value: &HybridValue, exact: bool, shots: Option<u32>) -> String {
     let pairs = |entries: Vec<(u64, String)>| {
         let items: Vec<String> =
             entries.into_iter().map(|(k, v)| format!("[{},{}]", k, v)).collect();
@@ -71,7 +74,12 @@ fn register(h: u8, value: &HybridValue, exact: bool) -> String {
             let mut entries: Vec<(u64, String)> =
                 entries.iter().map(|&(k, p)| (k, number(p))).collect();
             entries.sort_by_key(|&(k, _)| k);
-            format!("{{\"h\":{},\"exact\":{},\"probabilities\":{}}}", h, exact, pairs(entries))
+            let shots = shots.map_or(String::new(), |n| format!(",\"shots\":{}", n));
+            let probabilities = pairs(entries);
+            format!(
+                "{{\"h\":{},\"exact\":{}{},\"probabilities\":{}}}",
+                h, exact, shots, probabilities
+            )
         }
         HybridValue::Hist(hist) => {
             let counts = hist.counts.iter().map(|(&k, &c)| (k, c.to_string())).collect();

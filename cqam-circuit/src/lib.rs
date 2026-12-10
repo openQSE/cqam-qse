@@ -251,6 +251,9 @@ pub struct CircuitBackend<Q: QpuBackend> {
     /// The shots postselection kept, and those its circuits ran, since the
     /// VM last took them.
     postselected_shots: (u64, u64),
+    /// The shots behind the latest observation's result, those
+    /// postselection kept.
+    observed_shots: Option<u32>,
 }
 
 /// The slots a run has: one per mid-circuit measurement, up to 64 (a
@@ -313,6 +316,7 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
             last_slot: None,
             epoch: 0,
             postselected_shots: (0, 0),
+            observed_shots: None,
         }
     }
 
@@ -904,6 +908,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
             }
         }
         let counts = register_counts(&buffer, &raw.counts);
+        self.observed_shots = Some(raw.total_shots);
 
         // Update metrics. A sample estimates nothing that could fail to
         // converge.
@@ -1253,6 +1258,10 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         std::mem::take(&mut self.postselected_shots)
     }
 
+    fn observed_shots(&self) -> Option<u32> {
+        self.observed_shots
+    }
+
     fn mid_circuit_feedback(&self) -> bool {
         false
     }
@@ -1318,6 +1327,7 @@ impl<Q: QpuBackend> QuantumBackend for CircuitBackend<Q> {
         copy.last_slot = None;
         copy.epoch += 1;
         copy.postselected_shots = (0, 0);
+        copy.observed_shots = None;
         copy.fork_rng(thread_id);
         copy
     }
@@ -1389,6 +1399,7 @@ impl<Q: QpuBackend + Clone> Clone for CircuitBackend<Q> {
             last_slot: self.last_slot,
             epoch: self.epoch,
             postselected_shots: self.postselected_shots,
+            observed_shots: self.observed_shots,
         }
     }
 }

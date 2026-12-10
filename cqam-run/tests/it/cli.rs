@@ -557,6 +557,53 @@ fn print_hist_calls_a_qpus_distribution_measured() {
     assert!(stdout.contains("H0 (measured, 4 outcomes):"), "{stdout}");
 }
 
+/// On a QPU, print_hist's standard errors (mode 4) divide by the shots the
+/// distribution came from, which the program need not give: all of a
+/// budget the estimates did not converge within, fewer when they did. An
+/// `r2` above 0 overrides them, and a JSON record carries them.
+#[test]
+fn print_hist_mode_4_knows_a_qpus_shots() {
+    let program = |r2: i64| {
+        format!(
+            "#! qubits 2\nqprep q0, bell\nqobserve h0, q0\nildi r0, 0\nildi r1, 4\n\
+             ildi r2, {r2}\necall print_hist\nhalt\n"
+        )
+    };
+    let mock = ["--backend", "mock", "--seed", "1"];
+    // 500 shots leave a 50/50 split unconverged: the whole budget ran.
+    let (status, stdout, stderr) =
+        cli_on(&program(0), &[&mock[..], &["--qpu-shots", "500"]].concat());
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stdout.starts_with("H0 (500 shots, 2 outcomes):\n"), "{stdout}");
+    // The default budget (8192) outlasts convergence: the error is that of
+    // the shots that ran.
+    let (status, stdout, stderr) = cli_on(&program(0), &mock);
+    assert_eq!(status, Some(0), "{stderr}");
+    let shots: f64 = stdout
+        .strip_prefix("H0 (")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("{stdout}"));
+    assert!(100.0 < shots && shots < 8192.0, "{stdout}");
+    let row = stdout.lines().nth(1).unwrap();
+    let numbers: Vec<f64> =
+        row.split([':', '±']).skip(1).map(|x| x.trim().parse().unwrap()).collect();
+    let p = numbers[0];
+    assert!((numbers[1] - (p * (1.0 - p) / shots).sqrt()).abs() < 1e-6, "{stdout}");
+    // r2 gives another count.
+    let (status, stdout, stderr) = cli_on(&program(1000), &mock);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stdout.starts_with("H0 (1000 shots, 2 outcomes):\n"), "{stdout}");
+    // The record of a measured distribution holds its shots.
+    let jsonl = [&mock[..], &["--qpu-shots", "500", "--output", "jsonl"]].concat();
+    let (status, stdout, stderr) = cli_on(&program(0), &jsonl);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stdout.contains("{\"h\":0,\"exact\":false,\"shots\":500,\"probabilities\":"),
+        "{stdout}"
+    );
+}
+
 /// Output to a pipe whose reader has gone (`cqam-run ... | head`) ends the
 /// run as it ends cat's, by SIGPIPE (13 on Linux and macOS): no panic.
 #[cfg(unix)]

@@ -52,8 +52,8 @@ reports (`--print-final-state`, `--resources`, ...) go to stderr.  An object hol
 call's `cycle` (counting from 1, as `dump_regs` names outcomes), its `thread`, its
 `proc`, the `stream` the text is for, and the `text`.  `print_hist` adds `hist`, an
 object for each register it printed: a distribution's `probabilities` (`exact` unless
-measured on a QPU), a histogram's `shots` and `counts`, each as `[state, value]` pairs
-in state order, a `sample`, or a `float`:
+measured on a QPU, then with the `shots` they came from), a histogram's `shots` and
+`counts`, each as `[state, value]` pairs in state order, a `sample`, or a `float`:
 
 ```
 {"cycle":12,"thread":0,"proc":"print_str","stream":"stdout","text":"x=5\n"}
@@ -405,7 +405,7 @@ a newline.  This is the primary way to inspect measurement results produced by
 |----------|-------------------------------------------------------------------------------|
 | `r0`       | Hybrid register index to display (0–7)                                        |
 | `r1`       | Display mode (0 = table, 1 = bar chart, 2 = sorted-by-state, 3 = top-K, 4 = standard errors, 5 = comparison) |
-| `r2`       | Mode 3: the top-K count (≤ 0 means 5); mode 4: a measured distribution's shot count; mode 5: the second H register |
+| `r2`       | Mode 3: the top-K count (≤ 0 means 5); mode 4: a shot count for a measured distribution (≤ 0: the QPU's); mode 5: the second H register |
 
 `r0` must be in [0, 7].  Values outside this range return
 `CqamError::TypeMismatch` and terminate execution.
@@ -489,9 +489,11 @@ H0 (exact, top 3 of 8):
 
 Each outcome's probability and its standard error sqrt(p(1 − p)/N), most probable
 first: how far a frequency of N shots may be from the probability it estimates.  A
-shot histogram holds its N.  A distribution measured on a QPU holds frequencies but
-not their shot count, so `r2` gives it (an error without it); an exact distribution's
-errors are 0.
+shot histogram holds its N.  A distribution measured on a QPU holds frequencies, and
+the VM keeps the shots they came from: those the observation ran, which is the whole
+budget (`--qpu-shots`) only when the estimates did not converge first, less any that
+postselection discarded.  An `r2` above 0 gives another N instead; an `r2` of 0 or
+below uses the QPU's.  An exact distribution's errors are 0.
 
 ```
 H0 (1000 shots, 2 outcomes):

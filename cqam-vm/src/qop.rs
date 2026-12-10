@@ -206,6 +206,11 @@ fn execute<B: QuantumBackend + ?Sized>(
             let flip = frame::index_mask(frame::of(ctx, handle, n).x, n);
             let c0 = if *mode == ObserveMode::Prob { c0 ^ flip as usize } else { c0 };
             let obs_result = backend.observe(handle, *mode, c0, c1)?;
+            // A distribution's frequencies, on a QPU, come from these shots.
+            let shots = match obs_result {
+                ObserveResult::Dist(_) | ObserveResult::DeviceDist(_) => backend.observed_shots(),
+                ObserveResult::Prob(_) | ObserveResult::Sample(_) => None,
+            };
             let (kept, run) = backend.take_postselected_shots();
             ctx.postselection.shots_kept += kept;
             ctx.postselection.shots_run += run;
@@ -235,6 +240,7 @@ fn execute<B: QuantumBackend + ?Sized>(
                 }
             };
             ctx.hregs.set(*dst_h, hval)?;
+            ctx.hreg_shots[usize::from(*dst_h)] = shots;
             ctx.psw.sf = false;
             ctx.psw.ef = false;
             ctx.psw.inf = false;

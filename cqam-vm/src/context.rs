@@ -52,6 +52,11 @@ pub struct ExecutionContext {
     /// Hybrid register file: H0-H7 (8 x HybridValue).
     pub hregs: HybridRegFile,
 
+    /// The shots behind each H register's distribution, when it holds the
+    /// frequencies of shots a QPU ran: what `print_hist`'s standard errors
+    /// divide by. `None` for exact probabilities and any other value.
+    pub hreg_shots: [Option<u32>; 8],
+
     /// Quantum register file: Q0-Q7 (8 x `Option<QRegHandle>`).
     /// Separate from QMEM. These are the "live" quantum registers
     /// that QPREP, QKERNEL, and QOBSERVE operate on.
@@ -193,6 +198,7 @@ impl ExecutionContext {
             fregs: FloatRegFile::new(),
             zregs: ComplexRegFile::new(),
             hregs: HybridRegFile::new(),
+            hreg_shots: [None; 8],
             qregs: Default::default(), // [None; 8]
             cmem: CMem::new(),
             qmem: QMem::new(),

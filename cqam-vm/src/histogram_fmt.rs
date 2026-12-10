@@ -268,13 +268,14 @@ fn probabilities(
 
 /// `print_hist` mode 4: each outcome's probability and its standard error,
 /// sqrt(p(1 - p) / N), most probable first. A shot histogram holds its N;
-/// a QPU's measured distribution does not, so `shots` gives it (an error
-/// without it); an exact distribution's errors are 0.
+/// a QPU's measured distribution does not, so `shots` gives it (the shots
+/// the QPU ran, or the program's `r2`); an exact distribution's errors
+/// are 0.
 ///
 /// # Errors
 ///
 /// For a value that holds no distribution, or a measured one with no
-/// `shots`.
+/// `shots` (a backend that did not report them).
 pub fn format_errors(
     h_index: u8,
     value: &HybridValue,
