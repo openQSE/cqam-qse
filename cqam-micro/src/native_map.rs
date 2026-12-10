@@ -4,6 +4,7 @@
 use std::f64::consts::PI;
 
 use crate::error::MicroError;
+use crate::trace::{Angle, Trace};
 use cqam_core::circuit_ir;
 use cqam_core::instruction::DistId;
 use cqam_core::native_ir::{
@@ -34,13 +35,28 @@ pub fn map_to_native(
     program: &circuit_ir::MicroProgram,
     gate_set: &NativeGateSet,
 ) -> Result<Circuit, MicroError> {
+    map_to_native_traced(program, gate_set, &mut Trace::default())
+}
+
+/// [`map_to_native`], tracing the program's traced angles
+/// (`Param::Traced`) into `trace`: its tape records what each native angle
+/// is computed from, and its payload gets each native op's angle node.
+pub fn map_to_native_traced(
+    program: &circuit_ir::MicroProgram,
+    gate_set: &NativeGateSet,
+    trace: &mut Trace,
+) -> Result<Circuit, MicroError> {
     match gate_set {
-        NativeGateSet::Superconducting => map_superconducting(program),
+        NativeGateSet::Superconducting => map_superconducting(program, trace),
     }
 }
 
 /// Map to the IBM superconducting gate set: {SX, X, Rz, CX}.
-fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, MicroError> {
+fn map_superconducting(
+    program: &circuit_ir::MicroProgram,
+    trace: &mut Trace,
+) -> Result<Circuit, MicroError> {
+    trace.payload.clear();
     let mut circuit = Circuit::new(program.num_wires);
     circuit.qubit_map = (0..program.num_wires).map(PhysicalQubit).collect();
 
@@ -61,8 +77,13 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
         match op {
             circuit_ir::Op::Gate1q(g) => {
                 let q = PhysicalQubit(g.wire.0);
-                let native_ops = map_gate1q_superconducting(q, &g.gate)?;
-                circuit.ops.extend(native_ops);
+                let native_ops = map_gate1q_superconducting(q, &g.gate, trace)?;
+                // The ops before carry no traced angle.
+                trace.payload.resize(circuit.ops.len(), None);
+                for (op, node) in native_ops {
+                    circuit.ops.push(op);
+                    trace.payload.push(node);
+                }
             }
             circuit_ir::Op::Gate2q(g) => {
                 let qa = PhysicalQubit(g.wire_a.0);
@@ -148,6 +169,7 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
         }
     }
 
+    trace.payload.resize(circuit.ops.len(), None);
     // Calculate initial depth
     recalculate_depth(&mut circuit);
 
@@ -155,82 +177,58 @@ fn map_superconducting(program: &circuit_ir::MicroProgram) -> Result<Circuit, Mi
 }
 
 /// Map a single-qubit gate to superconducting native gates.
+///
+/// Each op comes with the node of its angle if the angle is traced; the
+/// angles are computed through `trace` (the same f64 operations either way).
 fn map_gate1q_superconducting(
     q: PhysicalQubit,
     gate: &circuit_ir::Gate1q,
-) -> Result<Vec<native_ir::Op>, MicroError> {
+    trace: &mut Trace,
+) -> Result<Vec<(native_ir::Op, Option<u32>)>, MicroError> {
     use circuit_ir::Gate1q;
+    let fixed = |ops: Vec<native_ir::Op>| ops.into_iter().map(|op| (op, None)).collect();
+    let rz = |angle: Angle| (g1(q, NativeGate1::Rz(angle.value)), angle.node);
+    let sx = || (g1(q, NativeGate1::Sx), None);
+    let c = Angle::constant;
     match gate {
         Gate1q::H => {
             // H = Rz(pi/2).SX.Rz(pi/2) up to global phase e^{-i*pi/4}.
             // This follows the IBM superconducting decomposition convention.
             // Using Rz(pi) instead would produce the wrong relative phase between
             // |0> and |1> components, breaking multi-gate circuits such as QFT.
-            Ok(vec![
+            Ok(fixed(vec![
                 g1(q, NativeGate1::Rz(PI / 2.0)),
                 g1(q, NativeGate1::Sx),
                 g1(q, NativeGate1::Rz(PI / 2.0)),
-            ])
+            ]))
         }
-        Gate1q::X => Ok(vec![g1(q, NativeGate1::X)]),
+        Gate1q::X => Ok(fixed(vec![g1(q, NativeGate1::X)])),
         Gate1q::Y => {
             // Y = Rz(pi).X up to global phase
-            Ok(vec![g1(q, NativeGate1::Rz(PI)), g1(q, NativeGate1::X)])
+            Ok(fixed(vec![g1(q, NativeGate1::Rz(PI)), g1(q, NativeGate1::X)]))
         }
-        Gate1q::Z => Ok(vec![g1(q, NativeGate1::Rz(PI))]),
-        Gate1q::S => Ok(vec![g1(q, NativeGate1::Rz(PI / 2.0))]),
-        Gate1q::Sdg => Ok(vec![g1(q, NativeGate1::Rz(-PI / 2.0))]),
-        Gate1q::T => Ok(vec![g1(q, NativeGate1::Rz(PI / 4.0))]),
-        Gate1q::Tdg => Ok(vec![g1(q, NativeGate1::Rz(-PI / 4.0))]),
+        Gate1q::Z => Ok(fixed(vec![g1(q, NativeGate1::Rz(PI))])),
+        Gate1q::S => Ok(fixed(vec![g1(q, NativeGate1::Rz(PI / 2.0))])),
+        Gate1q::Sdg => Ok(fixed(vec![g1(q, NativeGate1::Rz(-PI / 2.0))])),
+        Gate1q::T => Ok(fixed(vec![g1(q, NativeGate1::Rz(PI / 4.0))])),
+        Gate1q::Tdg => Ok(fixed(vec![g1(q, NativeGate1::Rz(-PI / 4.0))])),
         Gate1q::Rx(p) => {
-            let t = p
-                .value()
-                .ok_or_else(|| MicroError::UnresolvedParam { context: "Rx".to_string() })?;
+            let t = Angle::of(p, "Rx")?;
             // Rx(t) = Rz(-pi/2).SX.Rz(pi-t).SX.Rz(-pi/2)
-            Ok(vec![
-                g1(q, NativeGate1::Rz(-PI / 2.0)),
-                g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(PI - t)),
-                g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(-PI / 2.0)),
-            ])
+            Ok(vec![rz(c(-PI / 2.0)), sx(), rz(trace.sub(c(PI), t)), sx(), rz(c(-PI / 2.0))])
         }
         Gate1q::Ry(p) => {
-            let t = p
-                .value()
-                .ok_or_else(|| MicroError::UnresolvedParam { context: "Ry".to_string() })?;
+            let t = Angle::of(p, "Ry")?;
             // Ry(t) = U3(t, 0, 0) = SX.Rz(t+pi).SX.Rz(pi), as U3 below.
-            Ok(vec![
-                g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(t + PI)),
-                g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(PI)),
-            ])
+            Ok(vec![sx(), rz(trace.add(t, c(PI))), sx(), rz(c(PI))])
         }
-        Gate1q::Rz(p) => {
-            let t = p
-                .value()
-                .ok_or_else(|| MicroError::UnresolvedParam { context: "Rz".to_string() })?;
-            Ok(vec![g1(q, NativeGate1::Rz(t))])
-        }
+        Gate1q::Rz(p) => Ok(vec![rz(Angle::of(p, "Rz")?)]),
         Gate1q::U3(theta, phi, lambda) => {
-            let t = theta
-                .value()
-                .ok_or_else(|| MicroError::UnresolvedParam { context: "U3.theta".to_string() })?;
-            let p = phi
-                .value()
-                .ok_or_else(|| MicroError::UnresolvedParam { context: "U3.phi".to_string() })?;
-            let l = lambda
-                .value()
-                .ok_or_else(|| MicroError::UnresolvedParam { context: "U3.lambda".to_string() })?;
+            let t = Angle::of(theta, "U3.theta")?;
+            let p = Angle::of(phi, "U3.phi")?;
+            let l = Angle::of(lambda, "U3.lambda")?;
             // U3(t,p,l) = Rz(l).SX.Rz(t+pi).SX.Rz(p+pi)
-            Ok(vec![
-                g1(q, NativeGate1::Rz(l)),
-                g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(t + PI)),
-                g1(q, NativeGate1::Sx),
-                g1(q, NativeGate1::Rz(p + PI)),
-            ])
+            Ok(vec![rz(l), sx(), rz(trace.add(t, c(PI))), sx(), rz(trace.add(p, c(PI)))])
         }
         Gate1q::Custom(_) => {
             Err(MicroError::UnsupportedGate { gate: "Custom 1q gate".to_string() })
@@ -414,9 +412,11 @@ mod tests {
                 Gate1q::Rz(r(t)),
                 Gate1q::U3(r(t), r(0.4 - t), r(1.7 * t)),
             ] {
-                let ops = map_gate1q_superconducting(PhysicalQubit(0), &gate).unwrap();
+                let ops =
+                    map_gate1q_superconducting(PhysicalQubit(0), &gate, &mut Trace::default())
+                        .unwrap();
                 let product =
-                    ops.iter().fold([C64::ONE, C64::ZERO, C64::ZERO, C64::ONE], |m, op| {
+                    ops.iter().fold([C64::ONE, C64::ZERO, C64::ZERO, C64::ONE], |m, (op, _)| {
                         let native_ir::Op::Gate1q(g) = op else { unreachable!() };
                         mul(native(&g.gate), m)
                     });
@@ -433,6 +433,72 @@ mod tests {
                         product,
                         expected
                     );
+                }
+            }
+        }
+    }
+
+    /// A traced lowering computes each native angle as its tape does: the
+    /// tape gives, for the slots' values, the angles the lowering gave, and
+    /// for other values those a lowering of the other values gives, bit
+    /// for bit. Constant angles get no node.
+    #[test]
+    fn test_traced_angles_replay_exactly() {
+        use crate::trace::Node;
+        let program = |angles: &[f64], traced: bool| {
+            let mut tape_slot = 0;
+            let mut p = |v: f64| {
+                if traced {
+                    tape_slot += 1;
+                    Param::Traced { value: v, node: tape_slot - 1 }
+                } else {
+                    Param::Resolved(v)
+                }
+            };
+            let gates = vec![
+                Gate1q::H,
+                Gate1q::Rx(p(angles[0])),
+                Gate1q::Ry(p(angles[1])),
+                Gate1q::Rz(p(angles[2])),
+                Gate1q::U3(p(angles[3]), p(angles[4]), p(angles[5])),
+            ];
+            let mut mp = MicroProgram::new(1);
+            for gate in gates {
+                mp.push(Op::Gate1q(ApplyGate1q { wire: QWire(0), gate }));
+            }
+            mp
+        };
+        let angles = [0.3, -1.25, 2.0, 0.7, 1e-17, -3.1];
+        let mut trace = Trace::default();
+        for i in 0..angles.len() as u32 {
+            trace.tape.push(Node::Slot(i));
+        }
+        let gates = NativeGateSet::Superconducting;
+        let traced = map_to_native_traced(&program(&angles, true), &gates, &mut trace).unwrap();
+        let plain = map_to_native(&program(&angles, false), &gates).unwrap();
+        assert_eq!(format!("{traced:?}"), format!("{plain:?}"));
+        assert_eq!(trace.payload.len(), traced.ops.len());
+        let rz = |op: &native_ir::Op| match op {
+            native_ir::Op::Gate1q(g) => match g.gate {
+                NativeGate1::Rz(a) => Some(a),
+                _ => None,
+            },
+            _ => None,
+        };
+        // H's two Rz are constant; every other Rz is traced.
+        let constant =
+            trace.payload.iter().zip(&traced.ops).filter(|(n, op)| n.is_none() && rz(op).is_some());
+        assert_eq!(constant.count(), 2 + 2 + 1);
+        let other = [1.0, 0.5, -0.25, 4.0, 2.5, 1e-300];
+        for slots in [&angles, &other] {
+            let values = trace.tape.eval(slots);
+            let fresh = map_to_native(&program(slots, false), &gates).unwrap();
+            for ((op, node), want) in traced.ops.iter().zip(&trace.payload).zip(&fresh.ops) {
+                if let Some(node) = node {
+                    assert_eq!(values[*node as usize].to_bits(), rz(want).unwrap().to_bits());
+                    assert!(rz(op).is_some());
+                } else {
+                    assert_eq!(format!("{op:?}"), format!("{want:?}"));
                 }
             }
         }

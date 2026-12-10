@@ -35,18 +35,22 @@ pub enum Param {
     Resolved(f64),
     /// Symbolic placeholder resolved at a later pipeline stage.
     Symbolic { name: String, tier: Option<BindingTier> },
+    /// A resolved value the compiler traces through its passes, `node`
+    /// being where its tape records it (`cqam_micro::trace`). It is
+    /// `Resolved(value)` to everything else.
+    Traced { value: f64, node: u32 },
 }
 
 impl Param {
-    /// Returns true if this parameter is resolved.
+    /// Returns true if this parameter is resolved (traced or not).
     pub fn is_resolved(&self) -> bool {
-        matches!(self, Param::Resolved(_))
+        matches!(self, Param::Resolved(_) | Param::Traced { .. })
     }
 
     /// Returns the resolved value, or None if symbolic.
     pub fn value(&self) -> Option<f64> {
         match self {
-            Param::Resolved(v) => Some(*v),
+            Param::Resolved(v) | Param::Traced { value: v, .. } => Some(*v),
             Param::Symbolic { .. } => None,
         }
     }
@@ -54,7 +58,7 @@ impl Param {
     /// Returns the binding tier, or None if resolved or unspecified.
     pub fn tier(&self) -> Option<BindingTier> {
         match self {
-            Param::Resolved(_) => None,
+            Param::Resolved(_) | Param::Traced { .. } => None,
             Param::Symbolic { tier, .. } => *tier,
         }
     }
@@ -433,6 +437,11 @@ fn encode_param<H: Hasher>(p: &Param, h: &mut H) {
             1u8.hash(h);
             name.hash(h);
             tier.hash(h);
+        }
+        Param::Traced { value, node } => {
+            2u8.hash(h);
+            value.to_bits().hash(h);
+            node.hash(h);
         }
     }
 }

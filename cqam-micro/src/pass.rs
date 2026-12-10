@@ -18,9 +18,10 @@ use cqam_qpu::traits::{CalibrationData, ConnectivityGraph};
 use crate::cache::OpCache;
 use crate::decompose::decompose_to_standard_cached;
 use crate::error::MicroError;
-use crate::native_map::map_to_native;
+use crate::native_map::{map_to_native, map_to_native_traced};
 use crate::optimize::optimize;
 use crate::routing::{InitialLayout, RoutingResult, route_from};
+use crate::trace::Trace;
 use crate::verify;
 
 /// What passes share besides the code they transform: the target, and what
@@ -36,6 +37,9 @@ pub struct PassContext<'a> {
     pub routing: Option<RoutingResult>,
     /// The cache of op decompositions the decompose pass uses, if any.
     pub op_cache: Option<&'a OpCache>,
+    /// The tracing of the program's traced angles (`Param::Traced`), if
+    /// the compile traces them ([`crate::trace`]).
+    pub trace: Option<Trace>,
 }
 
 impl<'a> PassContext<'a> {
@@ -45,7 +49,7 @@ impl<'a> PassContext<'a> {
         connectivity: &'a ConnectivityGraph,
         calibration: Option<&'a dyn CalibrationData>,
     ) -> Self {
-        Self { gate_set, connectivity, calibration, routing: None, op_cache: None }
+        Self { gate_set, connectivity, calibration, routing: None, op_cache: None, trace: None }
     }
 }
 
@@ -197,7 +201,10 @@ impl PassManager {
                 verify::check(pass.name(), &before, &after, pass.moved_to(ctx))?;
             }
         }
-        let mut circuit = map_to_native(&program, ctx.gate_set)?;
+        let mut circuit = match ctx.trace.as_mut() {
+            Some(trace) => map_to_native_traced(&program, ctx.gate_set, trace)?,
+            None => map_to_native(&program, ctx.gate_set)?,
+        };
         if self.verify
             && let Some(before) = verify::program_steps(&program)
         {
