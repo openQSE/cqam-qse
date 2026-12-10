@@ -54,6 +54,10 @@ pub struct SimArgs {
     /// RNG seed for measurements and noise [default: random]
     #[arg(long, value_name = "N")]
     pub seed: Option<u64>,
+
+    /// Turn every cache off: results are the same, only slower
+    #[arg(long)]
+    pub no_cache: bool,
 }
 
 /// A `--max-dm-gib` value: a finite, non-negative number of GiB.
@@ -104,6 +108,7 @@ impl SimArgs {
         if let Some(seed) = self.seed {
             config.rng_seed = Some(seed);
         }
+        config.no_cache = self.no_cache;
         Ok(config)
     }
 }

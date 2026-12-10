@@ -4,6 +4,25 @@ What changed in each release of CQAM. Before 1.0, a minor release (0.x.0)
 may change the ISA, a tool's options or the library API, and lists each such
 change here; a patch release (0.x.y) changes none of them.
 
+## Unreleased
+
+### Tools
+
+- `cqam-run` and `cqam-dbg` take `--no-cache`, which turns every cache off.
+  No cache changes a result, so a seeded run's output is the same either way.
+- `cqam-run --verbose` prints what the compiled-circuit cache did: its hits,
+  misses and evictions, and the time compiling took.
+
+### Library API
+
+- `cqam_core::lru`: `Lru`, the bounded cache the toolchain's caches share,
+  with `CacheLimits` (entries and bytes) and `CacheStats`. It replaces
+  `cqam_micro::cache::CircuitCache`, whose byte size was not bounded.
+- `QpuMetrics` adds `cache_misses`, `cache_evictions` and `compile_secs`.
+- `CompilationPipeline::set_cache_limits`, `CircuitBackend::set_cache_limits`
+  and `CircuitBackend::compile_metrics`; `RunResult::caches`;
+  `SimConfig::no_cache`.
+
 ## 0.2.0 (2026-12-10)
 
 The first release of this repository: the more than 600 commits since 0.1.0,

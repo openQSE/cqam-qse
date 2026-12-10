@@ -244,8 +244,7 @@ impl QpuBackend for MockQpuBackend {
                 estimated_cost: None,
                 physical_qubits_used: circuit.num_physical_qubits,
                 estimated_fidelity,
-                cache_hits: 0,
-                compilations: 0,
+                ..QpuMetrics::default()
             },
         })
     }
@@ -308,8 +307,7 @@ impl QpuBackend for MockQpuBackend {
                 estimated_cost: None,
                 physical_qubits_used: program.num_wires,
                 estimated_fidelity: 1.0,
-                cache_hits: 0,
-                compilations: 0,
+                ..QpuMetrics::default()
             },
         })
     }

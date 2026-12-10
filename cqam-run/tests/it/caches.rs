@@ -1,0 +1,63 @@
+//! The caches: what they hold, what `--verbose` says of them, and that
+//! turning them off (`--no-cache`) changes no output.
+
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Each call writes its own file, as tests run in parallel.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+/// Run cqam-run on `program` with `args`: (exit status, stdout, stderr).
+fn run(program: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let dir = std::env::temp_dir().join(format!("cqam-run-caches-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("program-{call}.cqam"));
+    std::fs::write(&path, program).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_cqam-run")).arg(&path).args(args).output().unwrap();
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).to_string();
+    (out.status.code(), text(&out.stdout), text(&out.stderr))
+}
+
+/// The same circuit observed three times, its distribution printed each
+/// time.
+const THRICE: &str = "\
+    ildi r5, 0
+again:
+    qprep q0, uniform
+    qobserve h0, q0
+    ildi r0, 0
+    ildi r1, 0
+    ecall print_hist
+    iinc r5
+    icmpi r5, 3
+    jlt again
+    halt
+";
+
+/// The mock QPU compiles a repeated circuit once; `--verbose` counts the
+/// compiled-circuit cache's hits and misses.
+#[test]
+fn a_repeated_circuit_is_compiled_once() {
+    let (status, _, stderr) = run(THRICE, &["--backend", "mock", "--seed", "1", "--verbose"]);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stderr.contains("Cache of compiled circuits: 2 hits, 1 miss, 0 evictions; "),
+        "{stderr}"
+    );
+}
+
+/// `--no-cache` compiles every circuit anew, and the output is the same.
+#[test]
+fn no_cache_compiles_anew_with_the_same_output() {
+    let args = ["--backend", "mock", "--seed", "1", "--verbose"];
+    let (status, cached, stderr) = run(THRICE, &args);
+    assert_eq!(status, Some(0), "{stderr}");
+    let (status, uncached, stderr) = run(THRICE, &[&args[..], &["--no-cache"]].concat());
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stderr.contains("Cache of compiled circuits (off: --no-cache): 0 hits, 3 misses, "),
+        "{stderr}"
+    );
+    assert_eq!(cached, uncached);
+}

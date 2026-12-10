@@ -15,6 +15,7 @@
 //! | [`parser`] | [`parse_program`](parser::parse_program) | Text-format parser |
 //! | [`register`] | `IntRegFile`, `FloatRegFile`, `ComplexRegFile`, `HybridRegFile` | Register files |
 //! | [`sampling`] | [`pick`](sampling::pick), [`Cdf`](sampling::Cdf) | Drawing outcomes from weights |
+//! | [`lru`] | [`Lru`](lru::Lru) | The bounded cache the toolchain's caches share |
 //! | [`memory`] | [`CMem`](memory::CMem), [`QMem`](memory::QMem) | Classical and quantum memory |
 //! | [`quantum_state`] | [`QuantumState`](quantum_state::QuantumState) | Common interface of simulated states |
 //! | [`quantum_backend`] | [`QuantumBackend`](quantum_backend::QuantumBackend) | What the VM runs quantum instructions on |
@@ -53,6 +54,7 @@ pub mod error;
 pub mod gate_sim;
 pub mod instruction;
 pub mod kernel_spec;
+pub mod lru;
 pub mod memory;
 pub mod native_ir;
 pub mod opcode;

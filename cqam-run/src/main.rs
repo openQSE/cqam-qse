@@ -346,6 +346,11 @@ fn main() {
     if cli.verbose {
         let ctx = result.ctx();
         eprintln!("Execution complete (PC={}, halted={})", ctx.pc, ctx.psw.trap_halt);
+        for cache in &result.caches {
+            let detail = cache.detail.as_deref().map(|d| format!("; {d}")).unwrap_or_default();
+            let off = if config.no_cache { " (off: --no-cache)" } else { "" };
+            eprintln!("Cache of {}{}: {}{}", cache.name, off, cache.stats, detail);
+        }
     }
 
     // The reports: on stdout, unless it carries JSON records.

@@ -286,6 +286,11 @@ pub struct SimConfig {
     #[serde(skip)]
     pub json_output: bool,
 
+    /// Whether every cache is off (from --no-cache). Caches change no
+    /// result, so this is a diagnostic switch, not a setting of the file.
+    #[serde(skip)]
+    pub no_cache: bool,
+
     /// Largest density matrix the simulator may allocate, in GiB. A QPREP
     /// (or tensor product) that would exceed it fails with an error instead
     /// of exhausting memory. `0` = unlimited. Default: 8 (up to 14 qubits).
@@ -322,6 +327,7 @@ impl Default for SimConfig {
             iqm_token: None,
             qpu_timeout: None,
             json_output: false,
+            no_cache: false,
             max_density_matrix_gib: None,
         }
     }

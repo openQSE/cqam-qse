@@ -6,6 +6,7 @@
 mod case_insensitive;
 mod instruction_tests;
 mod kernel_ranges;
+mod lru;
 mod memory_tests;
 mod opcode_tests;
 mod operand_register_files;

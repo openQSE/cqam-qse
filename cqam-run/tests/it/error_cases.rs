@@ -82,6 +82,7 @@ fn mock_qpu_config() -> SimConfig {
         ibm_optimization_level: None,
         qpu_timeout: None,
         json_output: false,
+        no_cache: false,
         max_density_matrix_gib: None,
         ionq_api_key: None,
         iqm_server_url: None,

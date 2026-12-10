@@ -120,8 +120,14 @@ pub struct QpuMetrics {
     pub estimated_fidelity: f64,
     /// Number of circuit cache hits.
     pub cache_hits: u64,
-    /// Number of circuit compilations.
+    /// Compilations the circuit cache did not have: each ran the passes.
+    pub cache_misses: u64,
+    /// Compiled circuits the cache dropped to make room for another.
+    pub cache_evictions: u64,
+    /// Number of circuit compilations, hits included.
     pub compilations: u64,
+    /// Seconds spent running the compiler's passes (the misses).
+    pub compile_secs: f64,
 }
 
 // =============================================================================

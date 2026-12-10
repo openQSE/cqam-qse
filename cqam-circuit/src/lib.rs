@@ -369,6 +369,19 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         self.qpu.dynamic_circuits()
     }
 
+    /// Bound the compiled-circuit cache by `limits` from now on
+    /// ([`CacheLimits::OFF`](cqam_core::lru::CacheLimits::OFF): compile
+    /// every circuit anew).
+    pub fn set_cache_limits(&mut self, limits: cqam_core::lru::CacheLimits) {
+        self.pipeline.set_cache_limits(limits);
+    }
+
+    /// The compiler's counts: compilations, the cache's hits, misses and
+    /// evictions, and the time the passes took.
+    pub fn compile_metrics(&self) -> &QpuMetrics {
+        self.pipeline.metrics()
+    }
+
     /// Keep each register's estimated success probability from the
     /// device's calibration (the predicted decoherence monitor), or stop.
     /// Each operation is compiled on its own, as the register's circuit

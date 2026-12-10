@@ -1,19 +1,14 @@
-//! Cache of compiled circuits with LRU eviction.
-//!
-//! Entries are keyed by the input `MicroProgram` itself: its wire count and
-//! every op with all of its parameter values, bit for bit ([`ProgramKey`]).
-//! A hit compares the whole key, so it returns a circuit compiled from an
-//! identical program, never one whose hash merely collides. (Two programs
-//! that differ only in parameter values compile to different native
-//! circuits: the optimizer merges and drops rotations by value, so no fixed
-//! set of slots in a compiled circuit can be rebound to new values.)
+//! The key compiled circuits are cached by: the input `MicroProgram`
+//! itself, its wire count and every op with all of its parameter values,
+//! bit for bit ([`ProgramKey`]). A hit compares the whole key, so it
+//! returns a circuit compiled from an identical program, never one whose
+//! hash merely collides. The cache is a [`cqam_core::lru::Lru`].
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use cqam_core::circuit_ir::{Gate1q, Gate2q, MicroProgram, Op, Param};
 use cqam_core::complex::C64;
-use cqam_core::native_ir::Circuit;
 use cqam_core::quantum_backend::KernelParams;
 
 /// A program as the cache sees it: its encoding (the wire count and every
@@ -25,69 +20,10 @@ pub struct ProgramKey {
     bytes: Vec<u8>,
 }
 
-/// LRU circuit cache using a simple Vec-based approach.
-pub struct CircuitCache {
-    /// Entries ordered by recency: most-recently-used at the end.
-    entries: Vec<(ProgramKey, Circuit)>,
-    /// Maximum number of entries (0 disables caching).
-    capacity: usize,
-    /// Cache statistics.
-    hits: u64,
-    misses: u64,
-}
-
-impl CircuitCache {
-    pub fn new(capacity: usize) -> Self {
-        Self { entries: Vec::with_capacity(capacity), capacity, hits: 0, misses: 0 }
-    }
-
-    /// Look up a compiled circuit by program key.
-    /// On hit, moves the entry to the end (most recent).
-    pub fn lookup(&mut self, key: &ProgramKey) -> Option<&Circuit> {
-        if let Some(pos) = self.entries.iter().position(|(k, _)| k == key) {
-            self.hits += 1;
-            let entry = self.entries.remove(pos);
-            self.entries.push(entry);
-            self.entries.last().map(|(_, c)| c)
-        } else {
-            self.misses += 1;
-            None
-        }
-    }
-
-    /// Insert a compiled circuit. Evicts the LRU entry if at capacity.
-    pub fn insert(&mut self, key: ProgramKey, circuit: Circuit) {
-        if self.capacity == 0 {
-            return;
-        }
-        if let Some(pos) = self.entries.iter().position(|(k, _)| *k == key) {
-            self.entries.remove(pos);
-        }
-        if self.entries.len() >= self.capacity {
-            self.entries.remove(0); // evict LRU (oldest = front)
-        }
-        self.entries.push((key, circuit));
-    }
-
-    /// Cache hit rate as a fraction in [0.0, 1.0].
-    pub fn hit_rate(&self) -> f64 {
-        let total = self.hits + self.misses;
-        if total == 0 { 0.0 } else { self.hits as f64 / total as f64 }
-    }
-
-    /// Number of cache hits.
-    pub fn hits(&self) -> u64 {
-        self.hits
-    }
-
-    /// Number of cache misses.
-    pub fn misses(&self) -> u64 {
-        self.misses
-    }
-
-    /// Maximum number of entries this cache can hold.
-    pub fn capacity(&self) -> usize {
-        self.capacity
+impl ProgramKey {
+    /// The bytes the key holds, for the cache's byte limit.
+    pub fn size(&self) -> usize {
+        size_of::<Self>() + self.bytes.len()
     }
 }
 
@@ -238,19 +174,6 @@ fn hash_op<H: Hasher>(op: &Op, h: &mut H) {
 mod tests {
     use super::*;
     use cqam_core::circuit_ir::{ApplyGate1q as CApplyGate1q, QWire};
-    use cqam_core::native_ir::{ApplyGate1q, NativeGate1, Op as NOp, PhysicalQubit};
-
-    fn make_circuit() -> Circuit {
-        let mut c = Circuit::new(1);
-        c.ops
-            .push(NOp::Gate1q(ApplyGate1q { qubit: PhysicalQubit(0), gate: NativeGate1::Rz(1.0) }));
-        c
-    }
-
-    /// The key of program `n`: distinct programs for distinct `n`.
-    fn key(n: u32) -> ProgramKey {
-        program_key(&rz_program(n as f64))
-    }
 
     fn rz_program(angle: f64) -> MicroProgram {
         let mut mp = MicroProgram::new(1);
@@ -261,77 +184,14 @@ mod tests {
         mp
     }
 
-    #[test]
-    fn test_cache_insert_and_lookup() {
-        let mut cache = CircuitCache::new(10);
-        cache.insert(key(42), make_circuit());
-        assert!(cache.lookup(&key(42)).is_some());
-    }
-
-    #[test]
-    fn test_cache_miss() {
-        let mut cache = CircuitCache::new(10);
-        assert!(cache.lookup(&key(99)).is_none());
-    }
-
-    #[test]
-    fn test_cache_lru_eviction() {
-        let mut cache = CircuitCache::new(2);
-        cache.insert(key(1), make_circuit());
-        cache.insert(key(2), make_circuit());
-        cache.insert(key(3), make_circuit()); // evicts key 1
-        assert!(cache.lookup(&key(1)).is_none());
-        assert!(cache.lookup(&key(2)).is_some());
-        assert!(cache.lookup(&key(3)).is_some());
-    }
-
-    #[test]
-    fn test_cache_hit_rate() {
-        let mut cache = CircuitCache::new(10);
-        cache.insert(key(1), make_circuit());
-        let _ = cache.lookup(&key(1)); // hit
-        let _ = cache.lookup(&key(2)); // miss
-        assert!((cache.hit_rate() - 0.5).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_cache_same_key_updates() {
-        let mut cache = CircuitCache::new(10);
-        cache.insert(key(1), make_circuit());
-        cache.insert(key(1), make_circuit());
-        assert!(cache.lookup(&key(1)).is_some());
-        assert_eq!(cache.entries.len(), 1);
-    }
-
-    #[test]
-    fn test_cache_lookup_promotes_to_mru() {
-        let mut cache = CircuitCache::new(3);
-        cache.insert(key(1), make_circuit());
-        cache.insert(key(2), make_circuit());
-        cache.insert(key(3), make_circuit());
-        let _ = cache.lookup(&key(1));
-        cache.insert(key(4), make_circuit()); // evicts key 2 (now LRU)
-        assert!(cache.lookup(&key(1)).is_some());
-        assert!(cache.lookup(&key(2)).is_none());
-    }
-
-    #[test]
-    fn test_zero_capacity_cache_stores_nothing() {
-        let mut cache = CircuitCache::new(0);
-        cache.insert(key(1), make_circuit());
-        assert!(cache.lookup(&key(1)).is_none());
-    }
-
-    /// Keys with equal hashes but different programs do not match: a hit
+    /// Keys with equal hashes but different programs are not equal: a hit
     /// needs the same encoding, not only the same hash.
     #[test]
-    fn test_a_hash_collision_is_not_a_hit() {
-        let mut cache = CircuitCache::new(10);
+    fn test_a_hash_collision_is_not_equal() {
         let a = ProgramKey { hash: 7, bytes: vec![1, 2, 3] };
         let b = ProgramKey { hash: 7, bytes: vec![1, 2, 4] };
-        cache.insert(a.clone(), make_circuit());
-        assert!(cache.lookup(&b).is_none());
-        assert!(cache.lookup(&a).is_some());
+        assert_ne!(a, b);
+        assert_eq!(a, a.clone());
     }
 
     #[test]

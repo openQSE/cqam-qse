@@ -4,23 +4,30 @@
 //! `CompilationPipeline::synthesize()` is the main entry point, transforming
 //! a `circuit_ir::MicroProgram` into a hardware-ready `native_ir::Circuit`.
 
-use crate::cache::{CircuitCache, program_key};
+use crate::cache::{ProgramKey, program_key};
 use crate::error::MicroError;
 use crate::pass::{OptLevel, PassContext, PassManager};
 use cqam_core::circuit_ir;
+use cqam_core::lru::{CacheLimits, Lru, MIB};
 use cqam_core::native_ir::{self, Circuit, NativeGateSet};
 use cqam_qpu::traits::{CalibrationData, ConnectivityGraph, QpuMetrics};
+use std::time::Instant;
+
+/// The byte limit of a pipeline's circuit cache.
+pub const CIRCUIT_CACHE_BYTES: usize = 64 * MIB;
 
 pub struct CompilationPipeline {
     gate_set: NativeGateSet,
     connectivity: ConnectivityGraph,
     passes: PassManager,
-    cache: CircuitCache,
+    cache: Lru<ProgramKey, Circuit>,
     metrics: QpuMetrics,
 }
 
 impl CompilationPipeline {
-    /// A pipeline running the passes of [`OptLevel::Full`].
+    /// A pipeline running the passes of [`OptLevel::Full`], caching up to
+    /// `cache_capacity` circuits ([`CIRCUIT_CACHE_BYTES`] in all; 0 caches
+    /// nothing).
     pub fn new(
         gate_set: NativeGateSet,
         connectivity: ConnectivityGraph,
@@ -30,9 +37,20 @@ impl CompilationPipeline {
             gate_set,
             connectivity,
             passes: PassManager::default(),
-            cache: CircuitCache::new(cache_capacity),
+            cache: Lru::new(CacheLimits::new(cache_capacity, CIRCUIT_CACHE_BYTES)),
             metrics: QpuMetrics::default(),
         }
+    }
+
+    /// Bound the circuit cache by `limits` from now on
+    /// ([`CacheLimits::OFF`]: compile every program anew).
+    pub fn set_cache_limits(&mut self, limits: CacheLimits) {
+        self.cache.set_limits(limits);
+    }
+
+    /// The circuit cache's limits.
+    pub fn cache_limits(&self) -> CacheLimits {
+        self.cache.limits()
     }
 
     /// The passes the pipeline runs.
@@ -44,7 +62,7 @@ impl CompilationPipeline {
     /// circuits the old passes compiled.
     pub fn set_passes(&mut self, passes: PassManager) {
         self.passes = passes;
-        self.cache = CircuitCache::new(self.cache.capacity());
+        self.cache.clear();
     }
 
     /// Run the passes of `level` from now on (see [`Self::set_passes`]).
@@ -61,16 +79,20 @@ impl CompilationPipeline {
         let key = program_key(program);
 
         // 2. Check cache
-        if let Some(cached) = self.cache.lookup(&key) {
+        if let Some(cached) = self.cache.get(&key) {
             self.metrics.cache_hits += 1;
             self.metrics.compilations += 1;
             return Ok(cached.clone());
         }
+        self.metrics.cache_misses += 1;
 
         // 3. Run the passes, and check that the circuit fits the device:
         // the passes are configurable, and may not route.
+        let start = Instant::now();
         let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
-        let mut native = self.passes.run(program, &mut ctx)?;
+        let native = self.passes.run(program, &mut ctx);
+        self.metrics.compile_secs += start.elapsed().as_secs_f64();
+        let mut native = native?;
         check_fits(&native, &self.connectivity)?;
 
         // 4. Update metrics
@@ -85,7 +107,10 @@ impl CompilationPipeline {
         self.metrics.compilations += 1;
 
         // 5. Cache the result
-        self.cache.insert(key, native.clone());
+        let evicted = self.cache.stats().evictions;
+        let size = key.size() + circuit_size(&native);
+        self.cache.insert(key, native.clone(), size);
+        self.metrics.cache_evictions += self.cache.stats().evictions - evicted;
 
         Ok(native)
     }
@@ -93,6 +118,13 @@ impl CompilationPipeline {
     pub fn metrics(&self) -> &QpuMetrics {
         &self.metrics
     }
+}
+
+/// The bytes a compiled circuit holds, for the cache's byte limit.
+fn circuit_size(circuit: &Circuit) -> usize {
+    size_of::<Circuit>()
+        + circuit.ops.len() * size_of::<native_ir::Op>()
+        + circuit.qubit_map.len() * size_of::<native_ir::PhysicalQubit>()
 }
 
 /// Check that `circuit` fits on the device: no wider than it, and every
@@ -129,7 +161,7 @@ impl Clone for CompilationPipeline {
             gate_set: self.gate_set.clone(),
             connectivity: self.connectivity.clone(),
             passes: self.passes.clone(),
-            cache: CircuitCache::new(self.cache.capacity()),
+            cache: Lru::new(self.cache.limits()),
             metrics: self.metrics.clone(),
         }
     }

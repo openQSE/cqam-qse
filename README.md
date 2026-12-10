@@ -285,12 +285,13 @@ cargo run --bin cqam-run -- <file.cqam|file.cqb> [OPTIONS]
 | `--calibration <p>` | Profile the predicted monitor estimates from (default: the noise profile); see Traps and the fidelity check |
 | `--engine <e>` | Simulation engine: `cpu` (default, f64) or `wgpu` (a GPU; needs a build with `--features gpu`) |
 | `--precision <p>` | Arithmetic of the `wgpu` engine: `f32` (default), `df64` (emulated double) or `f64` (native, where the GPU has it) |
+| `--no-cache` | Turn every cache off; the output is the same, only slower |
 | `--backend <b>`, `--qpu-*`, ... | Run on a QPU (see Running on a QPU) |
 | `--print-final-state` | Dump all non-zero registers and memory after execution |
 | `--output jsonl` | Each `ecall`'s output as a JSON record a line; reports go to stderr |
 | `--psw` | Print the Program State Word |
 | `--resources` | Print the resource usage counters and the hardware-gap report (see Hardware gaps) |
-| `--verbose` | Print configuration and execution summary |
+| `--verbose` | Print configuration, execution summary and cache counts |
 | `--version` | Show version |
 | `--help` | Show help message |
 
@@ -763,6 +764,7 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 | `--seed <n>` | RNG seed for measurements and noise trajectories (random if omitted) |
 | `--monitor <m>` | Decoherence monitor: `ideal` (default) or `predicted` |
 | `--max-dm-gib <n>` | Largest density matrix in GiB (default 8; 0 = unlimited) |
+| `--no-cache` | Turn every cache off; the output is the same, only slower |
 
 The debugger uses `cqam-run`'s configuration and defaults, so by default a
 session behaves as `cqam-run` does with the same settings. Settings that make

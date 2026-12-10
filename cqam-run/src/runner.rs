@@ -15,7 +15,7 @@
 //! ECALL in a shot replay.
 
 use crate::shot::{
-    EarlyStop, RunResult, STREAM_BACKEND, STREAM_RESAMPLE, STREAM_SAMPLE, derive_seed,
+    CacheUse, EarlyStop, RunResult, STREAM_BACKEND, STREAM_RESAMPLE, STREAM_SAMPLE, derive_seed,
     resample_dist,
 };
 use crate::simconfig::{BackendChoice, SimConfig};
@@ -23,6 +23,7 @@ use cqam_circuit::CircuitBackend;
 use cqam_core::config::DecoherenceMonitor;
 use cqam_core::error::CqamError;
 use cqam_core::instruction::{Instruction, ObserveMode, ProcId};
+use cqam_core::lru::{CacheLimits, CacheStats};
 use cqam_core::native_ir::NativeGateSet;
 use cqam_core::parser::{DataSection, ProgramMetadata, SharedSection};
 use cqam_core::quantum_backend::{Precision, QuantumBackend};
@@ -249,7 +250,13 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
         )?;
         backend.flush()?;
         ctx.hregs_to_host()?;
-        return Ok(RunResult { ctx, shots: Some(shots), stop, notes: Vec::new() });
+        return Ok(RunResult {
+            ctx,
+            shots: Some(shots),
+            stop,
+            notes: Vec::new(),
+            caches: Vec::new(),
+        });
     }
 
     // Non-shots path: delegate to the generic helper
@@ -586,7 +593,20 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
 ) -> Result<RunResult, CqamError> {
     let monitor = config.monitor.unwrap_or_default();
     backend.set_predicted_monitor(monitor == DecoherenceMonitor::Predicted);
+    if config.no_cache {
+        backend.set_cache_limits(CacheLimits::OFF);
+    }
     let mut result = run_with_backend(program, config, metadata, data, shared, &mut backend)?;
+    let compiled = backend.compile_metrics();
+    result.caches.push(CacheUse {
+        name: "compiled circuits",
+        stats: CacheStats {
+            hits: compiled.cache_hits,
+            misses: compiled.cache_misses,
+            evictions: compiled.cache_evictions,
+        },
+        detail: Some(format!("{:.3} s compiling", compiled.compile_secs)),
+    });
     let post = &result.ctx.postselection;
     if post.outcomes > 0 {
         let shots = if post.shots_run > 0 {

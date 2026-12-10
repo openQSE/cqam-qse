@@ -1,5 +1,6 @@
 //! Shot-mode sampling utilities and result types.
 
+use cqam_core::lru::CacheStats;
 use cqam_core::sampling::{Cdf, pick};
 use cqam_core::shot::ShotHistogram;
 use cqam_vm::context::ExecutionContext;
@@ -24,12 +25,24 @@ pub struct RunResult {
     /// observations the shot budget ended before their estimates
     /// converged.
     pub notes: Vec<String>,
+    /// What the run's caches did (`--verbose` prints it).
+    pub caches: Vec<CacheUse>,
+}
+
+/// What one of a run's caches did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CacheUse {
+    /// What the cache holds, such as "compiled circuits".
+    pub name: &'static str,
+    pub stats: CacheStats,
+    /// More about it, if anything, such as the time the misses took.
+    pub detail: Option<String>,
 }
 
 impl RunResult {
     /// An exact (non-shot) run.
     pub fn exact(ctx: ExecutionContext, stop: Option<EarlyStop>) -> Self {
-        RunResult { ctx, shots: None, stop, notes: Vec::new() }
+        RunResult { ctx, shots: None, stop, notes: Vec::new(), caches: Vec::new() }
     }
 
     /// Get a reference to the underlying ExecutionContext.
