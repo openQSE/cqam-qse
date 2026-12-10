@@ -73,6 +73,7 @@ point, as in the protocols.
 | Program | What it shows |
 |---------|---------------|
 | `ghz_witness.cqam` | a GHZ state on n qubits and a fidelity bound that shows it is entangled |
+| `ghz_dynamic.cqam` | a GHZ state by a CNOT ladder or by fused Bell pairs and one layer of feedback: the latency at which constant depth pays, and the dynamic device conditioning the flips on outcomes |
 | `teleportation.cqam` | a qubit's state sent with a bell pair and two classical bits |
 | `superdense_coding.cqam` | two classical bits sent with one qubit; a word sent this way |
 | `chsh.cqam` | the CHSH inequality: S = 2 sqrt(2) against the classical bound 2 |

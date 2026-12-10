@@ -1,0 +1,321 @@
+# examples/protocols/ghz_dynamic.cqam
+# A GHZ state two ways: a ladder of CNOTs, whose depth grows with n, or
+# Bell pairs fused by parity measurements and one round of feedback, in
+# constant depth. Measurement and feedback trade quantum depth for the
+# controller's latency; which wins depends on the device.
+#
+# ladder: H on qubit 0, then CNOT k -> k + 1 for k = 0 .. n-2: n - 1
+#   CNOTs, one after another (depth n - 1), no feedback.
+# dynamic: H on the even qubits and CNOT 2k -> 2k + 1 make n/2 Bell pairs
+#   in one layer. The parity Z Z of the neighbours 2k + 1, 2k + 2 is
+#   measured (qmeasp), one layer for all n/2 - 1 of them: reading m_k
+#   says pair k + 1 holds the opposite of pair k. Pair j must be flipped
+#   (X on both its qubits) when m_0 xor ... xor m_{j-1} is 1; every pair
+#   then holds what pair 0 holds: (|0...0> + |1...1>)/sqrt(2).
+#
+# The flips react to the outcomes, and wait for the feedforward latency.
+# A controller can compute the running parities, a prefix XOR (classical
+# logic of depth O(log n): parity is not in AC0), and flip each qubit at
+# most once. The program has each outcome flip every qubit after its
+# boundary instead, one qflip per outcome, and lets the X gates compose:
+# its mask is copies of the outcome (ishl, ior), so a device with
+# dynamic circuits (--qpu-device dynamic) conditions those X gates on the
+# outcome inside the circuit, while a condition on an XOR of outcomes
+# would need logic in its controller. The price: (n/2 - 1) n/2
+# conditioned X gates rather than n - 2. Every parity is measured before
+# any flip (each outcome's mask waits in CMEM), so the flips are one
+# reaction layer; --resources counts the reaction depth over the run,
+# one for each of the witness's three preparations.
+#
+# The simulator runs gates one at a time, so depth costs nothing there;
+# the time each preparation takes is a model from the built-in
+# superconducting profile's times (CNOT 400 ns, one-qubit gate 35 ns,
+# readout 700 ns), on a device that measures a parity with two CNOTs
+# around a readout:
+#   ladder:  t_1q + (n - 1) t_2q
+#   dynamic: t_1q + t_2q + 2 t_2q + t_ro + latency + t_1q
+# The dynamic preparation is the faster for n > 4 + (t_ro + latency +
+# t_1q) / t_2q, which the program prints for a sweep of latencies: about
+# 50 ns (photonic), 500 ns (superconducting), 50 us (trapped ions) and
+# 1 ms (neutral atoms).
+#
+# Both preparations are checked with the GHZ witness (as in
+# ghz_witness.cqam): F >= P(0...0) + P(1...1) - (1 - <X...X>)/2, which is
+# 1 without noise; with --noise each drops, the dynamic one also by the
+# readout errors of its parities and the qubits' decay through the
+# latency. On a QPU without feedback (--backend mock) the parities are
+# fixed at 0 by postselection, which keeps 2^-(n/2 - 1) of the shots; on
+# a QPU each probability is a shot estimate, and the bound can pass 1.
+#
+# qubits: 4..12, even (iqcfg); runs on: simulator, qpu (feedback by postselection)
+# expect: n = 6 qubits
+# expect: ladder: CNOTs 5 (5 layers), reactions 0; fidelity >= 1.0000
+# expect: dynamic: CNOTs 3 (1 layer), parity measurements 2 (1 layer), conditioned X gates 6 (reaction depth 1); fidelity >= 1.0000
+# expect: latency 50 ns: dynamic faster from n = 6 (model: n > 5.96)
+# expect: latency 500 ns: dynamic faster from n = 8 (model: n > 7.09)
+# expect: latency 50000 ns: dynamic faster from n = 132 (model: n > 130.84)
+# expect: latency 1000000 ns: dynamic faster from n = 2506 (model: n > 2505.84)
+# expect: check: ok
+# also: --qubits 8
+# also: --noise superconducting
+# also: --backend mock
+# also: --backend mock --qpu-device dynamic
+#! qubits 6
+
+.equ parity, 8192               # (-1)^popcount(k) for k = 0 .. 2^n - 1
+
+.data
+times:                          # superconducting: t_1q, t_2q, t_ro (ns)
+    .f64 35, 400, 700
+latencies:                      # ns
+    .f64 50, 500, 50000, 1000000
+flips:                          # each outcome's flips, as a mask (n/2 - 1 of them)
+    .i64 0, 0, 0, 0, 0
+size_fmt:
+    .ascii "n = %d qubits\n"
+ladder_fmt:
+    .ascii "ladder: CNOTs %d (%d layers), reactions 0; fidelity >= %.4f\n"
+dynamic_fmt:
+    .ascii "dynamic: CNOTs %d (1 layer), parity measurements %d (1 layer), conditioned X gates %d (reaction depth 1); fidelity >= %.4f\n"
+cross_fmt:
+    .ascii "latency %.0f ns: dynamic faster from n = %d (model: n > %.2f)\n"
+odd_msg:
+    .ascii "the qubit count must be even and at least 4\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+
+.code
+    setiv quantum_error, decayed
+    iqcfg r12                  # r12 = n
+    ildi r9, 1
+    iand r9, r12, r9
+    icmpi r12, 4
+    jlt odd
+    jif r9, odd
+    ildi r13, 1
+    imov r4, r12
+size:
+    iadd r13, r13, r13
+    idec r4
+    jnz size                   # r13 = 2^n
+    idec r14, r13              # r14 = 2^n - 1: |1...1>, and the mask of every qubit
+    call parity_table
+    imov r2, r12
+    ildi r0, @size_fmt
+    ildi r1, @size_fmt.strlen
+    ecall print_str
+    ildi r15, 0                # r15 = checks passed
+
+    ildi r11, 0                # the ladder
+    call witness
+    idec r2, r12
+    imov r3, r2
+    ildi r0, @ladder_fmt
+    ildi r1, @ladder_fmt.strlen
+    ecall print_str
+
+    ildi r11, 1                # the dynamic preparation
+    call witness
+    ishr r2, r12, 1
+    idec r3, r2
+    imul r4, r2, r3            # (n/2 - 1) n/2
+    ildi r0, @dynamic_fmt
+    ildi r1, @dynamic_fmt.strlen
+    ecall print_str
+
+# The crossover: the smallest even n with t_ladder > t_dynamic, against
+# the closed form n > 4 + (t_ro + latency + t_1q) / t_2q.
+    ildi r9, @times
+    fldx f10, r9               # t_1q
+    iinc r9
+    fldx f11, r9               # t_2q
+    iinc r9
+    fldx f12, r9               # t_ro
+    ildi r8, 0
+latency:
+    ildi r9, @latencies
+    iadd r9, r9, r8
+    fldx f1, r9                # the latency
+    fadd f13, f10, f11         # t_dynamic = t_1q + 3 t_2q + t_ro + latency + t_1q
+    fadd f13, f13, f11
+    fadd f13, f13, f11
+    fadd f13, f13, f12
+    fadd f13, f13, f1
+    fadd f13, f13, f10
+    ildi r2, 2
+grow:
+    iinc r2
+    iinc r2
+    cvtif f4, r2
+    fldi f5, 1
+    fsub f4, f4, f5
+    fmul f4, f4, f11
+    fadd f4, f4, f10           # t_ladder(n)
+    fgt r9, f4, f13
+    jif r9, found
+    jmp grow
+found:
+    fadd f2, f12, f1           # the closed form
+    fadd f2, f2, f10
+    fdiv f2, f2, f11
+    fldi f5, 4
+    fadd f2, f2, f5
+    cvtif f4, r2               # n > bound, and n - 2 is not
+    fgt r9, f4, f2
+    fldi f5, 2
+    fsub f4, f4, f5
+    fgt r10, f4, f2
+    isub r9, r9, r10
+    iadd r15, r15, r9
+    ildi r0, @cross_fmt
+    ildi r1, @cross_fmt.strlen
+    ecall print_str
+    iinc r8
+    icmpi r8, @latencies.len
+    jlt latency
+
+    ildi r9, 6                 # two fidelities and four crossovers
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+odd:
+    ildi r0, @odd_msg
+    ildi r1, @odd_msg.strlen
+    ecall print_str
+    halt
+
+# witness: f3 = the bound P - (1 - X)/2 on the fidelity of the state the
+# preparation r11 makes (0: ladder, 1: dynamic), from three preparations;
+# r15 += 1 if it is above 1/2.
+witness:
+    ildi r10, 0
+    call prepare
+    qobserve h0, q0, prob, r10
+    hreduce realp, h0, f1
+    call prepare
+    qobserve h0, q0, prob, r14
+    hreduce realp, h0, f2
+    fadd f1, f1, f2            # P
+    call prepare
+    qhadm q0, q0, r14
+    qobserve h0, q0
+    ildi r2, @parity
+    hreduce expct, h0, f2      # X
+    fldi f3, 1
+    fsub f3, f3, f2
+    fldi f4, 2
+    fdiv f3, f3, f4
+    fsub f1, f1, f3
+    fldi f3, 1
+    fdiv f3, f3, f4            # 1/2
+    fgt r9, f1, f3
+    iadd r15, r15, r9
+    ret
+
+# prepare: q0 = the GHZ state by the ladder (r11 = 0) or by fusion (1).
+prepare:
+    qprep q0, zero
+    jif r11, fuse
+    ildi r4, 1
+    qhadm q0, q0, r4           # H on qubit 0
+    ildi r4, 0
+ladder:
+    iinc r5, r4
+    qcnot q0, q0, r4, r5       # CNOT k -> k + 1
+    imov r4, r5
+    iinc r5
+    icmp r5, r12
+    jlt ladder
+    ret
+fuse:
+    ildi r4, 0                 # the even qubits' mask
+    ildi r5, 1
+    ildi r6, 0
+evens:
+    ior r4, r4, r5
+    ishl r5, r5, 2
+    iinc r6
+    iinc r6
+    icmp r6, r12
+    jlt evens
+    qhadm q0, q0, r4
+    ildi r4, 0
+pairs:
+    iinc r5, r4
+    qcnot q0, q0, r4, r5       # CNOT 2k -> 2k + 1
+    iinc r4
+    iinc r4
+    icmp r4, r12
+    jlt pairs
+    ildi r6, 6                 # qubits 1 and 2: the first parity's mask
+    ildi r5, 2                 # 2k + 2: pair k + 1's first qubit
+    ildi r3, @flips
+measure:
+    qmeasp r8, q0, r6          # m_k: Z Z of qubits 2k + 1 and 2k + 2
+    imov r9, r8
+    ildi r4, 0
+to_pair:
+    ishl r9, r9, 1             # m_k at bit 2k + 2
+    iinc r4
+    icmp r4, r5
+    jlt to_pair
+    ildi r2, 0
+    imov r7, r5
+onward:
+    ior r2, r2, r9             # and at every bit after it
+    ishl r9, r9, 1
+    iinc r7
+    icmp r7, r12
+    jlt onward
+    istrx r2, r3               # m_k's flips, for after the last parity
+    iinc r3
+    ishl r6, r6, 2
+    iinc r5
+    iinc r5
+    icmp r5, r12
+    jlt measure
+    ildi r4, @flips
+flip:
+    ildx r2, r4
+    qflip q0, q0, r2           # X on qubits 2k + 2 .. n-1 if m_k is 1
+    iinc r4
+    icmp r4, r3
+    jlt flip
+    ret
+
+# parity_table: parity[k] = (-1)^popcount(k) for k < 2^n
+parity_table:
+    fldi f2, 1
+    ildi r9, @parity
+    fstrx f2, r9
+    ildi r4, 1
+    ildi r10, 1
+parity_loop:
+    ishr r5, r4, 1
+    ildi r9, @parity
+    iadd r9, r9, r5
+    fldx f2, r9
+    iand r6, r4, r10
+    jz parity_store
+    fldi f3, 0
+    fsub f2, f3, f2
+parity_store:
+    ildi r9, @parity
+    iadd r9, r9, r4
+    fstrx f2, r9
+    iinc r4
+    icmp r4, r13
+    jlt parity_loop
+    ret
+
+# decayed: noise lowered the purity; the witness measures by how much
+decayed:
+    reti
