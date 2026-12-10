@@ -139,6 +139,7 @@ classically, and checks that the two agree.
 | `phaseflip_code.cqam` | the bit-flip code through Hadamards corrects phase flips; a small rotation is digitized and corrected; an X slips through as a logical Z |
 | `syndrome_rounds.cqam` | a logical bit kept through rounds of flips and misread syndromes: a decoder that waits for a syndrome to repeat beats one that trusts each round, and gains from a larger code |
 | `realtime_decoding.cqam` | the decoder backlog: rounds every microsecond, a decoder whose time grows with the defects, and T gates that wait; bounded when rho/k < 1, growing at every T gate when not |
+| `error_detection_flag.cqam` | the [[4,2,2]] code's syndrome as a decoherence flag a device can report, against the ideal monitor's jumps: most caught, a few false alarms, and the kept runs' logical error an order lower |
 
 ## noise/: errors measured and mitigated
 
