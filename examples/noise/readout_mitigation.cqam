@@ -56,9 +56,9 @@
 tolerance:                      # on a mitigated value (exact, or from 4000 shots)
     .f64 0.03
 size_fmt:
-    .ascii "n = %d qubits; calibration from all 0 and all 1:\n"
+    .ascii "n = %{r12} qubits; calibration from all 0 and all 1:\n"
 qubit_fmt:
-    .ascii "  qubit %d: P(read 1 | 0) = %.4f, P(read 0 | 1) = %.4f\n"
+    .ascii "  qubit %{r13}: P(read 1 | 0) = %.4f, P(read 0 | 1) = %.4f\n"
 ghz_msg:
     .ascii "GHZ state (|0..0> + |1..1>)/sqrt(2), read and mitigated:\n"
 zeros_fmt:
@@ -68,11 +68,13 @@ ones_fmt:
 z_fmt:
     .ascii "  <Z_0 Z_n-1>  = %.4f, mitigated %.4f (exact 1)\n"
 gamma_fmt:
-    .ascii "gamma = %.4f: shot noise in mitigated values grows up to that much\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "gamma = %{f14:.4}: shot noise in mitigated values grows up to that much\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, on_mixed
@@ -86,7 +88,6 @@ size:
     iadd r14, r14, r14
     idec r9
     jnz size                   # N = 2^n
-    imov r2, r12
     ildi r0, @size_fmt
     ildi r1, @size_fmt.strlen
     ecall print_str
@@ -154,7 +155,6 @@ calibrate_k:
     fadd f6, f6, f4
     fdiv f6, f6, f5
     fmul f14, f14, f6
-    imov r2, r13
     ildi r0, @qubit_fmt
     ildi r1, @qubit_fmt.strlen
     ecall print_str
@@ -203,7 +203,6 @@ calibrate_k:
     fldi f4, 1
     fsub f4, f2, f4
     call within
-    fmov f1, f14
     ildi r0, @gamma_fmt
     ildi r1, @gamma_fmt.strlen
     ecall print_str
@@ -213,14 +212,16 @@ calibrate_k:
     iadd r6, r6, r9
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # population: f1 read, f2 mitigated, of a population whose exact value
 # is 1/2; their sums kept in f12 and f13

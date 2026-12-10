@@ -41,13 +41,13 @@
 # qubits: 2..8 (iqcfg); runs on: simulator (with --noise), qpu
 # args: --noise spin
 # expect: readout calibration, qubit 0: P(read 1 | 0) = 0.0100, P(read 0 | 1) = 0.0169
-# expect: scale 1, 3 CNOTs: <X..X> read 0.6349, readout-mitigated 0.7080
-# expect: scale 3, 9 CNOTs: <X..X> read 0.4599, readout-mitigated 0.5129
+# expect: scale 1,  3 CNOTs: <X..X> read 0.6349, readout-mitigated 0.7080
+# expect: scale 3,  9 CNOTs: <X..X> read 0.4599, readout-mitigated 0.5129
 # expect: scale 5, 15 CNOTs: <X..X> read 0.3332, readout-mitigated 0.3715
 # expect: scale 1 alone:                 0.7080, error -0.1173
 # expect: linear, scales 1 and 3:        0.8056, error -0.0198
-# expect: Richardson, scales 1, 3 and 5: 0.8257, error 0.0004
-# expect: exponential, scales 1 and 3:   0.8319, error 0.0065
+# expect: Richardson, scales 1, 3 and 5: 0.8257, error +0.0004
+# expect: exponential, scales 1 and 3:   0.8319, error +0.0065
 # expect: check: ok
 # also: --noise photonic
 # also: --noise trapped-ion
@@ -70,25 +70,29 @@ values:                         # mitigated <X..X> at scales 1, 3, 5
 tolerance:                      # on the error of the extrapolation that fits
     .f64 0.03
 state_fmt:
-    .ascii "n = %d qubits: (|0..0> + e^(0.6i)|1..1>)/sqrt(2), <X..X> = cos(0.6) = %.4f\n"
+    .ascii "n = %{r12} qubits: (|0..0> + e^(0.6i)|1..1>)/sqrt(2), <X..X> = cos(0.6) = %{f15:.4}\n"
 calibration_fmt:
     .ascii "readout calibration, qubit 0: P(read 1 | 0) = %.4f, P(read 0 | 1) = %.4f\n"
 scale_fmt:
-    .ascii "  scale %d, %d CNOTs: <X..X> read %.4f, readout-mitigated %.4f\n"
+    .ascii "  scale %{r13}, %{r3:2} CNOTs: <X..X> read %.4f, readout-mitigated %.4f\n"
 extrapolated_msg:
     .ascii "at scale 0, from the mitigated values:\n"
-scale1_fmt:
-    .ascii "  scale 1 alone:                 %.4f, error %.4f\n"
-linear_fmt:
-    .ascii "  linear, scales 1 and 3:        %.4f, error %.4f\n"
-richardson_fmt:
-    .ascii "  Richardson, scales 1, 3 and 5: %.4f, error %.4f\n"
-exponential_fmt:
-    .ascii "  exponential, scales 1 and 3:   %.4f, error %.4f\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+row_fmt:
+    .ascii "  %-30s %.4f, error %+.4f\n"
+scale1_label:
+    .ascii "scale 1 alone:"
+linear_label:
+    .ascii "linear, scales 1 and 3:"
+richardson_label:
+    .ascii "Richardson, scales 1, 3 and 5:"
+exponential_label:
+    .ascii "exponential, scales 1 and 3:"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, on_mixed
@@ -106,8 +110,6 @@ size:
     fldi f11, 0
     fsub f11, f11, f10         # -phi
     fcos f15, f10              # the exact value
-    imov r2, r12
-    fmov f1, f15
     ildi r0, @state_fmt
     ildi r1, @state_fmt.strlen
     ecall print_str
@@ -127,7 +129,6 @@ each_scale:
     ildi r1, @values
     iadd r1, r1, r9
     fstrx f2, r1
-    imov r2, r13
     idec r3, r12
     imul r3, r3, r13           # CNOTs
     ildi r0, @scale_fmt
@@ -149,8 +150,7 @@ each_scale:
     iinc r1
     fldx f9, r1                # E5
     fmov f1, f7
-    ildi r0, @scale1_fmt
-    ildi r1, @scale1_fmt.strlen
+    ildi r2, @scale1_label
     call report
     fmov f13, f2               # its error
     fldi f14, 1000             # the best extrapolation's squared error
@@ -159,8 +159,7 @@ each_scale:
     fsub f1, f1, f8
     fldi f4, 2
     fdiv f1, f1, f4
-    ildi r0, @linear_fmt
-    ildi r1, @linear_fmt.strlen
+    ildi r2, @linear_label
     call report
     fldi f4, 15
     fmul f1, f7, f4
@@ -172,14 +171,12 @@ each_scale:
     fadd f1, f1, f4
     fldi f4, 8
     fdiv f1, f1, f4
-    ildi r0, @richardson_fmt
-    ildi r1, @richardson_fmt.strlen
+    ildi r2, @richardson_label
     call report
     fdiv f1, f7, f8
     fsqrt f1, f1
     fmul f1, f1, f7
-    ildi r0, @exponential_fmt
-    ildi r1, @exponential_fmt.strlen
+    ildi r2, @exponential_label
     call report
     fldm f5, @tolerance
     fmul f5, f5, f5
@@ -193,19 +190,23 @@ each_scale:
     iadd r6, r6, r9            # no worse than scale 1, unless it was within
 
     ieq r9, r6, r10
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
-# report: print the estimate f1 and its error f2 with the format r0,
-# r1; f14 the smallest squared error so far
+# report: print the estimate f1 and its error f2 on the row labelled
+# r2; f14 the smallest squared error so far
 report:
     fsub f2, f1, f15
+    ildi r0, @row_fmt
+    ildi r1, @row_fmt.strlen
     ecall print_str
     fmul f4, f2, f2
     flt r9, f4, f14

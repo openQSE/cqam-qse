@@ -74,15 +74,17 @@ few_cell:                       # this run has up to d - 1 erasures
 rate_cell:                      # e
     .f64 0
 head_fmt:
-    .ascii "d = %d qubits, b = 0 and 1 in turn; %d rounds of X X, each X a chance to leak; %d runs\n"
+    .ascii "d = %{r12} qubits, b = 0 and 1 in turn; %d rounds of X X, each X a chance to leak; %d runs\n"
 rate_fmt:
-    .ascii "erasures: %.4f a qubit (heralded); runs with up to d - 1 = %d erasures: %d, of which %d failed at eta = 1\n"
+    .ascii "erasures: %.4f a qubit (heralded); runs with up to d - 1 = %d erasures: %{r10}, of which %{r8} failed at eta = 1\n"
 row_fmt:
     .ascii "eta %.2f: logical error %.4f (predicted %.4f)\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, jumped
@@ -115,9 +117,8 @@ clear:
     iinc r4
     icmpi r4, @etas
     jlt clear
-    imov r2, r12
-    ildi r3, @rounds
-    ildi r4, @runs
+    ildi r2, @rounds
+    ildi r3, @runs
     ildi r0, @head_fmt
     ildi r1, @head_fmt.strlen
     ecall print_str
@@ -141,8 +142,6 @@ run:
     fdiv f1, f1, f0
     fstr f1, @rate_cell
     idec r2, r12
-    imov r3, r10
-    imov r4, r8
     ildi r0, @rate_fmt
     ildi r1, @rate_fmt.strlen
     ecall print_str
@@ -196,14 +195,16 @@ each_eta:
 
     ildi r9, 0
     ieq r9, r15, r9
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r9, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r9            # exit status 1 when the check failed
+    ecall exit
 
 # one_run: run r6: encode b = r6 & 1, the rounds, the heralds and the
 # readings, then the four decodings.

@@ -61,23 +61,27 @@ model_error:
 drift_margin:
     .f64 0.01
 head_fmt:
-    .ascii "two copies of m = %d qubits; C: %d layers of H and CNOTs, then undone\n"
+    .ascii "two copies of m = %{r13} qubits; C: %d layers of H and CNOTs, then undone\n"
 true_fmt:
-    .ascii "true fidelity: F = P(0...0) = %.4f\n"
+    .ascii "true fidelity: F = P(0...0) = %{f11:.4}\n"
 pred_fmt:
-    .ascii "predicted (calibration, free): ESP = %.4f, F = %.4f, error %.4f\n"
+    .ascii "predicted (calibration, free): ESP = %{f12:.4}, F = %{f2:.4}, error %{f3:.4}\n"
 ideal_fmt:
     .ascii "ideal (exact purity): purity %.4f, F = %.4f, error %.4f\n"
 est_fmt:
-    .ascii "estimated (SWAP test, 2 copies, %d qubits, %d shots): purity %.4f, F = %.4f +- %.4f, error %.4f\n"
-agree_fmt:
-    .ascii "predicted and estimated differ by %.4f: the calibration holds\n"
+    .ascii "estimated (SWAP test, 2 copies, %{r12} qubits, %d shots): purity %{f14:.4}, F = %{f12:.4} +- %{f13:.4}, error %{f3:.4}\n"
 drift_fmt:
-    .ascii "predicted and estimated differ by %.4f: the calibration has drifted\n"
-ok_msg:
-    .ascii "check: ok\n"
-fail_msg:
-    .ascii "check: failed\n"
+    .ascii "predicted and estimated differ by %{f3:.4}: the calibration %s\n"
+holds_word:
+    .ascii "holds"
+drifted_word:
+    .ascii "has drifted"
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
 
 .code
     setiv quantum_error, decayed
@@ -91,8 +95,7 @@ power:
     jnz power                  # d = 2^m
     idec r15, r14              # the first m qubits' mask
     cvtif f15, r14             # d
-    imov r2, r13
-    ildi r3, @layers
+    ildi r2, @layers
     ildi r0, @head_fmt
     ildi r1, @head_fmt.strlen
     ecall print_str
@@ -104,7 +107,6 @@ power:
     ildi r9, 0
     qobserve h0, q0, prob, r9
     hreduce realp, h0, f11     # F
-    fmov f1, f11
     ildi r0, @true_fmt
     ildi r1, @true_fmt.strlen
     ecall print_str
@@ -115,7 +117,6 @@ power:
     fmov f10, f2
     fsub f3, f2, f11
     call absolute
-    fmov f1, f12
     ildi r0, @pred_fmt
     ildi r1, @pred_fmt.strlen
     ecall print_str
@@ -164,13 +165,8 @@ shot:
     call absolute
     fmov f13, f3               # F's standard error
     fsub f3, f12, f11
-    call absolute
-    fmov f4, f3                # its error
-    fmov f1, f14
-    fmov f2, f12
-    fmov f3, f13
-    imov r2, r12
-    ildi r3, @shots
+    call absolute              # its error
+    ildi r2, @shots
     ildi r0, @est_fmt
     ildi r1, @est_fmt.strlen
     ecall print_str
@@ -178,28 +174,29 @@ shot:
     fmul f5, f13, f0           # three standard errors
     fldm f0, @model_error
     fadd f0, f5, f0
-    flt r14, f4, f0            # the check
+    flt r14, f3, f0            # the check
     fsub f3, f10, f12          # predicted against estimated
     call absolute
-    fmov f1, f3
     fldm f0, @drift_margin
     fadd f0, f5, f0
-    ildi r0, @agree_fmt
-    ildi r1, @agree_fmt.strlen
-    flt r9, f1, f0
-    jif r9, verdict
+    ildi r2, @holds_word
+    flt r9, f3, f0
+    jif r9, drift
+    ildi r2, @drifted_word
+drift:
     ildi r0, @drift_fmt
     ildi r1, @drift_fmt.strlen
-verdict:
     ecall print_str
-    ildi r0, @ok_msg
-    ildi r1, @ok_msg.strlen
+    ildi r2, @ok_word
     jif r14, done
-    ildi r0, @fail_msg
-    ildi r1, @fail_msg.strlen
+    ildi r2, @failed_word
 done:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
     ecall print_str
-    halt
+    ildi r0, 1
+    isub r0, r0, r14           # exit status 1 when the check failed
+    ecall exit
 
 # circuit: q0 = C, then C undone, on m qubits from |0...0>.
 circuit:
