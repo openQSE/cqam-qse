@@ -123,24 +123,33 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
         match piece {
             Piece::Byte(b) => output.push(b),
             Piece::Int(r) => {
-                if let Ok(v) = ctx.iregs.get(r) {
-                    output.extend_from_slice(format!("{}", v).as_bytes());
-                }
+                let v = ctx.iregs.get(r).map_err(|_| past_the_end("%d", 'r', r))?;
+                output.extend_from_slice(format!("{}", v).as_bytes());
             }
             Piece::Float(r, precision) => {
-                if let Ok(v) = ctx.fregs.get(r) {
-                    output.extend_from_slice(format_float(v, precision).as_bytes());
-                }
+                let v = ctx.fregs.get(r).map_err(|_| past_the_end("%f", 'f', r))?;
+                output.extend_from_slice(format_float(v, precision).as_bytes());
             }
             Piece::Cmpx(r, precision) => {
-                if let Ok(C64(re, im)) = ctx.zregs.get(r) {
-                    output.extend_from_slice(format_complex(re, im, precision).as_bytes());
-                }
+                let C64(re, im) = ctx.zregs.get(r).map_err(|_| past_the_end("%c", 'z', r))?;
+                output.extend_from_slice(format_complex(re, im, precision).as_bytes());
             }
         }
     }
     // The string is UTF-8 and every specifier ASCII, so the text is too.
     Ok(String::from_utf8_lossy(&output).into_owned())
+}
+
+/// The error for a specifier whose register is past its file's end.
+fn past_the_end(spec: &str, file: char, r: u8) -> CqamError {
+    CqamError::TypeMismatch {
+        instruction: "ECALL PRINT_STR".to_string(),
+        detail: format!(
+            "a {} would print {}{}, past the register file's end: a string prints at most \
+             14 integers (r2-r15), 15 floats (f1-f15) and 16 complex numbers (z0-z15)",
+            spec, file, r
+        ),
+    }
 }
 
 /// The registers an `ecall` reads that its instruction does not name: the

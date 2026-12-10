@@ -59,3 +59,11 @@ fn bytes_that_are_not_utf8_stop_print_str() {
     let err = printed(&print_str("ab", "ildi r2, 255\nistr r2, @s")).unwrap_err();
     assert!(err.contains("not UTF-8"), "{err}");
 }
+
+#[test]
+fn a_specifier_past_the_register_file_stops_print_str() {
+    // r2..r15 hold 14 integers; the 15th %d would print r16.
+    let err = printed(&print_str(&"%d ".repeat(15), "")).unwrap_err();
+    assert!(err.contains("r16, past the register file's end"), "{err}");
+    assert_eq!(printed(&print_str(&"%d".repeat(14), "")).unwrap(), "0".repeat(14));
+}

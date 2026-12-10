@@ -79,10 +79,10 @@ use a third independent cursor that starts at register index 0 and advances by 1
 with each `%c` encountered.  All three cursors advance independently; mixing
 specifiers in the same format string interleaves each register file correctly.
 
-If a cursor advances beyond its register file boundary (index ≥ 16; each file has
-16 registers), the corresponding `get()` call will return
-`Err(RegisterOutOfBounds)` and that specifier will produce no output for that slot
-(the error is swallowed silently by the `if let Ok(v)` guard in the executor).
+Each file has 16 registers, so a string prints at most 14 integers (`r2`–`r15`),
+15 floats (`f1`–`f15`) and 16 complex numbers (`z0`–`z15`).  A specifier past the
+file's end (a 15th `%d` would print `r16`) returns `CqamError::TypeMismatch` and
+terminates execution.
 
 ### String Storage in CMEM
 
@@ -214,10 +214,9 @@ is printed.
 so it is passed to `output.push(0 as char)` and then printed as a control character.
 Best practice is to always use `@label.strlen` rather than loading `r1` by hand.
 
-**More specifiers than available argument registers.** The `if let Ok(v)` guard
-silently omits the substitution for any specifier whose cursor has overflowed the
-register file.  The format string continues to be scanned; subsequent specifiers that
-do not overflow will still be substituted.
+**More specifiers than argument registers.** A specifier past its register file's
+end stops the program with an error (see the cursor rules above); nothing is printed
+for that call.
 
 **A cell that is not a byte, or bytes that are not UTF-8.** A cell of the string
 outside 0–255 (a program can store anything there), or bytes that do not decode as
