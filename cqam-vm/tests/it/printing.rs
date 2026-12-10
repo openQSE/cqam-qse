@@ -88,3 +88,20 @@ fn print_char_refuses_what_is_not_a_character() {
         assert!(err.contains(&format!("r0 = {code} is not a Unicode character")), "{err}");
     }
 }
+
+#[test]
+fn an_unknown_specifier_stops_print_str() {
+    for (text, at) in [("%q", 0), ("p=%.f", 2), ("50% off", 2), ("%.123f", 0)] {
+        let err = printed(&print_str(text, "")).unwrap_err();
+        assert!(err.contains("unknown format specifier"), "{text}: {err}");
+        assert!(err.contains(&format!("at byte {at} of the string")), "{text}: {err}");
+    }
+    let err = printed(&print_str("%.4d", "")).unwrap_err();
+    assert!(err.contains("\"%.4d\" at byte 0"), "{err}");
+}
+
+#[test]
+fn a_percent_sign_that_ends_the_string_prints() {
+    assert_eq!(printed(&print_str("100%", "")).unwrap(), "100%");
+    assert_eq!(printed(&print_str("100%%", "")).unwrap(), "100%");
+}

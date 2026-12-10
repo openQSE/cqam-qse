@@ -61,14 +61,17 @@ terminates execution.
 | `%.Nf`    | Next `f` register | The float with N digits after the point (N: one or two digits) |
 | `%.Nc`    | Next `z` register | The complex number, each part with N digits after the point |
 | `%%`      | _(none)_         | Literal `%` character                            |
-| Any other `%x` | _(none)_   | Passes through verbatim as the two-character sequence `%x` |
+| Any other `%` | _(none)_   | An error, except a `%` that ends the string, which prints as it is |
 
 `%d`, `%f` and `%c` use Rust's default `{}` format, which for an `f64` is the
 shortest representation that reads back as the same value: a probability
 computed as 0.125 may print as `0.12499999999999997`. A precision rounds it:
 `%.3f` prints `0.125`. A value that rounds to zero prints without a minus sign
 (`%.2f` of -0.001 is `0.00`, and `%.2c` of 1 - i0.001 is `1.00 + i0.00`). There
-is no width field, and `%.f` (no digits) passes through verbatim.
+is no width field, and `%.f` (no digits) is an unknown specifier.
+
+An unknown specifier (`%q`, `%.4d`, `50% off`) returns `CqamError::TypeMismatch`
+and terminates execution: write a literal `%` as `%%`.
 
 ### Argument Cursor Rules
 

@@ -2057,8 +2057,8 @@ fn test_ecall_printstr_unknown_format_specifier() {
     let mut fm = ForkManager::new();
     let mut backend = SimulationBackend::new();
 
-    // "%x" is not a known specifier; should be passed through literally
-    let msg = b"%x";
+    // "%q" is not a known specifier: an error, not the text as written
+    let msg = b"%q";
     for (i, &ch) in msg.iter().enumerate() {
         ctx.cmem.store(i as u32, ch as i64);
     }
@@ -2071,7 +2071,8 @@ fn test_ecall_printstr_unknown_format_specifier() {
         &mut fm,
         &mut backend,
     );
-    assert!(result.is_ok(), "ECALL PrintStr with unknown format specifier should not panic");
+    let err = result.expect_err("an unknown format specifier is an error").to_string();
+    assert!(err.contains("unknown format specifier \"%q\""), "{err}");
 }
 
 #[test]

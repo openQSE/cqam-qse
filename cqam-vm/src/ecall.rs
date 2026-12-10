@@ -128,7 +128,7 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
 /// The string must lie within CMEM: 0 <= R0 and R0 + R1 <= CMEM size.
 fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
     let mut output = Vec::new();
-    for piece in pieces(&format_bytes(ctx)?) {
+    for piece in pieces(&format_bytes(ctx)?)? {
         match piece {
             Piece::Byte(b) => output.push(b),
             Piece::Int(r) => {
@@ -174,6 +174,7 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
         ProcId::PrintStr => format_bytes(ctx)
             .map(|fmt| {
                 pieces(&fmt)
+                    .unwrap_or_default()
                     .into_iter()
                     .filter_map(|piece| match piece {
                         Piece::Byte(_) => None,
@@ -233,9 +234,9 @@ enum Piece {
 }
 
 /// The pieces of `print_str` string `fmt`. `%d` takes R2, R3, ...; `%f`
-/// F1, F2, ...; `%c` Z0, Z1, ...; `%%` is a `%`, and `%` before any other
-/// byte is printed as it is, with the byte.
-fn pieces(fmt: &[u8]) -> Vec<Piece> {
+/// F1, F2, ...; `%c` Z0, Z1, ...; `%%` is a `%`, and a `%` that ends the
+/// string is printed as it is. A `%` before anything else is an error.
+fn pieces(fmt: &[u8]) -> Result<Vec<Piece>, CqamError> {
     let mut int_cursor = 2u8;
     let mut float_cursor = 1u8;
     let mut cmpx_cursor = 0u8;
@@ -262,7 +263,7 @@ fn pieces(fmt: &[u8]) -> Vec<Piece> {
                 b'f' => out.push(Piece::Float(next(&mut float_cursor), None)),
                 b'c' => out.push(Piece::Cmpx(next(&mut cmpx_cursor), None)),
                 b'%' => out.push(Piece::Byte(b'%')),
-                other => out.extend([Piece::Byte(b'%'), Piece::Byte(other)]),
+                _ => return Err(unknown_specifier(fmt, i)),
             }
             i += 2;
         } else {
@@ -270,7 +271,27 @@ fn pieces(fmt: &[u8]) -> Vec<Piece> {
             i += 1;
         }
     }
-    out
+    Ok(out)
+}
+
+/// The error for the unknown specifier at byte `at` of `fmt`: shown as
+/// `%` and the character after it, or up to the first letter after a `.`.
+fn unknown_specifier(fmt: &[u8], at: usize) -> CqamError {
+    let rest = std::str::from_utf8(&fmt[at + 1..]).unwrap_or("");
+    let shown: String = if rest.starts_with('.') {
+        let letter = rest.find(|c: char| c.is_ascii_alphabetic()).map_or(rest.len(), |p| p + 1);
+        rest[..letter].chars().take(4).collect()
+    } else {
+        rest.chars().take(1).collect()
+    };
+    CqamError::TypeMismatch {
+        instruction: "ECALL PRINT_STR".to_string(),
+        detail: format!(
+            "unknown format specifier \"%{}\" at byte {} of the string (a % prints as %%)",
+            shown.escape_debug(),
+            at
+        ),
+    }
 }
 
 /// A `.N` precision at the start of `rest`, then `f` or `c`: N, the
@@ -336,7 +357,7 @@ mod tests {
     #[test]
     fn print_str_rounds_to_a_precision() {
         let mut c = ctx();
-        let fmt = b"p=%.3f q=%.0f z=%.2c r=%f %.f %.4x";
+        let fmt = b"p=%.3f q=%.0f z=%.2c r=%f";
         for (i, b) in fmt.iter().enumerate() {
             c.cmem.store(10 + i as u32, *b as i64);
         }
@@ -346,12 +367,8 @@ mod tests {
         c.fregs.set(2, -0.4).unwrap();
         c.fregs.set(3, 2.5).unwrap();
         c.zregs.set(0, C64(0.712, -1e-17)).unwrap();
-        // -0.4 rounds to 0, without a sign; so does -1e-17. "%.f" and
-        // "%.4x" are not precisions: they print as written.
-        assert_eq!(
-            render(&c, ProcId::PrintStr).unwrap().text,
-            "p=0.125 q=0 z=0.71 + i0.00 r=2.5 %.f %.4x"
-        );
+        // -0.4 rounds to 0, without a sign; so does -1e-17.
+        assert_eq!(render(&c, ProcId::PrintStr).unwrap().text, "p=0.125 q=0 z=0.71 + i0.00 r=2.5");
     }
 
     #[test]
