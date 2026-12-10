@@ -429,7 +429,7 @@ fn format_bytes(ctx: &ExecutionContext) -> Result<Vec<u8>, CqamError> {
     }
     let bytes = (base..base + len)
         .map(|addr| {
-            let cell = ctx.cmem.load(addr as u32);
+            let cell = ctx.cmem_load(addr as u32);
             u8::try_from(cell).map_err(|_| {
                 error(format!("CMEM[{}] holds {}, not a byte of a string", addr, cell))
             })

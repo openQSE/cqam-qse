@@ -548,3 +548,16 @@ fn print_array_refuses_what_is_not_an_array() {
     let err = printed("ildi r0, -1\nildi r1, 1\necall print_array\nhalt\n").unwrap_err();
     assert!(err.contains("an array at -1 of 1 values (1 cell(s) each) does not fit"), "{err}");
 }
+
+#[test]
+fn a_string_in_shared_memory_prints_as_loads_read_it() {
+    // Each thread writes 'b' into the shared string in its atomic turn,
+    // then prints it, as a format string and through %s.
+    let source = ".shared\n.org 100\nbuf:\n    .ascii \"a\"\n.data\nf:\n    .ascii \"[%s]\"\n.code\nhfork\nhatms\n\
+                  ildi r5, 98\nistr r5, @buf\nhatme\nildi r0, @buf\nildi r1, @buf.strlen\n\
+                  ecall print_str\nildi r2, @buf\nildi r0, @f\nildi r1, @f.strlen\necall print_str\n\
+                  hmerge\nhalt\n";
+    let (text, result) = printed_by(source, 2);
+    result.unwrap();
+    assert_eq!(text, "b[b]b[b]");
+}

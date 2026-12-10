@@ -200,7 +200,7 @@ pub fn strings(ctx: &ExecutionContext, fmt: &[u8]) -> Vec<(u32, u32)> {
 /// included; `None` if `addr` is outside CMEM or no NUL follows it.
 fn string_extent(ctx: &ExecutionContext, addr: i64) -> Option<(u32, u32)> {
     let start = u32::try_from(addr).ok().filter(|&a| (a as usize) < CMEM_SIZE)?;
-    let nul = (start..CMEM_SIZE as u32).find(|&a| ctx.cmem.load(a) == 0)?;
+    let nul = (start..CMEM_SIZE as u32).find(|&a| ctx.cmem_load(a) == 0)?;
     Some((start, nul - start + 1))
 }
 
@@ -217,7 +217,7 @@ fn string_at(ctx: &ExecutionContext, addr: i64) -> Result<String, CqamError> {
         .ok_or_else(|| error(format!("the %s string at {} has no NUL before CMEM's end", addr)))?;
     let bytes = (start..start + cells - 1)
         .map(|a| {
-            let cell = ctx.cmem.load(a);
+            let cell = ctx.cmem_load(a);
             u8::try_from(cell)
                 .map_err(|_| error(format!("CMEM[{}] holds {}, not a byte of a string", a, cell)))
         })
