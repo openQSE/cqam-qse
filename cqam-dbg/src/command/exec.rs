@@ -50,10 +50,11 @@ pub fn execute_command(cmd: &Command, app: &mut AppState) -> Result<(), String> 
         Command::RunTo(target) => exec_run_to(app, target),
         Command::Finish => exec_finish(app),
         Command::Thread(thread) => exec_thread(app, *thread),
-        Command::BreakAddr(addr, cond_str) => exec_break_addr(app, *addr, cond_str.as_deref()),
-        Command::BreakLabel(label, cond_str) => exec_break_label(app, label, cond_str.as_deref()),
-        Command::BreakLine(line, cond_str) => exec_break_line(app, *line, cond_str.as_deref()),
-        Command::BreakClass(class_name) => exec_break_class(app, class_name),
+        Command::BreakAddr(..)
+        | Command::BreakLabel(..)
+        | Command::BreakLine(..)
+        | Command::BreakClass(_) => exec_break(app, cmd, false),
+        Command::TBreak(inner) => exec_break(app, inner, true),
         Command::Delete(target) => exec_delete(app, target),
         Command::Enable(id) => {
             if app.engine.breakpoints.enable(*id) {
@@ -453,7 +454,12 @@ fn exec_finish(app: &mut AppState) -> Result<(), String> {
     Ok(())
 }
 
-fn exec_break_addr(app: &mut AppState, addr: usize, cond_str: Option<&str>) -> Result<(), String> {
+fn exec_break_addr(
+    app: &mut AppState,
+    addr: usize,
+    cond_str: Option<&str>,
+    temporary: bool,
+) -> Result<(), String> {
     if addr >= app.engine.ctx().program.len() {
         return Err(format!(
             "Address 0x{:04X} is beyond program length ({})",
@@ -469,11 +475,16 @@ fn exec_break_addr(app: &mut AppState, addr: usize, cond_str: Option<&str>) -> R
         app.engine.breakpoints.add_address(addr)
     };
 
-    app.add_diagnostic(format!("Breakpoint {} set at 0x{:04X}", id, addr));
+    announce(app, id, temporary, format!("at 0x{:04X}", addr));
     Ok(())
 }
 
-fn exec_break_label(app: &mut AppState, label: &str, cond_str: Option<&str>) -> Result<(), String> {
+fn exec_break_label(
+    app: &mut AppState,
+    label: &str,
+    cond_str: Option<&str>,
+    temporary: bool,
+) -> Result<(), String> {
     let addr = match app.engine.ctx().labels.get(label) {
         Some(&a) => a,
         None => return Err(format!("Label '{}' not found", label)),
@@ -484,11 +495,16 @@ fn exec_break_label(app: &mut AppState, label: &str, cond_str: Option<&str>) -> 
         .transpose()?;
     let id = app.engine.breakpoints.add_label(label.to_string(), addr, cond);
 
-    app.add_diagnostic(format!("Breakpoint {} set at {} (0x{:04X})", id, label, addr));
+    announce(app, id, temporary, format!("at {} (0x{:04X})", label, addr));
     Ok(())
 }
 
-fn exec_break_line(app: &mut AppState, line: usize, cond_str: Option<&str>) -> Result<(), String> {
+fn exec_break_line(
+    app: &mut AppState,
+    line: usize,
+    cond_str: Option<&str>,
+    temporary: bool,
+) -> Result<(), String> {
     let Some(&last_line) = app.engine.source_lines().last() else {
         return Err("Program has no instructions".into());
     };
@@ -502,12 +518,10 @@ fn exec_break_line(app: &mut AppState, line: usize, cond_str: Option<&str>) -> R
     let id = app.engine.breakpoints.add_line(actual_line, addr, cond);
 
     if actual_line == line {
-        app.add_diagnostic(format!("Breakpoint {} set at line {} (0x{:04X})", id, line, addr));
+        announce(app, id, temporary, format!("at line {} (0x{:04X})", line, addr));
     } else {
-        app.add_diagnostic(format!(
-            "Breakpoint {} set at line {} (0x{:04X}); line {} has no code",
-            id, actual_line, addr, line
-        ));
+        let at = format!("at line {} (0x{:04X}); line {} has no code", actual_line, addr, line);
+        announce(app, id, temporary, at);
     }
     Ok(())
 }
@@ -517,13 +531,37 @@ fn class_names() -> String {
     InstrClass::ALL.map(InstrClass::name).join(", ")
 }
 
-fn exec_break_class(app: &mut AppState, class_name: &str) -> Result<(), String> {
+fn exec_break_class(app: &mut AppState, class_name: &str, temporary: bool) -> Result<(), String> {
     let class = InstrClass::from_name(class_name).ok_or_else(|| {
         format!("Unknown instruction class '{}'. Available: {}", class_name, class_names())
     })?;
     let id = app.engine.breakpoints.add_class(class);
-    app.add_diagnostic(format!("Breakpoint {} set on class '{}'", id, class_name));
+    announce(app, id, temporary, format!("on class '{}'", class_name));
     Ok(())
+}
+
+/// Say breakpoint `id` is set `where_`; a temporary one (`tbreak`) is
+/// deleted when first hit.
+fn announce(app: &mut AppState, id: usize, temporary: bool, where_: String) {
+    if temporary {
+        app.engine.breakpoints.set_temporary(id);
+        app.add_diagnostic(format!("Temporary breakpoint {} set {}", id, where_));
+    } else {
+        app.add_diagnostic(format!("Breakpoint {} set {}", id, where_));
+    }
+}
+
+/// `break` (or `tbreak`, `temporary`) in any of its forms.
+fn exec_break(app: &mut AppState, cmd: &Command, temporary: bool) -> Result<(), String> {
+    match cmd {
+        Command::BreakAddr(addr, cond) => exec_break_addr(app, *addr, cond.as_deref(), temporary),
+        Command::BreakLabel(label, cond) => {
+            exec_break_label(app, label, cond.as_deref(), temporary)
+        }
+        Command::BreakLine(line, cond) => exec_break_line(app, *line, cond.as_deref(), temporary),
+        Command::BreakClass(class_name) => exec_break_class(app, class_name, temporary),
+        other => Err(format!("Not a breakpoint: {:?}", other)),
+    }
 }
 
 fn exec_delete(app: &mut AppState, target: &DeleteTarget) -> Result<(), String> {
@@ -1173,6 +1211,7 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  break LABEL       Set breakpoint at label",
                 "  break line N      Set breakpoint at source line N",
                 "  break class NAME  Break on instruction class",
+                "  tbreak ...        A breakpoint (as break) deleted when first hit",
                 "  delete N|all      Delete breakpoint(s)",
                 "  enable/disable N  Enable/disable breakpoint",
                 "  watch REG         Watch register for changes",
@@ -1241,6 +1280,10 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "finish" | "fin" => "finish  Run until current call returns. Aliases: fin",
                 "break" | "b" => {
                     "break ADDR [if COND]  Set breakpoint.\nbreak LABEL [if COND]  Breakpoint at label.\nbreak line N [if COND]  Breakpoint at source line N\n  (moves to the next line with code). Without source (.cqb),\n  N is the listing line shown in the CODE pane.\nbreak class NAME  Break on class. Aliases: b"
+                }
+                "tbreak" | "tb" => {
+                    "tbreak ADDR|LABEL|line N|class NAME [if COND]  A breakpoint, as\n\
+                          break sets, deleted when first hit. Aliases: tb"
                 }
                 "delete" | "del" | "d" => {
                     "delete N  Delete breakpoint.\ndelete all  Delete all. Aliases: del, d"

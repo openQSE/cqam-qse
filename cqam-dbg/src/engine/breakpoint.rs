@@ -33,17 +33,19 @@ pub struct Breakpoint {
     pub hit_count: usize,
     /// Optional condition: breakpoint only fires when this evaluates to true.
     pub condition: Option<Condition>,
+    /// Deleted when first hit (`tbreak`).
+    pub temporary: bool,
 }
 
 impl Breakpoint {
     /// Create a new enabled breakpoint with no condition.
     fn new(id: usize, kind: BreakpointKind) -> Self {
-        Self { id, kind, enabled: true, hit_count: 0, condition: None }
+        Self { id, kind, enabled: true, hit_count: 0, condition: None, temporary: false }
     }
 
     /// Create a new enabled breakpoint with a condition.
     fn new_conditional(id: usize, kind: BreakpointKind, condition: Condition) -> Self {
-        Self { id, kind, enabled: true, hit_count: 0, condition: Some(condition) }
+        Self { id, kind, enabled: true, hit_count: 0, condition: Some(condition), temporary: false }
     }
 
     /// Check if this breakpoint should fire at the given PC for the given instruction.
@@ -70,7 +72,12 @@ impl Breakpoint {
             BreakpointKind::Line(line, addr) => format!("at line {} (0x{:04X})", line, addr),
             BreakpointKind::InstructionClass(class) => format!("class {}", class.name()),
         };
-        let state = if self.enabled { "enabled" } else { "disabled" };
+        let state = match (self.enabled, self.temporary) {
+            (true, false) => "enabled",
+            (true, true) => "enabled, temporary",
+            (false, false) => "disabled",
+            (false, true) => "disabled, temporary",
+        };
         let cond_str = match &self.condition {
             Some(c) => format!(" if {}", c.describe()),
             None => String::new(),
@@ -193,6 +200,17 @@ impl BreakpointTable {
     }
 
     /// Remove a breakpoint by ID. Returns `true` if found and removed.
+    /// Make breakpoint `id` temporary: deleted when first hit.
+    pub fn set_temporary(&mut self, id: usize) -> bool {
+        match self.breakpoints.iter_mut().find(|bp| bp.id == id) {
+            Some(bp) => {
+                bp.temporary = true;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn remove(&mut self, id: usize) -> bool {
         let len_before = self.breakpoints.len();
         self.breakpoints.retain(|bp| bp.id != id);

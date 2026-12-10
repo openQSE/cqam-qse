@@ -27,6 +27,8 @@ pub enum Command {
     BreakLabel(String, Option<String>), // label, optional condition string
     BreakLine(usize, Option<String>), // 1-based source line, optional condition string
     BreakClass(String),
+    /// A `break` command whose breakpoint is deleted when first hit.
+    TBreak(Box<Command>),
     Delete(DeleteTarget),
     Enable(usize),
     Disable(usize),

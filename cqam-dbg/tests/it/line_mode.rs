@@ -354,3 +354,25 @@ fn set_var_changes_a_value_and_the_run_says_it_differs() {
     assert!(err.contains("This run differs from cqam-run with the same settings:\n"), "{}", err);
     assert!(err.contains("Program has terminated"), "{}", err);
 }
+
+#[test]
+fn a_temporary_breakpoint_is_deleted_when_first_hit() {
+    let (out, _) = transcript(
+        session("count.cqam", COUNT),
+        "tbreak loop\nbreak line 17\ninfo breakpoints\ncontinue\ninfo breakpoints\ncontinue\n\
+         continue\n",
+    );
+    assert!(out.contains("Temporary breakpoint 1 set at loop (0x0003)\n"), "{}", out);
+    assert!(out.contains("  #1: at loop (0x0003) [enabled, temporary] hits=0\n"), "{}", out);
+    assert!(
+        out.contains(
+            "** Temporary breakpoint 1 (now deleted) hit at PC 0x0003 **\n\
+             => 0003 <loop>  line 12  loop:\n1 breakpoint(s):\n  #2: "
+        ),
+        "{}",
+        out
+    );
+    // The loop comes back to its label, but the temporary breakpoint is gone.
+    assert_eq!(out.matches("hit at PC 0x0003").count(), 1, "{}", out);
+    assert_eq!(out.matches("** Breakpoint 2 hit at PC 0x0008 **").count(), 2, "{}", out);
+}

@@ -21,6 +21,7 @@ const COMMAND_NAMES: &[(&str, &[&str])] = &[
     ("advance", &[]),
     ("finish", &["fin"]),
     ("break", &["b"]),
+    ("tbreak", &["tb"]),
     ("delete", &["del", "d"]),
     ("display", &[]),
     ("undisplay", &[]),
@@ -122,6 +123,7 @@ fn dispatch_command(name: &str, args: &[&str], _full_input: &str) -> Result<Comm
         "until" | "advance" => parse_location(args, name).map(Command::RunTo),
         "finish" => Ok(Command::Finish),
         "break" => parse_break(args),
+        "tbreak" => parse_break(args).map(|cmd| Command::TBreak(Box::new(cmd))),
         "delete" => parse_delete(args),
         "enable" => parse_enable(args),
         "disable" => parse_disable(args),
@@ -814,6 +816,18 @@ mod tests {
         ] {
             assert!(parse_command(bad).is_err(), "{}", bad);
         }
+    }
+
+    #[test]
+    fn tbreak_takes_what_break_takes() {
+        let parsed = |s: &str| format!("{:?}", parse_command(s));
+        for args in ["loop", "0x10", "line 12", "class quantum", "loop if R0 == 1"] {
+            let break_ = parse_command(&format!("break {}", args)).unwrap();
+            let tbreak = format!("{:?}", Ok::<_, String>(Command::TBreak(Box::new(break_))));
+            assert_eq!(parsed(&format!("tbreak {}", args)), tbreak, "{}", args);
+            assert_eq!(parsed(&format!("tb {}", args)), tbreak, "{}", args);
+        }
+        assert!(parse_command("tbreak").is_err());
     }
 
     #[test]

@@ -699,6 +699,16 @@ impl AppState {
         }
     }
 
+    /// Breakpoint `id` was hit: how to name it. A temporary one is deleted.
+    fn breakpoint_hit(&mut self, id: usize) -> String {
+        if self.engine.breakpoints.get(id).is_some_and(|bp| bp.temporary) {
+            self.engine.breakpoints.remove(id);
+            format!("Temporary breakpoint {} (now deleted)", id)
+        } else {
+            format!("Breakpoint {}", id)
+        }
+    }
+
     /// Handle a stop reason from the engine.
     pub fn handle_stop_reason(&mut self, reason: StopReason) {
         if self.line_mode {
@@ -707,16 +717,18 @@ impl AppState {
         match reason {
             StopReason::Breakpoint(id) => {
                 let pc = self.engine.ctx().pc;
-                self.add_diagnostic(format!("** Breakpoint {} hit at PC 0x{:04X} **", id, pc));
+                let what = self.breakpoint_hit(id);
+                self.add_diagnostic(format!("** {} hit at PC 0x{:04X} **", what, pc));
                 self.execution_state = ExecState::Stopped;
             }
             StopReason::WorkerBreakpoint { thread, pc, id } => {
                 // As in gdb, the thread that stopped becomes the selected one.
                 let _ = self.engine.select_thread(thread);
+                let what = self.breakpoint_hit(id);
                 self.add_diagnostic(format!(
-                    "** Breakpoint {} hit by thread {} at PC 0x{:04X}; all threads stopped. \
+                    "** {} hit by thread {} at PC 0x{:04X}; all threads stopped. \
                      Showing thread {} ('thread 0' to go back) **",
-                    id, thread, pc, thread
+                    what, thread, pc, thread
                 ));
                 self.execution_state = ExecState::Stopped;
             }

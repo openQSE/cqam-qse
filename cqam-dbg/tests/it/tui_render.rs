@@ -391,6 +391,29 @@ fn drawing_a_workers_quantum_state_does_not_wait_for_it() {
     assert!(!app.collect_quantum_answer(std::time::Duration::ZERO), "nothing more to collect");
 }
 
+// A temporary breakpoint stops the first thread to reach it, whichever it
+// is, and no other.
+#[test]
+fn a_temporary_breakpoint_stops_one_thread_once() {
+    use cqam_dbg::app::ExecState;
+    let src = "HFORK\nITID R0\nHATMS\nHATME\nHMERGE\nHALT\n";
+    let config = SimConfig { default_threads: Some(3), ..SimConfig::default() };
+    let mut app = app_for("barrier-tbreak", src, config);
+    app.run_command("tbreak 2");
+    for _ in 0..10 {
+        app.run_command("continue");
+        app.finish_run();
+        if matches!(app.execution_state, ExecState::Halted) {
+            break;
+        }
+    }
+    let out = output(&app);
+    assert!(out.contains("Temporary breakpoint 1 set at 0x0002"), "{}", out);
+    assert!(out.contains("** Program halted **"), "{}", out);
+    assert_eq!(out.matches("Temporary breakpoint 1 (now deleted) hit").count(), 1, "{}", out);
+    assert_eq!(app.engine.breakpoints.len(), 0);
+}
+
 // A breakpoint on a barrier stops each thread there once: thread 0 does not
 // stop again while it waits for the others.
 #[test]
