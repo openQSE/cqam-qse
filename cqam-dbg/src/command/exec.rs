@@ -1237,17 +1237,18 @@ fn exec_help(topic: &Option<String>, app: &mut AppState) {
                 "  quit              Exit debugger",
                 "  help [CMD]        Show help",
                 "",
-                "gdb's names work too: si/stepi, ni/nexti, r, l, d, bt/backtrace/where",
+                "gdb's names work too: si/stepi, ni/nexti, r, l, d, tb, bt/backtrace/where",
                 "(info stack), until/advance LOC (run to LOC).",
                 "",
                 "Backend changes restart the program. Defaults match cqam-run; settings",
-                "that make a run differ from it (trap ... ignore) are flagged.",
+                "that make a run differ from it (trap ... ignore, set var) are flagged.",
                 "",
             ];
             let keys: &[&str] = if app.line_mode {
                 &[
                     "An empty line repeats step, next, finish, continue or list.",
-                    "Ctrl+C interrupts a run; Ctrl+D or 'quit' ends the session.",
+                    "At a terminal, Up/Down recall earlier lines; Home/End, Ctrl+A/E/U/K/W edit.",
+                    "Ctrl+C interrupts a run or discards a line; Ctrl+D or 'quit' ends the session.",
                 ]
             } else {
                 &[

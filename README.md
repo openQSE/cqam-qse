@@ -193,7 +193,7 @@ The CQAM toolchain is implemented as a Rust workspace of these crates:
 | `cqam-codegen` | Code generation | Three-stage OpenQASM 3.0 emission pipeline (scan, declare, emit); kernels as circuits checked against the simulator |
 | `cqam2qasm` | CLI translator | Command-line interface for CQAM-to-OpenQASM 3.0 translation |
 | `cqam-qpu-ibm`, `cqam-qpu-ionq`, `cqam-qpu-iqm` | Vendor clients | `QpuBackend`s for IBM Quantum (needs the Qiskit C library), IonQ Cloud and IQM Server; enabled in `cqam-run` with `--features ibm`, `ionq`, `iqm` |
-| `cqam-dbg` | Debugger | Interactive TUI step-through debugger: breakpoints, watchpoints, state inspection, statevector or density-matrix backend, noise profiles |
+| `cqam-dbg` | Debugger | Step-through debugger, in a TUI or at a gdb-like prompt: breakpoints, watchpoints, state inspection, statevector or density-matrix backend, noise profiles |
 
 ## Build and Test
 
@@ -742,6 +742,7 @@ The [IBM QPU Backend](reference/IBM_integration.md) guide and the
 ```
 cargo run --bin cqam-dbg -- examples/protocols/ghz_witness.cqam
 cargo run --bin cqam-dbg -- program.cqam --density-matrix
+cargo run --bin cqam-dbg -- program.cqam --no-tui         # a gdb-like prompt
 cargo run --bin cqam-dbg -- program.cqam --noise superconducting --seed 7
 cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_silicon.toml \
     --noise-method trajectory
@@ -749,6 +750,10 @@ cargo run --bin cqam-dbg -- program.cqam --noise examples/noise_profiles/spin_si
 
 | Option | Description |
 |--------|-------------|
+| `--no-tui` | Line mode: a gdb-like prompt instead of the panes |
+| `-x, --command <file>` | Run the file's debugger commands first |
+| `-e, --eval <cmd>` | Run a debugger command first |
+| `--batch` | Run the commands, then exit |
 | `--config <path>` | TOML config (same keys as `cqam-run`; the debugger runs once, so `shots` only chooses the automatic noise method, and `engine` and `precision` are ignored) |
 | `--qubits <n>` | Default qubits per quantum register (overrides `#! qubits`) |
 | `--max-cycles <n>` | Cycle limit (default 1,000,000, as in `cqam-run`) |
@@ -774,10 +779,14 @@ finish                                     # run until the current call returns
 continue                                   # run to a breakpoint or the end (F5)
 run to loop                                # run until the PC reaches a label or address
 break loop if r3 == 42                     # also: break ADDR, break line N, break class NAME
+tbreak loop                                # a breakpoint deleted when first hit
 delete 1                                   # or: delete all, enable N, disable N
 watch r3                                   # stop when a register changes; unwatch r3|all
 print CMEM[100..108]                       # a register, a cell or a range of cells
-info registers                             # also: breakpoints, psw, quantum, stack, labels, ...
+display r3                                 # print it after every stop; undisplay N|all
+set var r3 = 7                             # write an r, f or z register or CMEM[ADDR]
+list                                       # the code around the PC; list LABEL|ADDR|line N
+info registers                             # also: breakpoints, psw, quantum, stack, status, ...
 ```
 
 The backend can also be changed inside the debugger. Each change restarts the
@@ -807,8 +816,9 @@ trap arith stop                            # the default: pause, then halt on re
 set fidelity-threshold 0.8                 # applies at once and after restarts; 0 = off
 ```
 
-Choosing `ignore`, or changing `fidelity-threshold` mid-run, is recorded:
-the status bar shows `≠cqam-run` and the end of the run lists each departure.
+Choosing `ignore`, changing `fidelity-threshold` mid-run, or writing a value
+with `set var` is recorded: the status bar shows `≠cqam-run` and the end of the
+run lists each departure.
 Changing the threshold before running, or restarting after changing it, matches
 `cqam-run` run with that threshold. Worker threads always halt on unhandled
 traps; the debugger reports them after `hmerge`.
@@ -841,6 +851,52 @@ The status bar summarizes the region, e.g. `hfork x4: 2 paused, 1 at hatms`.
 Each thread has its own quantum registers: the QUANTUM pane and `print Qn` show
 the selected thread's, read from a worker's own backend while it is paused.
 `next`, `finish` and `run to` follow thread 0.
+
+#### Line mode
+
+With `--no-tui`, or when stdin or stdout is not a terminal, the debugger
+reads commands at a prompt, as gdb does. Each stop prints where execution
+stands, displays follow it, and the program's output comes between:
+
+```
+(cqam-dbg) break size
+Breakpoint 1 set at size (0x0004)
+(cqam-dbg) display r13
+1: R13 = 0 (0x0000000000000000)
+(cqam-dbg) continue
+** Breakpoint 1 hit at PC 0x0004 **
+=> 0004 <size>  line 49  size:
+1: R13 = 1 (0x0000000000000001)
+(cqam-dbg) delete 1
+Breakpoint 1 deleted
+(cqam-dbg) tbreak report
+Temporary breakpoint 2 set at report (0x0039)
+(cqam-dbg) continue
+5 qubits: P(0...0) + P(1...1) = 1.0000, <X...X> = 1.0000
+** Temporary breakpoint 2 (now deleted) hit at PC 0x0039 **
+=> 0039 <report>  line 110  report:
+1: R13 = 32 (0x0000000000000020)
+```
+
+The commands are the TUI's; `list` and `info status` show what its panes and
+status bar would. gdb's names work too (`si`, `ni`, `r`, `l`, `bt`, `until
+LOC`, `tb`), and an empty line repeats `step`, `next`, `finish`, `continue` or
+`list`. At a terminal, the prompt edits lines (arrows, Home/End, Ctrl+A/E/U/K/W)
+and Up/Down recall earlier ones. Ctrl+C interrupts a run, or discards the line
+being typed; Ctrl+D or `quit` ends the session. The program's stderr and the
+debugger's errors go to stderr, everything else to stdout.
+
+Commands can also come from files (`-x`, one a line, `#` comments) and the
+command line (`-e`). They run in the order given, up to the first that fails,
+before the prompt appears. With `--batch` there is no prompt: the commands run
+(or, without any, stdin's lines), and the exit status is 1 if one failed, else
+the program's `ecall exit` status, else 0:
+
+```
+cargo run --bin cqam-dbg -- --batch -e 'tbreak report' -e continue -e 'print f1' \
+    examples/protocols/ghz_witness.cqam
+cargo run --bin cqam-dbg -- --batch program.cqam < commands.txt
+```
 
 ### cqam-as: Assemble or disassemble
 
