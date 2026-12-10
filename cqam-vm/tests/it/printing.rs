@@ -352,6 +352,12 @@ fn s_with_a_hash_escapes_the_bytes_that_are_not_utf8() {
     assert_eq!(print_cells("%#s", "226, 159, 97").unwrap(), "\\xE2\\x9Fa");
     // UTF-8 prints as %s prints it.
     assert_eq!(print_word("%#s", "ψ|0⟩").unwrap(), "ψ|0⟩");
+    // A backslash doubles, so the text `\x41` and the byte 0xF1 differ;
+    // it counts as one character. %s prints it as it is.
+    let backslashes = "92, 120, 52, 49, 241"; // \x41, then 0xF1
+    assert_eq!(print_cells("%#s", backslashes).unwrap(), "\\\\x41\\xF1");
+    assert_eq!(print_cells("[%#.2s] [%-#7s]", "92, 97, 98").unwrap(), "[\\\\a] [\\\\ab   ]");
+    assert_eq!(print_cells("%s", "92, 120, 52, 49").unwrap(), "\\x41");
 }
 
 #[test]

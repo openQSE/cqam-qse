@@ -111,7 +111,7 @@ terminates execution.
 | `%.*b`, `%.*f`, ... | Next two `r` registers, or one and the next of the conversion's file | The precision is the first integer argument's value, 0–99 |
 | `%s`      | Next `r` register | The NUL-terminated string at the CMEM address it holds |
 | `%.Ns`    | Next `r` register | At most N characters of it |
-| `%#s`     | Next `r` register | The string, each byte that is not UTF-8 as `\xNN` |
+| `%#s`     | Next `r` register | The string, each byte that is not UTF-8 as `\xNN`, a backslash as `\\` |
 | `%e`      | Next `f` register | The float with an exponent: `2.5e-7` |
 | `%g`      | Next `f` register | Fixed point, or with an exponent when that is shorter |
 | `%.Ne`    | Next `f` register | N digits after the mantissa's point: `%.3e` of 2.5e-7 is `2.500e-7` |
@@ -236,8 +236,10 @@ received:
     ecall print_str                   # Bob read "q\xF1bit"
 ```
 
-A precision counts an escape as one character and never cuts one (`%#.2s` of that
-string is `q\xF1`); a width counts the characters printed.  A cell outside 0–255
+A backslash prints as `\\`, so an escape cannot be mistaken for text: the four
+characters `\x41` print as `\\x41`, the byte 0x41 as `A`.  A precision counts an
+escape, or a doubled backslash, as one character and never cuts one (`%#.2s` of
+that string is `q\xF1`); a width counts the characters printed.  A cell outside 0–255
 is still an error: it is not a byte.  In braces the `#` comes after the colon, with
 the other flags: `%{r4:#s}`, `%{r4:-#12.3s}`.  No other conversion takes `#`.
 

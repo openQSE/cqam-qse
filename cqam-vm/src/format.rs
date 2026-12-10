@@ -15,8 +15,9 @@
 //! argument's value. `%s` prints the NUL-terminated string at the CMEM
 //! address an integer register holds, to at most its precision's
 //! characters; `%#s` prints a byte that is not part of valid UTF-8 as
-//! `\xNN` where `%s` stops the program. `%%` is a `%`, and a `%` that ends
-//! the string prints as it is; any other `%` is an error.
+//! `\xNN` where `%s` stops the program, and a backslash as `\\`. `%%` is
+//! a `%`, and a `%` that ends the string prints as it is; any other `%` is
+//! an error.
 
 use cqam_core::complex::C64;
 use cqam_core::constants::CMEM_SIZE;
@@ -214,8 +215,9 @@ fn string_extent(ctx: &ExecutionContext, addr: i64) -> Option<(u32, u32)> {
 
 /// The NUL-terminated string `%s` prints from CMEM address `addr`, to at
 /// most `most` characters. With `escape` (`%#s`) a byte that is not
-/// part of valid UTF-8 is a character of its own, `\xNN`; without, it is an
-/// error.
+/// part of valid UTF-8 is a character of its own, `\xNN`, and a backslash
+/// is `\\`, so an escape cannot be mistaken for text; without, such a byte
+/// is an error.
 fn string_at(
     ctx: &ExecutionContext,
     addr: i64,
@@ -256,6 +258,7 @@ fn string_at(
     });
     for character in characters.take(most) {
         match character {
+            Ok('\\') => text.push_str("\\\\"),
             Ok(c) => text.push(c),
             Err(b) => text.push_str(&format!("\\x{:02X}", b)),
         }
