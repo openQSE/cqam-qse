@@ -128,6 +128,12 @@ fn render_format_string(ctx: &ExecutionContext) -> Result<String, CqamError> {
     crate::format::render(ctx, &format_bytes(ctx)?)
 }
 
+/// The CMEM cells `print_str`'s `%s` specifiers read: each string's
+/// address and cells, its NUL included.
+pub fn strings_read(ctx: &ExecutionContext) -> Vec<(u32, u32)> {
+    format_bytes(ctx).map(|fmt| crate::format::strings(ctx, &fmt)).unwrap_or_default()
+}
+
 /// The registers an `ecall` reads that its instruction does not name: the
 /// ones `print_str`'s specifiers take, `print_cmpx`'s Z register,
 /// `print_hist`'s H register, and every R and F register for `dump_regs`.

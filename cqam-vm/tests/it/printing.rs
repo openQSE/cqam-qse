@@ -271,3 +271,40 @@ fn b_and_x_take_no_sign() {
         assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
     }
 }
+
+/// A program that prints `fmt` with r2 = the address of the string `word`
+/// and r3 = the address of the string "two".
+fn print_word(fmt: &str, word: &str) -> Result<String, String> {
+    printed(&format!(
+        ".data\nf:\n    .ascii \"{fmt}\"\nw:\n    .ascii \"{word}\"\nother:\n    .ascii \"two\"\n.code\n\
+         ildi r2, @w\nildi r3, @other\nildi r0, @f\nildi r1, @f.strlen\necall print_str\nhalt\n"
+    ))
+}
+
+#[test]
+fn s_prints_a_string_from_memory() {
+    assert_eq!(print_word("check: %s, then %s", "ok").unwrap(), "check: ok, then two");
+    // Widths and precisions count characters: ψ|0⟩ is 4, in 8 bytes.
+    assert_eq!(print_word("[%5s] [%-5s]", "ψ|0⟩").unwrap(), "[ ψ|0⟩] [two  ]");
+    assert_eq!(print_word("[%.2s] [%.9s]", "ψ|0⟩").unwrap(), "[ψ|] [two]");
+}
+
+#[test]
+fn s_prints_its_string_as_it_is() {
+    // A % in the string is text, not a specifier.
+    assert_eq!(print_word("%s", "50%% off").unwrap(), "50%% off");
+}
+
+#[test]
+fn s_refuses_an_address_outside_cmem() {
+    let err = rendered("%s", |ctx| ctx.iregs.set(2, -1).unwrap()).unwrap_err();
+    assert!(err.contains("a %s string's address -1 is outside CMEM"), "{err}");
+}
+
+#[test]
+fn s_takes_no_sign_and_no_zeros() {
+    for fmt in ["%+s", "%05s"] {
+        let err = rendered(fmt, |_| {}).unwrap_err();
+        assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
+    }
+}

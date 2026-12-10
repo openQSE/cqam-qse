@@ -245,8 +245,10 @@ fn memory_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
         }
         Instruction::ZLdx { addr_reg, .. } => indexed(*addr_reg, 2),
         Instruction::Ecall { proc_id: ProcId::PrintStr } => {
+            // The format string, and the strings its `%s` specifiers print.
             let len = ctx.iregs.get(1).ok().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
-            indexed(0, len)
+            let strings = ecall::strings_read(ctx).into_iter();
+            strings.fold(indexed(0, len), |tag, (addr, cells)| tag.join(ctx.cmem_tag(addr, cells)))
         }
         Instruction::QPrepsm { r_base, r_count, .. } => {
             let count = ctx.iregs.get(*r_count).ok().and_then(|n| u32::try_from(n).ok());

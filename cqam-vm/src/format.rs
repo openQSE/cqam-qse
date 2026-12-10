@@ -12,10 +12,13 @@
 //! spaces (`%-8d`, `%+08.3f`, `%{r7:6}`). `%b` prints an integer in
 //! binary, at least the qubit count's digits, and `%x` in hex; their
 //! precision is the fewest digits. A precision `.*` is the next integer
-//! argument's value. `%%` is a `%`, and a `%` that ends the string prints
-//! as it is; any other `%` is an error.
+//! argument's value. `%s` prints the NUL-terminated string at the CMEM
+//! address an integer register holds, to at most its precision's
+//! characters. `%%` is a `%`, and a `%` that ends the string prints as it
+//! is; any other `%` is an error.
 
 use cqam_core::complex::C64;
+use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
 use cqam_core::register::RegFile;
 
@@ -41,6 +44,8 @@ enum Conv {
     Bin,
     /// `x`: an integer in hex, its 64 bits two's complement.
     Hex,
+    /// `s`: the NUL-terminated string at the address an integer holds.
+    Str,
     /// `f`, `e`, `g`: a float.
     Float(Style),
     /// `c`: a complex number, `a + ib`, each part a float.
@@ -54,6 +59,7 @@ impl Conv {
             b'd' => Some(Conv::Int),
             b'b' => Some(Conv::Bin),
             b'x' => Some(Conv::Hex),
+            b's' => Some(Conv::Str),
             b'f' => Some(Conv::Float(Style::Fixed)),
             b'e' => Some(Conv::Float(Style::Exp)),
             b'g' => Some(Conv::Float(Style::General)),
@@ -75,7 +81,7 @@ impl Conv {
     /// The register file it prints from.
     fn file(self) -> RegFile {
         match self {
-            Conv::Int | Conv::Bin | Conv::Hex => RegFile::R,
+            Conv::Int | Conv::Bin | Conv::Hex | Conv::Str => RegFile::R,
             Conv::Float(_) => RegFile::F,
             Conv::Cmpx(_) => RegFile::Z,
         }
@@ -87,6 +93,7 @@ impl Conv {
             Conv::Int => 'd',
             Conv::Bin => 'b',
             Conv::Hex => 'x',
+            Conv::Str => 's',
             Conv::Float(Style::Fixed) => 'f',
             Conv::Float(Style::Exp) => 'e',
             Conv::Float(Style::General) => 'g',
@@ -101,12 +108,12 @@ impl Conv {
 
     /// Whether it prints a signed number, for `+`.
     fn signed(self) -> bool {
-        !matches!(self, Conv::Bin | Conv::Hex)
+        !matches!(self, Conv::Bin | Conv::Hex | Conv::Str)
     }
 
     /// Whether it prints one number, for `0`.
     fn pads_with_zeros(self) -> bool {
-        !matches!(self, Conv::Cmpx(_))
+        !matches!(self, Conv::Cmpx(_) | Conv::Str)
     }
 }
 
@@ -154,7 +161,7 @@ pub fn render(ctx: &ExecutionContext, fmt: &[u8]) -> Result<String, CqamError> {
             }
         }
     }
-    // The string is UTF-8 and every specifier ASCII, so the text is too.
+    // The string is UTF-8, and so is everything a specifier prints.
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
@@ -172,6 +179,54 @@ pub fn registers(fmt: &[u8]) -> Vec<(RegFile, u8)> {
     regs
 }
 
+/// The CMEM cells `fmt`'s `%s` specifiers read in `ctx`: each string's
+/// address and its cells, its NUL included. A string `%s` would refuse
+/// (outside CMEM, no NUL) is left out.
+pub fn strings(ctx: &ExecutionContext, fmt: &[u8]) -> Vec<(u32, u32)> {
+    pieces(fmt)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|piece| match piece {
+            Piece::Spec(spec) if spec.conv == Conv::Str => {
+                string_extent(ctx, ctx.iregs.get(spec.reg).ok()?)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The string at CMEM address `addr`: its address and its cells, its NUL
+/// included; `None` if `addr` is outside CMEM or no NUL follows it.
+fn string_extent(ctx: &ExecutionContext, addr: i64) -> Option<(u32, u32)> {
+    let start = u32::try_from(addr).ok().filter(|&a| (a as usize) < CMEM_SIZE)?;
+    let nul = (start..CMEM_SIZE as u32).find(|&a| ctx.cmem.load(a) == 0)?;
+    Some((start, nul - start + 1))
+}
+
+/// The NUL-terminated UTF-8 string `%s` prints from CMEM address `addr`.
+fn string_at(ctx: &ExecutionContext, addr: i64) -> Result<String, CqamError> {
+    let error = |detail: String| CqamError::TypeMismatch {
+        instruction: "ECALL PRINT_STR".to_string(),
+        detail,
+    };
+    if !(0..CMEM_SIZE as i64).contains(&addr) {
+        return Err(error(format!("a %s string's address {} is outside CMEM", addr)));
+    }
+    let (start, cells) = string_extent(ctx, addr)
+        .ok_or_else(|| error(format!("the %s string at {} has no NUL before CMEM's end", addr)))?;
+    let bytes = (start..start + cells - 1)
+        .map(|a| {
+            let cell = ctx.cmem.load(a);
+            u8::try_from(cell)
+                .map_err(|_| error(format!("CMEM[{}] holds {}, not a byte of a string", a, cell)))
+        })
+        .collect::<Result<Vec<u8>, _>>()?;
+    String::from_utf8(bytes).map_err(|e| {
+        let at = addr + e.utf8_error().valid_up_to() as i64;
+        error(format!("the %s string at {} is not UTF-8 from CMEM[{}]", addr, at))
+    })
+}
+
 /// What `spec` prints in `ctx`.
 fn value(ctx: &ExecutionContext, spec: Spec) -> Result<String, CqamError> {
     let what = format!("%{}", spec.conv.letter());
@@ -183,6 +238,13 @@ fn value(ctx: &ExecutionContext, spec: Spec) -> Result<String, CqamError> {
     };
     Ok(match spec.conv {
         Conv::Int => ctx.iregs.get(spec.reg).map_err(past_the_end)?.to_string(),
+        Conv::Str => {
+            let text = string_at(ctx, ctx.iregs.get(spec.reg).map_err(past_the_end)?)?;
+            match precision {
+                Some(most) => text.chars().take(most).collect(),
+                None => text,
+            }
+        }
         Conv::Bin | Conv::Hex => {
             // An integer's 64 bits, two's complement for a negative one.
             let bits = ctx.iregs.get(spec.reg).map_err(past_the_end)? as u64;

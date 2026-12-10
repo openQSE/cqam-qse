@@ -39,7 +39,7 @@ to read.
 |----------|--------------------------------------------------------------------------------|
 | `r0`       | CMEM base address of the format string                                         |
 | `r1`       | Length in characters, **excluding** the NUL terminator                         |
-| `r2`, `r3`, `r4`, ... | Integer arguments, consumed left-to-right for each `%d`, `%b`, `%x` and `.*` |
+| `r2`, `r3`, `r4`, ... | Integer arguments, consumed left-to-right for each `%d`, `%b`, `%x`, `%s` and `.*` |
 | `f1`, `f2`, `f3`, ... | Float arguments, consumed left-to-right for each `%f` specifier     |
 | `z0`, `z1`, `z2`, ... | Complex arguments, consumed left-to-right for each `%c` specifier  |
 
@@ -64,6 +64,8 @@ terminates execution.
 | `%x`      | Next `r` register | The integer in hex: `ff` |
 | `%.Nb`, `%.Nx` | Next `r` register | At least N digits: `%.4b` of 5 is `0101` |
 | `%.*b`, `%.*f`, ... | Next two `r` registers, or one and the next of the conversion's file | The precision is the first integer argument's value, 0–99 |
+| `%s`      | Next `r` register | The NUL-terminated string at the CMEM address it holds |
+| `%.Ns`    | Next `r` register | At most N characters of it |
 | `%e`      | Next `f` register | The float with an exponent: `2.5e-7` |
 | `%g`      | Next `f` register | Fixed point, or with an exponent when that is shorter |
 | `%.Ne`    | Next `f` register | N digits after the mantissa's point: `%.3e` of 2.5e-7 is `2.500e-7` |
@@ -97,7 +99,7 @@ and terminates execution: write a literal `%` as `%%`.
 ### Argument Cursor Rules
 
 Integer arguments use a cursor that starts at register index 2 and advances by 1
-with each `%d`, `%b`, `%x` and `.*` encountered.  Float arguments use a separate cursor that starts at
+with each `%d`, `%b`, `%x`, `%s` and `.*` encountered.  Float arguments use a separate cursor that starts at
 register index 1 and advances by 1 with each `%f` encountered.  Complex arguments
 use a third independent cursor that starts at register index 0 and advances by 1
 with each `%c` encountered.  All three cursors advance independently; mixing
@@ -136,6 +138,38 @@ A precision `.*` takes its value from the next integer argument, as C's does, be
 the value itself: `%.*b` prints `r3` with `r2` digits, for a bit string whose length
 the program computes.  In braces, `.*` also takes the next integer argument:
 `%{r9:.*b}`.  The value must be 0–99.
+
+### Strings
+
+`%s` prints the string at the CMEM address its integer argument holds, up to the
+first NUL (every `.ascii` string ends with one), as UTF-8 and without reading
+specifiers in it.  A precision is the most characters it prints, a width pads it, and
+`-` aligns it left.  It spares a program the copies of a message that differ in one
+word:
+
+```
+.data
+verdict_fmt:
+    .ascii "check: %s\n"
+ok_word:
+    .ascii "ok"
+failed_word:
+    .ascii "failed"
+.code
+    ...
+    ildi r2, @failed_word
+    jif r9, report
+    ildi r2, @ok_word
+report:
+    ildi r0, @verdict_fmt
+    ildi r1, @verdict_fmt.strlen
+    ecall print_str
+```
+
+An address outside CMEM, a string with no NUL before CMEM's end, a cell that is not a
+byte, or bytes that are not UTF-8 return `CqamError::TypeMismatch` and terminate
+execution.  The string's cells count, as the format string's do, toward what the
+call owes a mid-circuit outcome (its measurement tag).
 
 ### Naming the Register
 
