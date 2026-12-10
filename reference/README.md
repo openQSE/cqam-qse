@@ -40,9 +40,9 @@ Abstract Machine (CQAM).
   state instructions, decompositions (multi-controlled Z with one ancilla
   qubit, cyclic shift recognition), and troubleshooting.
 
-- [Printing Reference](./printing.md) — The `ecall` procedures, with
-  `print_str` format strings, `print_hist` display modes and `print_cmpx`
-  output in detail.
+- [Printing Reference](./printing.md) — The `ecall` procedures: `print_str`
+  format strings, `print_hist` display modes, the debug dumps, `exit`, and
+  where output goes (parallel regions, JSON Lines).
 
 ---
 

@@ -1,13 +1,11 @@
-# CQAM Printing Reference: `ecall print_str`, `ecall print_hist`, and `ecall print_cmpx`
+# CQAM Printing Reference: the `ecall` Procedures
 
 ## Overview
 
-This reference covers three of the eleven environment calls in detail:
-`ecall print_str` for formatted text output from classical memory,
-`ecall print_hist` for structured display of hybrid register contents, and
-`ecall print_cmpx` for printing a complex number held in a Z-register.  All three are
-invoked through the `ecall` instruction using their procedure ID names.  None of these
-calls pushes the call stack — execution resumes at PC+1 upon return.
+The `ecall` instruction calls a host procedure, by its name or its number.  Most
+print: text from memory, registers, histograms, arrays.  Two dump state for
+debugging, and `exit` ends the program with a status.  None pushes the call stack:
+execution resumes at PC+1, unless the procedure ends the thread.
 
 The full set of `ecall` procedure IDs is:
 
@@ -25,83 +23,44 @@ The full set of `ecall` procedure IDs is:
 |  9 | `dump_state`  | Dump the state in Q[r0] to stderr (debug, simulator only) |
 | 10 | `print_array` | Print an array from CMEM as `[a, b, c]`, with newline |
 
-`ecall dump_regs` writes to stderr a line for each non-zero R, F and Z register, each
-non-empty H register (its kind and size), and the flags set.  A value that depends on
-a mid-circuit outcome names the cycle of the latest one, as the measurement tags
-count them, and says when the backend cannot feed that outcome back:
+`print_str` and `eprint_str`, `print_hist` and `print_cmpx` have sections of their own
+below; the others are under [Other Procedures](#other-procedures).
+
+## Where Output Goes
+
+Each procedure writes to stdout, or to stderr where the table says so (`eprint_str`,
+`dump_regs`, `dump_state`).  `print_str`, `eprint_str`, `print_char` and `print_cmpx`
+add no newline (a string ends a line only with a `\n` of its own); the others end
+their output with one.
+
+### Parallel Regions
+
+Between `hfork` and `hmerge`, what each thread prints waits in a buffer of its own.
+Thread 0 writes them when it reaches `hmerge`, thread 0's first, then thread 1's, and
+so on, so a parallel program prints the same text on every run, its lines never
+interleaved.  When the run ends inside the region (a `halt`, an error, or a worker's
+error at `hmerge`), what the threads printed is written before the run's reports and
+its error.  The region prints nothing until it ends; a long region that should show
+its progress prints it before `hfork` or after `hmerge`.  The debugger's output pane
+follows the same rule.
+
+### JSON Lines Output
+
+`cqam-run --output jsonl` writes each `ecall`'s output as a JSON object on a line of
+stdout, whatever its stream, for a program that reads another's results; its own
+reports (`--print-final-state`, `--resources`, ...) go to stderr.  An object holds the
+call's `cycle` (counting from 1, as `dump_regs` names outcomes), its `thread`, its
+`proc`, the `stream` the text is for, and the `text`.  `print_hist` adds `hist`, an
+object for each register it printed: a distribution's `probabilities` (`exact` unless
+measured on a QPU), a histogram's `shots` and `counts`, each as `[state, value]` pairs
+in state order, a `sample`, or a `float`:
 
 ```
-  R 2 = 5
-  R 4 = 1 (outcome of cycle 10)
-  R 9 = 1
-  F 1 = 1
-  Z 0 = 1 + i0
-  H 0 = dist, 1 outcome
-  H 1 = dist, 1 outcome
-  flags: ZF (outcome of cycle 10), DF, CF
+{"cycle":12,"thread":0,"proc":"print_str","stream":"stdout","text":"x=5\n"}
+{"cycle":15,"thread":0,"proc":"print_hist","stream":"stdout","text":"H0 (1000 shots, 2 outcomes):\n...","hist":[{"h":0,"shots":1000,"counts":[[0,507],[3,493]]}]}
 ```
 
-Here `r4` is a qubit measured at cycle 10, and `isub r5, r4, r9` set ZF from it.
-Its values are an output: like a print, it needs the outcomes they hold.
-
-`ecall dump_state` writes to stderr the state in the Q register `r0` names: for a
-pure state its non-zero amplitudes, for a mixed one its purity and its density
-matrix's non-zero elements, each part to six significant digits and each basis state
-qubit 0 first, as `print_hist` labels them.  A Bell pair:
-
-```
-  Q0: 2 qubits, pure
-  |00>  0.707107 + i0
-  |11>  0.707107 + i0
-```
-
-and an even mixture of `|0>` and `|1>`:
-
-```
-  Q0: 1 qubit, mixed, purity 0.5
-  |0><0|  0.5 + i0
-  |1><1|  0.5 + i0
-```
-
-A register of n qubits has 2^n amplitudes and 4^n elements, so a dump of a large one
-is long.  A QPU's state cannot be read: on a QPU backend `dump_state` is an error.
-
-`ecall print_array` prints the `r1` values at the CMEM address in `r0` as `[a, b, c]`
-and a newline.  `r2` is their kind: 0 for integers (`.i64`), 1 for floats (`.f64`),
-2 for complex numbers (`.c64`, two cells each, so `r1` is `@label.len`).  `r3` is the
-digits after the point of each float or part, as `%.Nf` would print them; a negative
-`r3` prints each in its shortest exact form, as `%f` does.  An array that does not fit
-in CMEM, another kind, or more than 99 digits is an error.
-
-```
-.data
-angles:
-    .f64 0.5, 1.25, 2.0
-.code
-    ildi r0, @angles
-    ildi r1, @angles.len
-    ildi r2, 1                 # floats
-    ildi r3, 2                 # [0.50, 1.25, 2.00]
-    ecall print_array
-```
-
-`ecall exit` ends the thread that calls it, as `halt` does, and sets its exit status;
-`r0` outside 0–255 is an error.  `cqam-run` prints its reports, then exits with the
-status, unless an unhandled trap (3) or the cycle limit (4) stopped the run.  A
-self-checking program can report its verdict to a script:
-
-```
-    ieq r9, r6, r10            # every check passed?
-    ildi r0, 0
-    jif r9, done
-    ildi r0, 1
-done:
-    ecall exit
-```
-
-In a parallel region, `ecall exit` ends that thread; the program's status is the
-largest any thread set, its workers' joining thread 0's at `hmerge`.  In shot
-mode a shot replay that reaches it ends, as one that reaches `halt` does.
+A parallel region's records come in thread order, as its text does.
 
 ---
 
@@ -123,10 +82,10 @@ to read.
 | Register | Role                                                                           |
 |----------|--------------------------------------------------------------------------------|
 | `r0`       | CMEM base address of the format string                                         |
-| `r1`       | Length in characters, **excluding** the NUL terminator                         |
+| `r1`       | Length in cells (the UTF-8 bytes `@label.strlen` counts), **excluding** the NUL |
 | `r2`, `r3`, `r4`, ... | Integer arguments, consumed left-to-right for each `%d`, `%b`, `%x`, `%s` and `.*` |
-| `f1`, `f2`, `f3`, ... | Float arguments, consumed left-to-right for each `%f` specifier     |
-| `z0`, `z1`, `z2`, ... | Complex arguments, consumed left-to-right for each `%c` specifier  |
+| `f1`, `f2`, `f3`, ... | Float arguments, consumed left-to-right for each `%f`, `%e` and `%g` |
+| `z0`, `z1`, `z2`, ... | Complex arguments, consumed left-to-right for each `%c` and `%z` |
 
 Note that integer arguments begin at `r2` (`r0` and `r1` are reserved for the address and
 length), float arguments begin at `f1` (`f0` is not consumed), and complex arguments begin
@@ -186,9 +145,9 @@ and terminates execution: write a literal `%` as `%%`.
 
 Integer arguments use a cursor that starts at register index 2 and advances by 1
 with each `%d`, `%b`, `%x`, `%s` and `.*` encountered.  Float arguments use a separate cursor that starts at
-register index 1 and advances by 1 with each `%f` encountered.  Complex arguments
-use a third independent cursor that starts at register index 0 and advances by 1
-with each `%c` encountered.  All three cursors advance independently; mixing
+register index 1 and advances by 1 with each `%f`, `%e` and `%g` encountered.  Complex
+arguments use a third independent cursor that starts at register index 0 and
+advances by 1 with each `%c` and `%z` encountered.  A braced specifier moves none.  All three cursors advance independently; mixing
 specifiers in the same format string interleaves each register file correctly.
 
 Each file has 16 registers, so a string prints at most 14 integers (`r2`–`r15`),
@@ -257,35 +216,6 @@ byte, or bytes that are not UTF-8 return `CqamError::TypeMismatch` and terminate
 execution.  The string's cells count, as the format string's do, toward what the
 call owes a mid-circuit outcome (its measurement tag).
 
-### Parallel Regions
-
-Between `hfork` and `hmerge`, what each thread prints waits in a buffer of its own.
-Thread 0 writes them when it reaches `hmerge`, thread 0's first, then thread 1's, and
-so on, so a parallel program prints the same text on every run, its lines never
-interleaved.  When the run ends inside the region (a `halt`, an error, or a worker's
-error at `hmerge`), what the threads printed is written before the run's reports and
-its error.  The region prints nothing until it ends; a long region that should show
-its progress prints it before `hfork` or after `hmerge`.  The debugger's output pane
-follows the same rule.
-
-### JSON Lines Output
-
-`cqam-run --output jsonl` writes each `ecall`'s output as a JSON object on a line of
-stdout, whatever its stream, for a program that reads another's results; its own
-reports (`--print-final-state`, `--resources`, ...) go to stderr.  An object holds the
-call's `cycle` (counting from 1, as `dump_regs` names outcomes), its `thread`, its
-`proc`, the `stream` the text is for, and the `text`.  `print_hist` adds `hist`, an
-object for each register it printed: a distribution's `probabilities` (`exact` unless
-measured on a QPU), a histogram's `shots` and `counts`, each as `[state, value]` pairs
-in state order, a `sample`, or a `float`:
-
-```
-{"cycle":12,"thread":0,"proc":"print_str","stream":"stdout","text":"x=5\n"}
-{"cycle":15,"thread":0,"proc":"print_hist","stream":"stdout","text":"H0 (1000 shots, 2 outcomes):\n...","hist":[{"h":0,"shots":1000,"counts":[[0,507],[3,493]]}]}
-```
-
-A parallel region's records come in thread order, as its text does.
-
 ### Naming the Register
 
 A specifier can name its register in braces instead of taking a cursor's:
@@ -331,9 +261,8 @@ ecall print_str
 
 ### Output
 
-Output goes to **stdout** via `print!()` (no trailing newline is added by the runtime).
-Newlines must be embedded in the format string as `\n` characters in the `.ascii`
-directive.
+`print_str` writes to stdout and `eprint_str` to stderr, adding no newline: a line
+ends with a `\n` in the `.ascii` string.
 
 ### Complete Example
 
@@ -434,12 +363,11 @@ So before calling `ecall print_str`, load the arguments as:
 
 ### Edge Cases
 
-**Zero-length string.** If `r1` = 0, the format loop iterates zero times and nothing
-is printed.
+**Zero-length string.** If `r1` = 0, nothing is printed.
 
-**Empty format string pointing to NUL.** The NUL byte is ASCII 0, which is not `%`,
-so it is passed to `output.push(0 as char)` and then printed as a control character.
-Best practice is to always use `@label.strlen` rather than loading `r1` by hand.
+**A length that counts the NUL.** The `r1` cells print whatever they hold, so a
+length of `@label.len` prints the NUL too, a U+0000 control character.  Load `r1`
+from `@label.strlen` rather than by hand.
 
 **More specifiers than argument registers.** A specifier past its register file's
 end stops the program with an error (see the cursor rules above); nothing is printed
@@ -455,10 +383,10 @@ last cell (2^20 - 1), returns `CqamError::TypeMismatch` and terminates execution
 wrapped.  Loading `r0` and `r1` from `@label` and `@label.strlen` keeps the string
 in range.
 
-**Register pressure.** `ecall print_str` does not save or restore any registers.
-Because `r0` and `r1` are clobbered by the address/length arguments, callers that need to
-preserve their loop counters or results should spill them to CMEM with `istr` or `fstr`
-before the call and reload them with `ildm` or `fldm` afterward.
+**Register pressure.** `ecall print_str` writes no register, but its arguments take
+`r0`, `r1`, `r2`, ...: callers that keep loop counters or results there spill them
+to CMEM with `istr` or `fstr` before setting the arguments, and reload them with
+`ildm` or `fldm` afterward.
 
 ---
 
@@ -606,9 +534,9 @@ The display is determined by the concrete variant held in the register:
 | `Hist(histogram)`   | Shot-count table/bar/top-K per mode (`dist` or `sample` with `--shots N`) |
 | `DeviceDist`        | A distribution held on the GPU (`--engine wgpu`): read back, then shown as `Dist` |
 
-The mode and top-K parameters are only meaningful for distributions and histograms.
-For scalar variants (`Empty`, `Int`, `Float`) the mode and top-K arguments
-are read from registers but have no effect on formatting.
+The mode and `r2` matter for distributions and histograms.  Modes 0–3 print the
+other variants (`Empty`, `Int`, `Float`) as the table shows; modes 4 and 5 refuse
+them.
 
 **`Int` variant.** This is the result of `qobserve` with mode `sample`, which produces
 a single projective measurement outcome.  It is displayed as a binary state label
@@ -621,14 +549,12 @@ pairs.  Probabilities are `f64` values in [0.0, 1.0] that should sum to 1.0.
 **`Hist` variant.** This is produced when the program is run with `--shots N`.  In
 this mode a `qobserve` in `dist` or `sample` mode performs N projective measurements
 and accumulates integer counts; a `prob` observation stays an exact `Float`.
-The `total_shots` field records N; the `counts` map records outcomes.  Percentages
-printed by the formatter are computed as `count / total_shots * 100`.
+The histogram holds N and each outcome's count; a percentage is 100 × count / N.
 
 ### Binary State Labels
 
-All state labels are zero-padded to `num_qubits` binary digits.  The qubit count is
-taken from `ctx.config.default_qubits`, which is set by the `--qubits N` command-line
-flag, the `#! qubits N` pragma or the config file's `default_qubits`, in that order
+All state labels are zero-padded to the qubit count's binary digits.  The qubit count
+is the program's, set by the `--qubits N` command-line flag, the `#! qubits N` pragma or the config file's `default_qubits`, in that order
 of precedence.  A 3-qubit program labels states as `|000>`
 through `|111>`; a 16-qubit program labels them as `|0000000000000000>` through
 `|1111111111111111>`.  When an outcome needs more digits (a register that `qtensor`
@@ -713,8 +639,7 @@ H0: |10110011> (single sample)
 **Empty register.** Printing an unwritten H register (e.g., `h7` before any write)
 produces `H7: (empty)`.  No error is raised.
 
-**`r2` ≤ 0 in mode 3.** The executor guards `v > 0`; any other value of `r2` (including 0
-or negative) causes the top-K default of 5 to be used.  If `r2` is never written, its
+**`r2` ≤ 0 in mode 3.** An `r2` of 0 or below shows the top 5.  If `r2` is never written, its
 zero-initialized value triggers the default.
 
 **K larger than the number of outcomes.** If `r2` exceeds the number of outcomes
@@ -748,8 +673,8 @@ sixteen slots indexed from 0.
 
 ### Output Format Specification
 
-The executor produces output according to the following rule, where `re` and `im`
-are the real and imaginary components of the stored complex number:
+The output follows this rule, where `re` and `im` are the real and imaginary
+components of the stored complex number:
 
 | Condition   | Output template      | Example            |
 |-------------|----------------------|--------------------|
@@ -832,15 +757,113 @@ output is `0 + i{im}` or `0 - i{im}`.
 appears before `re` in the output, e.g. `-1 + i0`.  The `+` or `-` between the terms
 still reflects the sign of `im` only.
 
-**No newline appended.** `ecall print_cmpx` uses `print!`, not `println!`.  A
-newline will not appear unless explicitly printed afterward.
+**No newline appended.** A newline appears only if the program prints one
+afterward.
 
 **Register clobbering.** `ecall print_cmpx` reads only `r0` and the Z-register it
 names.  No registers are written.  `r0` is consumed as an argument and remains
 unchanged after the call.
 
-**Z-register index out of range.** If `r0` is negative or >= 16, the `zregs.get()` call returns
+**Z-register index out of range.** If `r0` is negative or ≥ 16, the call returns
 `CqamError::RegisterOutOfBounds` and execution terminates.
+
+---
+
+## Other Procedures
+
+### `print_int`, `print_float` and `print_char` (0, 1, 3)
+
+`print_int` prints `r0` in decimal and a newline; `print_float` prints `f0` in its
+shortest exact form, as `%f` does, and a newline.  `print_char` prints the character
+whose Unicode code point `r0` holds, with no newline; an `r0` that is none (negative,
+a surrogate, past 0x10FFFF) returns `CqamError::TypeMismatch` and terminates
+execution.
+
+### `dump_regs` (4)
+
+`ecall dump_regs` writes to stderr a line for each non-zero R, F and Z register, each
+non-empty H register (its kind and size), and the flags set.  A value that depends on
+a mid-circuit outcome names the cycle of the latest one, as the measurement tags
+count them, and says when the backend cannot feed that outcome back:
+
+```
+  R 2 = 5
+  R 4 = 1 (outcome of cycle 10)
+  R 9 = 1
+  F 1 = 1
+  Z 0 = 1 + i0
+  H 0 = dist, 1 outcome
+  H 1 = dist, 1 outcome
+  flags: ZF (outcome of cycle 10), DF, CF
+```
+
+Here `r4` is a qubit measured at cycle 10, and `isub r5, r4, r9` set ZF from it.
+Its values are an output: like a print, it needs the outcomes they hold.
+
+### `exit` (7)
+
+`ecall exit` ends the thread that calls it, as `halt` does, and sets its exit status;
+`r0` outside 0–255 is an error.  `cqam-run` prints its reports, then exits with the
+status, unless an unhandled trap (3) or the cycle limit (4) stopped the run.  A
+self-checking program can report its verdict to a script:
+
+```
+    ieq r9, r6, r10            # every check passed?
+    ildi r0, 0
+    jif r9, done
+    ildi r0, 1
+done:
+    ecall exit
+```
+
+In a parallel region, `ecall exit` ends that thread; the program's status is the
+largest any thread set, its workers' joining thread 0's at `hmerge`.  In shot
+mode a shot replay that reaches it ends, as one that reaches `halt` does.
+
+### `dump_state` (9)
+
+`ecall dump_state` writes to stderr the state in the Q register `r0` names: for a
+pure state its non-zero amplitudes, for a mixed one its purity and its density
+matrix's non-zero elements, each part to six significant digits and each basis state
+qubit 0 first, as `print_hist` labels them.  A Bell pair:
+
+```
+  Q0: 2 qubits, pure
+  |00>  0.707107 + i0
+  |11>  0.707107 + i0
+```
+
+and an even mixture of `|0>` and `|1>`:
+
+```
+  Q0: 1 qubit, mixed, purity 0.5
+  |0><0|  0.5 + i0
+  |1><1|  0.5 + i0
+```
+
+A register of n qubits has 2^n amplitudes and 4^n elements, so a dump of a large one
+is long.  A QPU's state cannot be read: on a QPU backend `dump_state` is an error.
+
+### `print_array` (10)
+
+`ecall print_array` prints the `r1` values at the CMEM address in `r0` as `[a, b, c]`
+and a newline.  `r2` is their kind: 0 for integers (`.i64`), 1 for floats (`.f64`),
+2 for complex numbers (`.c64`, two cells each, so `r1` is `@label.len`).  `r3` is the
+digits after the point of each float or part, as `%.Nf` would print them; a negative
+`r3` prints each in its shortest exact form, as `%f` does.  An array that does not fit
+in CMEM, another kind, or more than 99 digits is an error.
+
+```
+.data
+angles:
+    .f64 0.5, 1.25, 2.0
+.code
+    ildi r0, @angles
+    ildi r1, @angles.len
+    ildi r2, 1                 # floats
+    ildi r3, 2                 # [0.50, 1.25, 2.00]
+    ecall print_array
+```
 
 ---
 
@@ -874,8 +897,8 @@ out_fmt:
 
 ### Spilling Registers Around `ecall`
 
-`ecall print_str` overwrites `r0` and `r1` with the address and length arguments.  If
-those registers hold live loop state, spill them to CMEM first:
+A call takes its arguments in `r0`, `r1`, ...: a program that keeps loop state there
+spills it to CMEM before setting them:
 
 ```
     # Spill loop registers
@@ -902,8 +925,8 @@ Every `.ascii` declaration creates three assembler pseudo-symbols:
 | `@label.strlen` | Number of cells before the NUL terminator                    |
 | `@label.len`    | Total number of cells including the NUL terminator           |
 
-The `print_str` executor scans exactly `r1` bytes, so passing `.len` would include
-the NUL in the output (appearing as a control character).  Pass `.strlen`.
+`print_str` reads exactly `r1` cells, so passing `.len` would print the NUL too (a
+control character).  Pass `.strlen`.
 
 Because `ildi` accepts a 16-bit signed immediate, strings whose base address or length
 exceeds 32767 must use `ildm` with a pre-stored constant, though in practice `.data`

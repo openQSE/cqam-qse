@@ -1176,7 +1176,7 @@ default implementation uses the `apply_*` methods and `replace_state`.
 | [Binary Opcode Reference](reference/opcodes.md) | 32-bit word layout, opcode table, bit-field assignments for all encoding formats |
 | [QASM Generation Semantics](reference/qasm.md) | Codegen pipeline, emit modes, kernel circuits |
 | [Instruction Examples](reference/examples.md) | Text-format syntax for every instruction with annotated usage examples |
-| [Printing Reference](reference/printing.md) | `ecall print_str`, `print_hist` and `print_cmpx`: format directives, display modes, output formats |
+| [Printing Reference](reference/printing.md) | The `ecall` procedures: format strings, histogram modes, dumps, `exit`, JSON output |
 | [IBM QPU Backend](reference/IBM_integration.md) | Building against the Qiskit C library, authentication, the execution pipeline, the adaptive shot loop, troubleshooting |
 | [IQM backend setup](cqam-qpu-iqm/README.md) | Running on IQM Radiance through IQM Server |
 | [cqam2qasm](cqam2qasm/README.md) | The OpenQASM 3.0 translator's options and output |
