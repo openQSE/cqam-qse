@@ -106,11 +106,11 @@ fn outputs_count_only_the_registers_printed() {
 
 #[test]
 fn a_string_printed_with_s_owes_the_outcome_it_holds() {
-    // The outcome, as '0' or '1', in a string's cell: %s prints it. The
-    // second call prints a string no outcome wrote.
-    for print in ["print_str", "eprint_str"] {
+    // The outcome, as '0' or '1', in a string's cell: %s (or %#s) prints
+    // it. The second call prints a string no outcome wrote.
+    for (print, s) in [("print_str", "%s"), ("eprint_str", "%s"), ("print_str", "%#s")] {
         let source = format!(
-            ".data\nfmt:\n    .ascii \"%s\\n\"\nbit:\n    .ascii \"?\"\nplain:\n    .ascii \"-\"\n.code\n{}",
+            ".data\nfmt:\n    .ascii \"{s}\\n\"\nbit:\n    .ascii \"?\"\nplain:\n    .ascii \"-\"\n.code\n{}",
             measured(&format!(
                 "ildi r5, 48\niadd r5, r5, r1\nistr r5, @bit\nildi r2, @bit\nildi r0, @fmt\n\
                  ildi r1, @fmt.strlen\necall {print}\nildi r2, @plain\necall {print}"
@@ -119,7 +119,7 @@ fn a_string_printed_with_s_owes_the_outcome_it_holds() {
         let ctx = run(&source);
         assert_eq!(
             ctx.outcome_uses.outputs, 1,
-            "{print}: the first string's cell holds the outcome"
+            "{print} {s}: the first string's cell holds the outcome"
         );
     }
 }

@@ -111,6 +111,7 @@ terminates execution.
 | `%.*b`, `%.*f`, ... | Next two `r` registers, or one and the next of the conversion's file | The precision is the first integer argument's value, 0–99 |
 | `%s`      | Next `r` register | The NUL-terminated string at the CMEM address it holds |
 | `%.Ns`    | Next `r` register | At most N characters of it |
+| `%#s`     | Next `r` register | The string, each byte that is not UTF-8 as `\xNN` |
 | `%e`      | Next `f` register | The float with an exponent: `2.5e-7` |
 | `%g`      | Next `f` register | Fixed point, or with an exponent when that is shorter |
 | `%.Ne`    | Next `f` register | N digits after the mantissa's point: `%.3e` of 2.5e-7 is `2.500e-7` |
@@ -165,6 +166,7 @@ Between the `%` and the precision come flags and a width, as in C: `%[flags][wid
 | `-` | Pads on the right instead: the value aligns left | `%-5d` of 42 is `42   ` |
 | `0` | Pads with zeros after the sign (one number only: not `%c`) | `%05d` of -42 is `-0042`, `%08.3f` of -3.14159 is `-003.142` |
 | `+` | Signs positive numbers and zeros too | `%+.2f` of 2.5 is `+2.50`, of -0.001 is `+0.00` |
+| `#` | The alternate form: `%s` only (see [Strings](#strings)) | `%#s` of the bytes `q`, 0xF1, `b` is `q\xF1b` |
 
 A value wider than its width prints whole.  A complex number pads as a whole, and `+`
 signs its real part.  The width counts characters, not bytes.  In braces the flags and
@@ -215,6 +217,29 @@ An address outside CMEM, a string with no NUL before CMEM's end, a cell that is 
 byte, or bytes that are not UTF-8 return `CqamError::TypeMismatch` and terminate
 execution.  The string's cells count, as the format string's do, toward what the
 call owes a mid-circuit outcome (its measurement tag).
+
+Bytes that are not UTF-8 are a bug in a format string, but not always in what `%s`
+prints: a string decoded from measurements on a noisy QPU can hold any byte.  `%#s`
+prints such a string whole, each byte that is not part of valid UTF-8 as `\xNN`
+(two uppercase hex digits) and the rest as text, as `%s` would:
+
+```
+.data
+fmt:
+    .ascii "Bob read \"%#s\"\n"
+received:
+    .i64 113, 241, 98, 105, 116, 0   # "q", 0xF1 (a flipped bit), "bit", NUL
+.code
+    ildi r2, @received
+    ildi r0, @fmt
+    ildi r1, @fmt.strlen
+    ecall print_str                   # Bob read "q\xF1bit"
+```
+
+A precision counts an escape as one character and never cuts one (`%#.2s` of that
+string is `q\xF1`); a width counts the characters printed.  A cell outside 0–255
+is still an error: it is not a byte.  In braces the `#` comes after the colon, with
+the other flags: `%{r4:#s}`, `%{r4:-#12.3s}`.  No other conversion takes `#`.
 
 ### Naming the Register
 
@@ -376,7 +401,8 @@ for that call.
 **A cell that is not a byte, or bytes that are not UTF-8.** A cell of the string
 outside 0–255 (a program can store anything there), or bytes that do not decode as
 UTF-8, return `CqamError::TypeMismatch` and terminate execution.  `.ascii` strings
-always decode; a string a program builds must hold UTF-8 bytes.
+always decode; a string a program builds must hold UTF-8 bytes, or print with `%#s`,
+which escapes the bytes that are not.
 
 **String outside CMEM.** A negative `r0` or `r1`, or a string running past the
 last cell (2^20 - 1), returns `CqamError::TypeMismatch` and terminates execution; addresses are not

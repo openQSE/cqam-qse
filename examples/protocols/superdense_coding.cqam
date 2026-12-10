@@ -22,9 +22,9 @@
 message:
     .ascii "qubit"
 received:
-    .i64 0, 0, 0, 0, 0
+    .i64 0, 0, 0, 0, 0, 0      # Bob's bytes, and a NUL
 sent_fmt:
-    .ascii "sent \"%s\" with %{r12} bell pairs\nBob read \""
+    .ascii "sent \"%s\" with %{r12} bell pairs\nBob read \"%#s\"\n"
 verdict_fmt:
     .ascii "check: %s\n"
 ok_word:
@@ -84,28 +84,15 @@ no_z:
     ieq r9, r9, r5
     iadd r14, r14, r9
     iinc r13
-    icmpi r13, @received.len
+    icmpi r13, @message.strlen
     jlt character
 
+# A byte Bob misread need not be UTF-8: %#s prints it as \xNN.
     ildi r2, @message
+    ildi r3, @received
     ildi r0, @sent_fmt
     ildi r1, @sent_fmt.strlen
     ecall print_str
-# Bob's bytes one at a time: a misread one need not be UTF-8, which %s
-# requires, and print_char prints any.
-    ildi r13, 0
-show:
-    ildi r9, @received
-    iadd r9, r9, r13
-    ildx r0, r9
-    ecall print_char
-    iinc r13
-    icmpi r13, @received.len
-    jlt show
-    ildi r0, 34                # '"'
-    ecall print_char
-    ildi r0, 10
-    ecall print_char
 
     ieq r9, r14, r13
     ildi r2, @ok_word

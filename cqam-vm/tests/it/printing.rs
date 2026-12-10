@@ -326,6 +326,59 @@ fn s_takes_no_sign_and_no_zeros() {
     }
 }
 
+/// What `fmt` prints with r2 = the address of a string whose cells are
+/// `cells`, then a NUL.
+fn print_cells(fmt: &str, cells: &str) -> Result<String, String> {
+    printed(&format!(
+        ".data\nf:\n    .ascii \"{fmt}\"\nw:\n    .i64 {cells}, 0\n.code\n\
+         ildi r2, @w\nimov r3, r2\nimov r4, r2\nildi r0, @f\nildi r1, @f.strlen\n\
+         ecall print_str\nhalt\n"
+    ))
+}
+
+/// "q", the byte 0xF1 (ñ's code point, but not UTF-8 alone), "bit".
+const NOT_UTF8: &str = "113, 241, 98, 105, 116";
+
+#[test]
+fn s_with_a_hash_escapes_the_bytes_that_are_not_utf8() {
+    assert_eq!(print_cells("%#s", NOT_UTF8).unwrap(), "q\\xF1bit");
+    // The braced form, and a precision: an escape counts as one character
+    // and is never cut. A width counts what prints.
+    assert_eq!(
+        print_cells("%{r2:#s} %#.2s [%-#9s] [%{r4:#.3s}]", NOT_UTF8).unwrap(),
+        "q\\xF1bit q\\xF1 [q\\xF1bit ] [q\\xF1b]"
+    );
+    // Each byte of a sequence cut short: ⟩ is E2 9F A9.
+    assert_eq!(print_cells("%#s", "226, 159, 97").unwrap(), "\\xE2\\x9Fa");
+    // UTF-8 prints as %s prints it.
+    assert_eq!(print_word("%#s", "ψ|0⟩").unwrap(), "ψ|0⟩");
+}
+
+#[test]
+fn s_without_a_hash_refuses_bytes_that_are_not_utf8() {
+    let err = print_cells("%s", NOT_UTF8).unwrap_err();
+    assert!(err.contains("is not UTF-8 from CMEM["), "{err}");
+    assert!(err.contains("%#s prints such bytes as \\xNN"), "{err}");
+}
+
+#[test]
+fn a_cell_that_is_not_a_byte_stops_s_in_both_forms() {
+    for fmt in ["%s", "%#s", "%{r2:#.1s}"] {
+        let err = print_cells(fmt, "113, 300").unwrap_err();
+        assert!(err.contains("holds 300, not a byte of a string"), "{fmt}: {err}");
+    }
+}
+
+#[test]
+fn only_s_takes_a_hash() {
+    for fmt in ["%#d", "%#b", "%#x", "%#f", "%#e", "%#g", "%#c", "%{r2:#d}", "%{f1:#.2}"] {
+        let err = rendered(fmt, |_| {}).unwrap_err();
+        assert!(err.contains("unknown format specifier"), "{fmt}: {err}");
+    }
+    let err = rendered("%#d", |_| {}).unwrap_err();
+    assert!(err.contains("\"%#d\" at byte 0"), "{err}");
+}
+
 #[test]
 fn z_is_c() {
     let text = rendered("%z %.1c %.1z %{z0:z}", |ctx| {
@@ -552,14 +605,14 @@ fn print_array_refuses_what_is_not_an_array() {
 #[test]
 fn a_string_in_shared_memory_prints_as_loads_read_it() {
     // Each thread writes 'b' into the shared string in its atomic turn,
-    // then prints it, as a format string and through %s.
-    let source = ".shared\n.org 100\nbuf:\n    .ascii \"a\"\n.data\nf:\n    .ascii \"[%s]\"\n.code\nhfork\nhatms\n\
-                  ildi r5, 98\nistr r5, @buf\nhatme\nildi r0, @buf\nildi r1, @buf.strlen\n\
-                  ecall print_str\nildi r2, @buf\nildi r0, @f\nildi r1, @f.strlen\necall print_str\n\
-                  hmerge\nhalt\n";
+    // then prints it, as a format string and through %s and %#s.
+    let source = ".shared\n.org 100\nbuf:\n    .ascii \"a\"\n.data\nf:\n    .ascii \"[%s|%#s]\"\n.code\n\
+                  hfork\nhatms\nildi r5, 98\nistr r5, @buf\nhatme\nildi r0, @buf\nildi r1, @buf.strlen\n\
+                  ecall print_str\nildi r2, @buf\nimov r3, r2\nildi r0, @f\nildi r1, @f.strlen\n\
+                  ecall print_str\nhmerge\nhalt\n";
     let (text, result) = printed_by(source, 2);
     result.unwrap();
-    assert_eq!(text, "b[b]b[b]");
+    assert_eq!(text, "b[b|b]b[b|b]");
 }
 
 #[test]

@@ -14,8 +14,9 @@
 //! precision is the fewest digits. A precision `.*` is the next integer
 //! argument's value. `%s` prints the NUL-terminated string at the CMEM
 //! address an integer register holds, to at most its precision's
-//! characters. `%%` is a `%`, and a `%` that ends the string prints as it
-//! is; any other `%` is an error.
+//! characters; `%#s` prints a byte that is not part of valid UTF-8 as
+//! `\xNN` where `%s` stops the program. `%%` is a `%`, and a `%` that ends
+//! the string prints as it is; any other `%` is an error.
 
 use cqam_core::complex::C64;
 use cqam_core::constants::CMEM_SIZE;
@@ -116,14 +117,21 @@ impl Conv {
     fn pads_with_zeros(self) -> bool {
         !matches!(self, Conv::Cmpx(_) | Conv::Str)
     }
+
+    /// Whether it has an alternate form, for `#`: `%#s` escapes the bytes
+    /// that are not UTF-8.
+    fn has_alternate_form(self) -> bool {
+        self == Conv::Str
+    }
 }
 
-/// A specifier's flags: `-`, `+` and `0`.
+/// A specifier's flags: `-`, `+`, `0` and `#`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Flags {
     left: bool,
     plus: bool,
     zero: bool,
+    alternate: bool,
 }
 
 /// A precision: digits written in the string, or `.*`, an integer
@@ -204,8 +212,16 @@ fn string_extent(ctx: &ExecutionContext, addr: i64) -> Option<(u32, u32)> {
     Some((start, nul - start + 1))
 }
 
-/// The NUL-terminated UTF-8 string `%s` prints from CMEM address `addr`.
-fn string_at(ctx: &ExecutionContext, addr: i64) -> Result<String, CqamError> {
+/// The NUL-terminated string `%s` prints from CMEM address `addr`, to at
+/// most `most` characters. With `escape` (`%#s`) a byte that is not
+/// part of valid UTF-8 is a character of its own, `\xNN`; without, it is an
+/// error.
+fn string_at(
+    ctx: &ExecutionContext,
+    addr: i64,
+    escape: bool,
+    most: Option<usize>,
+) -> Result<String, CqamError> {
     let error = |detail: String| CqamError::TypeMismatch {
         instruction: "ECALL PRINT_STR".to_string(),
         detail,
@@ -222,10 +238,29 @@ fn string_at(ctx: &ExecutionContext, addr: i64) -> Result<String, CqamError> {
                 .map_err(|_| error(format!("CMEM[{}] holds {}, not a byte of a string", a, cell)))
         })
         .collect::<Result<Vec<u8>, _>>()?;
-    String::from_utf8(bytes).map_err(|e| {
-        let at = addr + e.utf8_error().valid_up_to() as i64;
-        error(format!("the %s string at {} is not UTF-8 from CMEM[{}]", addr, at))
-    })
+    let most = most.unwrap_or(usize::MAX);
+    if !escape {
+        let text = String::from_utf8(bytes).map_err(|e| {
+            let at = addr + e.utf8_error().valid_up_to() as i64;
+            error(format!(
+                "the %s string at {} is not UTF-8 from CMEM[{}] (%#s prints such bytes as \\xNN)",
+                addr, at
+            ))
+        })?;
+        return Ok(text.chars().take(most).collect());
+    }
+    let mut text = String::new();
+    let characters = bytes.utf8_chunks().flat_map(|chunk| {
+        let valid = chunk.valid().chars().map(Ok);
+        valid.chain(chunk.invalid().iter().map(|&b| Err(b)))
+    });
+    for character in characters.take(most) {
+        match character {
+            Ok(c) => text.push(c),
+            Err(b) => text.push_str(&format!("\\x{:02X}", b)),
+        }
+    }
+    Ok(text)
 }
 
 /// What `spec` prints in `ctx`.
@@ -240,11 +275,8 @@ fn value(ctx: &ExecutionContext, spec: Spec) -> Result<String, CqamError> {
     Ok(match spec.conv {
         Conv::Int => ctx.iregs.get(spec.reg).map_err(past_the_end)?.to_string(),
         Conv::Str => {
-            let text = string_at(ctx, ctx.iregs.get(spec.reg).map_err(past_the_end)?)?;
-            match precision {
-                Some(most) => text.chars().take(most).collect(),
-                None => text,
-            }
+            let addr = ctx.iregs.get(spec.reg).map_err(past_the_end)?;
+            string_at(ctx, addr, spec.flags.alternate, precision)?
         }
         Conv::Bin | Conv::Hex => {
             // An integer's 64 bits, two's complement for a negative one.
@@ -410,6 +442,7 @@ impl Scan<'_> {
                 Some(b'-') => flags.left = true,
                 Some(b'+') => flags.plus = true,
                 Some(b'0') => flags.zero = true,
+                Some(b'#') => flags.alternate = true,
                 _ => break,
             }
             self.pos += 1;
@@ -466,7 +499,8 @@ fn valid(spec: Spec) -> Option<Spec> {
     let precision = spec.precision.is_none() || conv.takes_precision();
     let plus = !spec.flags.plus || conv.signed();
     let zero = !spec.flags.zero || conv.pads_with_zeros();
-    (precision && plus && zero).then_some(spec)
+    let alternate = !spec.flags.alternate || conv.has_alternate_form();
+    (precision && plus && zero && alternate).then_some(spec)
 }
 
 /// The error for the bad specifier at byte `at` of `fmt`: shown as `%` and
@@ -479,7 +513,7 @@ fn unknown_specifier(fmt: &[u8], at: usize) -> CqamError {
     };
     let shown = if rest.starts_with('{') {
         upto(rest.find('}'), 12)
-    } else if rest.starts_with(|c: char| "-+.*".contains(c) || c.is_ascii_digit()) {
+    } else if rest.starts_with(|c: char| "-+#.*".contains(c) || c.is_ascii_digit()) {
         upto(rest.find(|c: char| c.is_ascii_alphabetic()), 8)
     } else {
         rest.chars().take(1).collect()
