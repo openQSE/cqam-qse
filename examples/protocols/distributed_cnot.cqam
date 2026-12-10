@@ -1,0 +1,356 @@
+# examples/protocols/distributed_cnot.cqam
+# Two QPUs joined by a link of Bell pairs: a CNOT across them costs a
+# pair, unless the controller knows the control is in a basis state.
+#
+# QPU A holds data qubits 0 and 1, QPU B qubits 2 and 3; qubits 4 and 5
+# are the ends of the link, one on each side. A CNOT within a QPU is a
+# gate. A CNOT across is teleported (Eisert, Jacobs, Papadopoulos and
+# Plenio, 2000) with one Bell pair: CNOT from the control onto its side's
+# end, that end measured (m1) and X^m1 on the far end, CNOT from the far
+# end onto the target, the far end measured in the X basis (m2) and
+# Z^m2 on the control: two outcomes, two corrections, each an exact mask
+# (qflip, qphase). The ends are reset for the next pair.
+#
+# A CNOT whose control is in a basis state needs no pair: if 0 it does
+# nothing, if 1 it is an X on the target, a classical bit away. The
+# program runs one circuit of 10 gates, 4 of them CNOTs across, three
+# ways:
+#   every pair: each CNOT across teleported;
+#   tracked: the controller's structure tracking (qinfo known and values,
+#     from the program alone) says when the control is in a basis state;
+#     it knows a prepared |0> but forgets a qubit under H, even when a
+#     second H brings it back to |0>;
+#   exact: the state itself says (the circuit so far run again on a
+#     spare register, and P(control = 1) read: what only a simulator
+#     knows). Under noise no qubit is exactly in a basis state, so within
+#     0.1 of 0 or 1 counts as one; a superposition reads near 1/2.
+# Each run then undoes the circuit gate by gate and reads P(0..0): the
+# fidelity with the circuit's state.
+#
+# The check: the exact controller spends no more pairs than the tracked
+# one, which spends no more than every pair (1, 3 and 4 here), and each
+# run's fidelity is within 0.05 of the best and above 1/2 (1 without
+# noise). Under --noise superconducting the fewer gates, the better.
+#
+# qubits: 6 (fixed); runs on: simulator
+# expect: every pair: Bell pairs 4, CNOTs skipped 0, as a local X 0; F 1.0000
+# expect: tracked:    Bell pairs 3, CNOTs skipped 1, as a local X 0; F 1.0000
+# expect: exact:      Bell pairs 1, CNOTs skipped 2, as a local X 1; F 1.0000
+# expect: check: ok
+# also: --noise superconducting
+# also: --backend mock --qpu-device dynamic
+#! qubits 6
+
+.equ gates, 10
+.equ cbit, 4096                 # qubit c's bit of each basis state
+
+.data
+circuit:                        # op (0 H, 1 X, 2 CNOT), a, b
+    .i64 2, 2, 0                # across, control |0>, known to the tracker
+    .i64 0, 0, 0
+    .i64 2, 0, 2                # across, control in superposition
+    .i64 0, 1, 0
+    .i64 0, 1, 0                # qubit 1 back to |0>, unknown to the tracker
+    .i64 2, 1, 3                # across, control |0>
+    .i64 1, 1, 0
+    .i64 2, 1, 3                # across, control |1>
+    .i64 2, 0, 1                # within A
+    .i64 2, 3, 2                # within B
+bits:                           # qubit q's mask
+    .i64 1, 2, 4, 8, 16, 32
+place:                          # qubit q's place in a basis state's index
+    .i64 32, 16, 8, 4, 2, 1
+basis_tolerance:                # a basis state up to the noise
+    .f64 0.1
+f_tolerance:
+    .f64 0.05
+half:
+    .f64 0.5
+every_fmt:
+    .ascii "every pair: Bell pairs %d, CNOTs skipped %d, as a local X %d; F %.4f\n"
+tracked_fmt:
+    .ascii "tracked:    Bell pairs %d, CNOTs skipped %d, as a local X %d; F %.4f\n"
+exact_fmt:
+    .ascii "exact:      Bell pairs %d, CNOTs skipped %d, as a local X %d; F %.4f\n"
+ok_msg:
+    .ascii "check: ok\n"
+fail_msg:
+    .ascii "check: failed\n"
+scratch_i:
+    .i64 0
+spent:                          # pairs and fidelity of each controller
+    .i64 0, 0, 0
+fidelity:
+    .f64 0, 0, 0
+
+.code
+    setiv quantum_error, mixed
+    ildi r15, 0                # checks failed
+    ildi r14, 0                # the controller: every, tracked, exact
+controller:
+    qprep q0, zero
+    ildi r12, 0                # pairs
+    ildi r11, 0                # skipped
+    ildi r10, 0                # local X
+    ildi r13, 0                # the gate
+gate:
+    call strategic
+    iinc r13
+    icmpi r13, @gates
+    jlt gate
+    call undo                  # f1 = F
+    ildi r9, @spent
+    iadd r9, r9, r14
+    istrx r12, r9
+    ildi r9, @fidelity
+    iadd r9, r9, r14
+    fstrx f1, r9
+    imov r2, r12
+    imov r3, r11
+    imov r4, r10
+    icmpi r14, 1
+    jlt print_every
+    jeq print_tracked
+    ildi r0, @exact_fmt
+    ildi r1, @exact_fmt.strlen
+    jmp print_row
+print_every:
+    ildi r0, @every_fmt
+    ildi r1, @every_fmt.strlen
+    jmp print_row
+print_tracked:
+    ildi r0, @tracked_fmt
+    ildi r1, @tracked_fmt.strlen
+print_row:
+    ecall print_str
+    iinc r14
+    icmpi r14, 3
+    jlt controller
+
+    ildi r9, @spent            # exact <= tracked <= every
+    ildx r1, r9
+    iinc r9
+    ildx r2, r9
+    iinc r9
+    ildx r3, r9
+    igt r8, r2, r1
+    iadd r15, r15, r8
+    igt r8, r3, r2
+    iadd r15, r15, r8
+    ildi r9, @fidelity         # the best F
+    fldx f1, r9
+    iinc r9
+    fldx f2, r9
+    iinc r9
+    fldx f3, r9
+    fmov f4, f1
+    fgt r8, f2, f4
+    jif r8, best2
+    jmp best3
+best2:
+    fmov f4, f2
+best3:
+    fgt r8, f3, f4
+    jif r8, best_is3
+    jmp judge
+best_is3:
+    fmov f4, f3
+judge:
+    fldm f5, @f_tolerance
+    fsub f6, f4, f5
+    fldm f7, @half
+    ildi r9, @fidelity
+    ildi r7, 0
+judge_one:
+    fldx f1, r9
+    flt r8, f1, f6
+    iadd r15, r15, r8
+    flt r8, f1, f7
+    iadd r15, r15, r8
+    iinc r9
+    iinc r7
+    icmpi r7, 3
+    jlt judge_one
+
+    ildi r9, 0
+    ieq r9, r15, r9
+    ildi r0, @ok_msg
+    ildi r1, @ok_msg.strlen
+    jif r9, done
+    ildi r0, @fail_msg
+    ildi r1, @fail_msg.strlen
+done:
+    ecall print_str
+    halt
+
+# load: gate r3 of the circuit: op r4, qubits r1 and r2.
+load:
+    ildi r9, @circuit
+    iadd r9, r9, r3
+    iadd r9, r9, r3
+    iadd r9, r9, r3
+    ildx r4, r9
+    iinc r9
+    ildx r1, r9
+    iinc r9
+    ildx r2, r9
+    ret
+
+# direct: gate r3 on q0 as written.
+direct:
+    call load
+    ildi r9, @bits
+    iadd r9, r9, r1
+    ildx r5, r9                # qubit r1's mask
+    icmpi r4, 1
+    jlt direct_h
+    jeq direct_x
+    qcnot q0, q0, r1, r2
+    ret
+direct_h:
+    qhadm q0, q0, r5
+    ret
+direct_x:
+    qflip q0, q0, r5
+    ret
+
+# strategic: gate r13 on q0 by the controller r14.
+strategic:
+    imov r3, r13
+    call load
+    icmpi r4, 2
+    jlt as_written
+    ildi r6, 2                 # qubits below 2 on A
+    ilt r5, r1, r6
+    ilt r7, r2, r6
+    ieq r5, r5, r7
+    jif r5, as_written         # within a QPU
+    icmpi r14, 1
+    jlt teleported
+    jeq tracked
+    call exact_p1              # f2 = P(control = 1)
+    imov r3, r13
+    call load
+    fldm f3, @basis_tolerance
+    flt r5, f2, f3
+    jif r5, skipped
+    fldi f4, 1
+    fsub f4, f4, f2
+    flt r5, f4, f3
+    jif r5, local_x
+    jmp teleported
+tracked:
+    ildi r9, @bits
+    iadd r9, r9, r1
+    ildx r5, r9                # the control's mask
+    qinfo r7, q0, known, r1
+    iand r7, r7, r5
+    jif r7, tracked_known
+    jmp teleported
+tracked_known:
+    qinfo r7, q0, values, r1
+    iand r7, r7, r5
+    jif r7, local_x
+skipped:
+    iinc r11
+    ret
+local_x:
+    iinc r10
+    ildi r9, @bits
+    iadd r9, r9, r2
+    ildx r5, r9
+    qflip q0, q0, r5
+    ret
+as_written:
+    imov r3, r13
+    call direct
+    ret
+teleported:
+    iinc r12
+    ildi r5, 4                 # the link's ends: 4 on the control's side, 5 on the target's
+    ildi r6, 5
+    ildi r7, 16
+    qhadm q0, q0, r7
+    qcnot q0, q0, r5, r6       # the pair
+    qcnot q0, q0, r1, r5
+    qmeas r8, q0, r5           # m1
+    ishl r8, r8, 5
+    qflip q0, q0, r8           # X^m1 on the far end
+    qcnot q0, q0, r6, r2
+    ildi r7, 32
+    qhadm q0, q0, r7
+    qmeas r8, q0, r6           # m2
+    icmpi r1, 1
+    jlt z_on_0
+    jeq z_on_1
+    icmpi r1, 2
+    jeq z_on_2
+    ishl r8, r8, 3
+    jmp z_correct
+z_on_2:
+    ishl r8, r8, 2
+    jmp z_correct
+z_on_1:
+    ishl r8, r8, 1
+z_on_0:
+z_correct:
+    qphase q0, q0, r8          # Z^m2 on the control
+    qreset q0, q0, r5
+    qreset q0, q0, r6
+    ret
+
+# exact_p1: f2 = P(qubit r1 = 1) before gate r13, from the circuit so far
+# run again on a spare register (q0's state waits in q1).
+exact_p1:
+    ildi r9, @place
+    iadd r9, r9, r1
+    ildx r6, r9                # the control's place in an index
+    ildi r9, 0
+cbit_k:
+    idiv r7, r9, r6
+    ildi r8, 2
+    imod r7, r7, r8
+    cvtif f4, r7
+    ildi r8, @cbit
+    iadd r8, r8, r9
+    fstrx f4, r8
+    iinc r9
+    icmpi r9, 64
+    jlt cbit_k
+    qprep q1, zero
+    qxch q0, q1
+    ildi r3, 0
+again:
+    icmp r3, r13
+    jge rerun_done
+    istr r3, @scratch_i
+    call direct
+    ildm r3, @scratch_i
+    iinc r3
+    jmp again
+rerun_done:
+    qobserve h1, q0
+    ildi r2, @cbit
+    hreduce expct, h1, f2
+    qprep q0, zero
+    qxch q0, q1
+    ret
+
+# undo: the circuit's gates in reverse on q0 (each its own inverse);
+# f1 = P(0..0).
+undo:
+    ildi r3, @gates
+undo_gate:
+    idec r3
+    istr r3, @scratch_i
+    call direct
+    ildm r3, @scratch_i
+    jnz undo_gate
+    ildi r5, 0
+    qobserve h0, q0, prob, r5
+    hreduce realp, h0, f1
+    ret
+
+# mixed: under noise the states are mixed; the runs read on.
+mixed:
+    reti
