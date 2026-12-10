@@ -239,6 +239,7 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
     if let Some(shots) = config.shots {
         let mut ctx = build_context(program, config, metadata, data, shared)?;
         let mut fork_mgr = ForkManager::new();
+        let mut uses = CacheStats::default();
 
         let stop = run_with_shots(
             &mut ctx,
@@ -247,15 +248,25 @@ fn run_sim_with_backend<B: QuantumBackend + Clone + Send + 'static>(
             shots,
             run.seed,
             run.trajectory_noise,
+            !config.no_cache,
+            &mut uses,
         )?;
         backend.flush()?;
         ctx.hregs_to_host()?;
+        let checkpoints = CacheUse {
+            name: "section checkpoints",
+            stats: uses,
+            detail: Some(
+                "a hit is a shot replayed from its section's first stochastic instruction"
+                    .to_string(),
+            ),
+        };
         return Ok(RunResult {
             ctx,
             shots: Some(shots),
             stop,
             notes: Vec::new(),
-            caches: Vec::new(),
+            caches: vec![checkpoints],
         });
     }
 
@@ -779,6 +790,25 @@ fn record_outcomes(accumulators: &mut [BTreeMap<u64, u32>; 8], outcomes: [Option
     }
 }
 
+/// Seed `backend`'s stream for shot `shot_idx` of `section`: every shot
+/// has its own.
+fn seed_shot<B: QuantumBackend>(backend: &mut B, shot_idx: u32, section: Section) {
+    backend.set_rng_seed(derive_seed(
+        section.base_seed,
+        section.index,
+        shot_idx as u64,
+        STREAM_BACKEND,
+    ));
+}
+
+/// How a replay ended.
+enum Replayed {
+    /// The section ended (`None`), or the run stopped.
+    Ended(Option<EarlyStop>),
+    /// It paused just before the section's first stochastic instruction.
+    Paused,
+}
+
 /// Replay a quantum section as shot `shot_idx`, from `ctx` (the section's
 /// snapshot) until QF goes false, with the shot's own backend stream.
 ///
@@ -791,16 +821,41 @@ fn replay_section<B: QuantumBackend + Clone + Send + 'static>(
     shot_idx: u32,
     section: Section,
 ) -> Result<Option<EarlyStop>, CqamError> {
+    seed_shot(backend, shot_idx, section);
+    finish_replay(ctx, backend, shot_idx, section)
+}
+
+/// Run shot `shot_idx`'s replay on from `ctx`, its backend already seeded
+/// for it, until the section ends ([`replay_section`]).
+fn finish_replay<B: QuantumBackend + Clone + Send + 'static>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    shot_idx: u32,
+    section: Section,
+) -> Result<Option<EarlyStop>, CqamError> {
+    match continue_replay(ctx, backend, shot_idx, section, false)? {
+        Replayed::Ended(stop) => Ok(stop),
+        Replayed::Paused => unreachable!("a replay pauses only when asked to"),
+    }
+}
+
+/// Run shot `shot_idx`'s replay on from `ctx`, its backend already seeded
+/// for it, until the section ends; or, if `pause`, until just before the
+/// section's first stochastic instruction ([`is_stochastic`]), unless the
+/// shot forked threads by then (a checkpoint holds thread 0 alone).
+fn continue_replay<B: QuantumBackend + Clone + Send + 'static>(
+    ctx: &mut ExecutionContext,
+    backend: &mut B,
+    shot_idx: u32,
+    section: Section,
+    pause: bool,
+) -> Result<Replayed, CqamError> {
     let shots = section.shots;
-    backend.set_rng_seed(derive_seed(
-        section.base_seed,
-        section.index,
-        shot_idx as u64,
-        STREAM_BACKEND,
-    ));
     let mut fork_mgr = ForkManager::new();
     let program = Arc::clone(&ctx.program);
-    let halted = |pc, trap| Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap });
+    let halted =
+        |pc, trap| Replayed::Ended(Some(EarlyStop::ShotHalted { shot: shot_idx, shots, pc, trap }));
+    let mut forked = false;
     loop {
         // An ECALL the thread could execute is skipped, without a cycle;
         // but `exit` ends the shot, as HALT would.
@@ -810,39 +865,80 @@ fn replay_section<B: QuantumBackend + Clone + Send + 'static>(
             ctx.pc += 1;
             continue;
         }
+        if pause && !forked && step::cannot_step(ctx).is_none() && is_stochastic(&program[ctx.pc]) {
+            return Ok(Replayed::Paused);
+        }
+        forked |= matches!(program.get(ctx.pc), Some(Instruction::HFork));
         let qf_pre = ctx.psw.qf;
         let pc = ctx.pc;
         match step::step(ctx, &program, &mut fork_mgr, backend)? {
             // The section ends when QF goes from true to false.
             StepOutcome::Ran | StepOutcome::Merged => {
                 if qf_pre && !ctx.psw.qf {
-                    return Ok(None);
+                    return Ok(Replayed::Ended(None));
                 }
             }
             StepOutcome::Halted { trap } => return Ok(halted(pc, trap)),
             StepOutcome::End => return Ok(halted(ctx.pc, None)),
             StepOutcome::CycleLimit { limit } => {
-                return Ok(Some(out_of_cycles(ctx, limit, Some(shot_idx))));
+                return Ok(Replayed::Ended(Some(out_of_cycles(ctx, limit, Some(shot_idx)))));
             }
         }
     }
 }
 
+/// The state every replay of a random section reaches just before its
+/// first stochastic instruction. Nothing before that instruction draws
+/// from the backend's stream: every draw is a stochastic instruction
+/// ([`is_stochastic`]), and trajectory noise, which draws at any gate,
+/// rules a checkpoint out. Every shot reaches the same state there, then,
+/// its stream aside, which it reseeds. Shots replayed from here skip the
+/// section's deterministic prefix.
+struct Checkpoint<B> {
+    ctx: ExecutionContext,
+    backend: B,
+}
+
+/// The checkpoint of `section`, which began at `snap`, taken in shot 1's
+/// replay on copies; `None` if the replay ended, stopped or failed before
+/// a stochastic instruction, or forked threads first.
+fn take_checkpoint<B: QuantumBackend + Clone + Send + 'static>(
+    snap: &ExecutionContext,
+    backend: &B,
+    section: Section,
+) -> Option<Checkpoint<B>> {
+    let mut ctx = snap.clone();
+    let mut backend = backend.clone();
+    seed_shot(&mut backend, 1, section);
+    match continue_replay(&mut ctx, &mut backend, 1, section, true) {
+        Ok(Replayed::Paused) => Some(Checkpoint { ctx, backend }),
+        _ => None,
+    }
+}
+
 /// Replay shots in parallel, each worker on its own copies of the snapshot
-/// and the backend. Every shot has its own streams, so a shot's outcomes do
-/// not depend on where it runs. Per shot, in order: its outcomes, or `None`
-/// if it stopped or failed (a worker runs no shots after that one; a
-/// sequential replay reproduces how it ended).
+/// and the backend, or of the checkpoint's (then every shot starts from a
+/// copy of them: a shot changes the states the checkpoint holds). Every
+/// shot has its own streams, so a shot's outcomes do not depend on where
+/// it runs. Per shot, in order: its outcomes, or `None` if it stopped or
+/// failed (a worker runs no shots after that one; a sequential replay
+/// reproduces how it ended).
 fn replay_in_parallel<B: QuantumBackend + Clone + Send + 'static>(
     snapshot: &ExecutionContext,
     backend: &B,
+    checkpoint: Option<&Checkpoint<B>>,
     shots: std::ops::Range<u32>,
     section: Section,
 ) -> Vec<(u32, Option<[Option<u64>; 8]>)> {
     use rayon::prelude::*;
     let workers = rayon::current_num_threads().min(shots.len()).max(1);
+    let (start, start_backend) = match checkpoint {
+        Some(point) => (&point.ctx, &point.backend),
+        None => (snapshot, backend),
+    };
+    let from_checkpoint = checkpoint.is_some();
     let copies: Vec<(ExecutionContext, B)> =
-        (0..workers).map(|_| (snapshot.clone(), backend.clone())).collect();
+        (0..workers).map(|_| (start.clone(), start_backend.clone())).collect();
     let mut results: Vec<(u32, Option<[Option<u64>; 8]>)> = copies
         .into_par_iter()
         .enumerate()
@@ -850,7 +946,14 @@ fn replay_in_parallel<B: QuantumBackend + Clone + Send + 'static>(
             let mut out = Vec::new();
             for shot_idx in shots.clone().skip(worker).step_by(workers) {
                 let mut ctx = snap.clone();
-                let outcomes = match replay_section(&mut ctx, &mut backend, shot_idx, section) {
+                let replayed = if from_checkpoint {
+                    let mut backend = backend.clone();
+                    seed_shot(&mut backend, shot_idx, section);
+                    finish_replay(&mut ctx, &mut backend, shot_idx, section)
+                } else {
+                    replay_section(&mut ctx, &mut backend, shot_idx, section)
+                };
+                let outcomes = match replayed {
                     Ok(None) => {
                         shot_outcomes(&ctx, section.base_seed, section.index, shot_idx as u64).ok()
                     }
@@ -881,7 +984,11 @@ fn replay_in_parallel<B: QuantumBackend + Clone + Send + 'static>(
 ///   - Slow path (random section: QMEAS, QRESET or a sampled QOBSERVE in it,
 ///     or trajectory noise): replay the section N-1 more times from a
 ///     snapshot and accumulate a histogram of the shots' outcomes
-///     ([`replay_random_section`]).
+///     ([`replay_random_section`]). With `checkpoints` (and no trajectory
+///     noise), most shots replay from the section's first stochastic
+///     instruction instead ([`Checkpoint`]); `uses` counts the shots that
+///     did (hits) and those replayed from the section's start (misses).
+#[allow(clippy::too_many_arguments)]
 fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
@@ -889,6 +996,8 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
     shots: u32,
     base_seed: u64,
     trajectory_noise: bool,
+    checkpoints: bool,
+    uses: &mut CacheStats,
 ) -> Result<Option<EarlyStop>, CqamError> {
     let mut section_index: u64 = 0;
     // The state the current quantum section began from, while in one.
@@ -930,7 +1039,10 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
         {
             let section = Section { base_seed, index: section_index, shots };
             if section_random {
-                if let Some(stop) = replay_random_section(ctx, backend, &snap, section)? {
+                let checkpoint = checkpoints && !trajectory_noise;
+                if let Some(stop) =
+                    replay_random_section(ctx, backend, &snap, section, checkpoint, uses)?
+                {
                     return Ok(Some(stop));
                 }
             } else {
@@ -951,11 +1063,19 @@ fn run_with_shots<B: QuantumBackend + Clone + Send + 'static>(
 /// began from. The state is then the first run's, with each H register
 /// that gave the shots outcomes holding their histogram. If a replay
 /// stops the run, the state is that replay's, and its stop is returned.
+///
+/// With `checkpoint`, the parallel shots replay from the section's
+/// [`Checkpoint`] if one can be taken; the shots replayed here, on the
+/// backend itself, still replay from `snap`, so the run ends in the state
+/// it would without one. `uses` counts the shots replayed from the
+/// checkpoint (hits) and from `snap` (misses).
 fn replay_random_section<B: QuantumBackend + Clone + Send + 'static>(
     ctx: &mut ExecutionContext,
     backend: &mut B,
     snap: &ExecutionContext,
     section: Section,
+    checkpoint: bool,
+    uses: &mut CacheStats,
 ) -> Result<Option<EarlyStop>, CqamError> {
     let Section { base_seed, index, shots } = section;
     let first_run = ctx.clone();
@@ -965,8 +1085,18 @@ fn replay_random_section<B: QuantumBackend + Clone + Send + 'static>(
     // on the backend itself and leaves its stream where a sequential replay
     // would: the next section's first run continues it.
     let last = shots.saturating_sub(1);
-    let parallel =
-        if last > 1 { replay_in_parallel(snap, backend, 1..last, section) } else { vec![] };
+    let point = if checkpoint && last > 1 { take_checkpoint(snap, backend, section) } else { None };
+    let parallel = if last > 1 {
+        replay_in_parallel(snap, backend, point.as_ref(), 1..last, section)
+    } else {
+        vec![]
+    };
+    let replayed = parallel.len() as u64;
+    if point.is_some() {
+        uses.hits += replayed;
+    } else {
+        uses.misses += replayed;
+    }
     let mut start = last;
     for (shot_idx, outcomes) in parallel {
         match outcomes {
@@ -982,6 +1112,7 @@ fn replay_random_section<B: QuantumBackend + Clone + Send + 'static>(
     // sequential replay would.
     for shot_idx in start.max(1)..shots {
         *ctx = snap.clone();
+        uses.misses += 1;
         if let Some(stop) = replay_section(ctx, backend, shot_idx, section)? {
             return Ok(Some(stop));
         }

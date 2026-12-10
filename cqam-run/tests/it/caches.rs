@@ -70,3 +70,54 @@ fn no_cache_compiles_anew_with_the_same_output() {
     );
     assert_eq!(cached, uncached);
 }
+
+/// A random section: a deterministic prefix, then qubit 0 measured
+/// mid-circuit, then the register observed.
+const RANDOM_SECTION: &str = "\
+    ildi r1, 3
+    ildi r3, 1
+    fldi f1, 1
+    qprep q0, zero
+    qhadm q0, q0, r1
+    qrot q0, q0, r3, y, f1
+    ildi r4, 0
+    qmeas r5, q0, r4
+    qobserve h0, q0
+    ildi r0, 0
+    ildi r1, 0
+    ecall print_hist
+    halt
+";
+
+/// In shot mode, a random section's shots replay from its first
+/// stochastic instruction, all but the last; with `--no-cache` from the
+/// section's start, with the same output.
+#[test]
+fn shots_replay_from_a_checkpoint_with_the_same_output() {
+    let args = ["--seed", "3", "--shots", "300", "--verbose"];
+    let (status, cached, stderr) = run(RANDOM_SECTION, &args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stderr.contains("Cache of section checkpoints: 298 hits, 1 miss, 0 evictions"),
+        "{stderr}"
+    );
+    let (status, uncached, stderr) = run(RANDOM_SECTION, &[&args[..], &["--no-cache"]].concat());
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(
+        stderr.contains("Cache of section checkpoints (off: --no-cache): 0 hits, 299 misses"),
+        "{stderr}"
+    );
+    assert_eq!(cached, uncached);
+    assert!(cached.matches(" : ").count() > 1, "several outcomes: {cached}");
+}
+
+/// Trajectory noise draws at any gate, so a section's shots replay from
+/// its start.
+#[test]
+fn trajectory_noise_takes_no_checkpoint() {
+    let args = ["--seed", "3", "--shots", "50", "--verbose", "--noise", "superconducting"];
+    let args = [&args[..], &["--noise-method", "trajectory"]].concat();
+    let (status, _, stderr) = run(RANDOM_SECTION, &args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert!(stderr.contains("Cache of section checkpoints: 0 hits, 49 misses"), "{stderr}");
+}

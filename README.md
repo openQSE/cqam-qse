@@ -456,7 +456,10 @@ in it, and every section under the trajectory noise method. Each shot replays
 such a section from where it started. Every shot draws its own measurement
 outcomes and noise from a seed derived from `rng_seed`, the section and the
 shot number, so shots are independent of each other and a seeded run is
-reproducible.
+reproducible. Nothing random happens before the section's first random
+instruction (without trajectory noise), so most shots replay from there: the
+state every shot reaches is kept the first time (`--no-cache` replays every
+shot from the start, with the same results).
 
 ### Parallel regions
 

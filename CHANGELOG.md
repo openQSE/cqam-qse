@@ -14,6 +14,17 @@ change here; a patch release (0.x.y) changes none of them.
   cache's hits, misses and evictions and the time compiling took, and the
   mock QPU's.
 
+### Simulation
+
+- In shot mode, a random section's shots replay from its first random
+  instruction (`qmeas`, `qmeasp`, `qreset` or a sampled `qobserve`)
+  instead of from its start. Nothing before that instruction draws a random
+  number, so every shot reaches the same state there, which is kept the
+  first time; each shot then draws its own outcomes, as before. Sections
+  under trajectory noise, which draws at every gate, replay from their
+  start. A 12-qubit section with a 200-round prefix took 42 s at 2000
+  shots, and takes 0.4 s; all 66 examples give the same output either way.
+
 ### QPU
 
 - The mock QPU keeps the outcome distribution of each circuit (and dynamic
