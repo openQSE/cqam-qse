@@ -32,6 +32,16 @@ fn run_args(source: &str) -> Vec<String> {
         .collect()
 }
 
+/// A profile path in a program's arguments starts at the repository root;
+/// a profile's name is itself.
+fn from_root(value: &str) -> String {
+    if value.ends_with(".toml") {
+        format!("{}/../{}", env!("CARGO_MANIFEST_DIR"), value)
+    } else {
+        value.to_string()
+    }
+}
+
 /// Run `path` to its end in the debugger, as cqam-run does with
 /// `--seed 1` and the program's arguments (`--noise`, `--noise-method`,
 /// `--monitor` and `--calibration`, each with its value); what it
@@ -42,7 +52,7 @@ fn debug_run(path: &Path) -> Result<String, String> {
     let mut config = SimConfig { rng_seed: Some(1), ..SimConfig::default() };
     for pair in run_args(&source).chunks(2) {
         match pair {
-            [flag, value] if flag == "--noise" => config.noise_model = Some(value.clone()),
+            [flag, value] if flag == "--noise" => config.noise_model = Some(from_root(value)),
             [flag, value] if flag == "--noise-method" => config.noise_method = Some(value.clone()),
             [flag, value] if flag == "--calibration" => config.calibration = Some(value.clone()),
             [flag, value] if flag == "--monitor" => {

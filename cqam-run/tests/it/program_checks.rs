@@ -54,9 +54,11 @@ pub fn programs(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// The standard output of cqam-run on `path` with `--seed 1` and `args`,
-/// or why the run failed.
+/// or why the run failed. It runs in the repository root, where a
+/// program's profile paths (`--noise examples/noise_profiles/...`) start.
 fn run(path: &Path, args: &[String]) -> Result<String, String> {
     let out = Command::new(env!("CARGO_BIN_EXE_cqam-run"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
         .arg(path)
         .args(["--seed", "1"])
         .args(args)
