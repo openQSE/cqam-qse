@@ -17,11 +17,30 @@ The full set of `ecall` procedure IDs is:
 |  1 | `print_float` | Print `f0` in Rust's `{}` form, with newline           |
 |  2 | `print_str`   | Print a formatted string from CMEM                  |
 |  3 | `print_char`  | Print the Unicode character `r0` (no newline); one that is not an error |
-|  4 | `dump_regs`   | Dump the non-zero R and F registers to stderr (debug) |
+|  4 | `dump_regs`   | Dump the registers and flags in use to stderr (debug) |
 |  5 | `print_hist`  | Display the contents of an H register               |
 |  6 | `print_cmpx`  | Print Z[r0] as a complex number in `a + ib` form    |
 |  7 | `exit`        | End the program as `halt` does, with exit status `r0` (0–255) |
 |  8 | `eprint_str`  | `print_str`, to stderr                              |
+
+`ecall dump_regs` writes to stderr a line for each non-zero R, F and Z register, each
+non-empty H register (its kind and size), and the flags set.  A value that depends on
+a mid-circuit outcome names the cycle of the latest one, as the measurement tags
+count them, and says when the backend cannot feed that outcome back:
+
+```
+  R 2 = 5
+  R 4 = 1 (outcome of cycle 10)
+  R 9 = 1
+  F 1 = 1
+  Z 0 = 1 + i0
+  H 0 = dist, 1 outcome
+  H 1 = dist, 1 outcome
+  flags: ZF (outcome of cycle 10), DF, CF
+```
+
+Here `r4` is a qubit measured at cycle 10, and `isub r5, r4, r9` set ZF from it.
+Its values are an output: like a print, it needs the outcomes they hold.
 
 `ecall exit` ends the thread that calls it, as `halt` does, and sets its exit status;
 `r0` outside 0–255 is an error.  `cqam-run` prints its reports, then exits with the

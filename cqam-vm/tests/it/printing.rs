@@ -438,3 +438,34 @@ fn eprint_str_s_errors_name_it() {
     let err = printed(source).unwrap_err();
     assert!(err.contains("EPRINT_STR") && err.contains("unknown format specifier"), "{err}");
 }
+
+/// What `source` wrote to stderr.
+fn stderr_of(source: &str) -> String {
+    let parsed = parse_program(source).expect("parse");
+    let mut ctx = ExecutionContext::new(parsed.instructions);
+    ctx.load_sections(Some(&parsed.data_section), &parsed.shared_section).unwrap();
+    let capture = new_capture();
+    ctx.output_capture = Some(capture.clone());
+    let mut backend = SimulationBackend::new();
+    cqam_vm::step::run(&mut ctx, &mut ForkManager::new(), &mut backend).unwrap();
+    drain_capture(&capture)
+        .into_iter()
+        .filter(|o| o.stream == OutputStream::Stderr)
+        .map(|o| o.text)
+        .collect()
+}
+
+#[test]
+fn dump_regs_lists_every_file_the_flags_and_what_values_owe() {
+    // r4 is an outcome (qubit 0 flipped to 1), and r5 = r4 - 1 sets ZF.
+    let text = stderr_of(
+        "#! qubits 2\nildi r2, 5\nildi r9, 1\ncvtif f1, r9\ncvtfz z0, f1\nqprep q0, zero\n\
+         qobserve h0, q0\nqprep q1, zero\nqflip q1, q1, r9\nildi r0, 0\nqmeas r4, q1, r0\n\
+         qobserve h1, q1\nisub r5, r4, r9\necall dump_regs\nhalt\n",
+    );
+    assert_eq!(
+        text,
+        "  R 2 = 5\n  R 4 = 1 (outcome of cycle 10)\n  R 9 = 1\n  F 1 = 1\n  Z 0 = 1 + i0\n\
+         \x20 H 0 = dist, 1 outcome\n  H 1 = dist, 1 outcome\n  flags: ZF (outcome of cycle 10), DF, CF\n"
+    );
+}

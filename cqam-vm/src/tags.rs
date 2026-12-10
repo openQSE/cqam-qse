@@ -178,6 +178,11 @@ pub fn input_tag(ctx: &ExecutionContext, instr: &Instruction) -> MeasTag {
         for (file, index) in ecall::registers_read(ctx, *proc_id) {
             tag = tag.join(register_tag(ctx, file, index));
         }
+        if *proc_id == ProcId::DumpRegs {
+            for flag in ecall::flags_set(ctx) {
+                tag = tag.join(ctx.psw.flag_tag(flag));
+            }
+        }
     }
     tag.join(memory_tag(ctx, instr))
 }

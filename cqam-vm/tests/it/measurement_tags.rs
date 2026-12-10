@@ -125,6 +125,13 @@ fn a_string_printed_with_s_owes_the_outcome_it_holds() {
 }
 
 #[test]
+fn dump_regs_owes_the_outcome_a_flag_holds() {
+    // Only ZF holds the outcome when dump_regs prints it.
+    let ctx = run(&measured("isub r5, r1, r9\nildi r1, 0\nildi r5, 0\necall dump_regs"));
+    assert_eq!(ctx.outcome_uses.outputs, 1);
+}
+
+#[test]
 fn addresses_from_outcomes_are_counted() {
     let ctx = run(&measured("iadd r2, r1, r9\nildi r3, 100\nistrx r3, r2\nildx r4, r9"));
     assert_eq!(ctx.outcome_uses.addresses, 1, "istrx at r2; ildx at r9 is untagged");

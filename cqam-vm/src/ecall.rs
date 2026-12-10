@@ -16,10 +16,12 @@ use std::sync::{Arc, Mutex};
 
 use cqam_core::constants::CMEM_SIZE;
 use cqam_core::error::CqamError;
-use cqam_core::instruction::ProcId;
-use cqam_core::register::RegFile;
+use cqam_core::instruction::{FlagId, ProcId};
+use cqam_core::register::{HybridValue, RegFile};
+use cqam_core::tag::MeasTag;
 
 use crate::context::ExecutionContext;
+use crate::psw::ProgramStateWord;
 
 /// The stream an ECALL writes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,20 +117,7 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
             stream: OutputStream::Stderr,
             text: render_format_string(ctx).map_err(as_eprint_str)?,
         },
-        ProcId::DumpRegs => {
-            let mut text = String::new();
-            for r in 0..16u8 {
-                if let Some(v) = ctx.iregs.get(r).ok().filter(|v| *v != 0) {
-                    text.push_str(&format!("  R{:2} = {}\n", r, v));
-                }
-            }
-            for r in 0..16u8 {
-                if let Some(v) = ctx.fregs.get(r).ok().filter(|v| *v != 0.0) {
-                    text.push_str(&format!("  F{:2} = {}\n", r, v));
-                }
-            }
-            EcallOutput { stream: OutputStream::Stderr, text }
-        }
+        ProcId::DumpRegs => EcallOutput { stream: OutputStream::Stderr, text: dump(ctx) },
         ProcId::PrintHist => {
             let h_index = ctx.iregs.get(0)?;
             let mode = ctx.iregs.get(1)? as u32;
@@ -169,6 +158,72 @@ pub fn render(ctx: &ExecutionContext, proc_id: ProcId) -> Result<EcallOutput, Cq
     })
 }
 
+/// `DUMP_REGS`: the non-zero R, F and Z registers, the non-empty H
+/// registers (their kind and size), and the flags set, a line each; a
+/// value that depends on a mid-circuit outcome names the cycle it owes.
+fn dump(ctx: &ExecutionContext) -> String {
+    let mut text = String::new();
+    let mut line = |file: char, r: u8, value: String, tag: MeasTag| {
+        text.push_str(&format!("  {}{:2} = {}{}\n", file, r, value, owed(tag)));
+    };
+    for r in 0..16u8 {
+        if let Some(v) = ctx.iregs.get(r).ok().filter(|v| *v != 0) {
+            line('R', r, v.to_string(), ctx.iregs.tag(r));
+        }
+    }
+    for r in 0..16u8 {
+        if let Some(v) = ctx.fregs.get(r).ok().filter(|v| *v != 0.0) {
+            line('F', r, v.to_string(), ctx.fregs.tag(r));
+        }
+    }
+    for r in 0..16u8 {
+        if let Some(C64(re, im)) = ctx.zregs.get(r).ok().filter(|z| z.0 != 0.0 || z.1 != 0.0) {
+            line('Z', r, crate::format::format_complex(re, im, None), ctx.zregs.tag(r));
+        }
+    }
+    let outcomes = |n: usize| format!("{} outcome{}", n, if n == 1 { "" } else { "s" });
+    for r in 0..16u8 {
+        let value = match ctx.hregs.get(r) {
+            Ok(HybridValue::Int(v)) => format!("int {}", v),
+            Ok(HybridValue::Float(v)) => format!("float {}", v),
+            Ok(HybridValue::Dist(dist)) => format!("dist, {}", outcomes(dist.len())),
+            Ok(HybridValue::Hist(hist)) => {
+                format!("hist, {}, {} shots", outcomes(hist.counts.len()), hist.total_shots)
+            }
+            // Reading it back would cost a transfer: a debug dump need not.
+            Ok(HybridValue::DeviceDist(_)) => "dist, on the device".to_string(),
+            Ok(HybridValue::Empty) | Err(_) => continue,
+        };
+        line('H', r, value, ctx.hregs.tag(r));
+    }
+    let flags: Vec<String> =
+        flags_set(ctx).into_iter().map(|f| format!("{}{}", f, owed(ctx.psw.flag_tag(f)))).collect();
+    if !flags.is_empty() {
+        text.push_str(&format!("  flags: {}\n", flags.join(", ")));
+    }
+    text
+}
+
+/// The flags set in `ctx`, in ID order: those `dump_regs` prints.
+pub fn flags_set(ctx: &ExecutionContext) -> Vec<FlagId> {
+    (0..ProgramStateWord::FLAG_COUNT as u8)
+        .filter(|&id| ctx.psw.get_flag(id))
+        .filter_map(|id| FlagId::try_from(id).ok())
+        .collect()
+}
+
+/// What a value tagged `tag` owes to a mid-circuit measurement, for
+/// `dump_regs`: nothing, or the cycle of the latest outcome it depends on.
+fn owed(tag: MeasTag) -> String {
+    match tag.latest() {
+        Some(cycle) if tag.is_unavailable() => {
+            format!(" (outcome of cycle {}, unavailable)", cycle)
+        }
+        Some(cycle) => format!(" (outcome of cycle {})", cycle),
+        None => String::new(),
+    }
+}
+
 /// `error`, which `PRINT_STR` would raise, as `EPRINT_STR`'s.
 fn as_eprint_str(error: CqamError) -> CqamError {
     match error {
@@ -194,7 +249,8 @@ pub fn strings_read(ctx: &ExecutionContext) -> Vec<(u32, u32)> {
 
 /// The registers an `ecall` reads that its instruction does not name: the
 /// ones `print_str`'s specifiers take, `print_cmpx`'s Z register,
-/// `print_hist`'s H register, and every R and F register for `dump_regs`.
+/// `print_hist`'s H register, and every R, F, Z and H register for
+/// `dump_regs` (which reads the flags set too: see [`flags_set`]).
 /// Nothing for a string or a register index the `ecall` would refuse.
 pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, u8)> {
     let indexed = |file: RegFile| {
@@ -208,7 +264,9 @@ pub fn registers_read(ctx: &ExecutionContext, proc_id: ProcId) -> Vec<(RegFile, 
         ProcId::PrintCmpx => indexed(RegFile::Z),
         ProcId::Exit => Vec::new(),
         ProcId::PrintHist => indexed(RegFile::H),
-        ProcId::DumpRegs => (0..16).flat_map(|r| [(RegFile::R, r), (RegFile::F, r)]).collect(),
+        ProcId::DumpRegs => (0..16)
+            .flat_map(|r| [RegFile::R, RegFile::F, RegFile::Z, RegFile::H].map(|file| (file, r)))
+            .collect(),
         ProcId::PrintInt | ProcId::PrintFloat | ProcId::PrintChar => vec![],
     }
 }
