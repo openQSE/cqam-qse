@@ -72,6 +72,13 @@ change here; a patch release (0.x.y) changes none of them.
   calibration could return a circuit routed for the old error rates.
   `CircuitBackend` now fetches the device's calibration once, for every
   compile, instead of again for each circuit.
+- A `qcustom` of four or more qubits compiles for a QPU when its matrix is
+  structured, such as a cyclic shift of the basis states or the 5-qubit
+  QFT. Synthesis failed on these ("a factorization did not converge"):
+  where cosines and sines of a split were equal, or a sine was near zero,
+  one factor's columns were completed wrongly. Synthesized circuits are
+  also more exact, within 1e-11 of the matrix where they were within
+  4e-10.
 
 ### Library API
 

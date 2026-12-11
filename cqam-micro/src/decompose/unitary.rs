@@ -49,6 +49,11 @@ type M2 = [C64; 4];
 /// How far a reconstructed gate may be from its matrix, entrywise.
 const TOLERANCE: f64 = 1e-9;
 
+/// An error that a step with a choice (of the r in Re + r Im) takes as
+/// good as it gets, and stops trying others: rounding of matrices of these
+/// orders.
+const ACCURATE: f64 = 1e-12;
+
 fn arg(z: C64) -> f64 {
     z.1.atan2(z.0)
 }
@@ -261,8 +266,12 @@ pub(super) fn decompose_two_qubit(q0: QWire, q1: QWire, u: &M4) -> Result<Vec<Op
 
     // A real rotation diagonalizing Re(M) and Im(M) together diagonalizes
     // Re(M) + r Im(M); for r that separates their joint eigenvalues, it is
-    // the only one. A few fixed values of r are tried.
-    let mut joint = None;
+    // the only one. A few fixed values of r are tried, and the one whose
+    // rotation diagonalizes M best is kept: an r that nearly merges two
+    // eigenvalues (e^{iα} and e^{i(π/2-α)} for r = 1) leaves their
+    // eigenvectors mixed by ε over the gap between them, which the check
+    // below lets through.
+    let mut joint: Option<(f64, M4, [C64; 4])> = None;
     for r in [1.0, 0.618_033_988_7, 2.236_067_977, 0.414_213_562_4, 3.302_775_638] {
         let mixed: Vec<C64> = m.iter().map(|z| C64(z.0 + r * z.1, 0.0)).collect();
         let (_, vectors) = hermitian_eigen(&mixed, 4);
@@ -271,12 +280,18 @@ pub(super) fn decompose_two_qubit(q0: QWire, q1: QWire, u: &M4) -> Result<Vec<Op
             (0..4).for_each(|row| p[row * 4] = -p[row * 4]);
         }
         let d = mul4(&mul4(&transpose4(&p), &m), &p);
-        if (0..16).all(|n| n % 5 == 0 || d[n].norm() < 1e-9) {
-            joint = Some((p, [d[0], d[5], d[10], d[15]]));
+        let off = (0..16).filter(|n| n % 5 != 0).map(|n| d[n].norm()).fold(0.0, f64::max);
+        if joint.as_ref().is_none_or(|(best, ..)| off < *best) {
+            joint = Some((off, p, [d[0], d[5], d[10], d[15]]));
+        }
+        if off <= ACCURATE {
             break;
         }
     }
-    let (p, eigenvalues) = joint.ok_or_else(|| failed("no joint eigenbasis found"))?;
+    let (p, eigenvalues) = joint
+        .filter(|(off, ..)| *off < 1e-9)
+        .map(|(_, p, eigenvalues)| (p, eigenvalues))
+        .ok_or_else(|| failed("no joint eigenbasis found"))?;
 
     // D^{1/2} = diag(e^{iθ}), the roots taken within π/2 of the first, so a
     // product of one-qubit gates, whose eigenvalues are all equal, gets
@@ -435,17 +450,21 @@ fn orthogonalize(v: &mut [C64], basis: &[Vec<C64>]) {
 
 /// A unitary whose column k is column k of `cols` over `norms[k]` for each
 /// k with `keep(k)`; each other column is the unit vector along its column
-/// of `cols`, made orthogonal to the rest (any unit vector that is, if
-/// nothing of it is left).
+/// of `cols`, made orthogonal to the columns found before it (any unit
+/// vector that is, if nothing of it is left). They are found longest
+/// first: a column with nothing left takes an arbitrary direction, which
+/// must not be one a longer column still needs. (With equal cosines and
+/// sines, as at angles of π/4, rounding decides which of A0 and A1 keeps a
+/// column and which completes it, so a completed column can be as long as
+/// a kept one.)
 fn complete(cols: &Mat, norms: &[f64], keep: impl Fn(usize) -> bool) -> Mat {
     let m = cols.d;
     let mut out: Vec<Option<Vec<C64>>> = (0..m)
         .map(|k| keep(k).then(|| cols.column(k).iter().map(|z| z.scale(1.0 / norms[k])).collect()))
         .collect();
-    for k in 0..m {
-        if out[k].is_some() {
-            continue;
-        }
+    let mut rest: Vec<usize> = (0..m).filter(|&k| out[k].is_none()).collect();
+    rest.sort_by(|&a, &b| norms[b].total_cmp(&norms[a]));
+    for k in rest {
         let basis: Vec<Vec<C64>> = out.iter().flatten().cloned().collect();
         let mut v = cols.column(k);
         orthogonalize(&mut v, &basis);
@@ -467,6 +486,52 @@ fn complete(cols: &Mat, norms: &[f64], keep: impl Fn(usize) -> bool) -> Mat {
     Mat { d: m, e: (0..m * m).map(|n| columns[n % m][n / m]).collect() }
 }
 
+/// Rotate the columns `set` of `q` among themselves until those of `a q`
+/// are orthogonal for their lengths, by one-sided Jacobi rotations: each
+/// pair's rotation diagonalizes their 2x2 block of (a q)† (a q). Unlike
+/// the eigenvectors of that matrix, this tells apart columns of lengths
+/// below √ε, down to rounding.
+fn orthogonalize_columns(q: &mut Mat, a: &Mat, set: &[usize]) {
+    let m = q.d;
+    let mut y = a.mul(q);
+    for _ in 0..30 {
+        let mut rotated = false;
+        for (i, &p) in set.iter().enumerate() {
+            for &r in &set[i + 1..] {
+                let (yp, yr) = (y.column(p), y.column(r));
+                let (alpha, beta) = (norm(&yp).powi(2), norm(&yr).powi(2));
+                let gamma = yp.iter().zip(&yr).fold(C64::ZERO, |acc, (x, z)| acc + x.conj() * *z);
+                let g = gamma.norm();
+                // A column shorter than rounding (1e-15) has no direction
+                // worth finding, and rotating it against the others only
+                // shrinks it, toward underflow, where e below is no longer
+                // of modulus 1.
+                if alpha.min(beta) <= 1e-30 || g <= 1e-14 * (alpha * beta).sqrt() {
+                    continue;
+                }
+                rotated = true;
+                // As in hermitian_eigen, for the block [[α, γ], [γ*, β]].
+                let tau = (beta - alpha) / (2.0 * g);
+                let t = tau.signum() / (tau.abs() + (1.0 + tau * tau).sqrt());
+                let c = 1.0 / (1.0 + t * t).sqrt();
+                let s = t * c;
+                let e = C64(gamma.0 / g, -gamma.1 / g);
+                let (grp, grr) = (e.scale(-s), e.scale(c));
+                for mat in [&mut y, &mut *q] {
+                    for k in 0..m {
+                        let (xp, xr) = (mat.e[k * m + p], mat.e[k * m + r]);
+                        mat.e[k * m + p] = xp.scale(c) + xr * grp;
+                        mat.e[k * m + r] = xp.scale(s) + xr * grr;
+                    }
+                }
+            }
+        }
+        if !rotated {
+            break;
+        }
+    }
+}
+
 /// A cosine-sine decomposition, U = (A0 ⊕ A1) · [[C, -S], [S, C]] ·
 /// (B0 ⊕ B1), with C = diag(cos φ) and S = diag(sin φ).
 struct CosineSine {
@@ -482,11 +547,25 @@ struct CosineSine {
 /// is at least 1/√2 are those divided by it; the others are completed to a
 /// unitary (their lengths being small, how well they are known matters
 /// little). B0 = Q†, and B1 = C A1† U11 - S A0† U01.
+///
+/// The eigenvalues c_k² tell apart sines near 0 (cosines near 1) only to
+/// within √ε: of sines of 1e-9, Q's columns are any basis of their span,
+/// and the columns of U10 Q, tiny, are far from orthogonal for their
+/// length, so completing A1 would lose them. [`orthogonalize_columns`]
+/// rotates Q's columns among those with s_k ≤ c_k until the columns of
+/// U10 Q are orthogonal for their lengths, and likewise those with
+/// c_k < s_k for U00 Q. Exactly, the rotations only mix columns of equal
+/// c_k, so Q stays an eigenbasis of U00† U00.
 fn cosine_sine(u: &Mat) -> Option<CosineSine> {
     let m = u.d / 2;
     let (u00, u01, u10, u11) = (u.quarter(0, 0), u.quarter(0, 1), u.quarter(1, 0), u.quarter(1, 1));
     let (_, q) = hermitian_eigen(&u00.adjoint().mul(&u00).e, m);
-    let q = Mat { d: m, e: q };
+    let mut q = Mat { d: m, e: q };
+    let (x, y) = (u00.mul(&q), u10.mul(&q));
+    let (small_s, small_c): (Vec<usize>, Vec<usize>) =
+        (0..m).partition(|&k| norm(&y.column(k)) <= norm(&x.column(k)));
+    orthogonalize_columns(&mut q, &u10, &small_s);
+    orthogonalize_columns(&mut q, &u00, &small_c);
     let (x, y) = (u00.mul(&q), u10.mul(&q));
     let c: Vec<f64> = (0..m).map(|k| norm(&x.column(k))).collect();
     let s: Vec<f64> = (0..m).map(|k| norm(&y.column(k))).collect();
@@ -512,14 +591,18 @@ fn cosine_sine(u: &Mat) -> Option<CosineSine> {
     ok.then_some(CosineSine { a0, a1, phi, b0, b1 })
 }
 
+/// V, D and W of a demultiplexing.
+type Demultiplexed = (Mat, Vec<C64>, Mat);
+
 /// X0 ⊕ X1 = (I ⊗ V) (D ⊕ D†) (I ⊗ W): V and D² from the eigenvectors and
 /// eigenvalues of the unitary X0 X1†, found as those of the Hermitian
-/// Re + r Im for a few fixed r (as for M in the two-qubit case), and
-/// W = D V† X1.
-fn demultiplex(x0: &Mat, x1: &Mat) -> Option<(Mat, Vec<C64>, Mat)> {
+/// Re + r Im for a few fixed r (as for M in the two-qubit case, the most
+/// accurate kept), and W = D V† X1.
+fn demultiplex(x0: &Mat, x1: &Mat) -> Option<Demultiplexed> {
     let m = x0.d;
     let w = x0.mul(&x1.adjoint());
     let wa = w.adjoint();
+    let mut best: Option<(f64, Demultiplexed)> = None;
     for r in [1.0, 0.618_033_988_7, 2.236_067_977, 0.414_213_562_4, 3.302_775_638] {
         // (W + W†)/2 + r (W - W†)/(2i)
         let h: Vec<C64> = (0..m * m)
@@ -531,11 +614,15 @@ fn demultiplex(x0: &Mat, x1: &Mat) -> Option<(Mat, Vec<C64>, Mat)> {
         let lambda = v.adjoint().mul(&w).mul(&v);
         let d: Vec<C64> = (0..m).map(|k| C64::exp_i(arg(lambda.at(k, k)) / 2.0)).collect();
         let right = v.adjoint().mul(x1).scaled(false, |k| d[k]);
-        if v.scaled(true, |k| d[k]).mul(&right).max_diff(x0) <= TOLERANCE {
-            return Some((v, d, right));
+        let error = v.scaled(true, |k| d[k]).mul(&right).max_diff(x0);
+        if best.as_ref().is_none_or(|(least, _)| error < *least) {
+            best = Some((error, (v, d, right)));
+        }
+        if error <= ACCURATE {
+            break;
         }
     }
-    None
+    best.filter(|(error, _)| *error <= TOLERANCE).map(|(_, found)| found)
 }
 
 /// The rotation about Y or Z on `target` by `angles[j]` when `controls`
@@ -836,14 +923,19 @@ pub(super) mod tests {
         }
     }
 
+    /// The CX count of the Shannon decomposition on n qubits: four halves
+    /// and three multiplexed rotations of 2^(n-1) CX each.
+    fn cx_bound(n: usize) -> usize {
+        (3..=n).fold(3, |c, k| 4 * c + 3 * (1 << (k - 1)))
+    }
+
     #[test]
     fn test_random_unitaries_on_more_qubits() {
-        let bound = |n: usize| -> usize { (3..=n).fold(3, |c, k| 4 * c + 3 * (1 << (k - 1))) };
-        assert_eq!((bound(3), bound(4)), (24, 120));
+        assert_eq!((cx_bound(3), cx_bound(4)), (24, 120));
         for (n, seeds) in [(3usize, 0..20u64), (4, 20..24), (5, 24..25)] {
             for seed in seeds {
                 let u = random_unitary(1 << n, seed);
-                assert!(check_n(n, &u) <= bound(n), "n = {n}, seed {seed}");
+                assert!(check_n(n, &u) <= cx_bound(n), "n = {n}, seed {seed}");
             }
         }
     }
@@ -909,6 +1001,80 @@ pub(super) mod tests {
                 decompose_unitary(&make_wires(3), &u).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(unitaries_equal(&gate_sequence_unitary(&ops, 3), &u, 1e-9), "{name}");
             assert!(cx_count(&ops) <= 24, "{name}");
+        }
+    }
+
+    /// The unitaries on `n` qubits that `test_structured_unitaries_on_more_qubits`
+    /// synthesizes: permutations (with and without phases), diagonals, H⊗n,
+    /// the QFT and Grover's diffusion.
+    fn structured_unitaries(n: usize) -> Vec<(&'static str, Vec<C64>)> {
+        let d = 1usize << n;
+        let none = vec![0.0; d];
+        let perm = |f: &dyn Fn(usize) -> usize| (0..d).map(f).collect::<Vec<_>>();
+        let mut seed = 11 + n as u64;
+        let mut shuffled: Vec<usize> = (0..d).collect();
+        for i in (1..d).rev() {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            shuffled.swap(i, (seed >> 33) as usize % (i + 1));
+        }
+        let phases: Vec<f64> = (0..d).map(|k| 0.37 * k as f64 - 1.0).collect();
+        let mut minus_last = none.clone();
+        minus_last[d - 1] = PI;
+        let reverse = |k: usize| (0..n).fold(0, |r, b| r | (((k >> b) & 1) << (n - 1 - b)));
+        let swap_ends = |k: usize| {
+            let (high, low) = ((k >> (n - 1)) & 1, k & 1);
+            (k & !(1 | (1 << (n - 1)))) | (low << (n - 1)) | high
+        };
+        let h = 1.0 / (d as f64).sqrt();
+        let dense = |f: &dyn Fn(usize, usize) -> C64| -> Vec<C64> {
+            (0..d * d).map(|e| f(e / d, e % d)).collect()
+        };
+        let sign = |r: usize, c: usize| if (r & c).count_ones().is_multiple_of(2) { h } else { -h };
+        let delta = |r: usize, c: usize| if r == c { 1.0 } else { 0.0 };
+        vec![
+            ("identity", permutation(&perm(&|k| k), &none)),
+            ("shift by 1", permutation(&perm(&|k| (k + 1) % d), &none)),
+            ("shift by -1", permutation(&perm(&|k| (k + d - 1) % d), &none)),
+            ("shift by 3", permutation(&perm(&|k| (k + 3) % d), &none)),
+            ("shift by half", permutation(&perm(&|k| (k + d / 2) % d), &none)),
+            ("shift with phases", permutation(&perm(&|k| (k + 1) % d), &phases)),
+            ("multiply by 3", permutation(&perm(&|k| (3 * k) % d), &none)),
+            ("bit reversal", permutation(&perm(&reverse), &none)),
+            ("swap ends", permutation(&perm(&swap_ends), &none)),
+            (
+                "multi-controlled x",
+                permutation(&perm(&|k| if k >= d - 2 { k ^ 1 } else { k }), &none),
+            ),
+            ("multi-controlled z", permutation(&perm(&|k| k), &minus_last)),
+            ("diagonal", permutation(&perm(&|k| k), &phases)),
+            ("shuffled", permutation(&shuffled, &none)),
+            ("shuffled with phases", permutation(&shuffled, &phases)),
+            ("h on every qubit", dense(&|r, c| C64(sign(r, c), 0.0))),
+            ("qft", dense(&|r, c| C64::exp_i(2.0 * PI * (r * c) as f64 / d as f64).scale(h))),
+            ("grover diffusion", dense(&|r, c| C64(2.0 / d as f64 - delta(r, c), 0.0))),
+        ]
+    }
+
+    /// Matrices whose cosine-sine and demultiplexing steps meet equal
+    /// angles (cosines and sines of 1/√2), clusters of sines below √ε,
+    /// and columns no longer than rounding. The circuits are held to 1e-10:
+    /// taking the first acceptable r in the eigen steps left errors of
+    /// 4e-10. One six-qubit matrix, of the three that took a column at
+    /// rounding's length toward underflow, keeps the test short.
+    #[test]
+    fn test_structured_unitaries_on_more_qubits() {
+        let mut cases: Vec<(usize, &str, Vec<C64>)> = Vec::new();
+        for n in [4, 5] {
+            cases.extend(structured_unitaries(n).into_iter().map(|(name, u)| (n, name, u)));
+        }
+        let six = structured_unitaries(6).into_iter().find(|(name, _)| *name == "multiply by 3");
+        cases.extend(six.map(|(name, u)| (6, name, u)));
+        for (n, name, u) in cases {
+            let ops = decompose_unitary(&make_wires(n), &u)
+                .unwrap_or_else(|e| panic!("{n} qubits, {name}: {e}"));
+            let got = gate_sequence_unitary(&ops, n as u8);
+            assert!(unitaries_equal(&got, &u, 1e-10), "{n} qubits, {name}");
+            assert!(cx_count(&ops) <= cx_bound(n), "{n} qubits, {name}");
         }
     }
 
