@@ -1,6 +1,6 @@
 # CQAM Machine Specification
 
-This specification describes ISA version 0.2 (CQAM 0.2.0); see
+This specification describes ISA version 0.2 (since CQAM 0.2.0); see
 `reference/isa.md` for what the version covers.
 
 ## 1. Overview

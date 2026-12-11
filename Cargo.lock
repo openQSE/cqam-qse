@@ -353,7 +353,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "cqam-as"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "cqam-core",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-circuit"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-micro",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-codegen"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-sim",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "proptest",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-dbg"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "cqam-as",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bytemuck",
  "cqam-core",
@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-micro"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-qpu",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-qpu"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "rand 0.8.8",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-qpu-ibm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-qpu",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-qpu-ionq"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-qpu",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-qpu-iqm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-qpu",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-run"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "cqam-as",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-engine",
@@ -514,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "cqam-vm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cqam-core",
  "cqam-sim",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "cqam2qasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "cqam-codegen",

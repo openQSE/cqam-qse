@@ -5,7 +5,7 @@ set architecture. It is derived directly from `cqam-core/src/instruction.rs`
 and `cqam-core/src/opcode/`. For the bit-level encoding of every format see
 `reference/opcodes.md`.
 
-It describes **ISA version 0.2**, the instruction set of CQAM 0.2.0. A later
+It describes **ISA version 0.2**, the instruction set of CQAM since 0.2.0. A later
 change to an instruction, its operands or encoding, an `ecall` procedure or
 the assembler's language comes in a new minor release, and `CHANGELOG.md`
 lists it under *ISA*.

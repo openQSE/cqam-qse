@@ -1,6 +1,6 @@
 # CQAM Binary Opcode Reference
 
-The encodings of ISA version 0.2 (CQAM 0.2.0); see `reference/isa.md`.
+The encodings of ISA version 0.2 (since CQAM 0.2.0); see `reference/isa.md`.
 
 ## 1. Instruction Word Format
 
