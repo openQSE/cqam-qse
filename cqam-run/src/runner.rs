@@ -627,6 +627,14 @@ fn run_on_qpu<Q: QpuBackend + Clone + Send + 'static>(
         stats,
         detail: Some(format!("{compile_secs:.3} s compiling")),
     });
+    let (stats, refused) = backend.template_stats();
+    result.caches.push(CacheUse {
+        name: "circuit templates",
+        stats,
+        detail: Some(format!(
+            "a hit binds a compiled circuit to new angles; {refused} refused by a guard"
+        )),
+    });
     result.caches.push(CacheUse {
         name: "compiled ops",
         stats: backend.op_cache_stats(),

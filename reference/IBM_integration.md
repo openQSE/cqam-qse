@@ -386,7 +386,11 @@ device's calibration when there is any:
    others find. A second cache keeps each op's decomposition, so an
    expensive one (a unitary's synthesis, a large permutation) is done once
    for programs that differ elsewhere, and the predicted monitor's
-   circuits of one op.
+   circuits of one op. A program that differs from earlier ones only in
+   its one-qubit gates' angles binds a template: the circuit compiled for
+   other angles, with each native angle computed again from the new ones
+   (`cqam-micro`'s `trace` and `template` modules), bit for bit as a
+   compile would; a structure gets one on its second miss.
 
 **Step 6 — Convert `native_ir::Circuit` to `QkCircuit`.**
 

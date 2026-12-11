@@ -238,3 +238,40 @@ fn the_monitors_compiles_go_through_the_op_cache() {
     assert_eq!(status, Some(0), "{stderr}");
     assert_eq!(cached, uncached);
 }
+
+/// A sweep: one rotation, its angle 0.1 larger each of five passes.
+const SWEEP: &str = "\
+    fldi f1, 0
+    fldi f9, 1
+    fldi f10, 10
+    fdiv f9, f9, f10
+    ildi r3, 0
+    ildi r5, 0
+again:
+    qprep q0, zero
+    qrot q0, q0, r3, y, f1
+    qobserve h0, q0
+    ildi r0, 0
+    ildi r1, 0
+    ecall print_hist
+    fadd f1, f1, f9
+    iinc r5
+    icmpi r5, 5
+    jlt again
+    halt
+";
+
+/// A sweep's circuits differ in an angle alone: the second pass compiles
+/// the template, and the last three bind it. The output is the same
+/// without the caches.
+#[test]
+fn a_sweep_binds_a_template() {
+    let args = ["--backend", "mock", "--seed", "1", "--verbose"];
+    let (status, cached, stderr) = run(SWEEP, &args);
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(counts(&stderr, "circuit templates"), (3, 2), "{stderr}");
+    assert_eq!(counts(&stderr, "compiled circuits"), (0, 5), "{stderr}");
+    let (status, uncached, stderr) = run(SWEEP, &[&args[..], &["--no-cache"]].concat());
+    assert_eq!(status, Some(0), "{stderr}");
+    assert_eq!(cached, uncached);
+}

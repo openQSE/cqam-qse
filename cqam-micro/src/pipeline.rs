@@ -7,8 +7,10 @@
 use crate::cache::{OP_CACHE, OpCache, ProgramKey, calibration_bits, circuit_size, program_key};
 use crate::error::MicroError;
 use crate::pass::{OptLevel, PassContext, PassManager};
+use crate::template::{Slotted, Template};
+use crate::trace::Trace;
 use cqam_core::circuit_ir;
-use cqam_core::lru::{CacheLimits, CacheStats, Lru, MIB};
+use cqam_core::lru::{CacheLimits, CacheStats, ExactKey, Lru, MIB};
 use cqam_core::native_ir::{self, Circuit, NativeGateSet};
 use cqam_qpu::traits::{CalibrationData, ConnectivityGraph, QpuMetrics};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -29,17 +31,31 @@ pub struct CompilationPipeline {
     metrics: QpuMetrics,
 }
 
-/// The circuits a pipeline and its clones compiled, and the time they all
-/// spent compiling. It is not locked while compiling: two clones that miss
-/// the same program both compile it, to the same circuit.
+/// The circuits a pipeline and its clones compiled, their templates, and
+/// the time they all spent compiling. It is not locked while compiling:
+/// two clones that miss the same program both compile it, to the same
+/// circuit. Every part has the circuit cache's limits.
 struct SharedCache {
     circuits: Lru<ProgramKey, Circuit>,
+    /// Templates, by structure ([`crate::template`]).
+    templates: Lru<ExactKey, Arc<Template>>,
+    /// The structures that missed once, without a template: the next miss
+    /// makes one.
+    seen: Lru<ExactKey, ()>,
+    /// Binds a guard refused.
+    refused: u64,
     compile_secs: f64,
 }
 
 impl SharedCache {
     fn new(limits: CacheLimits) -> Arc<Mutex<Self>> {
-        Arc::new(Mutex::new(Self { circuits: Lru::new(limits), compile_secs: 0.0 }))
+        Arc::new(Mutex::new(Self {
+            circuits: Lru::new(limits),
+            templates: Lru::new(limits),
+            seen: Lru::new(limits),
+            refused: 0,
+            compile_secs: 0.0,
+        }))
     }
 }
 
@@ -84,7 +100,10 @@ impl CompilationPipeline {
     /// ([`CacheLimits::OFF`]: compile every program anew). The clones
     /// sharing the cache share the limits.
     pub fn set_cache_limits(&mut self, limits: CacheLimits) {
-        lock(&self.cache).circuits.set_limits(limits);
+        let mut cache = lock(&self.cache);
+        cache.circuits.set_limits(limits);
+        cache.templates.set_limits(limits);
+        cache.seen.set_limits(limits);
     }
 
     /// The circuit cache's limits.
@@ -96,6 +115,14 @@ impl CompilationPipeline {
     /// sharing it; [`Self::metrics`] counts this pipeline's alone.
     pub fn shared_cache_stats(&self) -> CacheStats {
         lock(&self.cache).circuits.stats()
+    }
+
+    /// What the templates did, for this pipeline and every clone sharing
+    /// them: a hit is a program bound to a template, unless a guard refused
+    /// it (the count that follows), and then compiled.
+    pub fn template_stats(&self) -> (CacheStats, u64) {
+        let cache = lock(&self.cache);
+        (cache.templates.stats(), cache.refused)
     }
 
     /// The seconds this pipeline and every clone sharing its cache spent
@@ -141,8 +168,8 @@ impl CompilationPipeline {
         }
         self.metrics.cache_misses += 1;
 
-        // 3. Compile.
-        let native = self.compile(program, calibration)?;
+        // 3. Bind the structure's template, or compile.
+        let native = self.bind_or_compile(program, calibration, calibration_key.as_deref())?;
 
         // 4. Update metrics
         self.metrics.swap_count += native.swap_count;
@@ -172,26 +199,109 @@ impl CompilationPipeline {
     ) -> Result<Circuit, MicroError> {
         let calibration_key = calibration_bits(&self.connectivity, calibration);
         let ops = Arc::clone(&self.ops);
-        ops.circuit(program, calibration_key.as_deref(), || self.compile(program, calibration))
+        ops.circuit(program, calibration_key.as_deref(), || {
+            self.compile(program, calibration, None).map(|(circuit, _)| circuit)
+        })
+    }
+
+    /// The circuit of `program`, which missed the circuit cache: bound to
+    /// its structure's template if there is one and its guards hold;
+    /// compiled traced, its template kept, if the structure missed once
+    /// before; compiled otherwise. Templates need passes that all trace,
+    /// and a program with angles.
+    fn bind_or_compile(
+        &mut self,
+        program: &circuit_ir::MicroProgram,
+        calibration: Option<&dyn CalibrationData>,
+        calibration_key: Option<&[u64]>,
+    ) -> Result<Circuit, MicroError> {
+        let plain =
+            |this: &mut Self| this.compile(program, calibration, None).map(|(circuit, _)| circuit);
+        if !self.passes.traces() {
+            return plain(self);
+        }
+        let slotted = Slotted::of(program, calibration_key);
+        if slotted.values.is_empty() {
+            return plain(self);
+        }
+        let template = lock(&self.cache).templates.get(&slotted.key).cloned();
+        if let Some(template) = template {
+            let start = Instant::now();
+            let bound = template.bind(&slotted.values);
+            let secs = start.elapsed().as_secs_f64();
+            self.metrics.compile_secs += secs;
+            lock(&self.cache).compile_secs += secs;
+            let Some(circuit) = bound else {
+                lock(&self.cache).refused += 1;
+                return plain(self);
+            };
+            if cfg!(debug_assertions) {
+                let fresh = self.fresh(program, calibration)?;
+                let encoded = |c: &Circuit| ExactKey::of(|e| c.encode(e));
+                assert!(
+                    encoded(&circuit) == encoded(&fresh),
+                    "a bound template differs from a compile:\n{circuit:?}\n{fresh:?}"
+                );
+            }
+            return Ok(circuit);
+        }
+        let seen = {
+            let mut cache = lock(&self.cache);
+            let seen = cache.seen.get(&slotted.key).is_some();
+            if !seen {
+                let size = slotted.key.size();
+                cache.seen.insert(slotted.key.clone(), (), size);
+            }
+            seen
+        };
+        if !seen {
+            return plain(self);
+        }
+        let (circuit, trace) =
+            self.compile(&slotted.program, calibration, Some(slotted.trace()))?;
+        let template = Template::new(circuit.clone(), trace.expect("compiled traced"));
+        let size = slotted.key.size() + template.size();
+        lock(&self.cache).templates.insert(slotted.key, Arc::new(template), size);
+        Ok(circuit)
     }
 
     /// Run the passes on `program`, its decompositions through the op
-    /// cache, and check that the circuit fits the device: the passes are
-    /// configurable, and may not route.
+    /// cache, tracing its angles if `trace` is given, and check that the
+    /// circuit fits the device: the passes are configurable, and may not
+    /// route. The trace comes back with the circuit's payload.
     fn compile(
         &mut self,
         program: &circuit_ir::MicroProgram,
         calibration: Option<&dyn CalibrationData>,
-    ) -> Result<Circuit, MicroError> {
+        trace: Option<Trace>,
+    ) -> Result<(Circuit, Option<Trace>), MicroError> {
         let start = Instant::now();
         let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
         ctx.op_cache = Some(&self.ops);
+        ctx.trace = trace;
         let native = self.passes.run(program, &mut ctx);
         let secs = start.elapsed().as_secs_f64();
         self.metrics.compile_secs += secs;
         lock(&self.cache).compile_secs += secs;
         let mut native = native?;
         check_fits(&native, &self.connectivity)?;
+        if let Some(routing) = ctx.routing {
+            native.swap_count = routing.swaps_inserted;
+            native.qubit_map =
+                routing.virtual_to_physical.iter().map(|&p| native_ir::PhysicalQubit(p)).collect();
+        }
+        Ok((native, ctx.trace))
+    }
+
+    /// `program` compiled without a cache, a trace or a count: what a bound
+    /// template is checked against in debug builds.
+    fn fresh(
+        &self,
+        program: &circuit_ir::MicroProgram,
+        calibration: Option<&dyn CalibrationData>,
+    ) -> Result<Circuit, MicroError> {
+        let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
+        let mut native = self.passes.run(program, &mut ctx)?;
         if let Some(routing) = ctx.routing {
             native.swap_count = routing.swaps_inserted;
             native.qubit_map =
@@ -254,6 +364,7 @@ mod tests {
     };
     use cqam_core::instruction::KernelId;
     use cqam_core::quantum_backend::KernelParams;
+    use std::f64::consts::PI;
 
     #[test]
     fn test_synthesize_bell_circuit() {
@@ -509,7 +620,8 @@ mod tests {
     }
 
     /// A kernel's decomposition is kept in the op cache: a program that
-    /// differs elsewhere misses the circuit cache but finds it, and
+    /// differs elsewhere (in its structure: one that differs in angles
+    /// alone binds a template) misses the circuit cache but finds it, and
     /// compiles to what it compiles to without the cache.
     #[test]
     fn test_a_kernel_is_decomposed_once() {
@@ -518,9 +630,6 @@ mod tests {
             kernel: KernelId::Fourier,
             params: KernelParams::Int { param0: 0, param1: 0, param2: None, cmem_data: vec![] },
         });
-        let rz = |angle| {
-            Op::Gate1q(CApplyGate1q { wire: QWire(0), gate: Gate1q::Rz(Param::Resolved(angle)) })
-        };
         let new = || {
             CompilationPipeline::new(
                 NativeGateSet::Superconducting,
@@ -532,8 +641,8 @@ mod tests {
         let mut uncached = new();
         uncached.set_cache_limits(CacheLimits::OFF);
         uncached.set_op_cache_limits(CacheLimits::OFF);
-        for angle in [0.1, 0.2, 0.3] {
-            let mp = program(3, vec![fourier.clone(), rz(angle)]);
+        for xs in 1..=3 {
+            let mp = program(3, [vec![fourier.clone()], vec![x(1); xs]].concat());
             let circuit = pipeline.synthesize(&mp, None).unwrap();
             let fresh = uncached.synthesize(&mp, None).unwrap();
             assert_eq!(format!("{circuit:?}"), format!("{fresh:?}"));
@@ -542,6 +651,175 @@ mod tests {
         assert_eq!((ops.hits, ops.misses), (2, 1));
         assert_eq!(pipeline.shared_cache_stats().misses, 3);
         assert_eq!(uncached.op_cache_stats().hits, 0);
+    }
+
+    /// A pipeline that caches nothing: what a bound template must equal.
+    fn uncached(connectivity: ConnectivityGraph) -> CompilationPipeline {
+        let mut pipeline =
+            CompilationPipeline::new(NativeGateSet::Superconducting, connectivity, 16);
+        pipeline.set_cache_limits(CacheLimits::OFF);
+        pipeline.set_op_cache_limits(CacheLimits::OFF);
+        pipeline
+    }
+
+    /// Equal circuits, bit for bit.
+    fn same(a: &Circuit, b: &Circuit) -> bool {
+        ExactKey::of(|e| a.encode(e)) == ExactKey::of(|e| b.encode(e))
+    }
+
+    fn gate(w: u32, gate: Gate1q) -> Op {
+        Op::Gate1q(CApplyGate1q { wire: QWire(w), gate })
+    }
+
+    /// A sweep's programs differ only in their angles: the second compiles
+    /// the structure's template, and the others bind it, each to the
+    /// circuit a compile gives.
+    #[test]
+    fn test_a_sweep_binds_its_template() {
+        let r = Param::Resolved;
+        let sweep = |t: f64| {
+            program(
+                2,
+                vec![
+                    gate(0, Gate1q::Rx(r(t))),
+                    cx(0, 1),
+                    gate(1, Gate1q::Rz(r(2.0 * t))),
+                    gate(0, Gate1q::Ry(r(-t))),
+                    gate(1, Gate1q::U3(r(t), r(0.5), r(1.0 - t))),
+                    gate(0, Gate1q::H),
+                ],
+            )
+        };
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::linear(2),
+            16,
+        );
+        let mut fresh = uncached(ConnectivityGraph::linear(2));
+        for k in 0..7 {
+            let mp = sweep(0.1 + 0.37 * k as f64);
+            let circuit = pipeline.synthesize(&mp, None).unwrap();
+            assert!(same(&circuit, &fresh.synthesize(&mp, None).unwrap()), "k = {k}");
+        }
+        let (templates, refused) = pipeline.template_stats();
+        assert_eq!((templates.hits, templates.misses, refused), (5, 2, 0));
+        assert_eq!(pipeline.shared_cache_stats().misses, 7);
+    }
+
+    /// Where new angles make an Rz vanish, a guard refuses the bind, and
+    /// the program is compiled.
+    #[test]
+    fn test_a_guard_refuses_a_bind() {
+        let r = Param::Resolved;
+        let pair = |a: f64, b: f64| {
+            program(
+                1,
+                vec![gate(0, Gate1q::Rz(r(a))), gate(0, Gate1q::H), gate(0, Gate1q::Rz(r(b)))],
+            )
+        };
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::linear(1),
+            16,
+        );
+        let mut fresh = uncached(ConnectivityGraph::linear(1));
+        // H's Rz(pi/2) merge with the angles: Rz(a + pi/2) SX Rz(pi/2 + b).
+        let angles = [(0.1, 0.2), (0.3, 0.4), (-PI / 2.0, 0.5), (0.7, 0.9)];
+        for (a, b) in angles {
+            let mp = pair(a, b);
+            let circuit = pipeline.synthesize(&mp, None).unwrap();
+            assert!(same(&circuit, &fresh.synthesize(&mp, None).unwrap()), "{a}, {b}");
+        }
+        let (templates, refused) = pipeline.template_stats();
+        assert_eq!((templates.hits, refused), (2, 1));
+    }
+
+    /// A pass that does not trace leaves templates out.
+    #[test]
+    fn test_templates_need_tracing_passes() {
+        struct Nothing;
+        impl crate::pass::Pass<Circuit> for Nothing {
+            fn name(&self) -> &'static str {
+                "nothing"
+            }
+            fn run(&self, _: &mut Circuit, _: &mut PassContext<'_>) -> Result<(), MicroError> {
+                Ok(())
+            }
+        }
+        let mut passes = PassManager::default();
+        passes.circuit_passes.push(Arc::new(Nothing));
+        let mut pipeline = CompilationPipeline::new(
+            NativeGateSet::Superconducting,
+            ConnectivityGraph::linear(1),
+            16,
+        );
+        pipeline.set_passes(passes);
+        for t in [0.1, 0.2, 0.3, 0.4] {
+            let mp = program(1, vec![gate(0, Gate1q::Rx(Param::Resolved(t)))]);
+            pipeline.synthesize(&mp, None).unwrap();
+        }
+        let (templates, _) = pipeline.template_stats();
+        assert_eq!((templates.hits, templates.misses), (0, 0));
+    }
+
+    /// Random programs on a line of four qubits (so routing inserts SWAPs),
+    /// each compiled for several random sets of angles, some of them
+    /// multiples of pi/2 that make an Rz vanish: every circuit, bound or
+    /// compiled, is the one a pipeline without caches compiles. Guards
+    /// refuse some binds.
+    #[test]
+    fn test_bound_templates_equal_compiles() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |n: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % n
+        };
+        let line = ConnectivityGraph::linear(4);
+        let mut pipeline =
+            CompilationPipeline::new(NativeGateSet::Superconducting, line.clone(), 64);
+        let mut fresh = uncached(line);
+        for structure in 0..30 {
+            // A structure: (kind, wires) per op; kind < 5 takes angles.
+            let shape: Vec<(u64, u32, u32)> = (0..12)
+                .map(|_| {
+                    let a = next(4) as u32;
+                    let b = (a + 1 + next(3) as u32) % 4;
+                    (next(9), a, b)
+                })
+                .collect();
+            for set in 0..6 {
+                let mut angle = || match next(4) {
+                    0 => [0.0, PI / 2.0, PI, -PI, 2.0 * PI, -PI / 2.0][next(6) as usize],
+                    _ => (next(20_000) as f64 - 10_000.0) / 1_000.0,
+                };
+                let ops = shape
+                    .iter()
+                    .map(|&(kind, a, b)| {
+                        let r = Param::Resolved;
+                        match kind {
+                            0 => gate(a, Gate1q::Rx(r(angle()))),
+                            1 => gate(a, Gate1q::Ry(r(angle()))),
+                            2 | 3 => gate(a, Gate1q::Rz(r(angle()))),
+                            4 => gate(a, Gate1q::U3(r(angle()), r(angle()), r(angle()))),
+                            5 => gate(a, Gate1q::H),
+                            6 => gate(a, Gate1q::T),
+                            _ => cx(a, b),
+                        }
+                    })
+                    .collect();
+                let mp = program(4, ops);
+                let circuit = pipeline.synthesize(&mp, None).unwrap();
+                let want = fresh.synthesize(&mp, None).unwrap();
+                assert!(
+                    same(&circuit, &want),
+                    "structure {structure}, set {set}:\n{circuit:?}\n{want:?}"
+                );
+            }
+        }
+        let (templates, refused) = pipeline.template_stats();
+        assert!(templates.hits > 60 && refused > 0, "{templates}, {refused} refused");
     }
 
     /// The predicted monitor's programs of one op go through the op cache:

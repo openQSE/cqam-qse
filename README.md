@@ -657,6 +657,14 @@ spent:
 - `prob` estimates only the probability it asks for;
 - `sample` takes one shot.
 
+A circuit is compiled once: one compiled before, for the same calibration,
+is taken from a cache, which the threads `hfork` starts share. A circuit
+that differs from earlier ones only in its rotation angles (`qrot`, as a
+sweep or a variational loop changes them) is not compiled either: the
+compiled circuit is bound to the new angles, the same, bit for bit, as
+compiling it would give. `--no-cache` compiles every circuit, with the
+same results.
+
 The estimates are precise enough when, with probability `--qpu-confidence`,
 all of them are within `--qpu-error` of the true probabilities at once (each
 estimated with a Bayesian posterior, under the Jeffreys prior). At the

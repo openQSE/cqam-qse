@@ -12,7 +12,8 @@ change here; a patch release (0.x.y) changes none of them.
   No cache changes a result, so a seeded run's output is the same either way.
 - `cqam-run --verbose` prints what the caches did: the compiled-circuit
   cache's hits, misses and evictions and the time compiling took, the mock
-  QPU's, the compiler's op cache's, the simulator's `qcustom` checks' and
+  QPU's, the compiler's op cache's and templates', the simulator's
+  `qcustom` checks' and
   shot mode's section checkpoints'; it prints only the caches a run looked
   anything up in.
 
@@ -52,6 +53,17 @@ change here; a patch release (0.x.y) changes none of them.
   compiles in 3.9 s instead of 5.4 s. The predicted monitor's circuits of
   one op are kept there too, rather than in the circuit cache, which they
   crowded programs out of.
+- A program that differs from earlier ones only in its one-qubit gates'
+  angles (`qrot`, as a sweep or a variational loop changes them) is not
+  compiled: the circuit compiled for other angles is bound to its angles,
+  each native angle computed again by the operations that computed it,
+  so the circuit is the one compiling gives, bit for bit. A structure gets
+  its template on its second miss. Where new angles would change what the
+  compiler does (an Rz that vanishes), the program is compiled.
+  `variational_classifier` on the mock compiles in 0.004 s instead of
+  0.107 s, and runs in 0.53 s instead of 0.65 s. Angles in a kernel's
+  parameters (`qkernel diag`, as `qaoa_maxcut` and `vqe` use) are part of
+  the structure: those programs still compile each time.
 
 ### Fixed
 
@@ -92,6 +104,13 @@ change here; a patch release (0.x.y) changes none of them.
   `set_op_cache_limits` and `op_cache_stats`;
   `CircuitBackend::set_op_cache_limits` and `op_cache_stats`;
   `circuit_ir::Op::encode`.
+- `circuit_ir::Param::Traced`, a value the compiler traces; the
+  `cqam_micro::trace` module (`Tape`, `Node`, `Angle`, `Trace`, `Guard`);
+  `native_map::map_to_native_traced`, `optimize::optimize_traced`,
+  `PassContext::trace`; `Pass::traces` (by default `false`: a custom pass
+  turns templates off) and `PassManager::traces`;
+  `CompilationPipeline::template_stats` and
+  `CircuitBackend::template_stats`.
 
 ## 0.2.0 (2026-12-10)
 

@@ -390,6 +390,13 @@ impl<Q: QpuBackend> CircuitBackend<Q> {
         (self.pipeline.shared_cache_stats(), self.pipeline.shared_compile_secs())
     }
 
+    /// What the compiler's templates did, for this backend and every copy
+    /// sharing them, and how many binds a guard refused
+    /// ([`cqam_micro::pipeline::CompilationPipeline::template_stats`]).
+    pub fn template_stats(&self) -> (cqam_core::lru::CacheStats, u64) {
+        self.pipeline.template_stats()
+    }
+
     /// Bound the compiler's op cache by `limits` from now on: each op's
     /// decomposition, and the predicted monitor's circuits of one op
     /// ([`cqam_micro::cache::OpCache`]).
