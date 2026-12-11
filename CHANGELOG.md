@@ -4,18 +4,27 @@ What changed in each release of CQAM. Before 1.0, a minor release (0.x.0)
 may change the ISA, a tool's options or the library API, and lists each such
 change here; a patch release (0.x.y) changes none of them.
 
-## Unreleased
+## 0.3.0 (2026-12-11)
+
+Caches at every level of the toolchain, so that a run computes once what
+does not change: compiled circuits and their templates, each op's
+decomposition, the mock QPU's outcome distributions, the simulator's
+unitarity checks and shot mode's replay. Each cache is bounded in entries
+and bytes, `--verbose` counts what it did, and `--no-cache` turns all of
+them off. No cache changes a result: a seeded run prints the same with and
+without them, and the tests check this on every example. **The ISA is
+unchanged, at version 0.2**; the release is a minor one for its new tool
+option and its library API changes.
 
 ### Tools
 
 - `cqam-run` and `cqam-dbg` take `--no-cache`, which turns every cache off.
   No cache changes a result, so a seeded run's output is the same either way.
-- `cqam-run --verbose` prints what the caches did: the compiled-circuit
-  cache's hits, misses and evictions and the time compiling took, the mock
-  QPU's, the compiler's op cache's and templates', the simulator's
-  `qcustom` checks' and
-  shot mode's section checkpoints'; it prints only the caches a run looked
-  anything up in.
+- `cqam-run --verbose` prints what the caches did: the hits, misses and
+  evictions of the compiled circuits (with the time compiling took), the
+  circuit templates, the compiler's op cache, the mock QPU's
+  distributions, the simulator's `qcustom` checks and shot mode's section
+  checkpoints. It prints only the caches a run looked anything up in.
 
 ### Simulation
 
@@ -81,6 +90,14 @@ change here; a patch release (0.x.y) changes none of them.
   4e-10.
 
 ### Library API
+
+The crates' Rust API is not stable before 1.0. This release's breaking
+changes: `circuit_ir::Param` has a new variant, `Traced`, and `QpuMetrics`
+new fields (neither type is `non_exhaustive`); `program_key` takes the
+calibration's bits; `cqam_micro::cache::CircuitCache` is gone, for `Lru`;
+`MicroProgram::encode` moved out of `cqam_micro::cache`; and a clone of a
+`CompilationPipeline` shares its cache. The new `QpuBackend` methods have
+defaults. In full:
 
 - `cqam_core::lru`: `Lru`, the bounded cache the toolchain's caches share,
   with `CacheLimits` (entries and bytes) and `CacheStats`. It replaces
