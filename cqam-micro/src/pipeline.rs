@@ -294,14 +294,17 @@ impl CompilationPipeline {
     }
 
     /// `program` compiled without a cache, a trace or a count: what a bound
-    /// template is checked against in debug builds.
+    /// template is checked against in debug builds. The passes' checks
+    /// ([`PassManager::verify`]) are off: they checked the template's
+    /// compile, and would only slow every bind.
     fn fresh(
         &self,
         program: &circuit_ir::MicroProgram,
         calibration: Option<&dyn CalibrationData>,
     ) -> Result<Circuit, MicroError> {
         let mut ctx = PassContext::new(&self.gate_set, &self.connectivity, calibration);
-        let mut native = self.passes.run(program, &mut ctx)?;
+        let passes = PassManager { verify: false, ..self.passes.clone() };
+        let mut native = passes.run(program, &mut ctx)?;
         if let Some(routing) = ctx.routing {
             native.swap_count = routing.swaps_inserted;
             native.qubit_map =
